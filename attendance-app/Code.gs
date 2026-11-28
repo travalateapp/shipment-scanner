@@ -24,6 +24,7 @@ const SHEET = {
   ARREARS: 'Arrears',
   PURCHASES: 'Purchases',
   EMPLOYMENT: 'Employment History',
+  GROUPS: 'Employee Groups',
   INCREMENTS: 'Salary Increments',
   FACES: 'Faces',
   CELEBRATIONS: 'Celebrations',
@@ -43,7 +44,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261074;
+const SERVER_VERSION = 20261075;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -198,7 +199,7 @@ function forget_() {
 const CACHED_SHEETS = {
   settings: 'Settings', employees: 'Employees', holidays: 'Holidays', perms: 'Admin Permissions', locks: 'Payroll Locks',
   employment: 'Employment History', increments: 'Salary Increments', faces: 'Faces', celebrations: 'Celebrations',
-  arrears: 'Arrears', purchases: 'Purchases',
+  arrears: 'Arrears', purchases: 'Purchases', groups: 'Employee Groups',
 };
 
 /** All values of a tab (dates as 'yyyy-MM-dd', times as 'HH:mm'); null when the tab does not exist. */
@@ -317,7 +318,7 @@ const API_FUNCTIONS = {
   proxyList, proxyCheckIn, proxyCheckOut,
   adminToday, adminDashboard, adminSummary, adminMonth, adminEmployeeMonth, adminEntryOptions, adminGetEntry, adminSaveEntry,
   adminDeleteEntry, adminBulkEntry, adminRequests, adminDecideRequest, adminDecideOt, adminClearMissed,
-  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
+  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, adminMorningOt, adminSaveMorningOt, adminGroups, adminSaveGroup, adminDeleteGroup, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
   adminAttendanceRegister,
   adminHolidays, adminSaveHoliday, adminDeleteHoliday, adminAddIncrement, adminDeleteIncrement,
   adminSetAdvanceStatus, adminSetAdvanceMonth, adminTopUpAdvance, adminLockMonth, superUnlockMonth, adminGetSelfie, adminExportPayroll,
@@ -1877,6 +1878,107 @@ function adminDecideOt(token, empId, date, approve) {
 }
 
 /* --------------------------- Employees ----------------------------- */
+
+/* ------------------- Morning OT (many at once) & groups ------------------- */
+
+/**
+ * Morning OT for many employees at once: the date ranges and who gets it. Ticked employees get morning OT on
+ * those dates (no dates = every day); everyone else gets none (only evening OT). Kept in each employee's
+ * "Morning OT" / "Morning OT Dates" cells, so the employee form shows the same.
+ */
+function adminMorningOt(token) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  const emps = getEmployees_().filter(e => e.active && e.role !== 'GUARD' && canEditEmployee_(ctx, e.id));
+  // The dates shown: the ranges most of the ticked employees have.
+  const count = {};
+  emps.filter(e => e.morningOt && e.hourlyOt !== false).forEach(e => { const k = (e.morningRanges || []).map(x => x.from + '..' + x.to).join('; '); count[k] = (count[k] || 0) + 1; });
+  const common = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || '';
+  return {
+    ranges: parseDateRanges_(common),
+    employees: emps.map(e => ({ id: e.id, name: e.name, on: e.morningOt && e.hourlyOt !== false, hourlyOt: e.hourlyOt !== false,
+      ranges: e.morningRanges || [] })).sort((a, b) => a.name.localeCompare(b.name)),
+    groups: readGroups_(),
+  };
+}
+
+/** x = { ranges: [{ from, to }], ids: [...] } — the ticked employees get these dates, the others no morning OT. */
+function adminSaveMorningOt(token, x) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  x = x || {};
+  const cell = rangesCell_(x.ranges);
+  const ids = (Array.isArray(x.ids) ? x.ids : []).map(i => String(i).toUpperCase());
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = sheet_(SHEET.EMPLOYEES);
+    ensureHeaders_(sh, EMP_HEADERS);
+    const h = headerIndex_(sh);
+    let on = 0, off = 0;
+    getEmployees_().filter(e => e.active && e.role !== 'GUARD' && canEditEmployee_(ctx, e.id)).forEach(e => {
+      const yes = ids.indexOf(e.id) >= 0, row = empRow_(e);
+      sh.getRange(row, h['Morning OT'] + 1).setValue(yes ? 'Yes' : 'No');
+      sh.getRange(row, h['Morning OT Dates'] + 1).setValue(yes ? cell : '');
+      if (yes) on++; else off++;
+    });
+    forget_('employees');
+    audit_(ctx.emp, 'MORNING_OT_BULK', '', '', on + ' employees with morning OT (' + (cell || 'every day') + '), ' + off + ' without');
+  } finally {
+    lock.releaseLock();
+  }
+  return adminMorningOt(token);
+}
+
+/** Employee groups (e.g. "Packing team"), to tick many employees at once: [{ name, ids, row }]. */
+function readGroups_() {
+  return memo_('groups', () => (sheetValues_(SHEET.GROUPS) || []).slice(1).map((r, i) => ({
+    name: String(r[0] || '').trim(), ids: String(r[1] || '').split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(String), row: i + 2,
+  })).filter(g => g.name).sort((a, b) => a.name.localeCompare(b.name)));
+}
+function adminGroups(token) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  return { groups: readGroups_(), employees: getEmployees_().filter(e => e.active && canEditEmployee_(ctx, e.id))
+    .map(e => ({ id: e.id, name: e.name })).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+/** g = { name, oldName (when editing), ids } */
+function adminSaveGroup(token, g) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  g = g || {};
+  const name = String(g.name || '').trim().slice(0, 60);
+  const ids = (Array.isArray(g.ids) ? g.ids : []).map(i => String(i).toUpperCase()).filter(i => findEmployee_(i));
+  if (!name) throw new Error('Enter the group name.');
+  if (!ids.length) throw new Error('Tick the employees in this group.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = sheetOrCreate_(SHEET.GROUPS, ['Group', 'Members', 'By', 'At']);
+    forget_('groups');
+    const list = readGroups_(), old = list.filter(x => x.name.toLowerCase() === String(g.oldName || name).trim().toLowerCase())[0];
+    if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && x !== old)) throw new Error('A group named "' + name + '" already exists.');
+    const row = [name, ids.join(', '), ctx.emp.id + ' ' + ctx.emp.name, Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm')];
+    if (old && g.oldName) sh.getRange(old.row, 1, 1, 4).setValues([row]); else sh.appendRow(row);
+    forget_('groups');
+    audit_(ctx.emp, old && g.oldName ? 'EDIT_GROUP' : 'ADD_GROUP', '', '', name + ': ' + ids.join(', '));
+  } finally {
+    lock.releaseLock();
+  }
+  return adminGroups(token);
+}
+function adminDeleteGroup(token, name) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    forget_('groups');
+    const g = readGroups_().filter(x => x.name === name)[0];
+    if (!g) throw new Error('Group not found. Reload and try again.');
+    sheet_(SHEET.GROUPS).deleteRow(g.row);
+    forget_('groups');
+    audit_(ctx.emp, 'DELETE_GROUP', '', '', name);
+  } finally {
+    lock.releaseLock();
+  }
+  return adminGroups(token);
+}
 
 function adminStaff(token) {
   const ctx = authAdmin_(token, 'manageEmployees');
@@ -4084,15 +4186,20 @@ function shiftFields_(data) {
   const a = toTimeStr_(data.shiftStart), b = toTimeStr_(data.shiftEnd);
   if (!!a !== !!b) throw new Error('Enter both the shift start and end time, or leave both empty for the company shift.');
   if (a && a === b) throw new Error('Shift start and end cannot be the same time.');
-  const ranges = (Array.isArray(data.morningRanges) ? data.morningRanges : []).map(x => ({ from: toDateStr_(x && x.from), to: toDateStr_(x && x.to) }))
+  return [a ? "'" + a : '', b ? "'" + b : '', data.hourlyOt === false ? 'No' : 'Yes', data.morningOt === false ? 'No' : 'Yes',
+    rangesCell_(data.morningRanges)];
+}
+
+/** Date ranges typed in a form → "2026-11-01..2026-11-07; …" (checked: both dates, Till ≥ From; oldest first). */
+function rangesCell_(list) {
+  const ranges = (Array.isArray(list) ? list : []).map(x => ({ from: toDateStr_(x && x.from), to: toDateStr_(x && x.to) }))
     .filter(x => x.from || x.to);
   ranges.forEach(x => {
     if (!x.from || !x.to) throw new Error('Morning OT dates: enter both "From" and "Till" for each range (or remove it).');
     if (x.to < x.from) throw new Error('Morning OT dates: "Till" must be on or after "From" (' + x.from + ' – ' + x.to + ').');
   });
   ranges.sort((x, y) => (x.from < y.from ? -1 : 1));
-  return [a ? "'" + a : '', b ? "'" + b : '', data.hourlyOt === false ? 'No' : 'Yes', data.morningOt === false ? 'No' : 'Yes',
-    ranges.map(x => x.from + '..' + x.to).join('; ')];
+  return ranges.map(x => x.from + '..' + x.to).join('; ');
 }
 
 function readAttendance_() {
