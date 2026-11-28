@@ -44,7 +44,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261075;
+const SERVER_VERSION = 20261076;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -318,7 +318,7 @@ const API_FUNCTIONS = {
   proxyList, proxyCheckIn, proxyCheckOut,
   adminToday, adminDashboard, adminSummary, adminMonth, adminEmployeeMonth, adminEntryOptions, adminGetEntry, adminSaveEntry,
   adminDeleteEntry, adminBulkEntry, adminRequests, adminDecideRequest, adminDecideOt, adminClearMissed,
-  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, adminMorningOt, adminSaveMorningOt, adminGroups, adminSaveGroup, adminDeleteGroup, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
+  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, adminOtStatus, adminSaveOtStatus, adminGroups, adminSaveGroup, adminDeleteGroup, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
   adminAttendanceRegister,
   adminHolidays, adminSaveHoliday, adminDeleteHoliday, adminAddIncrement, adminDeleteIncrement,
   adminSetAdvanceStatus, adminSetAdvanceMonth, adminTopUpAdvance, adminLockMonth, superUnlockMonth, adminGetSelfie, adminExportPayroll,
@@ -1886,46 +1886,83 @@ function adminDecideOt(token, empId, date, approve) {
  * those dates (no dates = every day); everyone else gets none (only evening OT). Kept in each employee's
  * "Morning OT" / "Morning OT Dates" cells, so the employee form shows the same.
  */
-function adminMorningOt(token) {
+/** OT & Status for many employees at once: the ticks of every employee (inactive ones too, to make them active again). */
+function adminOtStatus(token) {
   const ctx = authAdmin_(token, 'manageEmployees');
-  const emps = getEmployees_().filter(e => e.active && e.role !== 'GUARD' && canEditEmployee_(ctx, e.id));
-  // The dates shown: the ranges most of the ticked employees have.
+  const emps = getEmployees_().filter(e => e.role !== 'GUARD' && canEditEmployee_(ctx, e.id));
+  // The Morning OT dates shown: the ranges most of the morning-OT employees have.
   const count = {};
-  emps.filter(e => e.morningOt && e.hourlyOt !== false).forEach(e => { const k = (e.morningRanges || []).map(x => x.from + '..' + x.to).join('; '); count[k] = (count[k] || 0) + 1; });
+  emps.filter(e => e.active && e.morningOt && e.hourlyOt !== false).forEach(e => { const k = (e.morningRanges || []).map(x => x.from + '..' + x.to).join('; '); count[k] = (count[k] || 0) + 1; });
   const common = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || '';
   return {
-    ranges: parseDateRanges_(common),
-    employees: emps.map(e => ({ id: e.id, name: e.name, on: e.morningOt && e.hourlyOt !== false, hourlyOt: e.hourlyOt !== false,
-      ranges: e.morningRanges || [] })).sort((a, b) => a.name.localeCompare(b.name)),
+    ranges: parseDateRanges_(common), today: todayStr_(),
+    employees: emps.map(e => ({ id: e.id, name: e.name, hourlyOt: e.hourlyOt !== false, morningOt: !!e.morningOt && e.hourlyOt !== false,
+      ranges: e.morningRanges || [], lateCut: e.lateCut !== false, anywhere: !!e.anywhere, active: !!e.active }))
+      .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name)),
     groups: readGroups_(),
   };
 }
 
-/** x = { ranges: [{ from, to }], ids: [...] } — the ticked employees get these dates, the others no morning OT. */
-function adminSaveMorningOt(token, x) {
+/**
+ * x = { rows: [{ id, hourlyOt, morningOt, lateCut, anywhere, active }], ranges: [{ from, to }], rangesChanged, date }
+ * Only what differs from the sheet is written. Morning OT dates: given to employees newly ticked for morning OT,
+ * and to all morning-OT employees when the dates were changed. `date` = last working day / active again from.
+ */
+function adminSaveOtStatus(token, x) {
   const ctx = authAdmin_(token, 'manageEmployees');
   x = x || {};
   const cell = rangesCell_(x.ranges);
-  const ids = (Array.isArray(x.ids) ? x.ids : []).map(i => String(i).toUpperCase());
+  const date = toDateStr_(x.date) || todayStr_();
+  const rows = Array.isArray(x.rows) ? x.rows : [];
+  const yn = v => (v ? 'Yes' : 'No');
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    forget_('employees');
     const sh = sheet_(SHEET.EMPLOYEES);
     ensureHeaders_(sh, EMP_HEADERS);
     const h = headerIndex_(sh);
-    let on = 0, off = 0;
-    getEmployees_().filter(e => e.active && e.role !== 'GUARD' && canEditEmployee_(ctx, e.id)).forEach(e => {
-      const yes = ids.indexOf(e.id) >= 0, row = empRow_(e);
-      sh.getRange(row, h['Morning OT'] + 1).setValue(yes ? 'Yes' : 'No');
-      sh.getRange(row, h['Morning OT Dates'] + 1).setValue(yes ? cell : '');
-      if (yes) on++; else off++;
+    // Check every Active change first, so nothing is half saved.
+    const work = rows.map(r => {
+      const emp = findEmployee_(String(r.id || '').toUpperCase());
+      if (!emp || emp.role === 'GUARD' || !canEditEmployee_(ctx, emp.id)) return null;
+      const active = r.active !== false;
+      if (active !== emp.active) {
+        const last = periods_(emp).slice(-1)[0] || { from: emp.joinDate, to: '' };
+        if (!active && date > todayStr_()) throw new Error('The last working day cannot be in the future (' + emp.name + ').');
+        if (!active && last.from && date < last.from) throw new Error(emp.name + ': the last working day cannot be before ' + last.from + ' (start of the current period).');
+        if (active && last.to && date <= last.to) throw new Error(emp.name + ': the "active again" date must be after the last working day (' + last.to + ').');
+      }
+      return { emp: emp, r: r, active: active };
+    }).filter(Boolean);
+    const changed = [];
+    work.forEach(w => {
+      const emp = w.emp, r = w.r, row = empRow_(emp), what = [];
+      const hourly = r.hourlyOt !== false, morning = !!r.morningOt && hourly, lateCut = r.lateCut !== false, anywhere = !!r.anywhere;
+      const wasMorning = !!emp.morningOt && emp.hourlyOt !== false;
+      if (w.active !== emp.active) {
+        changeEmployment_(ctx, emp, w.active, date);
+        sh.getRange(row, 6).setValue(yn(w.active));
+        what.push(w.active ? 'active again from ' + date : 'inactive (last day ' + date + ')');
+      }
+      if (hourly !== (emp.hourlyOt !== false)) { sh.getRange(row, h['Hourly OT'] + 1).setValue(yn(hourly)); what.push('hourly OT ' + yn(hourly)); }
+      if (morning !== wasMorning || (morning && x.rangesChanged)) {
+        sh.getRange(row, h['Morning OT'] + 1).setValue(yn(morning));
+        const dates = morning && (x.rangesChanged || !wasMorning) ? cell : morning ? rangesCell_(emp.morningRanges || []) : '';
+        sh.getRange(row, h['Morning OT Dates'] + 1).setValue(dates);
+        if (morning !== wasMorning || dates !== rangesCell_(emp.morningRanges || [])) what.push('morning OT ' + yn(morning) + (morning && dates ? ' (' + dates + ')' : ''));
+      }
+      if (lateCut !== (emp.lateCut !== false)) { sh.getRange(row, h['Late Cut'] + 1).setValue(yn(lateCut)); what.push('late cut ' + yn(lateCut)); }
+      if (anywhere !== !!emp.anywhere) { sh.getRange(row, h['Mark From Anywhere'] + 1).setValue(yn(anywhere)); what.push('mark from anywhere ' + yn(anywhere)); }
+      if (what.length) { changed.push(emp.id); audit_(ctx.emp, 'OT_STATUS', emp.id, '', what.join(', ')); }
     });
-    forget_('employees');
-    audit_(ctx.emp, 'MORNING_OT_BULK', '', '', on + ' employees with morning OT (' + (cell || 'every day') + '), ' + off + ' without');
+    forget_('employees', 'employment', 'periods');
+    const out = adminOtStatus(token);
+    out.changed = changed.length;
+    return out;
   } finally {
     lock.releaseLock();
   }
-  return adminMorningOt(token);
 }
 
 /** Employee groups (e.g. "Packing team"), to tick many employees at once: [{ name, ids, row }]. */

@@ -246,11 +246,14 @@ A month only recovers money already given by the end of that month: an amount ad
 ### 🌅 Morning OT on chosen dates
 Employees → Edit → Work timing: under **Morning OT**, **＋ Add dates** adds a date range (From – Till); add as many as needed, e.g. 1–7, 12–15 and 24–28, and ✕ removes one. No ranges = morning OT counts every day (as before). With ranges, coming before the shift start counts as OT only on days inside one of them; on other days only evening OT (after the shift end) counts. Stored in the Employees column *Morning OT Dates* as `2026-11-01..2026-11-07; 2026-11-12..2026-11-15`; the employee list shows the ranges.
 
-### 🌅 Morning OT for many employees at once
-Employees → **🌅 Morning OT (many at once)**: set the date ranges once (＋ Add dates; none = every day) and tick the employees (or a whole group, or All employees), then Save. Only the ticked employees get morning OT, and only on those dates; everyone else gets **no** morning OT (only evening OT). Untick someone later to remove them. It fills each employee's Morning OT tick and dates, so the employee form shows the same. Employees without hourly OT are greyed out (morning OT does not apply to them).
+### ⚙️ OT & Status for many employees at once
+Employees → **⚙️ OT & Status (many at once)**: one table with every employee (inactive ones at the bottom) and five ticks each: **Hourly OT**, **Morning OT**, **Late cut**, **Anywhere** (mark from anywhere) and **Active**. Tick or untick single boxes, or the box in a **column heading** to set that column for everyone shown; pick a group chip to show only that team (Everyone shows all). Changed ticks turn yellow; only changed employees are saved, each with an *OT_STATUS* line in the Audit Log.
+- **Morning OT dates** (＋ Add dates; none = every day) go to the employees newly ticked for Morning OT; changing the dates sets them for everyone ticked. Ticking Morning OT also ticks Hourly OT, and unticking Hourly OT unticks Morning OT.
+- **Active**: unticking makes the employee inactive with the chosen last working day; ticking makes an inactive one active again from the chosen date (a date box appears when an Active tick changed). Every Active change is checked before anything is saved.
+- Guards are not listed. The employee form still has the same ticks for one employee.
 
 ### 👥 Employee groups
-Employees → **👥 Employee groups**: name a group (e.g. Packing team) and tick its members. On the Morning OT screen a tap on a group ticks (or unticks) all its members. Stored in the *Employee Groups* tab, ready for other screens to use.
+Employees → **👥 Employee groups**: name a group (e.g. Packing team) and tick its members. On the OT & Status screen a tap on a group shows only its members, so a column-heading tick sets the whole team; on other tick lists a tap ticks (or unticks) all its members. Stored in the *Employee Groups* tab, ready for other screens to use.
 
 ### 🛡 Guard: time correction requests
 On the guard's **Mark attendance** screen, **📝 Time correction requests → ＋ Request a time correction**: choose the employee, the date (up to *Request Back-Date Limit* days back), the correct check-in and/or check-out, and a reason. It becomes that employee's normal correction request, shown to admins in **Requests** with "🛡 Raised by …"; approving it updates the times. The guard sees their requests with status and can **Edit** or **Cancel** a pending one (not after the admin decides); the employee sees "Sent for you by …" in their own Requests. Stored in the Requests tab's *Raised By* column.
