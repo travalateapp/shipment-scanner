@@ -647,6 +647,10 @@
     '🏆 Top OT hours this month · Men': '🏆 इस महीने सबसे ज़्यादा ओवरटाइम · पुरुष', '🏆 Top OT hours this month · Women': '🏆 इस महीने सबसे ज़्यादा ओवरटाइम · महिलाएँ',
     '🎆 Men\'s champion of {month}': '🎆 {month} के चैंपियन · पुरुष', '🎆 Women\'s champion of {month}': '🎆 {month} की चैंपियन · महिलाएँ', 'You!': 'आप!', 'Most OT hours among men': 'पुरुषों में सबसे ज़्यादा ओवरटाइम',
     'Most OT hours among women': 'महिलाओं में सबसे ज़्यादा ओवरटाइम', 'No OT yet this month.': 'इस महीने अभी कोई ओवरटाइम नहीं।',
+    'Most punctual among men': 'पुरुषों में सबसे समय के पाबंद', 'Most punctual among women': 'महिलाओं में सबसे समय की पाबंद',
+    '⏰ Most punctual this month · Men': '⏰ इस महीने सबसे समय के पाबंद · पुरुष', '⏰ Most punctual this month · Women': '⏰ इस महीने सबसे समय की पाबंद · महिलाएँ',
+    'Most days on time by your own shift (in on time, not leaving early).': 'अपनी शिफ़्ट के हिसाब से सबसे ज़्यादा दिन समय पर (समय पर आना, जल्दी न जाना)।',
+    'No on-time days yet this month.': 'इस महीने अभी कोई दिन समय पर नहीं।', '{n} days on time': '{n} दिन समय पर',
     'Congratulations! You are the champion.': 'बधाई हो! आप चैंपियन हैं।',
     '🎂 Happy Birthday, {name}! 🎉': '🎂 जन्मदिन मुबारक हो, {name}! 🎉', 'bday.wish': '{company} की पूरी टीम की ओर से आपको जन्मदिन की ढेरों शुभकामनाएँ। आपका साल खुशियों से भरा हो!',
     '🎂 Today is {names}\'s birthday': '🎂 आज {names} का जन्मदिन है', 'bday.others': 'उन्हें शुभकामनाएँ देना न भूलें! 🎉', ' & ': ' और ',
@@ -1231,7 +1235,7 @@
   }
 
   /** Version of Code.gs this page needs (see SERVER_VERSION in Code.gs). */
-  var NEEDS_SERVER = 20261076;
+  var NEEDS_SERVER = 20261077;
   function serverOldHtml() {
     var h = S.home;
     if (!h || !S.profile || S.profile.role !== 'SUPER_ADMIN' || (h.serverVersion || 0) >= NEEDS_SERVER) return '';
@@ -1314,18 +1318,22 @@
 
   /** Top 3 by hours this month (same gender), or on days 1–5 last month's champion. */
   function leadersHtml(L) {
+    var P = L.kind === 'PUNCTUAL';
     if (L.winner !== undefined) {
       if (!L.winner) return '';
       return '<div class="card champ center"><div class="muted small">' + t(L.gender === 'F' ? '🎆 Women\'s champion of {month}' : '🎆 Men\'s champion of {month}', { month: esc(monthName(L.month)) }) + '</div>' +
         '<div class="champ-name">🏆 ' + esc(L.winner.name) + '</div>' +
-        '<div class="muted small">' + (L.winner.me ? t('Congratulations! You are the champion.') : t(L.gender === 'F' ? 'Most OT hours among women' : 'Most OT hours among men')) + '</div></div>';
+        '<div class="muted small">' + (L.winner.me ? t('Congratulations! You are the champion.') : t(P ? (L.gender === 'F' ? 'Most punctual among women' : 'Most punctual among men')
+          : (L.gender === 'F' ? 'Most OT hours among women' : 'Most OT hours among men'))) + '</div></div>';
     }
     var medals = ['🥇', '🥈', '🥉'];
-    var html = '<div class="card"><h2>' + t(L.gender === 'F' ? '🏆 Top OT hours this month · Women' : '🏆 Top OT hours this month · Men') + '</h2>';
-    if (!L.top || !L.top.length) return html + '<p class="muted small" style="margin:0">' + t('No OT yet this month.') + '</p></div>';
+    var html = '<div class="card"><h2>' + t(P ? (L.gender === 'F' ? '⏰ Most punctual this month · Women' : '⏰ Most punctual this month · Men')
+      : (L.gender === 'F' ? '🏆 Top OT hours this month · Women' : '🏆 Top OT hours this month · Men')) + '</h2>';
+    if (P) html += '<p class="muted small" style="margin:-4px 0 6px">' + t('Most days on time by your own shift (in on time, not leaving early).') + '</p>';
+    if (!L.top || !L.top.length) return html + '<p class="muted small" style="margin:0">' + t(P ? 'No on-time days yet this month.' : 'No OT yet this month.') + '</p></div>';
     return html + L.top.map(function (x, i) {
       return '<div class="row" style="padding:6px 0' + (x.me ? ';font-weight:700;color:var(--green)' : '') + '"><span>' + medals[i] + ' ' + esc(x.name) +
-        (x.me ? ' <span class="chip s-PRESENT">' + t('You!') + '</span>' : '') + '</span><b>' + mins(x.min) + '</b></div>';
+        (x.me ? ' <span class="chip s-PRESENT">' + t('You!') + '</span>' : '') + '</span><b>' + (P ? t('{n} days on time', { n: x.days }) : mins(x.min)) + '</b></div>';
     }).join('') + '</div>';
   }
 
@@ -3904,7 +3912,7 @@
     var html = '<button class="btn" style="margin:0 0 14px" onclick="openStaffForm(-1)">＋ Add employee</button>' +
       '<div class="btns" style="margin:-4px 0 14px"><button class="btn ghost" onclick="openOtStatus()">⚙️ OT &amp; Status (many at once)</button>' +
       '<button class="btn ghost" onclick="openGroups()">👥 Employee groups</button></div>' +
-      (r.canSetRole ? '<button class="btn ghost" style="margin:0 0 14px" onclick="openLeaderboardPicker()">🏆 Choose OT leaderboard employees</button>' : '') +
+      (r.canSetRole ? '<button class="btn ghost" style="margin:0 0 14px" onclick="openLeaderboardPicker()">🏆 Leaderboard (type and employees)</button>' : '') +
       '<div class="card"><h2>Employees</h2>';
     r.list.forEach(function (e, i) {
       html += '<div class="list-item"><div><div class="name">' + esc(e.name) + ' <span class="muted" style="font-weight:400">' + esc(e.id) + '</span></div>' +
@@ -3914,7 +3922,7 @@
         })() + ' · joined ' + esc(fmtDate(e.joinDate)) + (e.phone ? ' · ' + esc(e.phone) : '') + '</div>' +
         (!e.active && e.periods && e.periods.length && e.periods[e.periods.length - 1].to ? '<div class="sub">Left on ' + esc(fmtDate(e.periods[e.periods.length - 1].to)) + '</div>' : '') +
         (e.gender ? '' : (e.role === 'GUARD' ? '' : '<div class="sub" style="color:var(--orange)">Gender not set</div>')) +
-        (e.leaderboard === false && e.role !== 'GUARD' ? '<div class="sub">🏆 Not in the OT leaderboard</div>' : '') +
+        (e.leaderboard === false && e.role !== 'GUARD' ? '<div class="sub">🏆 Not in the leaderboard</div>' : '') +
         (e.role !== 'GUARD' ? '<div class="sub">' + (e.face ? '🙂 Face registered' : '<span class="muted">Face not registered</span>') + '</div>' : '') +
         (e.shiftStart || e.hourlyOt === false || e.morningOt === false || (e.morningRanges || []).length || e.anywhere ? '<div class="sub">' + [e.shiftStart ? '⏰ ' + esc(e.shiftStart) + '–' + esc(e.shiftEnd) : '',
           e.hourlyOt === false ? 'no hourly OT' + (e.lateCut === false ? ', no late cut' : ', late cut from salary') : (e.morningOt === false ? 'evening OT only' :
@@ -3994,8 +4002,13 @@
             esc(e.name) + ' <span class="muted">' + esc(e.id) + '</span></label>';
         }).join('') + '</div>' + (g ? '' : '<p class="muted small" style="margin:4px 0 0">Set their gender in Edit to place them on a board.</p>') + '</div>';
     };
-    openModal('<div class="row"><h2 style="margin:0">🏆 OT leaderboard</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small">Ticked employees are ranked by their net OT this month (late and early leaving already taken off). Unticked ones are not ranked but still see the board.</p>' +
+    var k = S.staff.leaderKind === 'PUNCTUAL' ? 'PUNCTUAL' : 'OT';
+    openModal('<div class="row"><h2 style="margin:0">🏆 Leaderboard</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
+      '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px"><b>This month\'s leaderboard</b>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0 2px"><input type="radio" name="lbKind" value="OT"' + (k === 'OT' ? ' checked' : '') + '><span>🏆 <b>Most OT hours</b><br><span class="muted small">Net OT, late and early leaving taken off.</span></span></label>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0 2px"><input type="radio" name="lbKind" value="PUNCTUAL"' + (k === 'PUNCTUAL' ? ' checked' : '') + '><span>⏰ <b>Most punctual</b><br><span class="muted small">Most days on time by each one\'s own shift (in within the grace time, not leaving early); a tie goes to fewer late / early minutes.</span></span></label>' +
+      '<p class="muted small" style="margin:4px 0 0">Applies from this month on, until you change it. Men and women have separate boards.</p></div>' +
+      '<p class="muted small">Ticked employees are ranked. Unticked ones are not ranked but still see the board.</p>' +
       group('♂ Men', 'M') + group('♀ Women', 'F') + group('Gender not set', '') +
       '<button class="btn" id="lbSave" style="margin-top:14px" onclick="saveLeaderboardPicker()">Save</button><div id="lbMsg"></div>');
   }
@@ -4005,7 +4018,8 @@
     // Inactive employees are not listed: keep their current choice.
     (S.staff.list || []).forEach(function (e) { if (!e.active && e.leaderboard !== false) ids.push(e.id); });
     $('lbSave').disabled = true;
-    api('superSetLeaderboard', S.token, ids).then(function (r) { renderStaff(r); closeModal(); toast('Leaderboard saved'); })
+    var kind = (document.querySelector('input[name=lbKind]:checked') || {}).value;
+    api('superSetLeaderboard', S.token, ids, kind).then(function (r) { renderStaff(r); closeModal(); toast('Leaderboard saved'); })
       .catch(function (e) { $('lbSave').disabled = false; $('lbMsg').innerHTML = errBox(e); });
   }
 
