@@ -44,7 +44,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261076;
+const SERVER_VERSION = 20261077;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -158,6 +158,7 @@ const DEFAULT_SETTINGS = [
   ['Android App Link', 'https://github.com/travalateapp/shipment-scanner/releases/latest/download/Attendance.apk', 'Where the "Update now" button downloads the newest Android app'],
   ['Selfie Folder ID', '', 'Filled automatically'],
   ['Keep Selfies (days)', 60, 'Check-in photos older than this are moved to the Drive trash once a day (0 = keep all)'],
+  ['Leaderboard By Month', '', 'Which leaderboard each month has, from that month on: e.g. "2026-11: PUNCTUAL" (most punctual) or "2026-12: OT" (most OT hours). Set it in Employees → 🏆 Leaderboard'],
   ['Auto-Lock Payroll Day', 8, 'On this day of the month the previous month is locked automatically (0 = off). A month unlocked later is not locked again automatically'],
 ];
 
@@ -692,6 +693,8 @@ function parseGender_(v) {
  * Kept in the script cache for up to 15 minutes.
  */
 function otLeaders_(gender, ym) {
+  const kind = leaderKind_(ym);
+  if (kind === 'PUNCTUAL') return punctualLeaders_(gender, ym);
   const cache = CacheService.getScriptCache();
   let key = null;
   try {
@@ -721,6 +724,50 @@ function otLeaders_(gender, ym) {
 }
 
 /**
+ * Which leaderboard a month has: 'OT' (most OT hours) or 'PUNCTUAL' (most punctual). The setting
+ * "Leaderboard By Month" lists changes like "2026-11: PUNCTUAL"; a month takes the last change on or before it.
+ */
+function leaderKinds_() {
+  const raw = String((getSettings_().leaderKinds) || '');
+  return raw.split(/[;,\n]+/).map(x => x.trim().match(/^(\d{4}-\d{2})\s*[:=]\s*(OT|PUNCTUAL)$/i)).filter(Boolean)
+    .map(m => ({ ym: m[1], kind: m[2].toUpperCase() })).sort((a, b) => (a.ym < b.ym ? -1 : 1));
+}
+function leaderKind_(ym) {
+  return leaderKinds_().reduce((k, x) => (x.ym <= ym ? x.kind : k), 'OT');
+}
+
+/**
+ * Most punctual employees of one gender in a month (the same employees as the OT leaderboard), by their own
+ * shift timing: most on-time days (a full day, checked in within the grace time and not leaving before the
+ * shift end), then fewest late + early-leaving minutes. [{ id, name, days, min }] — min = late + early minutes.
+ */
+function punctualLeaders_(gender, ym) {
+  const cache = CacheService.getScriptCache();
+  let key = null;
+  try {
+    key = 'ldp_' + Math.floor(Date.now() / 900000) + '_' + (cache.get('ldrv') || '-') + '_' + gender + '_' + ym;
+    const hit = cache.get(key);
+    if (hit) return JSON.parse(hit);
+  } catch (e) { key = null; }
+  const s = getSettings_(), holidays = getHolidays_();
+  const att = readAttendance_().filter(r => r.date.indexOf(ym) === 0);
+  const list = getEmployees_().filter(e => e.gender === gender && e.leaderboard !== false && employedInMonth_(e, ym)).map(e => {
+    const emp = Object.assign({}, e, { salary: salaryFor_(e, ym), baseSalary: baseSalary_(e) });
+    const sum = monthSummary_(emp, ym, s, byDate_(att, e.id), holidays, 0);
+    let days = 0, min = 0;
+    sum.days.forEach(d => {
+      if (d.planned || ['PRESENT', 'WORKING', 'HALF_DAY'].indexOf(d.status) < 0) return;
+      min += (d.lateMin || 0) + (d.earlyMin || 0);
+      if (d.status !== 'HALF_DAY' && !d.late && !d.earlyMin) days++;
+    });
+    return { id: e.id, name: e.name, days: days, min: Math.round(min) };
+  }).filter(x => x.days > 0)
+    .sort((x, y) => y.days - x.days || x.min - y.min || x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
+  if (key) { try { cache.put(key, JSON.stringify(list), 21600); } catch (e) { /* ignore */ } }
+  return list;
+}
+
+/**
  * OT that counts for the leaderboard: the month's OT without the time worked on days the employee left early
  * — the part beyond half the shift on half days, and the hours of days counted Absent. (The salary still
  * pays that time as OT; only the ranking leaves it out.)
@@ -734,8 +781,19 @@ function newLeaderVersion_() {
 }
 
 /** Super admin: which employees take part in the OT leaderboard (ids = the ones kept in it). */
-function superSetLeaderboard(token, ids) {
+function superSetLeaderboard(token, ids, kind) {
   const ctx = authAdmin_(token, 'superAdmin');
+  kind = String(kind || '').toUpperCase();
+  if (kind === 'OT' || kind === 'PUNCTUAL') {
+    const ym = todayStr_().slice(0, 7), before = leaderKind_(ym);
+    if (kind !== before) {
+      // From this month on (later months keep it until changed again).
+      const list = leaderKinds_().filter(x => x.ym < ym).concat([{ ym: ym, kind: kind }]);
+      setSetting_('Leaderboard By Month', list.map(x => x.ym + ': ' + x.kind).join('; '));
+      newLeaderVersion_();
+      audit_(ctx.emp, 'SET_LEADERBOARD_KIND', '', ym, (kind === 'PUNCTUAL' ? 'Most punctual' : 'Most OT hours') + ' from ' + ym);
+    }
+  }
   const keep = {};
   (ids || []).forEach(id => { keep[String(id).trim().toUpperCase()] = true; });
   const sh = sheet_(SHEET.EMPLOYEES);
@@ -782,11 +840,11 @@ function homeLeaders_(emp, today) {
   return genders.map(g => {
     if (early) {
       const w = otLeaders_(g, prev)[0];
-      return { gender: g, winner: w ? { name: w.name, me: w.id === emp.id } : null, month: prev, monthLabel: ymLabel_(prev) };
+      return { gender: g, kind: leaderKind_(prev), winner: w ? { name: w.name, me: w.id === emp.id } : null, month: prev, monthLabel: ymLabel_(prev) };
     }
     return {
-      gender: g, month: ym, monthLabel: ymLabel_(ym),
-      top: otLeaders_(g, ym).slice(0, 3).map(x => ({ name: x.name, min: x.min, me: x.id === emp.id })),
+      gender: g, kind: leaderKind_(ym), month: ym, monthLabel: ymLabel_(ym),
+      top: otLeaders_(g, ym).slice(0, 3).map(x => ({ name: x.name, min: x.min, days: x.days, me: x.id === emp.id })),
     };
   });
 }
@@ -2020,7 +2078,7 @@ function adminDeleteGroup(token, name) {
 function adminStaff(token) {
   const ctx = authAdmin_(token, 'manageEmployees');
   return {
-    canSetRole: ctx.perms.superAdmin,
+    canSetRole: ctx.perms.superAdmin, leaderKind: leaderKind_(todayStr_().slice(0, 7)),
     list: getPeople_().filter(e => canEditEmployee_(ctx, e.id)).map(e => ({
       id: e.id, name: e.name, salary: salaryFor_(e, todayStr_().slice(0, 7)), baseSalary: e.salary, role: e.role, active: e.active,
       joinDate: e.joinDate, phone: e.phone, anywhere: e.anywhere, periods: periods_(e), increments: incrementsOf_(e), shiftStart: e.shiftStart, shiftEnd: e.shiftEnd, hourlyOt: e.hourlyOt, morningOt: e.morningOt, morningRanges: e.morningRanges, gender: e.gender, leaderboard: e.leaderboard, lateCut: e.lateCut, birthDate: e.birthDate,
@@ -4058,6 +4116,7 @@ function getSettings_() {
       selfieFolderId: str('Selfie Folder ID', ''),
       keepSelfieDays: num('Keep Selfies (days)', 60),
       autoLockDay: num('Auto-Lock Payroll Day', 8),
+      leaderKinds: str('Leaderboard By Month', ''),
     };
   });
 }
