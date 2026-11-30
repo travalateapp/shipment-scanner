@@ -373,3 +373,5 @@ Swiggy and Zepto raise their own POs, so the app creates nothing for them. It sh
   - Zepto is shown in full: Mumbai, Bengaluru, Chennai, Gurugram.
 - In the calendar, with no Blinkit warehouse picked, their POs show on the shipping day (🚚, counted in the load) and on the appointment day (📍).
 - Those dates are changed in the sheet.
+
+- **Settings → Sync month tabs** also puts back RO cells that don't match the RO Log. For every open RO (Planned / Created), the cell gets the RO Log's quantity (the shipped quantity when shipped short) if it is empty or holds another number, for example after it was cleared or changed by hand in the sheet. The page lists each cell it put back. Cells the RO Log doesn't know (log-only ROs typed in the tab, notes) are never touched. To stop such edits happening at all, install the `guardRoEdits` trigger (Lock RO Columns).

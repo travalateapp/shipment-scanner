@@ -2239,6 +2239,37 @@ function writeBatchesToTab_(tab, todo) {
   return warnings;
 }
 
+/**
+ * The RO cells of open ROs (Planned / Created) compared with the RO Log: a cell that is empty or holds another number
+ * than the RO Log's quantity (the shipped quantity when shipped short) gets the RO Log's. Only cells of open ROs are
+ * looked at; other cells (log-only ROs typed in the tab, notes) are never touched. Returns what was fixed.
+ */
+function repairRoCells_(all) {
+  const open = all.filter(r => OPEN_STATUSES.indexOf(r.status) >= 0 && !r.logOnly && !(r.removedAt instanceof Date));
+  const tabs = {}; open.forEach(r => r.refs.forEach(ref => { tabs[ref.t] = 1; }));
+  const out = [];
+  Object.keys(tabs).forEach(name => {
+    const sh = SpreadsheetApp.getActive().getSheetByName(name); if (!sh) return;
+    const want = expectedRoCells_(sh), v = readBlockValues_(sh), cols = roCols_(sh), mine = {};
+    // Only the cells of open ROs in this tab.
+    open.forEach(r => r.refs.forEach(ref => {
+      if (ref.t !== name) return;
+      const ci = cols.indexOf(ref.c), b = ci < 0 ? null : blockFor_(v, r.wh, r.group);
+      if (!b || b.items[r.item] === undefined) return;
+      mine[(b.items[r.item] + 1) + '|' + (FIRST_RO_COL + ci)] = r;
+    }));
+    Object.keys(mine).forEach(k => {
+      const w = want[k]; if (typeof w !== 'number') return;
+      const p = k.split('|').map(Number), cell = sh.getRange(p[0], p[1]), now = cell.getValue();
+      if (now !== '' && Number(now) === w) return;
+      cell.setValue(w);
+      const r = mine[k];
+      out.push(name + ' ' + colLetter_(p[1]) + p[0] + ' · ' + String(r.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '') + ' · ' + (r.sku || r.item) + ': ' + (now === '' ? 'empty' : now) + ' → ' + w);
+    });
+  });
+  return out;
+}
+
 /** Writes every open RO that is not in its month's tab yet (for example, the tab was created later). */
 function syncMonthTabs(token) {
   auth_(token, 'Planner');
@@ -2260,7 +2291,10 @@ function syncMonthTabs(token) {
     });
     // Every open RO's heading in the current layout (RO date / last 6 digits / dispatch - appointment).
     const heads = refreshHeadings_(all.filter(r => OPEN_STATUSES.indexOf(r.status) >= 0 && !r.logOnly));
-    return { ros: n, headings: heads, warnings: warnings };
+    // Cells of open ROs that do not hold what the RO Log says (emptied or changed by hand in the sheet) are rewritten.
+    let fixed = [];
+    try { fixed = repairRoCells_(all); } catch (e) { warnings.push('Checking the RO cells failed: ' + e.message); }
+    return { ros: n, headings: heads, warnings: warnings, fixed: fixed };
   } finally {
     lock.releaseLock();
   }
