@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 to-ship-view';
+  var PAGE_BUILD = '2026-11-30 sent-qty-everywhere';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -914,6 +914,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function dispatchOf(r) { return r.dispatchFixed && r.dispatch ? r.dispatch : r.appt ? prevWorkDay(addDays(r.appt, -transitOf(r.wh))) : (r.dispatch || ''); }
   /** Arrival at the warehouse: the appointment, or dispatch + shipping days. */
   function arrivalOf(r) { if (r.appt) return r.appt; var d = dispatchOf(r); return d ? addDays(d, transitOf(r.wh)) : ''; }
+  /**
+   * Units of an RO line that are (or will be) sent: what the Shipment Manager shipped when it shipped short (the part
+   * not sent never comes), else the RO's quantity. Used everywhere RO quantities are added up.
+   */
+  function sentQty(r) {
+    var q = Number(r.qty) || 0, sh = Number(r.shortQty) || 0;
+    if (sh > 0) return Math.max(0, q - sh);
+    if (r.shippedQty != null && r.shippedQty !== '' && (r.status === 'Delivered' || r.shippedOn)) return Math.max(0, Number(r.shippedQty) || 0);
+    return q;
+  }
   /** One entry per RO as on Blinkit (merged RO / same RO number / one batch) from RO Log lines. */
   function roGroups(lines) {
     var g = {};
@@ -923,7 +933,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var x = g[k] = g[k] || { key: k, shippedOn: r.shippedOn || '', wh: r.wh, groups: [], batches: [], units: 0, roNo: r.roNo, status: r.status, appt: r.appt, dispatch: r.dispatch, dispatchFixed: !!r.dispatchFixed, roDate: r.roDate, notes: r.notes || '', lines: [] };
       if (x.groups.indexOf(r.group) < 0) x.groups.push(r.group);
       if (x.batches.indexOf(r.batch) < 0) x.batches.push(r.batch);
-      x.units += Number(r.qty) || 0; x.lines.push(r);
+      // units = what is sent (a part not sent when shipped short is left out); ordered / notSent for showing it.
+      x.units += sentQty(r); x.ordered = (x.ordered || 0) + (Number(r.qty) || 0); x.notSent = (x.notSent || 0) + Math.max(0, (Number(r.qty) || 0) - sentQty(r)); x.lines.push(r);
       if (r.appt) x.appt = r.appt;
       if (r.dispatch && !x.dispatch) x.dispatch = r.dispatch;
     });
@@ -2207,6 +2218,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     // The last TI read (kept on this device) shows at once; the fresh one replaces it.
     if (!S.ti) { var c = cacheGet('bp_cache_ti'); if (c) { S.ti = c; S.ti.cached = true; } }
     apiCall('getTiStock', [S.token]).then(function (res) {
+      res = res || { ok: false, error: 'Travalate Inventory did not answer.' };
       var map = {};
       (res.stocks || []).forEach(function (x) { map[tiNorm(x.sku)] = (map[tiNorm(x.sku)] || 0) + (Number(x.qty) || 0); });
       S.ti = { ok: !!res.ok, map: map, names: (res.stocks || []).map(function (x) { return String(x.sku); }), updatedAt: res.updatedAt, monthLabel: res.monthLabel, error: res.error, setup: res.setup };
@@ -3860,7 +3872,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var g = r.group || s.group || '';
       if (P.group && g !== P.group) return;
       var x = by[r.item] = by[r.item] || { item: r.item, sku: r.sku || s.sku || '', name: r.name || s.name || (sale[r.item] || {}).name || '', group: g, wh: {}, total: 0, ros: {} };
-      x.wh[r.wh] = (x.wh[r.wh] || 0) + r.qty; x.total += r.qty;
+      var sq = sentQty(r); x.wh[r.wh] = (x.wh[r.wh] || 0) + sq; x.total += sq;
       x.ros[r.merged ? 'M' + r.merged + r.wh : r.roNo ? r.roNo : r.batch] = 1;
       if (whs.indexOf(r.wh) < 0) whs.push(r.wh);
       ros[r.merged ? 'M' + r.merged + r.wh : r.roNo ? r.roNo : r.batch] = 1;
@@ -4330,11 +4342,12 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var r0 = rs[0], st = batchStatus(rs), cg = roGroups(rs)[0] || { wh: r0.wh, appt: r0.appt, dispatch: r0.dispatch };
       var groups = []; rs.forEach(function (r) { if (groups.indexOf(r.group) < 0) groups.push(r.group); });
       var tabs = []; rs.forEach(function (r) { if (r.tabs && tabs.indexOf(r.tabs) < 0) tabs.push(r.tabs); });
-      var units = rs.reduce(function (a, r) { return a + (r.status === 'Cancelled' ? 0 : r.qty); }, 0);
+      var units = rs.reduce(function (a, r) { return a + (r.status === 'Cancelled' ? 0 : sentQty(r)); }, 0);
+      var notSentU = rs.reduce(function (a, r) { return a + (r.status === 'Cancelled' ? 0 : Math.max(0, (Number(r.qty) || 0) - sentQty(r))); }, 0);
       var edit = can('Planner'), multi = groups.length > 1;
       return '<div class="ro' + (c.batches.some(function (b) { return open[b]; }) ? ' open' : '') + '" data-c="' + ci + '"><div class="h">' +
         '<span class="w">' + esc(r0.wh) + ' · ' + esc(groups.join(' + ')) + (multi ? ' <span class="pill info">Merged</span>' : '') + '</span>' + (st === 'Mixed' ? '<span class="pill">Mixed</span>' : st === 'Delivered' ? deliveredPill(r0) : roStatusPill(st, r0.appt, r0.shippedOn)) +
-        '<span class="small">RO ' + prettyDate(r0.roDate) + '</span><span class="small"><b>' + fmt(units) + '</b> units · ' + rs.length + ' lines</span>' +
+        '<span class="small">RO ' + prettyDate(r0.roDate) + '</span><span class="small"><b>' + fmt(units) + '</b> units · ' + rs.length + ' lines</span>' + (notSentU ? '<span class="pill bad" title="Shipment Manager: shipped less; units above are what was sent">' + fmt(notSentU) + ' not sent</span>' : '') +
         (r0.appt ? '<span class="small">app ' + prettyDate(r0.appt) + '</span>' : '') + (dispatchOf(cg) ? '<span class="small">🚚 ' + prettyDate(dispatchOf(cg)) + '</span>' : '') + (r0.roNo ? '<span class="small">' + roNoHtml(r0.roNo) + '</span>' : '') +
         (tabs.length ? '<span class="small muted">' + esc(tabs.join(', ')) + '</span>' : '<span class="pill warn">not in a month tab</span>') + '</div><div class="b">' +
         (edit ? '<div class="row"><div><label class="f">Status (whole RO)</label><select class="bSt"><option value="">— keep —</option>' + ST_OPTS.slice(0, 2).concat([['Shipped', 'Shipped (on a date)']], ST_OPTS.slice(2)).map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>' +
@@ -4710,8 +4723,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var tot = 0;
     return platLetter({}) + '<b>RO ' + roNoHtml(x.no, true) + '</b> · ' + esc(r0.wh || '') + '<div class="small">' + bits.filter(Boolean).join(' · ') + '</div>' +
       '<table class="askq"><tr><th>SKU</th><th class="r">Qty</th></tr>' + ls.map(function (r) {
-        tot += Number(r.qty) || 0;
-        return '<tr><td>' + esc(skuText(r.sku || skuOf(r.item), r.item)) + (r.shortQty ? '<br><span style="color:var(--bad)">' + fmt(r.shortQty) + ' not sent' + (r.shortNote ? ' — ' + esc(r.shortNote) : '') + '</span>' : '') + '</td><td class="r">' + fmt(r.qty) + '</td></tr>';
+        tot += sentQty(r);
+        return '<tr><td>' + esc(skuText(r.sku || skuOf(r.item), r.item)) + (r.shortQty ? '<br><span style="color:var(--bad)">' + fmt(r.shortQty) + ' not sent' + (r.shortNote ? ' — ' + esc(r.shortNote) : '') + '</span>' : '') + '</td><td class="r">' + fmt(sentQty(r)) + (sentQty(r) !== (Number(r.qty) || 0) ? ' <span class="muted">of ' + fmt(r.qty) + '</span>' : '') + '</td></tr>';
       }).join('') + '<tr><th>Total</th><th class="r">' + fmt(tot) + '</th></tr></table>';
   }
   /** A warehouse alone: every SKU there with its figures (the ROs behind them show on hover; RO details only for an RO number). */
@@ -5325,7 +5338,7 @@ function getRoInvoiceStyles_() {
     });
     var whByNorm = {};
     Object.keys(byWh).forEach(function (w) { whByNorm[PlanCore.whNorm(w)] = w; });
-    d.openROs.forEach(function (r) { var w = whByNorm[PlanCore.whNorm(r.wh)]; if (w) byWh[w].open += r.qty; });
+    d.openROs.forEach(function (r) { var w = whByNorm[PlanCore.whNorm(r.wh)]; if (w) byWh[w].open += sentQty(r); });
     var whs = Object.keys(byWh).sort();
     // Sortable columns: click a heading for A→Z / lowest first, click again for Z→A / highest first.
     // Default: Per day, highest first (then fewest days). Empty values always go last.
@@ -5353,7 +5366,7 @@ function getRoInvoiceStyles_() {
     // "Planned without RO": the part of Planned that no open RO in the RO Log explains (e.g. ROs made on Blinkit
     // directly, or never uploaded as a PDF). Planned is from the plan; the RO Log is as it is now.
     var openQty = {};
-    (d.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); openQty[k] = (openQty[k] || 0) + (Number(x.qty) || 0); } });
+    (d.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); openQty[k] = (openQty[k] || 0) + sentQty(x); } });
     var noRo = function (r) { if (r.qc) return 0; var on = (r.planned || 0) + (r.shipped || 0); return on > 0 ? Math.max(0, on - (openQty[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0)) : 0; };
     var noRoCount = list.filter(function (r) { return noRo(r) > 0; }).length;
     var dashMatch = function (r) {
@@ -5463,7 +5476,7 @@ function getRoInvoiceStyles_() {
       .sort(function (a, b) { return String(b.roDate).localeCompare(String(a.roDate)); });
     var counted = function (x) { var at = x.blinkitAt || x.createdAt; return x.status === 'Planned' || (x.status === 'Created' && (!bulkAt || !at || at > bulkAt)); };
     // RO Log part beyond the lines counted by time = recent ROs Blinkit's Incoming did not show yet (safety rule).
-    var byTime = ros.reduce(function (a, x) { return a + (counted(x) ? x.qty : 0); }, 0);
+    var byTime = ros.reduce(function (a, x) { return a + (counted(x) ? sentQty(x) : 0); }, 0);
     var gapLeft = r.plLog != null ? Math.max(0, r.plLog - byTime) : 0;
     var isRecent = function (x) { var at = x.blinkitAt || x.createdAt; return x.status === 'Created' && bulkAt && at && at <= bulkAt && (at >= bulkAt - 3 * 864e5 || (!x.appt && at >= bulkAt - 30 * 864e5)); };
     var split = r.plBlinkit != null && r.plLog != null;
@@ -5476,7 +5489,7 @@ function getRoInvoiceStyles_() {
       '<h3 style="margin-top:12px">Open ROs for this item here (RO Log, now)</h3>' +
       (ros.length ? '<div class="scroll"><table class="t"><tr><th>RO date</th><th>RO No.</th><th>Status</th><th class="right">Qty</th><th>Appointment</th><th>In the RO Log part?</th></tr>' +
         ros.map(function (x) {
-          return '<tr><td>' + prettyDate(x.roDate) + '</td><td>' + (x.roNo ? roNoHtml(x.roNo, true) : '—') + '</td><td>' + roStatusPill(x.status, x.appt, x.shippedOn) + '</td><td class="right">' + fmt(x.qty) + '</td><td>' + apptCell(x) + '</td>' +
+          return '<tr><td>' + prettyDate(x.roDate) + '</td><td>' + (x.roNo ? roNoHtml(x.roNo, true) : '—') + '</td><td>' + roStatusPill(x.status, x.appt, x.shippedOn) + '</td><td class="right">' + fmt(sentQty(x)) + (sentQty(x) !== (Number(x.qty) || 0) ? ' <span class="small" style="color:var(--bad)" title="shipped short">of ' + fmt(x.qty) + '</span>' : '') + '</td><td>' + apptCell(x) + '</td>' +
             '<td class="small">' + (counted(x) ? 'Yes' : gapLeft > 0 && isRecent(x) ? 'Yes — Blinkit\'s Incoming did not show it yet' : 'No — Blinkit\'s file already shows it') + '</td></tr>';
         }).join('') + '</table></div>'
         : '<div class="small muted">No open ROs for this item at this warehouse in the RO Log. ' + (split && r.plBlinkit ? 'The ' + fmt(r.plBlinkit) + ' are ROs on Blinkit that are not in the RO Log (e.g. made on Blinkit directly).' : '') + '</div>') +
@@ -5566,7 +5579,7 @@ function getRoInvoiceStyles_() {
       return { days: days, warn: warn };
     };
     var roLine = function (x, extra) {
-      return '<li>' + platLetter(x) + esc(short(x.wh)) + ' · ' + calRef(x) + ' · <b>' + fmt(x.units) + '</b> units' + (x.roNo ? ' · ' + roNoHtml(x.roNo) : '') + ' ' + roStatusPill(x.status, x.appt, x.shippedOn) + (extra || '') + '</li>';
+      return '<li>' + platLetter(x) + esc(short(x.wh)) + ' · ' + calRef(x) + ' · <b>' + fmt(x.units) + '</b> units' + (x.notSent ? ' <span class="small" style="color:var(--bad)">(' + fmt(x.notSent) + ' not sent)</span>' : '') + (x.roNo ? ' · ' + roNoHtml(x.roNo) : '') + ' ' + roStatusPill(x.status, x.appt, x.shippedOn) + (extra || '') + '</li>';
     };
     var draw = function () {
       var B = build(), days = B.days, W = B.warn;
@@ -5596,7 +5609,7 @@ function getRoInvoiceStyles_() {
         var x = sel || { disp: [], pack: [], arr: [], ros: [], out: [], exp: [], dlv: [], load: 0 };
         // One RO in the pop-up, on two lines: what it is (✕ at the right end), then its date boxes and buttons.
         var roRow = function (r, infoExtra, right, actions) {
-          return '<li><div class="rl1"><span>' + platLetter(r) + esc(short(r.wh)) + ' · ' + calRef(r) + ' · <b>' + fmt(r.units) + '</b> units' + (r.roNo ? ' · ' + roNoHtml(r.roNo) : '') + '</span>' +
+          return '<li><div class="rl1"><span>' + platLetter(r) + esc(short(r.wh)) + ' · ' + calRef(r) + ' · <b>' + fmt(r.units) + '</b> units' + (r.notSent ? ' <span class="small" style="color:var(--bad)">(' + fmt(r.notSent) + ' not sent)</span>' : '') + (r.roNo ? ' · ' + roNoHtml(r.roNo) : '') + '</span>' +
             roStatusPill(r.status, r.appt, r.shippedOn) + (infoExtra ? '<span class="small muted">' + infoExtra + '</span>' : '') + (right ? '<span class="rlx">' + right + '</span>' : '') + '</div>' +
             (actions ? '<div class="rl2">' + actions + '</div>' : '') + '</li>';
         };

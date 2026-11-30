@@ -213,6 +213,12 @@ shipping), weekly sale and projection 7 days. The Excel download follows the chi
 "belts" finds the same as "belt"; a word finds every SKU that has it (Quick Release Belt too). Several SKUs come as one
 table (per SKU, all warehouses added up, or at the warehouse named), running out first; hover shows the ROs.
 
+### Only what was sent counts
+An RO shipped short (Shipment Manager) counts only what was sent, everywhere: the plan (the part not sent is taken off
+Blinkit's Incoming), Dashboard (Shipped / Planned, warehouse cards, "Planned without RO"), Calendar (units and the
+dispatch load, "(N not sent)"), RO Log card ("N not sent"), Projections (old and new view, Shipped 30d), Ask, the
+Planned / Shipped / Delivered hovers, the month-tab cells and the Swiggy / Zepto tabs (the cell holds what was sent).
+
 ### Column names
 **TI** = stock in Travalate Inventory (was "Our stock" / "TI stock"). **Stock** = the platform's stock — Blinkit, Swiggy or Zepto (was "Stock there", "Has", "Current inventory", "Swiggy / Zepto / Platform stock").
 
