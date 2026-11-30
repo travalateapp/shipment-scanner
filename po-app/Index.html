@@ -70,6 +70,11 @@
   .list a, .list .link { color:var(--blue); margin-right:12px; }
   .list tr.click { cursor:pointer; }
   .list tr.click:hover td { background:var(--blue2); }
+  .list tr.open td { background:var(--blue2); border-bottom:0; }
+  .list tr.hdet > td { background:var(--bg); padding:8px 12px 12px; }
+  .hitems { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto auto; gap:4px 14px; font-size:13px; }
+  .hitems .h { color:var(--muted); font-weight:600; font-size:12px; }
+  .hitems .n { text-align:right; font-variant-numeric:tabular-nums; }
 
   @media (max-width:900px) {
     .layout { grid-template-columns:1fr; }
@@ -103,6 +108,8 @@
     .list td { display:block; border:0; padding:2px 6px; }
     .list td.r { text-align:left; }
     .list td[data-l]::before { content:attr(data-l) ": "; color:var(--muted); font-size:12px; }
+    .hitems { grid-template-columns:minmax(0,1fr) auto auto auto; }
+    .hitems .i { display:none; }
   }
 </style>
 </head>
@@ -379,12 +386,37 @@
 
     renderVendorList();
     $('histRows').innerHTML = d.recent.length ? d.recent.map(p =>
-      '<tr><td data-l="PO #"><b>' + esc(p.poNumber) + '</b></td><td data-l="Date">' + esc(p.date) + '</td>' +
-      '<td data-l="Vendor">' + esc(p.vendor) + '</td><td class="r" data-l="Total">' + money(p.total) + '</td><td>' +
+      '<tr class="click" title="Show the items" onclick="toggleHist(this, \'' + esc(p.poNumber) + '\')"><td data-l="PO #"><b>' + esc(p.poNumber) + '</b></td><td data-l="Date">' + esc(p.date) + '</td>' +
+      '<td data-l="Vendor">' + esc(p.vendor) + '</td><td class="r" data-l="Total">' + money(p.total) + '</td><td onclick="event.stopPropagation()">' +
       '<button class="link" onclick="pdfFor(\'' + esc(p.poNumber) + '\')">Download PDF</button>' +
       '<button class="link" onclick="repeatPo(\'' + esc(p.poNumber) + '\')">Repeat</button>' +
       '<button class="link" onclick="regen(\'' + esc(p.poNumber) + '\')">Remake PDF</button></td></tr>').join('')
       : '<tr><td colspan="5" class="muted">No purchase orders yet.</td></tr>';
+  }
+
+  /** History: click a PO to show its items in a row underneath; click again to hide. */
+  const histItems = {};
+  function toggleHist(tr, poNumber) {
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('hdet')) { next.remove(); tr.classList.remove('open'); return; }
+    tr.classList.add('open');
+    const det = document.createElement('tr');
+    det.className = 'hdet';
+    det.innerHTML = '<td colspan="5" class="muted">Loading…</td>';
+    tr.after(det);
+    const show = items => {
+      const cell = det.firstChild;
+      if (!items.length) { cell.textContent = 'No items found for this PO.'; return; }
+      cell.className = '';
+      cell.innerHTML = '<div class="hitems">' +
+        '<div class="h i">Item #</div><div class="h">Description</div><div class="h n">Qty</div><div class="h n">Rate</div><div class="h n">Total</div>' +
+        items.map(it => '<div class="i">' + esc(it.item) + '</div><div>' + esc(it.description || it.item) + '</div>' +
+          '<div class="n">' + esc(it.qty) + '</div><div class="n">' + money(it.price) + '</div>' +
+          '<div class="n">' + money(r2(it.qty * it.price)) + '</div>').join('') + '</div>';
+    };
+    if (histItems[poNumber]) return show(histItems[poNumber]);
+    api('getPoItems', poNumber).then(items => { histItems[poNumber] = items; if (det.isConnected) show(items); },
+      e => { det.firstChild.textContent = 'Could not load the items: ' + (e && e.message || e); });
   }
 
   function resetForm() {
@@ -508,16 +540,19 @@
   function fillExtra(el) {
     const name = el.querySelector('.item').value.trim().toLowerCase();
     if (!name) return;
-    const same = [...$('catalogLines').children].find(c => c.dataset.item.toLowerCase() === name);
+    const matches = [...$('catalogLines').children].filter(c => c.dataset.item.toLowerCase() === name);
+    const same = matches.length === 1 ? matches[0] : null;  // several products can share one Item #
     if (same) {
       el.remove();
       if (!$('extraLines').children.length) addExtra(true);
       same.querySelector('.qty').focus();
       return;
     }
+    if (matches.length) return;
     for (const v of DATA.vendors) {
-      const p = v.products.find(x => x.item.toLowerCase() === name);
-      if (p) { if (!el.querySelector('.descr').value) el.querySelector('.descr').value = p.description; break; }
+      const ps = v.products.filter(x => x.item.toLowerCase() === name);
+      if (ps.length === 1) { if (!el.querySelector('.descr').value) el.querySelector('.descr').value = ps[0].description; break; }
+      if (ps.length) break;
     }
   }
 
@@ -561,13 +596,19 @@
     $('lineCount').textContent = $('mCount').textContent = count;
   }
 
+  /** Same rule as productKey_ in Code.gs: Item # and Description together identify a product. */
+  function productKey(item, description) {
+    const d = String(description || '').trim().toLowerCase();
+    return (String(item || '').trim().toLowerCase() || d) + '|' + d;
+  }
+
   /** Put the lines of an earlier PO into the form (qty on matching products, others as extra items). */
   function fillFromPo(items) {
     $('extraLines').innerHTML = '';
     [...$('catalogLines').children].forEach(c => c.querySelector('.qty').value = '');
     items.forEach(it => {
-      const key = (it.item || it.description).toLowerCase();
-      const c = [...$('catalogLines').children].find(x => x.dataset.item.toLowerCase() === key);
+      const key = productKey(it.item, it.description);
+      const c = [...$('catalogLines').children].find(x => productKey(x.dataset.item, x.dataset.desc) === key);
       if (c) { c.querySelector('.qty').value = it.qty; return; }
       const el = addExtra(true);
       el.querySelector('.item').value = it.item;
