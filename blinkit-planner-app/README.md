@@ -190,6 +190,20 @@ For a platform other than Blinkit / Swiggy / Zepto (any name, e.g. Amazon): plat
 - Dispatch day = the dispatch date, else appointment − shipping days (Settings → Dispatch).
 - Stock, incoming and sale are not known for these platforms (shown as –); TI is.
 
+### Projections: To ship (new) / Open ROs (old)
+The **Projection** chip switches between two views (remembered in this browser):
+- **To ship (new, default)** — what to ship, from sales, not from the ROs already made:
+  - **Blinkit:** per warehouse, per day × (days + cover days from Settings, 26) − (stock now + delivered + shipped +
+    planned), never below 0; Per day = 50% 7-day + 30% 15-day + 20% 30-day sale (Inventory), else the last plan's.
+    Stock now = the plan's stock less what sold since its stock date.
+  - **Swiggy / Zepto:** they raise the POs, so: open POs not shipped + their PO rate (units ordered per day over the last
+    90 days of POs in their tab) × days. Their report sales are the check.
+  - **Manual plans:** the open plans. **All:** the four added up per our SKU.
+  - Check columns: **Shipped 30d** (what left us in the last 30 days) and **Sell-through** (sold ÷ shipped, 30 days;
+    amber under 70% = piling up, red over 130% = under-shipping). TI red when less than To ship.
+  - Period: Month = 30 days; Week-1 = the first 7 days including anything already short; Week-2…4 = what that week adds.
+- **Open ROs (old)** — the earlier view: the ROs / POs already made, monthly sale and × 1.2 projection.
+
 ### Projections: Period chips
 **Month** (default): all open ROs / POs, monthly sale and projection 30 days. **Week-1 … Week-4**: the next four 7-day
 spans from today — only the ROs / POs dispatched in that week (Week-1 also those whose dispatch day passed without
