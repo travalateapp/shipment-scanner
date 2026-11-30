@@ -100,6 +100,7 @@ const API_FUNCTIONS = {
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, dueCheck,
+  saveManualPlan, updateManualPlan, deleteManualPlan,
 };
 
 /** Request body (sent as text/plain): { "fn": "getBoot", "args": [token, ...], "rid": "<retry id>" } */
@@ -676,6 +677,7 @@ function getBoot(token) {
     delivered: recentDeliveredOf_(bootLog),
     shipLinked: !!PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID'), // Shipped = found there
     snapshot: snapshotMeta_(),
+    manual: manualPlans_(),
   };
 }
 
@@ -763,7 +765,87 @@ function getDashboard(token) {
     delivered: recentDeliveredOf_(all),
     // Swiggy / Zepto: their POs (from their tabs) and the last stock / sales read (for the Dashboard and calendar).
     qc: qcData_(),
+    manual: manualPlans_(),
   };
+}
+
+/* ---------------- Manual plans (a new platform, planned by hand) ---------------- */
+/*
+ * New Plan → ➕ Manual plan: products planned by hand for a platform other than Blinkit / Swiggy / Zepto (any name).
+ * One row per SKU in the "Planner Manual Plans" tab; the rows of one plan share its Plan ID. Status: Planned →
+ * Shipped (Shipped On) → Delivered (Delivered On); deleting removes its rows. The page shows them in the Calendar,
+ * Projections (platform "Manual"), RO Log (chip "Manual"), Ask and the 🔔.
+ */
+const TAB_MANUAL = 'Planner Manual Plans';
+const MANUAL_HEAD = ['Plan ID', 'Platform', 'Warehouse', 'Ref No.', 'SKU', 'Item ID', 'Qty', 'Dispatch Date', 'Appointment Date',
+  'Status', 'Shipped On', 'Delivered On', 'Notes', 'Created By', 'Created At', 'Updated By', 'Updated At'];
+function manualSheet_() { return ensureSheet_(TAB_MANUAL, MANUAL_HEAD); }
+/** Plans not delivered, and delivered ones of the last 45 days. */
+function manualPlans_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB_MANUAL);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const since = addDaysYmd_(ymd_(new Date()), -45);
+  return sh.getRange(2, 1, sh.getLastRow() - 1, MANUAL_HEAD.length).getValues().map(r => ({
+    id: String(r[0]), platform: String(r[1]), wh: String(r[2]), no: String(r[3]), sku: String(r[4]), item: Number(r[5]) || 0, qty: Number(r[6]) || 0,
+    dispatch: fmtDate_(r[7]), appt: fmtDate_(r[8]), status: String(r[9] || 'Planned'), shippedOn: fmtDate_(r[10]), deliveredOn: fmtDate_(r[11]),
+    notes: String(r[12] || ''), createdBy: String(r[13] || ''), createdAt: fmtDate_(r[14])
+  })).filter(x => x.id && x.qty > 0 && !(x.status === 'Delivered' && x.deliveredOn && x.deliveredOn < since));
+}
+function saveManualPlan(token, plan) {
+  const u = auth_(token, 'Planner');
+  plan = plan || {};
+  const platform = String(plan.platform || '').trim(), lines = (plan.lines || []).filter(l => String(l.sku || '').trim() && Number(l.qty) > 0);
+  if (!platform) throw new Error('Enter the platform name.');
+  if (/^(blinkit|swiggy|zepto)$/i.test(platform)) throw new Error(platform + ' has its own plan (New Plan / its tab); a manual plan is for another platform.');
+  if (!lines.length) throw new Error('Add at least one SKU with a quantity.');
+  if (!plan.dispatch && !plan.appt) throw new Error('Enter the dispatch date or the appointment.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = manualSheet_(), now = new Date(), id = 'MP-' + Utilities.formatDate(now, tz_(), 'yyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 3);
+    const rows = lines.map(l => [id, platform, String(plan.wh || '').trim(), String(plan.no || '').trim(), String(l.sku).trim(), Number(l.item) || '',
+      Math.round(Number(l.qty)), parseDate_(plan.dispatch) || '', parseDate_(plan.appt) || '', 'Planned', '', '', String(plan.notes || ''),
+      u.name || u.id, now, '', '']);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, MANUAL_HEAD.length).setValues(rows);
+    return { id: id, manual: manualPlans_() };
+  } finally { lock.releaseLock(); }
+}
+/** ch: { status, shippedOn, deliveredOn, dispatch, appt } — only the fields given change. */
+function updateManualPlan(token, id, ch) {
+  const u = auth_(token, 'Planner');
+  ch = ch || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = manualSheet_(), n = sh.getLastRow() - 1;
+    if (n < 1) throw new Error('Plan ' + id + ' not found.');
+    const v = sh.getRange(2, 1, n, MANUAL_HEAD.length).getValues();
+    let hit = 0;
+    v.forEach(r => {
+      if (String(r[0]) !== String(id)) return;
+      hit++;
+      if (ch.status) r[9] = ['Planned', 'Shipped', 'Delivered'].indexOf(ch.status) >= 0 ? ch.status : r[9];
+      if (ch.shippedOn !== undefined) r[10] = parseDate_(ch.shippedOn) || '';
+      if (ch.deliveredOn !== undefined) r[11] = parseDate_(ch.deliveredOn) || '';
+      if (ch.dispatch !== undefined) r[7] = parseDate_(ch.dispatch) || '';
+      if (ch.appt !== undefined) r[8] = parseDate_(ch.appt) || '';
+      r[15] = u.name || u.id; r[16] = new Date();
+    });
+    if (!hit) throw new Error('Plan ' + id + ' not found.');
+    sh.getRange(2, 1, n, MANUAL_HEAD.length).setValues(v);
+    return manualPlans_();
+  } finally { lock.releaseLock(); }
+}
+function deleteManualPlan(token, id) {
+  auth_(token, 'Planner');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = manualSheet_();
+    const ids = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues() : [];
+    for (let i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === String(id)) sh.deleteRow(i + 2);
+    return manualPlans_();
+  } finally { lock.releaseLock(); }
 }
 
 /* ---------------- Swiggy / Zepto ---------------- */

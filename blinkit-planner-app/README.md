@@ -178,6 +178,27 @@ The workflow `.github/workflows/deploy-blinkit-planner.yml` pushes `Planner.gs` 
 | Limits | Rounded up to multiples of 5, at least 10 units per line, never above Blinkit's max. Locked rows get 0 and are listed with Blinkit's reason. |
 | Not live yet | Not sent unless **New-listing starters** is on. Then a small starter qty is suggested (half a typical warehouse's need, up to Blinkit's suggested min) for items that sell 1+ a day elsewhere. On the plan, **Show → New-listing starters only** lists just those lines. |
 
+### ➕ Manual plan (New Plan, top) — other platforms
+For a platform other than Blinkit / Swiggy / Zepto (any name, e.g. Amazon): platform name, warehouse, RO / PO No.
+(optional), dispatch date, appointment, and SKU lines (from the SKU list or Travalate Inventory names) with quantities.
+- Kept in the sheet's **Planner Manual Plans** tab (one row per SKU; a plan's rows share its Plan ID). Created by the
+  first save.
+- Shown in the **Calendar** (letter = first letter of the platform, purple; dispatch day counted in the load, and the
+  appointment day), **Projections** (platform "Manual plans", also in All), **RO Log → Manual** (Save dates, Mark
+  shipped, Mark delivered, Back to Planned, Delete), **Ask** (by its number) and the **🔔** (planned ones due today /
+  tomorrow / overdue).
+- Dispatch day = the dispatch date, else appointment − shipping days (Settings → Dispatch).
+- Stock, incoming and sale are not known for these platforms (shown as –); TI is.
+
+### Projections: Period chips
+**Month** (default): all open ROs / POs, monthly sale and projection 30 days. **Week-1 … Week-4**: the next four 7-day
+spans from today — only the ROs / POs dispatched in that week (Week-1 also those whose dispatch day passed without
+shipping), weekly sale and projection 7 days. The Excel download follows the chip.
+
+### Ask: several SKUs
+"belts" finds the same as "belt"; a word finds every SKU that has it (Quick Release Belt too). Several SKUs come as one
+table (per SKU, all warehouses added up, or at the warehouse named), running out first; hover shows the ROs.
+
 ### Column names
 **TI** = stock in Travalate Inventory (was "Our stock" / "TI stock"). **Stock** = the platform's stock — Blinkit, Swiggy or Zepto (was "Stock there", "Has", "Current inventory", "Swiggy / Zepto / Platform stock").
 
