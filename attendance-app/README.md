@@ -247,6 +247,9 @@ A month only recovers money already given by the end of that month: an amount ad
 ### 🌅 Morning OT on chosen dates
 Employees → Edit → Work timing: under **Morning OT**, **＋ Add dates** adds a date range (From – Till); add as many as needed, e.g. 1–7, 12–15 and 24–28, and ✕ removes one. No ranges = morning OT counts every day (as before). With ranges, coming before the shift start counts as OT only on days inside one of them; on other days only evening OT (after the shift end) counts. Stored in the Employees column *Morning OT Dates* as `2026-11-01..2026-11-07; 2026-11-12..2026-11-15`; the employee list shows the ranges.
 
+### 🌅 Morning OT on Sundays / weekly offs
+Working on the weekly off: hours inside the Week-Off Shift earn the half / full day's extra pay, and time after its end is OT. Time **before** the Week-Off Shift Start counts as OT only for employees who have Morning OT on that date (same tick and date ranges as on working days).
+
 ### ⚙️ OT & Status for many employees at once
 Employees → **⚙️ OT & Status (many at once)**: one table with every employee (inactive ones at the bottom) and five ticks each: **Hourly OT**, **Morning OT**, **Late cut**, **Anywhere** (mark from anywhere) and **Active**. Tick or untick single boxes, or the box in a **column heading** to set that column for everyone shown; pick a group chip to show only that team (Everyone shows all). Changed ticks turn yellow; only changed employees are saved, each with an *OT_STATUS* line in the Audit Log.
 - **Morning OT dates** (＋ Add dates; none = every day) go to the employees newly ticked for Morning OT; changing the dates sets them for everyone ticked. Ticking Morning OT also ticks Hourly OT, and unticking Hourly OT unticks Morning OT.
