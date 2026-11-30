@@ -4226,18 +4226,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         return '<tr><td>' + esc(skuText(r.sku || skuOf(r.item), r.item)) + (r.shortQty ? '<br><span style="color:var(--bad)">' + fmt(r.shortQty) + ' not sent' + (r.shortNote ? ' — ' + esc(r.shortNote) : '') + '</span>' : '') + '</td><td class="r">' + fmt(r.qty) + '</td></tr>';
       }).join('') + '<tr><th>Total</th><th class="r">' + fmt(tot) + '</th></tr></table>';
   }
-  /** A warehouse alone: its ROs not delivered yet (Draft, Planned, Shipped), newest dispatch first. */
-  function askWhAnswer(whs, rows) {
-    var inWh = function (r) { return whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }); };
-    var gs = roGroups(rows.filter(function (r) { return inWh(r) && (r.status === 'Created' || r.status === 'Planned'); }));
+  /** A warehouse alone: every SKU there with its figures (the ROs behind them show on hover; RO details only for an RO number). */
+  function askWhAnswer(whs) {
     var figs = askFigures(0, whs, true);
-    var head = '<b>' + esc(whs.join(', ')) + '</b>' + (figs ? ' · all SKUs (running out first)' + figs : '');
-    if (!gs.length) return head + '<div style="margin-top:6px">No open RO there: everything in the RO Log (last 120 days) is delivered or cancelled.</div>';
-    gs.sort(function (a, b) { return String(arrivalOf(a)).localeCompare(String(arrivalOf(b))); });
-    return head + '<div style="margin-top:8px"><b>Open ROs</b></div><table class="askq"><tr><th>RO</th><th>Status</th><th class="r">Units</th><th>Appt.</th></tr>' + gs.map(function (g) {
-      return '<tr><td>' + (g.roNo ? roNoHtml(g.roNo, true) : 'no RO no.') + (whs.length > 1 ? '<br><span class="small muted">' + esc(g.wh) + '</span>' : '') + '</td><td>' + esc(stLabel(g.status, g.shippedOn)) +
-        (g.shippedOn ? ' ' + prettyDate(g.shippedOn) : dispatchOf(g) ? '<br><span class="small muted">dispatch ' + prettyDate(dispatchOf(g)) + '</span>' : '') + '</td><td class="r">' + fmt(g.units) + '</td><td>' + (g.appt ? prettyDate(g.appt) : '–') + '</td></tr>';
-    }).join('') + '</table>';
+    return '<b>' + esc(whs.join(', ')) + '</b>' + (figs ? ' · all SKUs (running out first)' + figs : '<br>No figures for it yet: the last plan (Dashboard) has nothing there.');
   }
   function askAnswer(q, rows) {
     var nos = askNos(q, rows);
@@ -4252,7 +4244,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         if (!sl.length) return 'Nothing short-shipped' + (whs.length ? ' at ' + esc(whs.join(', ')) : '') + ' in the last 120 days: every RO the Shipment Manager has a shipment for was sent in full.';
         return '<b>Not sent in full' + (whs.length ? ' · ' + esc(whs.join(', ')) : '') + '</b> (last 120 days):<ul>' + sl.slice(0, 15).map(function (r) { return '<li><b>' + esc(r.sku || r.item) + '</b> · ' + esc(r.wh) + '<br>' + askRoLine(r) + '</li>'; }).join('') + '</ul>' + (sl.length > 15 ? '…and ' + (sl.length - 15) + ' more.' : '');
       }
-      if (whs.length) return askWhAnswer(whs, rows);
+      if (whs.length) return askWhAnswer(whs);
       if (/\d{8,}/.test(q)) return 'No RO or PO with that number in the RO Log (last 120 days) or the Swiggy / Zepto tabs.';
       return 'I could not find an SKU in that. Name the SKU (as in the SKU list, or its item ID), e.g. <i>Why was 2 in 1 Belt not sent in Mumbai?</i>';
     }
