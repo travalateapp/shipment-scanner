@@ -508,16 +508,19 @@
   function fillExtra(el) {
     const name = el.querySelector('.item').value.trim().toLowerCase();
     if (!name) return;
-    const same = [...$('catalogLines').children].find(c => c.dataset.item.toLowerCase() === name);
+    const matches = [...$('catalogLines').children].filter(c => c.dataset.item.toLowerCase() === name);
+    const same = matches.length === 1 ? matches[0] : null;  // several products can share one Item #
     if (same) {
       el.remove();
       if (!$('extraLines').children.length) addExtra(true);
       same.querySelector('.qty').focus();
       return;
     }
+    if (matches.length) return;
     for (const v of DATA.vendors) {
-      const p = v.products.find(x => x.item.toLowerCase() === name);
-      if (p) { if (!el.querySelector('.descr').value) el.querySelector('.descr').value = p.description; break; }
+      const ps = v.products.filter(x => x.item.toLowerCase() === name);
+      if (ps.length === 1) { if (!el.querySelector('.descr').value) el.querySelector('.descr').value = ps[0].description; break; }
+      if (ps.length) break;
     }
   }
 
@@ -561,13 +564,19 @@
     $('lineCount').textContent = $('mCount').textContent = count;
   }
 
+  /** Same rule as productKey_ in Code.gs: Item # and Description together identify a product. */
+  function productKey(item, description) {
+    const d = String(description || '').trim().toLowerCase();
+    return (String(item || '').trim().toLowerCase() || d) + '|' + d;
+  }
+
   /** Put the lines of an earlier PO into the form (qty on matching products, others as extra items). */
   function fillFromPo(items) {
     $('extraLines').innerHTML = '';
     [...$('catalogLines').children].forEach(c => c.querySelector('.qty').value = '');
     items.forEach(it => {
-      const key = (it.item || it.description).toLowerCase();
-      const c = [...$('catalogLines').children].find(x => x.dataset.item.toLowerCase() === key);
+      const key = productKey(it.item, it.description);
+      const c = [...$('catalogLines').children].find(x => productKey(x.dataset.item, x.dataset.desc) === key);
       if (c) { c.querySelector('.qty').value = it.qty; return; }
       const el = addExtra(true);
       el.querySelector('.item').value = it.item;
