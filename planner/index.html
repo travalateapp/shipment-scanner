@@ -716,7 +716,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 due-bell';
+  var PAGE_BUILD = '2026-11-30 ask-ro-short';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -3901,7 +3901,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       $('askSug').onmousedown = function (e) { var d = e.target.closest('div[data-v]'); if (d) { e.preventDefault(); askSugPick(d); } };
       $('askMsgs').onclick = function (e) { var x = e.target.closest('.ex button'); if (x) askQuestion(x.textContent); };
       askSay('bot', 'Ask about an SKU, optionally at a warehouse. I answer from the RO Log (last 120 days) and the last plan.' +
-        '<div class="ex" style="margin-top:6px"><button type="button">Why was 2 in 1 Belt not sent in Mumbai?</button><button type="button">What is not sent?</button><button type="button">When does 1323 arrive in Kundli?</button><button type="button">How much 1323 is there?</button></div>');
+        '<div class="ex" style="margin-top:6px"><button type="button">Why was 2 in 1 Belt not sent in Mumbai?</button><button type="button">What is not sent?</button><button type="button">When does 1323 arrive in Kundli?</button><button type="button">How much 1323 is there?</button><button type="button">Hyd</button></div>' +
+          '<div class="small muted" style="margin-top:4px">Also an RO / PO number, a warehouse alone, or short forms (Mum, Blr, Kun, Far…).</div>');
     }
     box.classList.remove('hidden');
     setTimeout(function () { $('askQ').focus(); }, 0);
@@ -3925,7 +3926,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (nf.length < 2 || (k === 1 && /^(why|was|not|the|in|at|of|is|to|did|sent|when|does|what)$/i.test(frag))) continue;
       cands.forEach(function (c) {
         var hit = (c.n && c.n.indexOf(nf) === 0) || (c.id && c.id.indexOf(nf) === 0) ||
-          (k === 1 && c.wh && askWords(c.v).some(function (w) { return !ASK_WH_SKIP[w] && w.indexOf(nf) === 0; }));
+          (k === 1 && c.wh && askWords(c.v).some(function (w) { return !ASK_WH_SKIP[w] && (w.indexOf(nf) === 0 || (ASK_WH_SHORT[nf] || []).indexOf(w) >= 0); }));
         if (hit && !seen[c.v]) { seen[c.v] = 1; found.push(c); }
       });
       if (found.length) startAt = words.length - k;
@@ -3958,6 +3959,25 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function askNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
   function askWords(s) { return String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean); }
   var ASK_WH_SKIP = { feeder: 1, warehouse: 1, wh: 1, fc: 1, the: 1, and: 1, new: 1 };
+  /** Short forms of warehouse cities (more: any 3+ letters a city name starts with, e.g. "kun", "far", "hyd"). */
+  var ASK_WH_SHORT = { blr: ['bengaluru', 'bangalore'], bang: ['bengaluru', 'bangalore'], bengalure: ['bengaluru', 'bangalore'], bglr: ['bengaluru', 'bangalore'],
+    ggn: ['gurgaon', 'gurugram'], gur: ['gurgaon', 'gurugram'], del: ['delhi'], dl: ['delhi'], ncr: ['delhi'], mum: ['mumbai'], bom: ['mumbai'],
+    hyd: ['hyderabad'], kol: ['kolkata'], ccu: ['kolkata'], chn: ['chennai'], maa: ['chennai'], pnq: ['pune'], amd: ['ahmedabad'], ahm: ['ahmedabad'],
+    gzb: ['ghaziabad'], lko: ['lucknow'], jpr: ['jaipur'], fbd: ['faridabad'], noi: ['noida'] };
+  var ASK_NOT_WH = { why: 1, was: 1, not: 1, the: 1, and: 1, how: 1, what: 1, when: 1, does: 1, did: 1, sent: 1, are: 1, there: 1, much: 1, many: 1,
+    for: 1, from: 1, with: 1, all: 1, arrive: 1, stock: 1, ship: 1, shipped: 1, send: 1, less: 1, short: 1, has: 1, have: 1, any: 1 };
+  /** Does a question word name this warehouse word? Same word, a short form, or 3+ letters the name starts with. */
+  function askWhWord(qx, w, skuWords) {
+    if (qx === w) return true;
+    if (ASK_WH_SHORT[qx]) return ASK_WH_SHORT[qx].indexOf(w) >= 0;
+    return qx.length >= 3 && !ASK_NOT_WH[qx] && !skuWords[qx] && !/^\d+$/.test(qx) && w.indexOf(qx) === 0;
+  }
+  var ASK_SKU_WORDS = null;
+  function askSkuWords() {
+    if (ASK_SKU_WORDS) return ASK_SKU_WORDS;
+    var m = {}; (S.boot.skus || []).forEach(function (s) { askWords(s.sku).forEach(function (w) { m[w] = 1; }); });
+    return (ASK_SKU_WORDS = m);
+  }
   /** SKUs named in the question: the whole name (spaces / dots ignored), the item ID, or most of the name's words. */
   function askSkus(q) {
     var nq = askNorm(q), qw = askWords(q), skus = (S.boot.skus || []);
@@ -3981,7 +4001,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     rows.forEach(function (r) { names[r.wh] = 1; });
     ((S.dash && S.dash.rows) || []).forEach(function (r) { names[r[0]] = 1; });
     Object.keys(names).forEach(function (w) {
-      var sc = askWords(w).filter(function (x) { return !ASK_WH_SKIP[x] && x.length >= 2 && qw.indexOf(x) >= 0; }).length;
+      var sw = askSkuWords();
+      var sc = askWords(w).filter(function (x) { return !ASK_WH_SKIP[x] && x.length >= 2 && qw.some(function (y) { return askWhWord(y, x, sw); }); }).length;
       if (sc > best) { best = sc; out = [w]; } else if (sc === best && sc > 0) out.push(w);
     });
     return out;
@@ -4045,7 +4066,54 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     Promise.all([askRows(), askDash()]).then(function (res) { return res[0]; }).then(function (rows) { wait.innerHTML = askAnswer(q, rows); $('askMsgs').scrollTop = $('askMsgs').scrollHeight; },
       function (e) { wait.innerHTML = '<span style="color:var(--bad)">Could not read the RO Log: ' + esc(e.message) + '</span>'; });
   }
+  /** RO / PO numbers in the question that are in the RO Log or the Swiggy / Zepto tabs (6+ digits, or a whole PO no.). */
+  function askNos(q, rows) {
+    var toks = (q.match(/[A-Za-z0-9]{6,}/g) || []).filter(function (x) { return /\d{6,}/.test(x); }).map(function (x) { return x.toUpperCase(); }), out = [];
+    if (!toks.length) return out;
+    var add = function (no, kind) { if (no && out.every(function (o) { return o.no !== no; })) out.push({ no: no, kind: kind }); };
+    toks.forEach(function (tk) {
+      rows.forEach(function (r) { var n = String(r.roNo || ''); if (n && (n === tk || (tk.length >= 8 && n.indexOf(tk) >= 0))) add(n, 'B'); });
+      var qc = S.qc || (S.dash && S.dash.qc) || {};
+      Object.keys(QC_NAMES).forEach(function (p) { ((qc[p] || {}).pos || []).forEach(function (po) { var n = String(po.po || '').toUpperCase(); if (n && (n === tk || (tk.length >= 8 && n.indexOf(tk) >= 0))) add(po.po, p); }); });
+    });
+    return out;
+  }
+  /** One RO (Blinkit) or PO (Swiggy / Zepto): where, status, dates and its lines. */
+  function askNoAnswer(x, rows) {
+    if (x.kind !== 'B') {
+      var qc = S.qc || (S.dash && S.dash.qc) || {}, po = ((qc[x.kind] || {}).pos || []).filter(function (p) { return p.po === x.no; })[0];
+      return platLetter({ qc: x.kind }) + '<b>PO ' + qcPoTip(x.kind, po.po) + '</b> · ' + esc(qcWhLabel(x.kind, po.wh)) +
+        '<div class="small">' + [po.release ? 'released ' + prettyDate(po.release) : '', po.ship ? '<b>shipped ' + prettyDate(po.ship) + '</b>' : '<b>not shipped yet</b>', po.appt ? 'appointment ' + prettyDate(po.appt) : 'no appointment yet', po.expiry ? 'expires ' + prettyDate(po.expiry) : ''].filter(Boolean).join(' · ') + '</div>' +
+        '<table class="askq"><tr><th>Item</th><th class="r">Qty</th></tr>' + (po.lines || []).map(function (l) {
+          return '<tr><td>' + esc(l.name || l.code) + (l.short ? '<br><span style="color:var(--bad)">' + fmt(l.short) + ' not sent' + (l.why ? ' — ' + esc(l.why) : '') + '</span>' : '') + '</td><td class="r">' + fmt(l.qty) + '</td></tr>';
+        }).join('') + '<tr><th>Total</th><th class="r">' + fmt(po.units) + '</th></tr></table>';
+    }
+    var ls = rows.filter(function (r) { return String(r.roNo) === x.no && r.status !== 'Cancelled'; }), r0 = ls[0] || {};
+    var bits = [r0.roDate ? 'RO ' + prettyDate(r0.roDate) : '', '<b>' + esc(stLabel(r0.status, r0.shippedOn)) + '</b>', r0.shippedOn ? 'shipped ' + prettyDate(r0.shippedOn) : '',
+      r0.status === 'Delivered' && r0.deliveredOn ? 'delivered ' + prettyDate(r0.deliveredOn) : '',
+      (r0.status === 'Created' || r0.status === 'Planned') && !r0.shippedOn && dispatchOf(r0) ? 'dispatch ' + prettyDate(dispatchOf(r0)) : '',
+      r0.appt ? 'appointment ' + prettyDate(r0.appt) : ''];
+    var tot = 0;
+    return platLetter({}) + '<b>RO ' + roNoHtml(x.no, true) + '</b> · ' + esc(r0.wh || '') + '<div class="small">' + bits.filter(Boolean).join(' · ') + '</div>' +
+      '<table class="askq"><tr><th>SKU</th><th class="r">Qty</th></tr>' + ls.map(function (r) {
+        tot += Number(r.qty) || 0;
+        return '<tr><td>' + esc(skuText(r.sku || skuOf(r.item), r.item)) + (r.shortQty ? '<br><span style="color:var(--bad)">' + fmt(r.shortQty) + ' not sent' + (r.shortNote ? ' — ' + esc(r.shortNote) : '') + '</span>' : '') + '</td><td class="r">' + fmt(r.qty) + '</td></tr>';
+      }).join('') + '<tr><th>Total</th><th class="r">' + fmt(tot) + '</th></tr></table>';
+  }
+  /** A warehouse alone: its ROs not delivered yet (Draft, Planned, Shipped), newest dispatch first. */
+  function askWhAnswer(whs, rows) {
+    var inWh = function (r) { return whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }); };
+    var gs = roGroups(rows.filter(function (r) { return inWh(r) && (r.status === 'Created' || r.status === 'Planned'); }));
+    if (!gs.length) return '<b>' + esc(whs.join(', ')) + '</b><br>No open RO there: everything in the RO Log (last 120 days) is delivered or cancelled.';
+    gs.sort(function (a, b) { return String(arrivalOf(a)).localeCompare(String(arrivalOf(b))); });
+    return '<b>' + esc(whs.join(', ')) + '</b> · open ROs<table class="askq"><tr><th>RO</th><th>Status</th><th class="r">Units</th><th>Appt.</th></tr>' + gs.map(function (g) {
+      return '<tr><td>' + (g.roNo ? roNoHtml(g.roNo, true) : 'no RO no.') + (whs.length > 1 ? '<br><span class="small muted">' + esc(g.wh) + '</span>' : '') + '</td><td>' + esc(stLabel(g.status, g.shippedOn)) +
+        (g.shippedOn ? ' ' + prettyDate(g.shippedOn) : dispatchOf(g) ? '<br><span class="small muted">dispatch ' + prettyDate(dispatchOf(g)) + '</span>' : '') + '</td><td class="r">' + fmt(g.units) + '</td><td>' + (g.appt ? prettyDate(g.appt) : '–') + '</td></tr>';
+    }).join('') + '</table>';
+  }
   function askAnswer(q, rows) {
+    var nos = askNos(q, rows);
+    if (nos.length) return nos.slice(0, 3).map(function (x) { return askNoAnswer(x, rows); }).join('<hr style="border:0;border-top:1px solid var(--line);margin:8px 0">');
     var ql = q.toLowerCase(), skus = askSkus(q), whs = askWhs(q, rows);
     var wantShort = /not sent|short|less|missing|why|kam|nahi|didn|did not/.test(ql);
     var inWh = function (r) { return !whs.length || whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }); };
@@ -4056,6 +4124,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         if (!sl.length) return 'Nothing short-shipped' + (whs.length ? ' at ' + esc(whs.join(', ')) : '') + ' in the last 120 days: every RO the Shipment Manager has a shipment for was sent in full.';
         return '<b>Not sent in full' + (whs.length ? ' · ' + esc(whs.join(', ')) : '') + '</b> (last 120 days):<ul>' + sl.slice(0, 15).map(function (r) { return '<li><b>' + esc(r.sku || r.item) + '</b> · ' + esc(r.wh) + '<br>' + askRoLine(r) + '</li>'; }).join('') + '</ul>' + (sl.length > 15 ? '…and ' + (sl.length - 15) + ' more.' : '');
       }
+      if (whs.length) return askWhAnswer(whs, rows);
+      if (/\d{8,}/.test(q)) return 'No RO or PO with that number in the RO Log (last 120 days) or the Swiggy / Zepto tabs.';
       return 'I could not find an SKU in that. Name the SKU (as in the SKU list, or its item ID), e.g. <i>Why was 2 in 1 Belt not sent in Mumbai?</i>';
     }
     var out = [];
