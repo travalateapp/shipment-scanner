@@ -836,8 +836,9 @@ function qcPOs_(platform) {
       else if (q > 0) lines.push({ code: it.code, name: it.name, qty: q });
     });
     const ex = String(notes[c] || '').match(/Expiry\s*(\d{4}-\d{2}-\d{2})/i);
+    const pd = String(notes[c] || '').match(/Manual plan · dispatch (\d{4}-\d{2}-\d{2})/); // planned dispatch day of a manual plan
     pos.push({ col: colLetter_(c + 1), wh: String(v[0][c]).trim(), po: po, release: qcDate_(v[2][c]), ship: qcDate_(v[3][c]),
-      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
+      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', plan: pd ? pd[1] : '', manual: /Manual plan/.test(String(notes[c] || '')), lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
   }
   return { found: true, tab: sh.getName(), pos: pos, items: items };
 }
@@ -983,7 +984,9 @@ function importQcPo(token, platform, po) {
     }
     // The column: header rows, then this PO's quantity on each SKU row (other rows emptied).
     sh.getRange(1, col, 3, 1).setValues([[String(po.wh || '')], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
-    sh.getRange(2, col).setNote(po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF');
+    // A manual plan (New Plan → Manual plan) keeps its planned dispatch day here: row 4 stays the real shipping date.
+    if (po.manual) sh.getRange(2, col).setNote('Manual plan' + (po.dispatch ? ' · dispatch ' + po.dispatch : '') + ' · added by ' + (u.name || u.id) + ' on ' + ymd_(new Date()));
+    else sh.getRange(2, col).setNote(po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF');
     // Only the SKU rows of this column change (this PO's quantity, or empty); other rows (notes, totals) stay as they are.
     const rows = Math.max(lastItemRow, 7), q = sh.getRange(7, col, rows - 6, 1).getValues();
     const itemRows = {}; Object.keys(rowOf).forEach(k => { itemRows[rowOf[k]] = 1; });

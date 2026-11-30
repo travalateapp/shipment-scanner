@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 ti-stock-labels';
+  var PAGE_BUILD = '2026-11-30 manual-plan-weeks';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -1213,7 +1213,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /* ======================= New Plan ======================= */
   function renderPlan() {
     var s = S.boot.settings;
-    var html = '<div class="card"><h2>1. Upload today\'s Blinkit downloads</h2>' +
+    var html = (can('Planner') ? '<details class="card" id="manPlan"' + (S.manOpen ? ' open' : '') + '><summary style="cursor:pointer"><b>➕ Manual plan</b> <span class="small muted">— plan a product by hand for Blinkit, Swiggy or Zepto; it shows in the Calendar, Projections, Dashboard, RO Log and 🔔</span></summary><div id="manBody" style="margin-top:10px"></div></details>' : '') +
+      '<div class="card"><h2>1. Upload today\'s Blinkit downloads</h2>' +
       '<div class="row ups">' +
       '<label class="drop' + (S.inv ? (invIsToday() ? ' ok' : ' stale') : '') + '" id="dInv"><input type="file" accept=".xlsx" id="fInv"><b>Inventory</b>' +
       '<span class="small muted">' + (S.invLoading ? '<span class="spin"></span> Reading Formula Sheet…' : S.inv ? (S.inv.fromSheet ? 'From Formula Sheet' : esc(S.inv.fileName)) + ' · ' + S.inv.rows.length + ' rows' + (S.inv.generatedAt ? ' · generated ' + esc(S.inv.generatedAt) : '') : 'InventoryData.xlsx (Stock On Hand)') +
@@ -1247,6 +1248,129 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     };
     if (S.plan) renderPlanOut();
     if (!S.inv && !S.invTried) loadSheetInventory();
+    if ($('manPlan')) { $('manPlan').ontoggle = function () { S.manOpen = this.open; if (this.open) drawManual(); }; if (S.manOpen) drawManual(); }
+  }
+
+  /* ---- ➕ Manual plan (New Plan): a product planned by hand ---- */
+  /**
+   * Blinkit: saved as an RO in the RO Log (and its month tab), like the RO PDF tab's manual RO, with its dispatch day.
+   * Swiggy / Zepto: written as a PO column in their tab (their item / SKU codes), its planned dispatch day kept in the
+   * PO's note (row 4 stays the real shipping date from the Shipment Manager). Either way it is in the Calendar,
+   * Projections, Dashboard, RO Log and the 🔔 like any other RO / PO.
+   */
+  function manOpts(p) {
+    var o = [];
+    if (p === 'blinkit') {
+      (S.boot.skus || []).filter(function (s) { return s.active !== false; }).forEach(function (s) { o.push({ v: (s.sku || 'No SKU') + ' · ' + s.item, item: s.item, s: s }); });
+      return o;
+    }
+    var seen = {}, x = (S.qc || {})[p] || {}, add = function (code, name) {
+      code = String(code || '').trim(); if (!code || seen[code]) return; seen[code] = 1;
+      var our = qcOurOf(p, code);
+      o.push({ v: (name || code) + ' · ' + code + (our ? ' → ' + our : ''), code: code, name: name || code });
+    };
+    (x.items || []).forEach(function (it) { add(it.code, it.name); });
+    ((S.qc || {}).skus || []).forEach(function (s) { if (s.p === p) add(s.code, s.name); });
+    (x.snap || []).forEach(function (s) { add(s.code, s.sku); });
+    return o;
+  }
+  function manWhs(p) {
+    if (p === 'blinkit') return (S.boot.warehouses || []).map(function (w) { return { v: w, l: w }; });
+    var seen = {}, out = [], x = (S.qc || {})[p] || {};
+    (x.pos || []).forEach(function (po) { if (po.wh && !seen[po.wh]) { seen[po.wh] = 1; out.push({ v: po.wh, l: qcWhLabel(p, po.wh) }); } });
+    (x.snap || []).forEach(function (s) { if (s.wh && !seen[s.wh]) { seen[s.wh] = 1; out.push({ v: s.wh, l: qcWhLabel(p, s.wh) }); } });
+    return out.sort(function (a, b) { return a.l.localeCompare(b.l); });
+  }
+  function drawManual() {
+    var M = S.man = S.man || { p: 'blinkit', wh: '', no: '', disp: '', appt: '', lines: [{ sku: '', qty: '' }] };
+    if (M.p !== 'blinkit' && !S.qc) {
+      $('manBody').innerHTML = '<span class="spin"></span> Reading the Swiggy / Zepto tabs…';
+      api('getQc', S.token).then(function (r) { S.qc = r; if (S.dash) S.dash.qc = r; if ($('manBody')) drawManual(); }, function (e) { $('manBody').innerHTML = msgs([e.message], 'bad'); });
+      return;
+    }
+    var whs = manWhs(M.p), opts = manOpts(M.p);
+    $('manBody').innerHTML =
+      '<div class="row">' +
+        '<div style="flex:0 0 auto"><label class="f">Platform</label><div class="seg" id="manP">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']].map(function (x) {
+          return '<button type="button" data-p="' + x[0] + '" class="' + (M.p === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+        '<div><label class="f">Warehouse</label>' + (M.p === 'blinkit'
+          ? '<select id="manWh"><option value="">Choose…</option>' + whs.map(function (w) { return '<option' + (M.wh === w.v ? ' selected' : '') + '>' + esc(w.v) + '</option>'; }).join('') + '</select>'
+          : '<input type="text" id="manWh" list="manWhL" autocomplete="off" placeholder="As in row 1 of the ' + QC_NAMES[M.p] + ' tab" value="' + esc(M.wh) + '"><datalist id="manWhL">' + whs.map(function (w) { return '<option value="' + esc(w.v) + '">' + esc(w.l) + '</option>'; }).join('') + '</datalist>') + '</div>' +
+        '<div><label class="f">' + (M.p === 'blinkit' ? 'RO No.' : 'PO No.') + ' (optional)</label><input type="text" id="manNo" autocomplete="off" placeholder="' + (M.p === 'blinkit' ? 'Blinkit RO number' : 'left empty: MANUAL-…') + '" value="' + esc(M.no) + '"></div>' +
+        '<div><label class="f">Dispatch date</label><input type="date" id="manDisp" value="' + esc(M.disp) + '"></div>' +
+        '<div><label class="f">Appointment</label><input type="date" id="manAppt" value="' + esc(M.appt) + '"></div>' +
+      '</div>' +
+      '<datalist id="manSkuL">' + opts.map(function (o) { return '<option value="' + esc(o.v) + '">'; }).join('') + '</datalist>' +
+      '<table class="t" style="margin-top:10px;max-width:720px"><tr><th>SKU</th><th class="right" style="width:110px">Qty</th><th style="width:40px"></th></tr>' +
+      M.lines.map(function (l, i) {
+        return '<tr><td><input type="text" class="manSku" data-i="' + i + '" list="manSkuL" autocomplete="off" placeholder="Type to search' + (M.p === 'blinkit' ? ' (SKU or item ID)' : ' (' + QC_NAMES[M.p] + ' item)') + '" value="' + esc(l.sku) + '" style="width:100%"></td>' +
+          '<td><input type="number" class="manQty" data-i="' + i + '" min="1" value="' + esc(l.qty) + '" style="width:100%;text-align:right"></td>' +
+          '<td>' + (M.lines.length > 1 ? '<button type="button" class="btn sm manDel" data-i="' + i + '" title="Remove this SKU">✕</button>' : '') + '</td></tr>';
+      }).join('') + '</table>' +
+      '<div class="row" style="margin-top:8px;align-items:center"><div style="flex:0 0 auto"><button type="button" class="btn sm" id="manAdd">+ Add SKU</button></div>' +
+      '<div style="flex:0 0 auto"><button type="button" class="btn g" id="manSave">Save manual plan</button></div></div>' +
+      (M.p !== 'blinkit' && !opts.length ? msgs(['No ' + QC_NAMES[M.p] + ' items known yet: upload a ' + QC_NAMES[M.p] + ' PO PDF or reports first (the plan needs their item codes).'], 'warn') : '') +
+      '<div id="manOut"></div>';
+    var keep = function () {
+      M.wh = $('manWh').value.trim(); M.no = $('manNo').value.trim(); M.disp = $('manDisp').value; M.appt = $('manAppt').value;
+      Array.prototype.forEach.call(document.querySelectorAll('#manBody .manSku'), function (el) { M.lines[+el.getAttribute('data-i')].sku = el.value; });
+      Array.prototype.forEach.call(document.querySelectorAll('#manBody .manQty'), function (el) { M.lines[+el.getAttribute('data-i')].qty = el.value; });
+    };
+    $('manP').onclick = function (e) { var p = e.target.getAttribute('data-p'); if (!p || p === M.p) return; keep(); M.p = p; M.wh = ''; M.lines = [{ sku: '', qty: '' }]; drawManual(); };
+    $('manAdd').onclick = function () { keep(); M.lines.push({ sku: '', qty: '' }); drawManual(); };
+    Array.prototype.forEach.call(document.querySelectorAll('#manBody .manDel'), function (b) { b.onclick = function () { keep(); M.lines.splice(+b.getAttribute('data-i'), 1); drawManual(); }; });
+    $('manSave').onclick = function () { keep(); saveManual(opts); };
+  }
+  function saveManual(opts) {
+    var M = S.man, byV = {}, err = [], lines = [];
+    opts.forEach(function (o) { byV[o.v.toLowerCase()] = o; });
+    M.lines.forEach(function (l, i) {
+      var v = String(l.sku || '').trim(), q = Math.round(Number(l.qty) || 0); if (!v && !q) return;
+      var o = byV[v.toLowerCase()];
+      if (!o && M.p === 'blinkit') o = opts.filter(function (x) { return String(x.item) === v || String(x.s.sku).toLowerCase() === v.toLowerCase(); })[0];
+      if (!o) { err.push('Line ' + (i + 1) + ': pick the SKU from the list (' + (v || 'empty') + ' is not known).'); return; }
+      if (!(q > 0)) { err.push('Line ' + (i + 1) + ': enter the quantity.'); return; }
+      if (M.p === 'blinkit' && !o.s.group) { err.push(o.s.sku + ' has no group (Settings → SKUs).'); return; }
+      lines.push({ o: o, qty: q });
+    });
+    if (!M.wh) err.push('Choose the warehouse.');
+    if (!lines.length && !err.length) err.push('Add at least one SKU with a quantity.');
+    if (!M.disp && !M.appt) err.push('Enter the dispatch date or the appointment (it needs a day to show in the Calendar).');
+    if (M.p === 'blinkit' && M.no && !/^\d{6,20}$/.test(M.no)) err.push('The RO No. should be the Blinkit RO number (digits only).');
+    if (err.length) { $('manOut').innerHTML = msgs(err, 'bad'); return; }
+    var units = lines.reduce(function (a, l) { return a + l.qty; }, 0), pn = M.p === 'blinkit' ? 'Blinkit' : QC_NAMES[M.p];
+    var no = M.no || (M.p === 'blinkit' ? '' : 'MANUAL-' + today().replace(/-/g, '').slice(2) + '-' + String(Date.now()).slice(-4));
+    appConfirm('Save this manual plan?\n\n' + pn + ' · ' + (M.p === 'blinkit' ? M.wh : qcWhLabel(M.p, M.wh)) + (no ? ' · ' + no : '') + '\n' + lines.length + ' SKU(s) · ' + fmt(units) + ' units' +
+      (M.disp ? '\nDispatch ' + prettyDate(M.disp) : '') + (M.appt ? '\nAppointment ' + prettyDate(M.appt) : '') +
+      (M.p === 'blinkit' ? '\n\nIt is added to the RO Log and the month tab.' : '\n\nIt is written as a PO column in the ' + QC_NAMES[M.p] + ' tab.'), 'Save', 'g').then(function (ok) {
+      if (!ok) return;
+      $('manSave').disabled = true; $('manOut').innerHTML = '<span class="spin"></span> Saving…';
+      var done = function (msg) { S.man = null; drawManual(); $('manOut').innerHTML = msgs([msg], 'ok'); };
+      var fail = function (e) { if ($('manSave')) $('manSave').disabled = false; $('manOut').innerHTML = msgs([e.message], 'bad'); };
+      if (M.p === 'blinkit') {
+        var m = skuMap();
+        api('createROs', S.token, {
+          lines: lines.map(function (l) { var s = m[Number(l.o.item)] || l.o.s; return { wh: M.wh, item: Number(l.o.item), sku: s.sku, name: s.name, group: s.group, qty: l.qty }; }),
+          roDate: today(), status: 'Created', source: 'Manual', appt: M.appt, roNo: M.no, notes: 'Manual plan'
+        }).then(function (res) {
+          S.boot.openROs = res.openROs;
+          var ds = {}; (res.batches || []).forEach(function (b) { ds[b.batch] = M.disp; });
+          return (M.disp && res.batches && res.batches.length ? api('setDispatchDates', S.token, ds).then(function (r2) { S.boot.openROs = r2.openROs || S.boot.openROs; }) : Promise.resolve()).then(function () {
+            refreshPlanAfterRoChange();
+            done('Saved: ' + (res.batches || []).map(function (b) { return b.wh + ' ' + b.group + ' ' + fmt(b.units) + ' units' + (b.tab ? ' → ' + b.tab : ''); }).join(', ') + '.' + (res.warnings && res.warnings.length ? ' ' + res.warnings.join(' ') : ''));
+          });
+        }).catch(fail);
+      } else {
+        var p = M.p;
+        api('importQcPo', S.token, p, { po: no, wh: M.wh, release: today(), manual: true, dispatch: M.disp,
+          lines: lines.map(function (l) { return { code: l.o.code, name: l.o.name, qty: l.qty }; }) }).then(function (res) {
+          S.qc = res.qc; if (S.dash) S.dash.qc = res.qc;
+          return (M.appt ? api('setQcDates', S.token, p, no, null, M.appt).then(function (q) { S.qc = q; if (S.dash) S.dash.qc = q; }) : Promise.resolve()).then(function () {
+            done('Saved: ' + QC_NAMES[p] + ' PO ' + no + ' in the ' + res.tab + ' tab, column ' + res.col + '.');
+          });
+        }).catch(fail);
+      }
+    });
   }
 
   /** "2026-10-29 09:58:28" (Blinkit's generated-at) is today. */
@@ -1878,16 +2002,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    */
   function plannedTipHtml(wh, item, total, r) {
     var ros = openRosAll().filter(function (x) {
-      return PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh) && Number(x.item) === Number(item) && (x.status === 'Planned' || x.status === 'Created') && !isShipped(x);
+      return (!wh || PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh)) && Number(x.item) === Number(item) && (x.status === 'Planned' || x.status === 'Created') && !isShipped(x);
     }).sort(function (a, b) { return String(dispatchOf(a) || a.roDate || '9').localeCompare(String(dispatchOf(b) || b.roDate || '9')); });
     var sum = ros.reduce(function (a, x) { return a + Math.max(0, (Number(x.qty) || 0) - (Number(x.shortQty) || 0)); }, 0);
-    var h = '<b>Planned ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh) +
+    var h = '<b>Planned ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh || 'all warehouses') +
       (r ? '<div class="small muted">Blinkit incoming ' + fmt(r.incoming) + (r.appIncoming ? ' + RO Log ' + fmt(r.appIncoming) + ' (not on Blinkit\'s Incoming yet)' : '') + (r.shipped ? ' − shipped ' + fmt(r.shipped) : '') + (r.notSent ? ' · ' + fmt(r.notSent) + ' left out: on the RO but not sent' : '') + '</div>' : '');
     if (!ros.length) return h + '<div class="muted" style="margin-top:6px">No open RO in the RO Log for this item here' + (total > 0 ? ': the ' + fmt(total) + ' are on Blinkit (Bulk RO file) but not in the RO Log.' : '.') + '</div>';
     h += '<table><tr><th>RO No.</th><th>Status</th><th>RO date</th><th>Dispatch</th><th>Appointment</th><th class="r">Qty</th></tr>' +
       ros.map(function (x) {
         var q = Math.max(0, (Number(x.qty) || 0) - (Number(x.shortQty) || 0)), d = dispatchOf(x);
-        return '<tr><td>' + esc(x.roNo || '—') + '</td><td>' + esc(stLabel(x.status, x.shippedOn)) + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td>' + (x.appt ? prettyDate(x.appt) : '<span class="muted">none yet</span>') + '</td><td class="r">' + fmt(q) + '</td></tr>';
+        return '<tr><td>' + esc(x.roNo || '—') + (!wh ? '<div class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</div>' : '') + '</td><td>' + esc(stLabel(x.status, x.shippedOn)) + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td>' + (x.appt ? prettyDate(x.appt) : '<span class="muted">none yet</span>') + '</td><td class="r">' + fmt(q) + '</td></tr>';
       }).join('');
     if (total > sum) h += '<tr><td colspan="5" class="muted">On Blinkit, not in the RO Log</td><td class="r">' + fmt(total - sum) + '</td></tr>';
     h += '<tr><th colspan="5">Total</th><th class="r">' + fmt(sum + Math.max(0, total - sum)) + '</th></tr></table>';
@@ -1903,7 +2027,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var by = {};
     ((S.boot && S.boot.delivered) || []).concat((S.dash && S.dash.delivered) || []).forEach(function (x) { by[x.key] = x; });
     var ros = Object.keys(by).map(function (k) { return by[k]; }).filter(function (x) {
-      return x.status === 'Delivered' && x.deliveredOn && PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh) && Number(x.item) === Number(item);
+      return x.status === 'Delivered' && x.deliveredOn && (!wh || PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh)) && Number(x.item) === Number(item);
     }).sort(function (a, b) { return String(b.deliveredOn).localeCompare(String(a.deliveredOn)); });
     var todayS = today();
     var state = function (x) {
@@ -1913,14 +2037,14 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (x.grnBase != null && x.grnBase !== '') return sellable != null && sellable > Number(x.grnBase) ? ['done', 'GRN done — stock went up from ' + fmt(x.grnBase)] : ['wait', 'waiting for GRN — stock ' + (sellable == null ? '?' : fmt(sellable)) + ', was ' + fmt(x.grnBase) + ' at delivery'];
       return stockDate && stockDate < addDays(on, 2) ? ['wait', 'waiting for GRN (2 days after delivery)'] : ['done', 'GRN done (2 days passed)'];
     };
-    var h = '<b>Delivered ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh) +
+    var h = '<b>Delivered ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh || 'all warehouses') +
       '<div class="small muted">Delivered (marked in the RO Log), not in Blinkit\'s stock until its GRN; counted at most 7 days.</div>';
     if (!ros.length) return h + '<div class="muted" style="margin-top:6px">No RO marked Delivered here in the last 45 days.</div>';
     var waitSum = 0;
     h += '<table><tr><th>RO No.</th><th>RO date</th><th>Delivered</th><th class="r">Qty</th><th>GRN</th></tr>' + ros.map(function (x) {
       var q = x.shippedQty != null ? Number(x.shippedQty) : Number(x.qty) || 0, s = state(x);
       if (s[0] === 'wait') waitSum += q;
-      return '<tr><td>' + esc(x.roNo || '—') + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + prettyDate(x.deliveredOn) + '</td><td class="r">' + fmt(q) +
+      return '<tr><td>' + esc(x.roNo || '—') + (!wh ? '<div class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</div>' : '') + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + prettyDate(x.deliveredOn) + '</td><td class="r">' + fmt(q) +
         (x.shippedQty != null && Number(x.shippedQty) !== Number(x.qty) ? ' <span class="muted">of ' + fmt(x.qty) + '</span>' : '') + '</td><td style="white-space:normal;min-width:170px' + (s[0] === 'wait' ? ';color:var(--warn,#b45309)"' : '" class="muted"') + '>' + s[1] + '</td></tr>';
     }).join('') + '<tr><th colspan="3">Waiting for GRN</th><th class="r">' + fmt(waitSum) + '</th><th></th></tr></table>';
     if (waitSum !== total) h += '<div class="small muted" style="margin-top:4px">Delivered shows ' + fmt(total) + ': a part Blinkit\'s Incoming still lists is counted there instead (never twice), or the plan was made before a change.</div>';
@@ -2006,16 +2130,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }
   function shippedTipHtml(wh, item, total) {
     var ros = openRosAll().filter(function (x) {
-      return PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh) && Number(x.item) === Number(item) && isShipped(x);
+      return (!wh || PlanCore.whNorm(x.wh) === PlanCore.whNorm(wh)) && Number(x.item) === Number(item) && isShipped(x);
     }).sort(function (a, b) { return String(a.shippedOn || dispatchOf(a) || '').localeCompare(String(b.shippedOn || dispatchOf(b) || '')); });
-    var h = '<b>Shipped ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh) +
+    var h = '<b>Shipped ' + fmt(total) + '</b> · ' + esc(skuText(skuOf(item), item)) + ' · ' + esc(wh || 'all warehouses') +
       '<div class="small muted">On the road: dispatched' + (S.boot && S.boot.shipLinked ? ' (🚚 Dispatch Date in the Shipment Manager)' : '') + ', not delivered yet.</div>';
     if (!ros.length) return h + '<div class="muted" style="margin-top:6px">No shipped RO in the RO Log for this item here.</div>';
     var sum = 0;
     h += '<table><tr><th>RO No.</th><th>RO date</th><th>Shipped</th><th>Appointment</th><th class="r">Qty sent</th></tr>' + ros.map(function (x) {
       var sq = Math.max(0, (Number(x.qty) || 0) - (Number(x.shortQty) || 0)), d = x.shippedOn || dispatchOf(x);
       sum += sq;
-      return '<tr><td>' + esc(x.roNo || '—') + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td>' + (x.appt ? prettyDate(x.appt) : '<span class="muted">none yet</span>') + '</td><td class="r">' + fmt(sq) +
+      return '<tr><td>' + esc(x.roNo || '—') + (!wh ? '<div class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</div>' : '') + '</td><td>' + prettyDate(x.roDate) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td>' + (x.appt ? prettyDate(x.appt) : '<span class="muted">none yet</span>') + '</td><td class="r">' + fmt(sq) +
         (Number(x.shortQty) > 0 ? ' <span class="muted">of ' + fmt(x.qty) + '</span>' : '') + '</td></tr>';
     }).join('') + '<tr><th colspan="4">Total</th><th class="r">' + fmt(sum) + '</th></tr></table>';
     if (sum !== total) h += '<div class="small muted" style="margin-top:4px">Shipped shows ' + fmt(total) + ': the plan was made before a change in the RO Log, or part of it is already in Blinkit\'s stock.</div>';
@@ -3249,15 +3373,18 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var l = r && r.qc === 'swiggy' ? 'S' : r && r.qc === 'zepto' ? 'Z' : 'B';
     return '<b class="plat plat' + l + '" title="' + (l === 'S' ? 'Swiggy' : l === 'Z' ? 'Zepto' : 'Blinkit') + '">' + l + '</b> ';
   }
+  /** A Swiggy / Zepto PO's dispatch day: shipped on, a manual plan's day, else appointment − shipping days. */
+  function qcDispOf(p, po) { return po.ship || po.plan || (po.appt ? prevWorkDay(addDays(po.appt, -transitOf(qcWhLabel(p, po.wh)))) : ''); }
   /** Calendar: Swiggy / Zepto POs on their shipping day (🚚, counted in the load) and appointment day (📍). */
   function qcCalItems() {
     if (!S.dash || !S.dash.qc) return [];
     var out = [], t = today();
     Object.keys(QC_NAMES).forEach(function (p) {
       ((S.dash.qc[p] || {}).pos || []).forEach(function (po) {
-        if (!po.ship && !po.appt) return;
+        if (!po.ship && !po.appt && !po.plan) return;
+        // ship: the real shipping date (row 4), else a manual plan's planned dispatch day.
         out.push({ qc: p, key: 'qc' + p + po.po, wh: qcWhLabel(p, po.wh), po: po.po, groups: ['PO ' + po.po], units: po.units, roNo: '', status: 'Created',
-          appt: po.appt, shippedOn: po.ship && po.ship <= t ? po.ship : '', ship: po.ship, lines: [{}] });
+          appt: po.appt, shippedOn: po.ship && po.ship <= t ? po.ship : '', ship: po.ship || po.plan, lines: [{}] });
       });
     });
     return out;
@@ -3273,8 +3400,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var qc = S.qc || (S.dash && S.dash.qc) || {};
     Object.keys(QC_NAMES).forEach(function (p) {
       ((qc[p] || {}).pos || []).forEach(function (po) {
-        if (po.ship || !po.appt) return;
-        var d = prevWorkDay(addDays(po.appt, -transitOf(qcWhLabel(p, po.wh))));
+        if (po.ship || !(po.appt || po.plan)) return;
+        var d = qcDispOf(p, po);
         if (d <= tm) out.push({ p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), no: po.po, units: po.units, appt: po.appt, d: d });
       });
     });
@@ -3324,6 +3451,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       '<div class="row" style="align-items:flex-end">' +
         '<div><label class="f">Platform</label><select id="pPlat">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['all', 'All (Blinkit + Swiggy + Zepto)']].map(function (o) {
           return '<option value="' + o[0] + '"' + (P.plat === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div style="flex:0 0 auto"><label class="f">Period</label><div class="seg" id="pWeek">' + [0, 1, 2, 3, 4].map(function (w) {
+          var r = projWeek(w);
+          return '<button type="button" data-w="' + w + '" class="' + ((P.week || 0) === w ? 'on' : '') + '"' + (r ? ' title="Dispatch ' + prettyDate(r[0]) + ' – ' + prettyDate(r[1]) + '"' : ' title="All open ROs / POs; sale and projection for a month"') + '>' + (w ? 'Week-' + w : 'Month') + '</button>'; }).join('') + '</div></div>' +
         '<div style="flex:0 0 auto"><label class="f">View</label><div class="seg" id="pView"><button data-v="total" class="' + (P.view === 'total' ? 'on' : '') + '">Total</button><button data-v="wh" class="' + (P.view === 'wh' ? 'on' : '') + '">Warehouse-wise</button></div></div>' +
         '<div><label class="f">ROs</label><select id="pScope">' +
           '<option value="created"' + (P.scope === 'created' ? ' selected' : '') + '>Planned, not shipped yet</option>' +
@@ -3334,6 +3464,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         '<div style="flex:0 0 auto"><button class="btn" id="pXls">⬇ Excel</button></div>' +
       '</div><div class="small muted" id="pNote" style="margin-top:8px"></div></div>' +
       '<div class="card" style="padding:0" id="pOut"><div class="muted" style="padding:14px">Loading…</div></div>';
+    $('pWeek').onclick = function (e) { var w = e.target.getAttribute('data-w'); if (w == null) return; P.week = Number(w); S.projPage = 0; Array.prototype.forEach.call(this.children, function (b) { b.classList.toggle('on', b.getAttribute('data-w') === w); }); drawProj(); };
     $('pView').onclick = function (e) { var v = e.target.getAttribute('data-v'); if (!v) return; P.view = v; Array.prototype.forEach.call(this.children, function (b) { b.classList.toggle('on', b.getAttribute('data-v') === v); }); drawProj(); };
     $('pScope').onchange = function () { P.scope = this.value; drawProj(); };
     $('pPlat').onchange = function () { P.plat = this.value; drawProj(); };
@@ -3382,6 +3513,28 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     zepto: { ord: 'POs', stock: 'Stock', inc: 'On the way', col: 'warehouse' },
     all: { ord: 'ROs / POs', stock: 'Stock', inc: 'Incoming / on the way', col: 'platform' }
   };
+  /**
+   * Period chips: Month (all open ROs / POs, sale and projection for 30 days), or Week-1 … Week-4 = the next four
+   * 7-day spans from today: only the ROs / POs dispatched in that week, sale and projection for 7 days.
+   */
+  function projWeek(w) { if (!w) return null; var s = addDays(today(), 7 * (w - 1)); return [s, addDays(s, 6)]; }
+  // A dispatch day already passed (not shipped yet: it has to go now) counts in Week-1.
+  function projInWeek(d) { var w = (S.proj && S.proj.week) || 0, r = projWeek(w); return !r || (!!d && (w === 1 ? d <= r[1] : d >= r[0] && d <= r[1])); }
+  function projScale(rows) {
+    if (!((S.proj && S.proj.week) || 0)) return rows;
+    var f = function (v) { return v == null ? v : Math.round(v * 7 / 30); };
+    rows.forEach(function (x) {
+      x.sale = f(x.sale); x.proj = f(x.proj);
+      ['saleWh', 'projWh'].forEach(function (k) { Object.keys(x[k] || {}).forEach(function (w) { x[k][w] = f(x[k][w]); }); });
+    });
+    return rows;
+  }
+  /** The labels for the period: "Monthly sale" / "Projection 30 days", or the weekly ones. */
+  function projWeekText(s) {
+    if (!((S.proj && S.proj.week) || 0)) return s;
+    return String(s).replace(/Monthly sale/g, 'Weekly sale').replace(/monthly sale/g, 'weekly sale').replace(/Projection 30 days/g, 'Projection 7 days')
+      .replace(/next-30-days/g, 'next-7-days').replace(/per day × 30/g, 'per day × 7');
+  }
   function projData() {
     var p = (S.proj && S.proj.plat) || 'blinkit';
     var d = p === 'blinkit' ? projBlinkit() : p === 'all' ? projAll() : projQc(p);
@@ -3397,7 +3550,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }
   function projQc(p) {
     var P = S.proj, c = qcCalc(p), x0 = c.x, snap = x0.snap || [];
-    var pos = c.open.concat(P.scope === 'createdAll' ? c.way : []);
+    var pos = c.open.concat(P.scope === 'createdAll' ? c.way : []).filter(function (po) { return projInWeek(qcDispOf(p, po)); });
     var snapBy = {};
     snap.forEach(function (r) { var s = snapBy[r.code] = snapBy[r.code] || { stock: 0, rate: 0, wh: {} }; s.stock += r.stock; s.rate += r.rate; s.wh[r.wh] = r; });
     var wayBy = {};
@@ -3433,6 +3586,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       return x;
     }).filter(function (x) { return (!P.group || x.group === P.group) && (!q || (x.sku + ' ' + x.code + ' ' + x.our).toLowerCase().indexOf(q) >= 0); })
       .sort(function (a, b) { return b.total - a.total || String(a.sku).localeCompare(String(b.sku)); });
+    projScale(rows);
     return { rows: rows, whs: whs, whLabel: function (w) { return qcWhLabel(p, w); }, nRo: Object.keys(nPo).length, hasSale: has, invAt: x0.meta ? 'reports up to ' + prettyDate(x0.meta.salesTo) : '', unmatched: [], incSrc: 'qc' };
   }
   function projAll() {
@@ -3467,6 +3621,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var lines = (S.boot.openROs || []).filter(function (r) {
       if (r.status === 'Planned') { if (P.scope !== 'open') return false; }
       else if (r.status !== 'Created') return false;
+      if (!projInWeek(dispatchOf(r))) return false; // Week-1 … 4: dispatched in that week
       if (P.scope === 'createdAll') return true;
       return !isShipped(r); // not shipped yet (Shipment Manager; without it, dispatch day not reached)
     });
@@ -3527,6 +3682,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     // Warehouses with open ROs that the Inventory does not name the same way (their sale cannot be shown).
     var invWh = {}; if (inv) inv.rows.forEach(function (x) { invWh[whLoose(bulkName[x.whId] || x.whName)] = 1; });
     var unmatched = inv ? whs.filter(function (w) { return !invWh[whLoose(w)]; }) : [];
+    projScale(rows);
     return { rows: rows, whs: whs, nRo: Object.keys(ros).length, hasSale: !!inv, invAt: inv ? inv.generatedAt : '', unmatched: unmatched, incSrc: incSrc };
   }
 
@@ -3553,6 +3709,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       (wv ? ' (all warehouses in its column; per warehouse in the row under each SKU)' : ', all warehouses') + '. <b>Projection 30 days</b> = monthly sale × ' + PROJ_X + '.' +
       (d.hasSale ? ' Inventory ' + esc(d.invAt || '') + '.' : S.projInvErr ? ' Could not read the Inventory: ' + esc(S.projInvErr) : ' Reading the Inventory…') +
       (wv && d.unmatched.length ? ' <span style="color:var(--warn)">No sales found in the Inventory for ' + esc(d.unmatched.map(short).join(', ')) + ' (named differently there).</span>' : '');
+    var wk = projWeek(P.week || 0);
+    $('pNote').innerHTML = (wk ? '<b>Week-' + P.week + ': dispatch ' + prettyDate(wk[0]) + ' – ' + prettyDate(wk[1]) + '</b> — only the ROs / POs dispatched in these 7 days' + (P.week === 1 ? ' (and those whose dispatch day has passed without shipping)' : '') + '; sale and projection for 7 days. ' : '') + projWeekText($('pNote').innerHTML);
     if (!d.rows.length) { box.innerHTML = '<div class="muted" style="padding:14px">No open ' + (d.plat === 'blinkit' ? 'RO' : d.plat === 'all' ? 'RO / PO' : 'PO') + ' quantities for these choices.</div>'; return; }
     var tot = { total: 0, sale: 0, proj: 0, ti: 0, blinkit: 0, inc: 0, wh: {}, saleWh: {}, projWh: {}, stockWh: {}, incWh: {} };
     d.rows.forEach(function (x) {
@@ -3598,7 +3756,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
           return '<tr class="ps tot2 ' + t[2] + '"><td class="small">↳ ' + t[0] + '</td><td></td>' + d.whs.map(function (w) { return '<td class="right small">' + fmt(t[1][w]) + '</td>'; }).join('') + '<td colspan="6"></td></tr>';
         }).join('') : '') +
       '</table></div><div class="pager" id="pPager" style="padding:0 0 10px">' + pagerBar(ppg, d.rows.length, 'SKUs') + '</div>';
-    box.innerHTML = html;
+    box.innerHTML = projWeekText(html);
     wirePager($('pPager'), 'projPage', drawProj, box);
   }
 
@@ -3620,9 +3778,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       });
     });
     var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), wv ? 'Warehouse-wise' : 'Total');
+    if (P.week) rows = rows.map(function (o) { var n = {}; Object.keys(o).forEach(function (k) { n[projWeekText(k)] = typeof o[k] === 'string' ? projWeekText(o[k]) : o[k]; }); return n; });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), (wv ? 'Warehouse-wise' : 'Total') + (P.week ? ' W' + P.week : ''));
     saveBlob(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-      'Projections_' + (d.plat !== 'blinkit' ? d.plat + '_' : '') + (wv ? 'warehouse_' : '') + today() + '.xlsx');
+      'Projections_' + (d.plat !== 'blinkit' ? d.plat + '_' : '') + (wv ? 'warehouse_' : '') + (P.week ? 'week' + P.week + '_' : '') + today() + '.xlsx');
   }
 
   /**
@@ -4103,21 +4262,26 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     return (ASK_SKU_WORDS = m);
   }
   /** SKUs named in the question: the whole name (spaces / dots ignored), the item ID, or most of the name's words. */
+  /** "belts" → "belt", "bags" → "bag" (not "glass"). */
+  function askStem(w) { return w.length > 3 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; }
+  var ASK_NOT_SKU = { why: 1, was: 1, not: 1, the: 1, and: 1, how: 1, what: 1, when: 1, does: 1, did: 1, sent: 1, are: 1, there: 1, much: 1, many: 1,
+    for: 1, from: 1, with: 1, all: 1, arrive: 1, stock: 1, ship: 1, shipped: 1, send: 1, less: 1, short: 1, has: 1, have: 1, any: 1, show: 1, give: 1, details: 1, detail: 1 };
   function askSkus(q) {
-    var nq = askNorm(q), qw = askWords(q), skus = (S.boot.skus || []);
-    var hit = skus.filter(function (s) { var n = askNorm(s.sku); return (n.length >= 3 && nq.indexOf(n) >= 0) || nq.indexOf(String(s.item)) >= 0; });
+    var nq = askNorm(q), qw = askWords(q).map(askStem).filter(function (w) { return !ASK_NOT_SKU[w]; }), skus = (S.boot.skus || []);
+    // The whole name inside the question ("stretch belt", "2040 black", "1323"); a one-word name without a digit
+    // ("Belt") counts only as a word below, so "belts" still finds every belt.
+    var hit = skus.filter(function (s) { var n = askNorm(s.sku); return (n.length >= 3 && nq.indexOf(n) >= 0 && (/\d/.test(n) || askWords(s.sku).length > 1)) || nq.indexOf(String(s.item)) >= 0; });
     if (hit.length) { var L0 = Math.max.apply(null, hit.map(function (s) { return askNorm(s.sku).length; })); return hit.filter(function (s) { return askNorm(s.sku).length === L0 || nq.indexOf(String(s.item)) >= 0; }); }
-    // Ranked by how many words of the question a SKU matches ("stretch belt": TR-Stretch-Belt matches 2, the other
-    // belts 1; "belt" alone: every belt); at least half of the SKU's name must match. Only the best are answered.
+    // Ranked by how many words of the question a SKU's name has ("stretch belt": Stretch Belt has 2, the other belts
+    // 1; "belt" or "belts" alone: every belt, Quick Release Belt too). Only the best are answered.
     var best = 0, out = [];
     skus.forEach(function (s) {
-      var w = askWords(s.sku).filter(function (x) { return x.length >= 3; }); if (!w.length) return;
-      var m = w.filter(function (x) { return qw.indexOf(x) >= 0; }).length, frac = m / w.length;
-      if (frac < 0.5) return;
-      var sc = m;
-      if (sc > best) { best = sc; out = [s]; } else if (sc === best && sc > 0) out.push(s);
+      var w = askWords(s.sku).map(askStem).filter(function (x) { return x.length >= 3; }); if (!w.length) return;
+      var m = qw.filter(function (x, i) { return qw.indexOf(x) === i && w.indexOf(x) >= 0; }).length;
+      if (!m) return;
+      if (m > best) { best = m; out = [s]; } else if (m === best) out.push(s);
     });
-    return out.slice(0, 5);
+    return out.slice(0, 80);
   }
   /** Warehouses named in the question (any word of the name but "Feeder", "Warehouse"…). */
   function askWhs(q, rows) {
@@ -4204,6 +4368,43 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     });
     return out;
   }
+  /**
+   * Several SKUs ("belts"): one table, a row per SKU — per warehouse when one is named, else all warehouses added up
+   * (hover: the ROs behind each number). For "why not sent": the not-sent units per SKU under it.
+   */
+  function askManySkus(skus, whs, rows, wantShort, inWh) {
+    var d = S.dash, want = {}; skus.forEach(function (s) { want[Number(s.item)] = 1; });
+    var head = '<b>' + skus.length + ' SKUs</b>' + (whs.length ? ' · ' + esc(whs.join(', ')) : ' · all warehouses');
+    var shortLine = '';
+    if (wantShort) {
+      var sh = {}; rows.forEach(function (r) { if (want[Number(r.item)] && r.shortQty > 0 && inWh(r)) sh[r.item] = (sh[r.item] || 0) + r.shortQty; });
+      var ks = Object.keys(sh);
+      shortLine = '<div style="margin-top:6px">' + (ks.length ? '<b style="color:var(--bad)">Not sent:</b> ' + ks.map(function (k) { return esc(skuOf(k) || k) + ' ' + fmt(sh[k]); }).join(' · ') + ' (ask for one SKU for the reasons).' : 'Everything on their ROs was sent.') + '</div>';
+    }
+    if (!d || !d.rows || !d.meta) return head + '<br>' + skus.map(function (s) { return esc(skuText(s.sku, s.item)); }).join(', ') + shortLine;
+    var cc = dashCalc(d), dsi = cc.dsi, by = {};
+    cc.rows.forEach(function (r) {
+      if (!want[Number(r.item)] || (whs.length && !whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }))) return;
+      var k = r.item + (whs.length > 1 ? '|' + r.wh : ''), x = by[k] = by[k] || { item: r.item, wh: whs.length ? r.wh : '', stock: 0, dl: 0, sh: 0, pl: 0, plKnown: false, rate: 0 };
+      var dl = r.delivAdj || 0;
+      x.stock += (r.has == null ? r.pos : r.has - dl) || 0; x.dl += dl; x.sh += r.shipped || 0; x.rate += r.rate || 0;
+      if (r.planned != null) { x.pl += r.planned; x.plKnown = true; }
+    });
+    var list = Object.keys(by).map(function (k) { var x = by[k]; x.days = x.rate > 0 ? (x.stock + x.dl) / x.rate : null; return x; })
+      .sort(function (a, b) { var p = a.days == null ? 1e9 : a.days, q = b.days == null ? 1e9 : b.days; return p - q || String(skuOf(a.item)).localeCompare(String(skuOf(b.item))); });
+    if (!list.length) return head + '<br>None of them is in the last plan' + (whs.length ? ' there' : '') + ': ' + skus.map(function (s) { return esc(s.sku); }).join(', ') + '.' + shortLine;
+    var tot = { stock: 0, dl: 0, sh: 0, pl: 0, rate: 0 };
+    var body = list.map(function (x) {
+      tot.stock += x.stock; tot.dl += x.dl; tot.sh += x.sh; tot.pl += x.pl; tot.rate += x.rate;
+      var at = ' data-wh="' + esc(x.wh) + '" data-it="' + x.item + '"';
+      return '<tr><td>' + esc(skuOf(x.item) || x.item) + (whs.length > 1 ? ' <span class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</span>' : '') + '</td><td class="r">' + fmt(x.stock) + '</td><td class="r">' +
+        (x.dl ? '<span class="dlTip"' + at + ' data-n="' + x.dl + '" data-s="' + x.stock + '" data-sd="' + esc((dsi || {}).stockDate || '') + '">' + fmt(x.dl) + '</span>' : '0') + '</td><td class="r">' +
+        (x.sh ? '<span class="shTip"' + at + ' data-n="' + x.sh + '">' + fmt(x.sh) + '</span>' : '0') + '</td><td class="r">' +
+        (!x.plKnown ? '–' : x.pl ? '<span class="plTip"' + at + ' data-n="' + x.pl + '">' + fmt(x.pl) + '</span>' : '0') + '</td><td class="r">' + fmt(x.rate, 1) + '</td><td class="r">' + fmtDays(x.days) + '</td></tr>';
+    }).join('');
+    return head + ' (running out first)<table class="askq"><tr><th>SKU</th><th class="r">Stock</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
+      '<tr><th>Total · ' + list.length + '</th><th class="r">' + fmt(tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr></table>' + shortLine;
+  }
   /** One RO (Blinkit) or PO (Swiggy / Zepto): where, status, dates and its lines. */
   function askNoAnswer(x, rows) {
     if (x.kind !== 'B') {
@@ -4248,6 +4449,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (/\d{8,}/.test(q)) return 'No RO or PO with that number in the RO Log (last 120 days) or the Swiggy / Zepto tabs.';
       return 'I could not find an SKU in that. Name the SKU (as in the SKU list, or its item ID), e.g. <i>Why was 2 in 1 Belt not sent in Mumbai?</i>';
     }
+    if (skus.length > 1) return askManySkus(skus, whs, rows, wantShort, inWh);
     var out = [];
     skus.forEach(function (s) {
       var mine = rows.filter(function (r) { return Number(r.item) === Number(s.item) && inWh(r); })

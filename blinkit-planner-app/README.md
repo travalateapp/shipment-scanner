@@ -178,6 +178,24 @@ The workflow `.github/workflows/deploy-blinkit-planner.yml` pushes `Planner.gs` 
 | Limits | Rounded up to multiples of 5, at least 10 units per line, never above Blinkit's max. Locked rows get 0 and are listed with Blinkit's reason. |
 | Not live yet | Not sent unless **New-listing starters** is on. Then a small starter qty is suggested (half a typical warehouse's need, up to Blinkit's suggested min) for items that sell 1+ a day elsewhere. On the plan, **Show → New-listing starters only** lists just those lines. |
 
+### ➕ Manual plan (New Plan, top)
+Plan a product by hand: platform (Blinkit / Swiggy / Zepto), warehouse, RO / PO No. (optional), dispatch date,
+appointment, and one or more SKUs with quantities.
+- **Blinkit:** saved as an RO in the RO Log and the month tab (source Manual, note "Manual plan"), with its dispatch day.
+- **Swiggy / Zepto:** written as a PO column in their tab (their item codes; no PO No. → `MANUAL-yymmdd-…`). The
+  planned dispatch day is kept in the PO number's note ("Manual plan · dispatch …"); row 4 stays the real shipping
+  date from the Shipment Manager.
+It then shows like any RO / PO: Calendar, Projections, Dashboard, RO Log, Ask and the 🔔.
+
+### Projections: Period chips
+**Month** (default): all open ROs / POs, monthly sale and projection 30 days. **Week-1 … Week-4**: the next four 7-day
+spans from today — only the ROs / POs dispatched in that week (Week-1 also those whose dispatch day passed without
+shipping), weekly sale and projection 7 days. The Excel download follows the chip.
+
+### Ask: several SKUs
+"belts" finds the same as "belt"; a word finds every SKU that has it (Quick Release Belt too). Several SKUs come as one
+table (per SKU, all warehouses added up, or at the warehouse named), running out first; hover shows the ROs.
+
 ### Column names
 **TI** = stock in Travalate Inventory (was "Our stock" / "TI stock"). **Stock** = the platform's stock — Blinkit, Swiggy or Zepto (was "Stock there", "Has", "Current inventory", "Swiggy / Zepto / Platform stock").
 
