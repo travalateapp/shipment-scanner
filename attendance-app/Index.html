@@ -1057,7 +1057,23 @@
     if (tabs.indexOf(tab) >= 0 && tab !== 'home') {
       if (tab === 'admin' && h.split(':')[1]) S.admin.tab = h.split(':')[1];
       S.deskStarted = true; // keep this screen (no jump to the Dashboard)
-      go(tab, true);
+      if (S.profile) go(tab, true);
+      else {
+        // Reload: the name and admin rights come with the home data. Use the copy saved on this device at once
+        // (same login), else wait for the server; then refresh them in the background.
+        var saved = null;
+        try { saved = JSON.parse(load('att_home') || 'null'); } catch (e) { saved = null; }
+        var fresh = api('getHome', S.token);
+        if (saved && saved.t === S.token && saved.h && saved.h.profile) {
+          S.profile = saved.h.profile; $('hdrName').textContent = S.profile.name;
+          go(tab, true);
+          fresh.then(function (r) { showHome(r, Date.now()); if (S.tab === 'admin' && !document.querySelector('#content .tabs')) renderAdmin(); }).catch(function () {});
+        } else {
+          S.tab = tab; setLoading();
+          fresh.then(function (r) { showHome(r, Date.now()); go(tab, true); })
+            .catch(function (e) { setError(e, "go('" + tab + "', true)"); });
+        }
+      }
     } else go('home', true);
     walkieAuto();
   }
