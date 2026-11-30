@@ -44,7 +44,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261077;
+const SERVER_VERSION = 20261078;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -3474,6 +3474,13 @@ function evaluateDay_(rec, s, offType, isToday) {
       d.offInsideMin = inside;
       d.offCredit = inside >= s.woFullHours * 60 ? 1 : (inside >= s.woHalfHours * 60 ? 0.5 : 0);
       otMin = workedMin - inside;
+      // Time before the week-off shift is morning OT: only for employees with Morning OT on this date.
+      if (s.morningOt === false && inMin < s.woStartMin) {
+        const b = Math.min(outMin, s.woStartMin);
+        otMin -= Math.max(0, b - inMin - breakOverlap_(rec.breaks, inMin, b));
+        d.offMorningCut = true;
+      }
+      otMin = Math.max(0, otMin);
     }
   } else if (d.status !== 'ABSENT' && d.status !== 'LEAVE') {
     // Short day without OT for this employee (s.otEndMin): time after closing is not counted for OT.
