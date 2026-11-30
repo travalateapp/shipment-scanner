@@ -178,6 +178,18 @@ The workflow `.github/workflows/deploy-blinkit-planner.yml` pushes `Planner.gs` 
 | Limits | Rounded up to multiples of 5, at least 10 units per line, never above Blinkit's max. Locked rows get 0 and are listed with Blinkit's reason. |
 | Not live yet | Not sent unless **New-listing starters** is on. Then a small starter qty is suggested (half a typical warehouse's need, up to Blinkit's suggested min) for items that sell 1+ a day elsewhere. On the plan, **Show → New-listing starters only** lists just those lines. |
 
+### Speed
+- The Excel, ZIP and PDF tools (about 1.6 MB) load only when an upload, download or PDF needs them, so the page
+  opens without waiting for them.
+- The same read asked again within 20 seconds (RO Log, Swiggy / Zepto POs, boot) reuses the first answer; any save
+  clears this.
+- Dates and numbers are formatted with one shared formatter (the calendar drew ~15× faster with a large RO Log).
+- The browser keeps about 5 MB per site: when the saved copies do not fit, the less useful ones are dropped instead
+  of keeping an out-of-date copy.
+- Server: a Shipment Manager sync opens that spreadsheet and reads its SHIPMENTS tab once instead of 3–4 times.
+
+Double-clicking a word or number selects only it, without the space before or after it (page text and boxes).
+
 ### 🔔 What to ship (bell, top right)
 Lists the Blinkit ROs and Swiggy / Zepto POs not shipped yet whose dispatch day (appointment − shipping days from
 Settings → Dispatch) is **today or tomorrow**, plus **overdue** ones (dispatch day or appointment already passed).

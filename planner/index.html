@@ -4,11 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Blinkit Shipment Planner</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 :root{--bg:#f4f6fa;--card:#fff;--ink:#1a2233;--muted:#64748b;--line:#e2e8f0;--brand:#0f3460;--brand2:#16213e;--accent:#f8cb2e;
 --ok:#15803d;--okbg:#dcfce7;--warn:#a16207;--warnbg:#fef9c3;--bad:#b91c1c;--badbg:#fee2e2;--info:#1d4ed8;--infobg:#dbeafe;--chip:#eef2f7}
@@ -210,6 +205,7 @@ var PlanCore = (function () {
 
   /** Finds the header row (the one containing all names) and turns the rows below it into objects. */
   function tableFrom(rows, must) {
+    rows = rows || [];
     for (var h = 0; h < Math.min(rows.length, 10); h++) {
       var head = (rows[h] || []).map(function (x) { return String(x == null ? '' : x).trim(); });
       if (must.every(function (m) { return head.indexOf(m) >= 0; })) {
@@ -275,7 +271,12 @@ var PlanCore = (function () {
   }
 
   /** Warehouse names compared ignoring spaces and capitals ("Hyderabad H3 -  Feeder" = "hyderabad h3 - feeder"). */
-  function whNorm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+  var WHN = {}, WHN_N = 0;
+  function whNorm(s) {
+    s = String(s || ''); var v = WHN[s]; if (v !== undefined) return v;
+    if (++WHN_N > 5000) { WHN = {}; WHN_N = 0; }
+    return (WHN[s] = s.toLowerCase().replace(/\s+/g, ''));
+  }
 
   function median(a) {
     a = a.slice().sort(function (x, y) { return x - y; });
@@ -716,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 ask-ro-short';
+  var PAGE_BUILD = '2026-11-30 speed-dblclick';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -836,10 +837,31 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }, true);
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
-  function fmt(n, d) { if (n == null || !isFinite(n)) return '–'; return Number(n).toLocaleString('en-IN', { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); }
+  // Speed: one number / date formatter each (making one per call was most of the calendar's drawing time), and
+  // dates already worked out are remembered.
+  var NUM_F = {};
+  function fmt(n, d) {
+    if (n == null || !isFinite(n)) return '–'; d = d || 0;
+    return (NUM_F[d] || (NUM_F[d] = new Intl.NumberFormat('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d }))).format(Number(n));
+  }
+  function memoDay(fmtr) {
+    var m = {}, n = 0;
+    return function (s) {
+      if (!s) return ''; var v = m[s]; if (v !== undefined) return v;
+      if (++n > 5000) { m = {}; n = 0; }
+      var d = new Date(s + 'T12:00:00');
+      return (m[s] = isNaN(d) ? 'Invalid Date' : fmtr.format(d));
+    };
+  }
   function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
-  function addDays(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
-  function prettyDate(s) { if (!s) return ''; var d = new Date(s + 'T12:00:00'); return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
+  var ADD_D = {}, ADD_N = 0;
+  function addDays(s, n) {
+    var k = s + '|' + n, v = ADD_D[k]; if (v !== undefined) return v;
+    if (++ADD_N > 20000) { ADD_D = {}; ADD_N = 0; }
+    var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return (ADD_D[k] = d.toISOString().slice(0, 10));
+  }
+  var prettyDate = memoDay(new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }));
+  var dayLabel = memoDay(new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }));
   function toast(msg, ms) { Array.prototype.forEach.call(document.querySelectorAll('.toast'), function (o) { o.remove(); }); var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, ms || 3200); }
   function role() { return S.boot ? S.boot.user.role : 'Viewer'; }
   function can(r) { var order = ['Admin', 'Planner', 'Viewer']; return order.indexOf(role()) <= order.indexOf(r); }
@@ -935,7 +957,12 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     return '<span class="pill ok">Delivered' + (d ? ' ' + d : '') + '</span>' + (gone ? ' <span class="small muted">' + gone + '</span>' : '');
   }
   function skuText(sku, item) { return (sku ? String(sku) : 'No SKU') + ' · ' + item; }
-  function skuOf(item) { var x = (S.boot.skus || []).filter(function (s) { return s.item === Number(item); })[0]; return x ? x.sku : ''; }
+  var SKU_C = { ref: null, m: {} };
+  function skuOf(item) {
+    var l = S.boot.skus || [];
+    if (SKU_C.ref !== l || SKU_C.n !== l.length) { var m = {}; l.forEach(function (s) { if (!(s.item in m)) m[s.item] = s.sku; }); SKU_C = { ref: l, n: l.length, m: m }; }
+    var v = SKU_C.m[Number(item)]; return v ? v : '';
+  }
   // Always TBI, TBO, TBG first (the server's object can arrive in any key order), then any others.
   function groupList() {
     var order = ['TBI', 'TBO', 'TBG'], g = S.boot && S.boot.groups ? Object.keys(S.boot.groups) : [];
@@ -979,7 +1006,24 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     }
     return apiCall(fn, args);
   }
+  /**
+   * Speed: the same read asked again within 20 seconds (e.g. the RO Log by the RO Log tab and by Ask, the Swiggy /
+   * Zepto POs by three screens) is answered from the first answer instead of another trip to the sheet. Every save
+   * or other call clears this, so a read after a change is always fresh. Each caller gets its own copy.
+   */
+  var READ_REUSE = { getQc: 1, listROs: 1, getBoot: 1, getDashboard: 1, getSheetInventory: 1, listUsers: 1, getTiLink: 1, getSmApi: 1, getShipLink: 1 };
+  var READ_ONLY = { publicInfo: 1, getTiStock: 1, poBalance: 1, dueCheck: 1, getQcSales: 1 }; // reads that are always asked fresh
+  var READ_C = {};
   function apiCall(fn, args) {
+    if (!READ_REUSE[fn]) { if (!READ_ONLY[fn]) READ_C = {}; return apiCall_(fn, args); }
+    var key = fn + '|' + JSON.stringify((args || []).slice(1)), c = READ_C[key];
+    if (!c || Date.now() - c.at > 20000) {
+      c = READ_C[key] = { at: Date.now(), p: apiCall_(fn, args).then(function (r) { return JSON.stringify(r === undefined ? null : r); }) };
+      c.p.catch(function () { if (READ_C[key] === c) delete READ_C[key]; });
+    }
+    return c.p.then(function (s) { return JSON.parse(s); });
+  }
+  function apiCall_(fn, args) {
     var fail = function (err) {
       var msg = String((err && err.message) || err).replace(/^Exception:\s*/, '');
       if (msg.indexOf('SESSION_EXPIRED') >= 0) { clearCaches(); store('bp_token', null); S.token = null; showLogin('Please log in again.'); }
@@ -1011,6 +1055,32 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
   // Escape closes the pop-up (a list open inside it, like the RO picker, closes first).
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').classList.contains('hidden')) closeModal(); });
+  /**
+   * Double-click selects only the word or number, never the space after or before it (Windows adds the space).
+   * Works on the page text and in the input boxes.
+   */
+  document.addEventListener('dblclick', function (e) {
+    var el = e.target;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+      try {
+        var v = el.value, a = el.selectionStart, b = el.selectionEnd; if (a == null || b <= a) return;
+        while (b > a && /\s/.test(v.charAt(b - 1))) b--;
+        while (a < b && /\s/.test(v.charAt(a))) a++;
+        if (a !== el.selectionStart || b !== el.selectionEnd) el.setSelectionRange(a, b);
+      } catch (x) { /* inputs without a selection (dates, numbers) */ }
+      return;
+    }
+    var sel = window.getSelection(); if (!sel || !sel.rangeCount) return;
+    var r = sel.getRangeAt(0), s = r.toString(); if (!s || !/^\s|\s$/.test(s) || !s.trim()) return;
+    var root = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [], n;
+    while ((n = w.nextNode())) if (r.intersectsNode(n)) nodes.push(n);
+    var span = function (nd) { return [nd === r.startContainer ? r.startOffset : 0, nd === r.endContainer ? r.endOffset : nd.data.length]; };
+    var sN = null, sO = 0, eN = null, eO = 0, i, j, f;
+    for (i = 0; i < nodes.length && !sN; i++) { f = span(nodes[i]); for (j = f[0]; j < f[1]; j++) if (!/\s/.test(nodes[i].data.charAt(j))) { sN = nodes[i]; sO = j; break; } }
+    for (i = nodes.length - 1; i >= 0 && !eN; i--) { f = span(nodes[i]); for (j = f[1]; j > f[0]; j--) if (!/\s/.test(nodes[i].data.charAt(j - 1))) { eN = nodes[i]; eO = j; break; } }
+    if (sN && eN) sel.setBaseAndExtent(sN, sO, eN, eO);
+  });
 
   /* ---------------- login ---------------- */
   function showLogin(note) {
@@ -1040,7 +1110,12 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     tabs.push(['account', 'Account']);
     if (!can('Planner')) tabs = tabs.filter(function (t) { return t[0] !== 'plan' && t[0] !== 'add'; });
     if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
-    if (can('Planner') && !S.bulk && restoreDraft() && S.inv) { S.keepEditsOnce = false; freshPlan(true); }
+    // A plan saved before the page was refreshed needs the Excel tools: put back as soon as they have loaded.
+    if (can('Planner') && !S.bulk && load(DRAFT_FILES)) needLib('xlsx').then(function () {
+      if (S.bulk || !restoreDraft()) return;
+      if (S.inv) { S.keepEditsOnce = false; freshPlan(true); }
+      if (S.tab === 'plan') renderPlan();
+    }, function () { /* the Excel tools did not load: the files can be uploaded again */ });
     $('nav').innerHTML = tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('');
     $('nav').classList.remove('hidden');
     setStickTop();
@@ -1086,7 +1161,46 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    */
   var CACHE_BOOT = 'bp_cache_boot', CACHE_DASH = 'bp_cache_dash';
   function cacheGet(k) { try { var v = JSON.parse(load(k) || 'null'); return v && v.t === S.token ? v.d : null; } catch (e) { return null; } }
-  function cachePut(k, d) { store(k, JSON.stringify({ t: S.token, d: d })); }
+  /**
+   * The browser keeps about 5 MB per site. When a copy does not fit, the less useful copies are dropped (they are read
+   * again from the sheet when needed) and it is tried once more; if it still does not fit, the old copy is removed so
+   * the page never opens with an out-of-date one.
+   */
+  var CACHE_ORDER = ['bp_cache_boot', 'bp_cache_dash', 'bp_cache_log', 'bp_cache_inv', 'bp_cache_ti'];
+  function cachePut(k, d) {
+    var s; try { s = JSON.stringify({ t: S.token, d: d }); } catch (e) { return; }
+    try { localStorage.setItem(k, s); return; } catch (e) { /* full */ }
+    var mine = CACHE_ORDER.indexOf(k);
+    CACHE_ORDER.forEach(function (x, i) { if (x !== k && (mine < 0 || i > mine)) { try { localStorage.removeItem(x); } catch (e) { /* ignore */ } } });
+    try { localStorage.setItem(k, s); } catch (e) { try { localStorage.removeItem(k); } catch (e2) { /* ignore */ } }
+  }
+  /**
+   * Speed: the Excel, ZIP and PDF tools (about 1.6 MB) load only when an upload, download or PDF needs them, not
+   * before the page can open. needLib('xlsx' | 'jszip' | 'pdf' | 'pdfmake') → a promise.
+   */
+  var LIBS = {
+    xlsx: [['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'], function () { return typeof XLSX !== 'undefined'; }, 'Excel'],
+    jszip: [['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'], function () { return typeof JSZip !== 'undefined'; }, 'ZIP'],
+    pdf: [['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'], function () { return typeof pdfjsLib !== 'undefined'; }, 'PDF reader'],
+    pdfmake: [['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'],
+      function () { return typeof html2canvas !== 'undefined' && !!window.jspdf; }, 'PDF']
+  };
+  var LIB_P = {};
+  function loadScript(src) {
+    return new Promise(function (ok, bad) {
+      var s = document.createElement('script'); s.src = src; s.async = false;
+      s.onload = function () { ok(); }; s.onerror = function () { s.remove(); bad(); };
+      document.head.appendChild(s);
+    });
+  }
+  function needLib(names) {
+    return Promise.all([].concat(names).map(function (n) {
+      var L = LIBS[n]; if (L[1]()) return Promise.resolve();
+      return LIB_P[n] || (LIB_P[n] = Promise.all(L[0].map(loadScript)).then(function () {
+        if (!L[1]()) throw new Error();
+      }).catch(function () { delete LIB_P[n]; throw new Error('The ' + L[2] + ' tools did not load (no internet?). Try again.'); }));
+    }));
+  }
   function clearCaches() { store(CACHE_BOOT, null); store(CACHE_DASH, null); store('bp_cache_log', null); store('bp_cache_inv', null); store('bp_cache_ti', null); S.dash = null; S.logRows = null; S.logKey = null; S.logAll = null; }
   function refreshBoot() {
     return api('getBoot', S.token).then(function (b) {
@@ -1197,13 +1311,13 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function readFile(f) {
     var rd = new FileReader();
     rd.onload = function () {
-      try {
+      needLib('xlsx').then(function () {
         readBuffer(rd.result, f.name, f.lastModified);
         S.final = {};
         saveDraftFiles();
         renderPlan();
         freshPlan(false);
-      } catch (e) { $('pErr').innerHTML = msgs([e.message], 'bad'); }
+      }).catch(function (e) { if ($('pErr')) $('pErr').innerHTML = msgs([e.message], 'bad'); });
     };
     rd.readAsArrayBuffer(f);
   }
@@ -1824,12 +1938,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   S.poBal = {};
   // An RO shipped short (a line sent less than its RO quantity, from the Shipment Manager sync, or its balance read on
   // a hover) shows its number on a light yellow background.
+  // Speed: the RO numbers shipped short are collected once per drawing (again when a list changes, or after 2 s).
+  var SHORT_C = { refs: [], at: 0, set: {} };
   function roIsShort(no) {
     var lists = [S.boot && S.boot.openROs, S.boot && S.boot.delivered, S.dash && S.dash.openROs, S.dash && S.dash.delivered, S.logRows, S.logAll, typeof ASK !== 'undefined' && ASK.rows];
-    for (var i = 0; i < lists.length; i++) {
-      var l = lists[i] || [];
-      for (var j = 0; j < l.length; j++) if (String(l[j].roNo) === no && Number(l[j].shortQty) > 0) return true;
+    if (Date.now() - SHORT_C.at > 2000 || lists.some(function (l, i) { return l !== SHORT_C.refs[i]; })) {
+      var set = {};
+      lists.forEach(function (l) { (l || []).forEach(function (r) { if (r.roNo && Number(r.shortQty) > 0) set[String(r.roNo)] = 1; }); });
+      SHORT_C = { refs: lists, at: Date.now(), set: set };
     }
+    if (SHORT_C.set[no]) return true;
     var c = S.poBal[no];
     return !!(c && c.b && c.b.shipments && c.b.shipments.length && (c.b.lines || []).some(function (x) { return x.poQty - x.packed > 0; }));
   }
@@ -1860,6 +1978,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     return '<span class="roTip' + (sh ? ' roShort' : '') + '" data-ro="' + esc(no) + '"' + (sh ? ' title="Shipped short: hover for its balance"' : '') + '>' + (bare ? '' : '#') + esc(no) + '</span>';
   }
   function balanceHtml(b, plat) {
+    b = b || { po: '', linked: false, lines: [] };
     var qc = plat === 'swiggy' || plat === 'zepto';
     var h = '<b>' + (qc ? platLetter({ qc: plat }) + QC_NAMES[plat] + ' ' : '📋 ') + 'PO ' + esc(b.po) + '</b> · remaining balance' + (b.wh ? ' · ' + esc(qc ? qcWhLabel(plat, b.wh) : b.wh) : '');
     if (!b.linked) return h + '<div class="muted" style="margin-top:6px">The Shipment Manager is not linked (Settings → Shipment Manager).</div>' + (qc ? '<div style="margin-top:8px">' + qcPoTipHtml(plat, b.po) + '</div>' : '');
@@ -2402,6 +2521,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /** One file: the Excel itself. Several (Merged / TBI / TBO / TBG): one ZIP folder holding them all, one download. */
   function downloadFiles(files) {
     if (files.length === 1) return downloadBlinkitFile(files[0].lines, files[0].name);
+    return needLib('jszip').then(function () { return downloadZip(files); });
+  }
+  function downloadZip(files) {
     var zip = new JSZip();
     return files.reduce(function (p, f) {
       return p.then(function () { return buildBlinkitFile(f.lines).then(function (blob) { zip.file(f.name, blob); }); });
@@ -2419,7 +2541,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var head = S.bulk.head;
     var qCol = PlanCore.colLetter(head.indexOf('RO Quantity')), aCol = PlanCore.colLetter(head.indexOf('Shipping Address'));
     var fills = {}; lines.forEach(function (r) { fills[r.row] = sendQ(r); });
-    return JSZip.loadAsync(S.bulkBuf).then(function (zip) {
+    return needLib('jszip').then(function () { return JSZip.loadAsync(S.bulkBuf); }).then(function (zip) {
       return zip.file('xl/workbook.xml').async('string').then(function (wbx) {
         var m = wbx.match(/<sheet [^>]*name="Bulk RO"[^>]*r:id="([^"]+)"/) || wbx.match(/<sheet [^>]*r:id="([^"]+)"[^>]*name="Bulk RO"/);
         if (!m) throw new Error('The Bulk RO file looks different from usual (no "Bulk RO" sheet).');
@@ -2451,7 +2573,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
 
-  function exportPlan() {
+  function exportPlan() { needLib('xlsx').then(exportPlan_, function (e) { toast(e.message, 6000); }); }
+  function exportPlan_() {
     var rows = S.plan.map(function (r) {
       return { Warehouse: r.wh, Group: r.group, SKU: r.sku, 'Item ID': r.item, Status: r.status,
         'Sold 7d': r.s7, 'Sold 15d': r.s15, 'Sold 30d': r.s30, 'Per day': Math.round(r.rate * 10) / 10,
@@ -2871,7 +2994,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }
   /* ---- Swiggy / Zepto PO PDFs → their tab ---- */
   /** Text items of a PDF with their position: pages [[{ s, x, y, w }]]. */
-  function qcPdfItems(buf) {
+  function qcPdfItems(buf) { return needLib('pdf').then(function () { return qcPdfItems_(buf); }); }
+  function qcPdfItems_(buf) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     return pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise.then(function (pdf) {
       var pages = [], p = 0;
@@ -3025,8 +3149,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (wrong.length) $('qcMsg').innerHTML = msgs(wrong, 'warn');
     if (pdfs.length) $('qcMsg').innerHTML = '<span class="spin"></span> Reading ' + pdfs.length + ' PO PDF(s)…';
     if (pdfs.length) {
-      if (typeof pdfjsLib === 'undefined') { $('qcMsg').innerHTML = msgs(['The PDF reader did not load (no internet?). Reload the page.'], 'bad'); }
-      else Promise.all(pdfs.map(function (f) {
+      Promise.all(pdfs.map(function (f) {
         return f.arrayBuffer().then(qcPdfItems).then(function (pages) { var x = qcParsePo(pages); x.name = f.name; return x; }).catch(function (e) { return { name: f.name, err: e.message }; });
       })).then(function (list) {
         list.forEach(function (x) { x.tab = p; if (!x.err && x.platform !== p) { x.err = 'a ' + QC_NAMES[x.platform] + ' PO — upload it in the ' + QC_NAMES[x.platform] + ' tab.'; } });
@@ -3037,9 +3160,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     }
     if (!files.length) return;
     $('qcMsg').innerHTML = '<span class="spin"></span> Reading ' + files.length + ' file(s)…';
-    Promise.all(files.map(function (f) {
+    needLib('xlsx').then(function () { return Promise.all(files.map(function (f) {
       return f.arrayBuffer().then(function (b) { try { return qcReadFile(f.name, b); } catch (e) { return { err: e.message }; } });
-    })).then(function (res) {
+    })); }, function (e) { return [{ err: e.message }]; }).then(function (res) {
       var errs = [], done = [];
       res.forEach(function (r) {
         if (r.err) errs.push(r.err);
@@ -3479,7 +3602,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     wirePager($('pPager'), 'projPage', drawProj, box);
   }
 
-  function exportProj() {
+  function exportProj() { needLib('xlsx').then(exportProj_, function (e) { toast(e.message, 6000); }); }
+  function exportProj_() {
     var P = S.proj, d = projData(), wv = P.view === 'wh', rows = [], LB = d.lbl;
     d.rows.forEach(function (x) {
       var o = { SKU: x.sku, 'Item ID': x.item, Name: x.name, Group: x.group };
@@ -4404,7 +4528,8 @@ function getRoInvoiceStyles_() {
   `;
 }
 
-    function pdfBlob(invoice) {
+    function pdfBlob(invoice) { return needLib('pdfmake').then(function () { return pdfBlob_(invoice); }); }
+    function pdfBlob_(invoice) {
       return new Promise(function (resolve, reject) {
         if (typeof html2canvas === 'undefined' || !window.jspdf) { reject(new Error('The PDF tools did not load (no internet?). Reload the page.')); return; }
         var stage = document.createElement('div');
@@ -4432,7 +4557,8 @@ function getRoInvoiceStyles_() {
 
   /* ======================= Upload Blinkit R.O. PDFs ======================= */
   /** PDF text the way the Shipment Manager's extractPdfText_ builds it (text items grouped into lines by y). */
-  function extractPdfText(buf) {
+  function extractPdfText(buf) { return needLib('pdf').then(function () { return extractPdfText_(buf); }); }
+  function extractPdfText_(buf) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     return pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise.then(function (pdf) {
       var raw = '', p = 0;
@@ -4555,7 +4681,6 @@ function getRoInvoiceStyles_() {
       '<datalist id="skuList">' + skus.map(function (s) { return '<option value="' + s.item + '">' + esc(skuText(s.sku, s.item) + ' (' + (s.group || 'no group') + ')') + '</option>'; }).join('') + '</datalist>' +
       '<h3 style="margin-top:14px">Items</h3><div id="mLines"></div><button class="btn sm" id="mAdd">+ Add item</button>' +
       '<div id="mOut"></div><div style="margin-top:12px"><button class="btn g" id="mSave">Save RO</button></div></div></details>';
-    if (typeof pdfjsLib === 'undefined') $('pdfList').innerHTML = msgs(['The PDF reader did not load (no internet?). Reload the page.'], 'bad');
     $('pdfIn').onchange = function () { addPdfFiles(this.files); this.value = ''; };
     $('dummyIn').onchange = function () { makeDummyInvoices(Array.prototype.slice.call(this.files)); this.value = ''; };
     $('pdfLogOnly').onchange = function () { S.pdfLogOnly = this.checked; drawPdfs(); };
@@ -4910,7 +5035,7 @@ function getRoInvoiceStyles_() {
     var KEEP_DLV = 20, DAYS = 51, start = addDays(today(), -KEEP_DLV), todayS = today(), c = dConf();
     var inWh = function (w) { return !S.dashWh || PlanCore.whNorm(w) === PlanCore.whNorm(S.dashWh); };
     var short = function (w) { return String(w).replace(/ - Feeder( Warehouse)?| Feeder$/, ''); };
-    var dlab = function (k) { return new Date(k + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }); };
+    var dlab = dayLabel;
     var expiryOf = function (x) { var m = String(x.notes || '').match(/R\.O\. expiry (\d{1,2} [A-Za-z]{3} \d{4})/); if (!m) return ''; var t = new Date(m[1] + ' 12:00'); return isNaN(t) ? '' : t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2); };
     var build = function () {
       var days = {}, warn = { gap: [], waiting: [], expiring: [], unsched: [] };
@@ -5027,6 +5152,7 @@ function getRoInvoiceStyles_() {
           }).join('') + '</ul>' : '') +
           (!(x.disp.length || x.pack.length || x.arr.length || x.out.length || x.exp.length || x.dlv.length) ? '<div class="small muted">Nothing on this day.</div>' : '') + addHtml(S.dashCalDay) + '</div>';
       }
+      if (!$('dCalBody')) return;
       $('dCalBody').innerHTML = '<div class="small muted" style="margin:8px 0">Open ROs, and delivered ROs for 20 days after delivery' + (S.dashWh ? '' : '; 🛵 Swiggy and Zepto POs on their shipping and appointment days') + '. 🚚 dispatch vs ' + fmt(c.cap) + ' units a day · 📦 packing · 📍 arrival · ⚠ runs out before next arrival · ⏳ expires. Dispatch with an appointment = appointment − shipping days. Click a day for details.</div>' +
         warns + '<div class="cal" style="margin-top:8px">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (w) { return '<div class="cw7">' + w + '</div>'; }).join('') + cells + '</div>';
       lastInfo = info;
@@ -5473,9 +5599,7 @@ function getRoInvoiceStyles_() {
   }
 
   /* ---------------- start ---------------- */
-  if (typeof XLSX === 'undefined' || typeof JSZip === 'undefined') {
-    $('app').innerHTML = '<div class="card msg bad">Could not load the Excel tools (no internet?). Reload the page.</div>';
-  } else if (!IN_APPS_SCRIPT && !serverUrl()) {
+  if (!IN_APPS_SCRIPT && !serverUrl()) {
     showSetup();
   } else if (S.token && cacheGet(CACHE_BOOT)) {
     // Opens at once with the last data; the fresh copy follows (the screens read it as soon as it is there).

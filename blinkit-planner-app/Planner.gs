@@ -1045,10 +1045,9 @@ function syncQcShipDates_() {
     }
   });
   if (!Object.keys(want).length) return 0;
-  const shSh = SpreadsheetApp.openById(id).getSheetByName('SHIPMENTS');
+  const shSh = openSm_(id).getSheetByName('SHIPMENTS');
   if (!shSh || shSh.getLastRow() < 2) return 0;
-  const width = Math.max(11, Math.min(14, shSh.getLastColumn()));
-  const sv = shSh.getRange(2, 1, shSh.getLastRow() - 1, width).getValues(), today = ymd_(new Date());
+  const sv = smShipRows_(shSh), today = ymd_(new Date());
   let n = 0;
   sv.forEach(r => {
     const po = String(r[5] || '').trim(), w = want[po]; if (!w) return;
@@ -1073,11 +1072,10 @@ function syncQcShipDates_() {
 function syncQcShort_() {
   const id = PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID');
   if (!id) return 0;
-  const ss = SpreadsheetApp.openById(id), shSh = ss.getSheetByName('SHIPMENTS');
+  const ss = openSm_(id), shSh = ss.getSheetByName('SHIPMENTS');
   const shipped = {};
   if (shSh && shSh.getLastRow() > 1) {
-    const w = Math.max(11, Math.min(14, shSh.getLastColumn()));
-    shSh.getRange(2, 1, shSh.getLastRow() - 1, w).getValues().forEach(r => {
+    smShipRows_(shSh).forEach(r => {
       if (r[10] === true || String(r[10]).toUpperCase() === 'TRUE') return;
       const po = String(r[5] || '').trim(); if (po) shipped[po] = 1;
     });
@@ -2427,7 +2425,7 @@ function poLinesMap_(roNos) {
   const id = PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID');
   if (!id || !roNos.length) return {};
   const want = {}; roNos.forEach(n => { want[String(n).trim()] = 1; });
-  const sh = SpreadsheetApp.openById(id).getSheetByName('BLINKIT_PO');
+  const sh = openSm_(id).getSheetByName('BLINKIT_PO');
   if (!sh) throw new Error('no BLINKIT_PO tab in the Shipment Manager sheet');
   // A … N, and P SHORT_REASON (why a line was shipped short, asked on the Shipment Manager's Box Details / JPG).
   const v = sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), Math.max(14, Math.min(16, sh.getLastColumn()))).getValues();
@@ -2471,14 +2469,13 @@ function syncShipments_() {
     (shortOf_(r) > 0 || !(r.shipSyncUntil instanceof Date && r.shipSyncUntil.getTime() < now.getTime())) &&
     r.roDate instanceof Date && r.roDate.getTime() >= now.getTime() - 60 * 864e5);
   if (!due.length) return { ros: 0, qty: 0, dates: 0 };
-  const ss = SpreadsheetApp.openById(id);
+  const ss = openSm_(id);
   // Shipments by RO (PO) number: their date.
   const shSh = ss.getSheetByName('SHIPMENTS');
   if (!shSh) throw new Error('no SHIPMENTS tab in the Shipment Manager sheet');
   const want = {}; due.forEach(r => { want[String(r.roNo).trim()] = 1; });
   // A ID, B TIMESTAMP (entered), … E PLATFORM, F PO_NUMBER, … H DATE, … K DELETED, … N DISPATCH_DATE
-  const width = Math.max(11, Math.min(14, shSh.getLastColumn()));
-  const sv = shSh.getLastRow() > 1 ? shSh.getRange(2, 1, shSh.getLastRow() - 1, width).getValues() : [];
+  const sv = smShipRows_(shSh);
   const today = ymd_(now), shipDate = {}, waiting = {};
   sv.forEach(r => {
     const po = String(r[5] || '').trim(); if (!want[po]) return;
@@ -2603,7 +2600,7 @@ function poBalance(token, roNo, platform) {
   const cache = CacheService.getScriptCache(), ck = 'pobal_' + (plat === 'blinkit' ? '' : plat + '_') + po.replace(/[^\w-]/g, '').slice(0, 60);
   const hit = cache.get(ck);
   if (hit) { try { return JSON.parse(hit); } catch (e) { /* read again */ } }
-  const ss = SpreadsheetApp.openById(id);
+  const ss = openSm_(id);
   const out = { po: po, platform: plat, linked: true, wh: '', lines: [], shipments: [] };
   const pSh = ss.getSheetByName(poSheet);
   if (pSh && pSh.getLastRow() > 1) {
@@ -2718,7 +2715,7 @@ function dueCheck(token, pos) {
   if (hit) { try { all = JSON.parse(hit); } catch (e) { all = null; } }
   if (!all) {
     all = {};
-    const sh = SpreadsheetApp.openById(id).getSheetByName('SHIPMENTS');
+    const sh = openSm_(id).getSheetByName('SHIPMENTS');
     if (sh && sh.getLastRow() > 1) {
       const w = Math.max(11, Math.min(14, sh.getLastColumn()));
       sh.getRange(2, 1, sh.getLastRow() - 1, w).getValues().forEach(r => {
@@ -2735,6 +2732,17 @@ function dueCheck(token, pos) {
   const by = {};
   (pos || []).forEach(p => { p = String(p || '').trim(); if (p && all[p]) by[p] = all[p]; });
   return { linked: true, by: by };
+}
+
+/** The Shipment Manager's spreadsheet, opened once per run (a sync used to open it 3–4 times, ~1 s each). */
+const SM_SS_ = {};
+function openSm_(id) { return SM_SS_[id] || (SM_SS_[id] = SpreadsheetApp.openById(id)); }
+/** Its SHIPMENTS rows (from row 2, columns A–N), read once per run: a sync used to read the whole tab three times. */
+let SM_SHIP_ROWS_ = null;
+function smShipRows_(shSh) {
+  if (SM_SHIP_ROWS_) return SM_SHIP_ROWS_;
+  const width = Math.max(11, Math.min(14, shSh.getLastColumn()));
+  return (SM_SHIP_ROWS_ = shSh.getLastRow() > 1 ? shSh.getRange(2, 1, shSh.getLastRow() - 1, width).getValues() : []);
 }
 
 function getShipLink(token) {
