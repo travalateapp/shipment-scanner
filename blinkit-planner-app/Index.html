@@ -20,6 +20,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .top{background:linear-gradient(135deg,#1a1a2e,#16213e 50%,#0f3460);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
 .top .t{font-weight:700;font-size:15px;white-space:nowrap}.top .t span{color:var(--accent)}
 .top .who{margin-left:auto;font-size:12px;opacity:.85;text-align:right}
+.bell{position:relative;background:none;border:0;color:#fff;font-size:22px;cursor:pointer;padding:2px 4px;line-height:1}
+.bell b{position:absolute;top:-4px;right:-6px;background:#e11d48;color:#fff;font-size:10px;border-radius:9px;padding:1px 5px;min-width:16px;text-align:center}
+.due{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #eee;font-size:13px}.due .st{margin-left:auto;font-size:12px;white-space:nowrap}
 .nav{display:flex;gap:4px;overflow-x:auto;background:var(--brand2);padding:0 8px;position:sticky;top:44px;z-index:19;scrollbar-width:none}
 .nav button{background:none;border:0;color:#cbd5e1;padding:10px 12px;font-weight:600;white-space:nowrap;cursor:pointer;border-bottom:3px solid transparent}
 .nav button.on{color:#fff;border-bottom-color:var(--accent)}
@@ -192,7 +195,7 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 </style>
 </head>
 <body>
-<div class="top"><div class="t">📦 Blinkit <span>Shipment Planner</span></div><div class="who" id="who"></div></div>
+<div class="top"><div class="t">📦 Blinkit <span>Shipment Planner</span></div><div class="who" id="who"></div><button class="bell hidden" id="bell" title="What to ship today and tomorrow">🔔<b class="hidden" id="bellN"></b></button></div>
 <div class="nav hidden" id="nav"></div>
 <div class="wrap" id="app"><div class="card muted">Loading…</div></div>
 <div id="bar" class="bar hidden"></div>
@@ -713,7 +716,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 on-way-ros';
+  var PAGE_BUILD = '2026-11-30 due-bell';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -1043,6 +1046,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     setStickTop();
     $('nav').onclick = function (e) { var t = e.target.getAttribute('data-t'); if (t) go(t); };
     go(S.tab);
+    $('bell').classList.remove('hidden'); $('bell').onclick = openBell; setTimeout(function () { bellLoad(false); }, 2500);
     syncShipmentsBg();
     // The daily month-tab tidy (from 10 AM, once a day) runs here in the background, never while the page loads.
     if (!S.tidyAsked) { S.tidyAsked = true; apiCall('tidyIfDue', [S.token]).then(function () {}, function () {}); }
@@ -3134,6 +3138,60 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       });
     });
     return out;
+  }
+
+  /* ---- 🔔 What to ship: overdue, today, tomorrow (checked with the Shipment Manager) ---- */
+  /** Not-shipped Blinkit ROs and Swiggy / Zepto POs whose dispatch day is tomorrow or earlier. */
+  function bellItems() {
+    var t = today(), tm = nextWorkDay(addDays(t, 1)), out = [];
+    roGroups((S.boot.openROs || []).filter(function (r) { return (r.status === 'Created' || r.status === 'Planned') && !r.shippedOn; })).forEach(function (x) {
+      var d = dispatchOf(x); if (d && d <= tm) out.push({ p: 'B', wh: x.wh, no: x.roNo, units: x.units, appt: x.appt, d: d });
+    });
+    var qc = S.qc || (S.dash && S.dash.qc) || {};
+    Object.keys(QC_NAMES).forEach(function (p) {
+      ((qc[p] || {}).pos || []).forEach(function (po) {
+        if (po.ship || !po.appt) return;
+        var d = prevWorkDay(addDays(po.appt, -transitOf(qcWhLabel(p, po.wh))));
+        if (d <= tm) out.push({ p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), no: po.po, units: po.units, appt: po.appt, d: d });
+      });
+    });
+    out.forEach(function (x) { x.k = x.d < t || (x.appt && x.appt < t) ? 'over' : x.d <= t ? 'today' : 'tom'; });
+    return out;
+  }
+  /** Loads the Swiggy / Zepto POs if needed, then asks the Shipment Manager about every due RO / PO. */
+  function bellLoad(show) {
+    var qcP = S.qc || (S.dash && S.dash.qc) ? Promise.resolve() : api('getQc', S.token).then(function (r) { S.qc = r; }, function () {});
+    return qcP.then(function () {
+      var items = bellItems(), nos = items.map(function (x) { return x.no; }).filter(Boolean);
+      return (nos.length ? api('dueCheck', S.token, nos) : Promise.resolve({ linked: true, by: {} })).then(function (r) { return r; }, function () { return null; }).then(function (r) {
+        items.forEach(function (x) {
+          var s = r && r.by[x.no];
+          x.done = !!(s && s.dispatch && s.dispatch <= today());
+          x.st = !r || !r.linked ? '' : !s ? '<span style="color:#dc2626">⚠ Not in Shipment Manager</span>' :
+            x.done ? '<span style="color:#16a34a">✓ Dispatched ' + prettyDate(s.dispatch) + '</span>' : '<span style="color:#d97706">📦 Packed, not dispatched</span>';
+        });
+        var n = items.filter(function (x) { return !x.done; }).length;
+        $('bellN').textContent = n; $('bellN').classList.toggle('hidden', !n);
+        if (show) drawBell(items, r);
+      });
+    });
+  }
+  function openBell() { openModal('<h3 style="margin:0 0 8px">🔔 To ship</h3><div class="muted">Checking with the Shipment Manager…</div>'); bellLoad(true); }
+  function drawBell(items, r) {
+    var t = today(), tm = nextWorkDay(addDays(t, 1));
+    var sec = function (k, h) {
+      var l = items.filter(function (x) { return x.k === k; }).sort(function (a, b) { return (a.d > b.d) - (a.d < b.d); });
+      if (!l.length) return '';
+      return '<div style="margin:10px 0 2px;font-weight:700">' + h + ' (' + l.length + ')</div>' + l.map(function (x) {
+        return '<div class="due"' + (x.done ? ' style="opacity:.55"' : '') + '>' + platLetter({ qc: x.p === 'S' ? 'swiggy' : x.p === 'Z' ? 'zepto' : '' }) +
+          '<span><b>' + esc(x.wh) + '</b> · ' + (x.no ? esc(x.no) : 'no RO no.') + ' · ' + fmt(x.units) + ' u' + (x.appt ? ' · appt ' + prettyDate(x.appt) : '') + '</span><span class="st">' + (x.st || '') + '</span></div>';
+      }).join('');
+    };
+    var body = sec('over', '⛔ Overdue') + sec('today', '🚚 Today · ' + prettyDate(t)) + sec('tom', '📦 Tomorrow · ' + prettyDate(tm));
+    openModal('<h3 style="margin:0 0 4px">🔔 To ship</h3>' + (body || '<div class="muted" style="padding:10px 0">Nothing to ship today or tomorrow.</div>') +
+      (r && !r.linked ? '<div class="small muted" style="margin-top:8px">Shipment Manager not linked (Settings).</div>' : !r ? '<div class="small muted" style="margin-top:8px">Could not reach the Shipment Manager.</div>' : '') +
+      '<div style="text-align:right;margin-top:12px"><button class="btn" id="bellX">Close</button></div>');
+    $('bellX').onclick = closeModal;
   }
 
   function renderProj() {

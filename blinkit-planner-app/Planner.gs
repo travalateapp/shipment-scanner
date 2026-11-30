@@ -99,7 +99,7 @@ const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
-  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates,
+  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, dueCheck,
 };
 
 /** Request body (sent as text/plain): { "fn": "getBoot", "args": [token, ...], "rid": "<retry id>" } */
@@ -2701,6 +2701,40 @@ function rollOverdueDispatch_() {
   writeRuns_(log, fixedRows, L['Dispatch Fixed']);
   try { refreshHeadings_(changed); } catch (e) { /* the dates are saved either way */ }
   return Object.keys(batches).length;
+}
+
+/**
+ * 🔔 What is due: for RO / PO numbers, what the Shipment Manager has — { linked, by: { po: { shipments, date, dispatch,
+ * platform } } } (date = shipment entered for; dispatch = its 🚚 Dispatch Date). Its SHIPMENTS tab is read once for
+ * everyone every 2 minutes at most.
+ */
+function dueCheck(token, pos) {
+  auth_(token);
+  const id = PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID');
+  if (!id) return { linked: false, by: {} };
+  const cache = CacheService.getScriptCache();
+  let all = null;
+  const hit = cache.get('due_ship');
+  if (hit) { try { all = JSON.parse(hit); } catch (e) { all = null; } }
+  if (!all) {
+    all = {};
+    const sh = SpreadsheetApp.openById(id).getSheetByName('SHIPMENTS');
+    if (sh && sh.getLastRow() > 1) {
+      const w = Math.max(11, Math.min(14, sh.getLastColumn()));
+      sh.getRange(2, 1, sh.getLastRow() - 1, w).getValues().forEach(r => {
+        if (r[10] === true || String(r[10]).toUpperCase() === 'TRUE') return;
+        const po = String(r[5] || '').trim(); if (!po) return;
+        const d = r[7] instanceof Date ? ymd_(r[7]) : String(r[7] || '').slice(0, 10);
+        const dd = r.length > 13 && r[13] ? (r[13] instanceof Date ? ymd_(r[13]) : String(r[13]).slice(0, 10)) : '';
+        const x = all[po] = all[po] || { shipments: 0, date: '', dispatch: '', platform: String(r[4] || '') };
+        x.shipments++; if (d > x.date) x.date = d; if (dd > x.dispatch) x.dispatch = dd;
+      });
+    }
+    try { const js = JSON.stringify(all); if (js.length < 90000) cache.put('due_ship', js, 120); } catch (e) { /* not kept */ }
+  }
+  const by = {};
+  (pos || []).forEach(p => { p = String(p || '').trim(); if (p && all[p]) by[p] = all[p]; });
+  return { linked: true, by: by };
 }
 
 function getShipLink(token) {
