@@ -524,6 +524,8 @@
     return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
   }
   function fmtDate(ds) { return ds ? +ds.slice(8) + ' ' + monthName(ds.slice(0, 7)) : ''; }
+  /** '27 Nov' (day and short month). */
+  function fmtShort(ds) { return ds ? +ds.slice(8) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+ds.slice(5, 7) - 1] : ''; }
   function checkAll(cls, on) { Array.prototype.forEach.call(document.querySelectorAll('.' + cls), function (c) { c.checked = on; }); }
   function checkedValues(cls) { return Array.prototype.filter.call(document.querySelectorAll('.' + cls), function (c) { return c.checked; }).map(function (c) { return c.value; }); }
   function errBox(e) { return '<div class="msg err">' + esc(trMsg(e.message || e)) + '</div>'; }
@@ -4088,7 +4090,8 @@
     var th = 'style="padding:6px 2px;font-size:11px;line-height:1.15;font-weight:600;text-align:center;vertical-align:bottom"';
     var rows = r.employees.map(function (e, i) {
       return '<tr class="otsRow" data-id="' + esc(e.id) + '"' + (e.active ? '' : ' style="opacity:.6"') + '><td style="padding:6px 4px 6px 0"><div style="font-weight:600">' + esc(e.name) + '</div>' +
-        '<div class="muted small">' + esc(e.id) + (e.active ? '' : ' · inactive') + '</div></td>' +
+        '<div class="muted small">' + esc(e.id) + (e.active ? '' : ' · inactive') + '</div>' +
+        (e.morningOt ? '<div class="small" style="color:#d97706">🌅 ' + (e.ranges && e.ranges.length ? e.ranges.map(function (x) { return esc(fmtShort(x.from) + '–' + fmtShort(x.to)); }).join(', ') : 'every day') + '</div>' : '') + '</td>' +
         OTS_COLS.map(function (c) {
           return '<td style="text-align:center"><input type="checkbox" class="ots ots-' + c[0] + '" data-i="' + i + '" data-k="' + c[0] + '"' + (e[c[0]] ? ' checked' : '') +
             ' onchange="otsTick(this)" aria-label="' + c[1] + ' ' + esc(e.name) + '" style="width:20px;height:20px"></td>';
@@ -4112,8 +4115,8 @@
         return '<th ' + th + '>' + c[1] + '<br><input type="checkbox" id="otsAll-' + c[0] + '" onchange="otsAll(\'' + c[0] + '\', this.checked)" aria-label="' + c[1] + ' for everyone shown" style="width:20px;height:20px;margin-top:4px"></th>';
       }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>🌅 Morning OT dates</b>' +
-      '<div id="otsRanges" oninput="S.otsRangesChanged=true"></div><button type="button" class="btn small ghost" style="margin-top:6px" onclick="S.otsRangesChanged=true;rangeRow(\'otsRanges\')">＋ Add dates</button>' +
-      '<p class="muted small" style="margin:4px 0 0">For the employees ticked for Morning OT. No dates = every day. Changing the dates sets them for all of them.</p></div>' +
+      '<div id="otsRanges" oninput="S.otsRangesChanged=true" onchange="S.otsRangesChanged=true"></div><button type="button" class="btn small ghost" style="margin-top:6px" onclick="S.otsRangesChanged=true;rangeRow(\'otsRanges\')">＋ Add dates</button>' +
+      '<p class="muted small" style="margin:4px 0 0">These dates are for the employees with <b>Morning OT ticked</b> in the table above (tick them, or the Morning OT heading for everyone shown). No dates = every day. Changing the dates sets them for all of them.</p></div>' +
       '<div class="field" id="otsDateBox" style="display:none;margin-top:10px"><label>Date for the Active changes <span class="muted small">(last working day, or active again from)</span></label>' +
       '<input id="otsDate" class="inp" type="date" value="' + esc(r.today || '') + '"></div>' +
       '<div id="otsMsg"></div><button class="btn" id="otsBtn" onclick="saveOtStatus()">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button>');
@@ -4164,8 +4167,13 @@
       if (x.active !== e.active) { if (x.active) back++; else left++; }
       if (diff || (S.otsRangesChanged && x.morningOt)) rows.push(x);
     });
-    if (!rows.length) { toast('Nothing changed'); return; }
     var ranges = rangeRows('otsRanges').filter(function (x) { return x.from || x.to; }), date = $('otsDate').value;
+    var anyMorning = [].some.call(document.querySelectorAll('.ots-morningOt'), function (c) { return c.checked; });
+    if (S.otsRangesChanged && ranges.length && !anyMorning) {
+      $('otsMsg').innerHTML = errBox('No one is ticked for Morning OT, so these dates are not given to anyone. Tick Morning OT for the employees who should get it (or the Morning OT heading for everyone shown), then Save.');
+      $('otsMsg').scrollIntoView({ block: 'center' }); return;
+    }
+    if (!rows.length) { $('otsMsg').innerHTML = '<p class="muted small">Nothing changed yet: tick or untick something, then Save.</p>'; return; }
     if (!confirm('Save the changes for ' + rows.length + ' employee(s)?' + (left ? '\n' + left + ' will become inactive (last working day ' + date + ').' : '') +
       (back ? '\n' + back + ' will be active again from ' + date + '.' : ''))) return;
     $('otsBtn').disabled = true;
