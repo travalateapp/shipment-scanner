@@ -375,3 +375,7 @@ Swiggy and Zepto raise their own POs, so the app creates nothing for them. It sh
 - Those dates are changed in the sheet.
 
 - **Settings → Sync month tabs** also puts back RO cells that don't match the RO Log. For every open RO (Planned / Created), the cell gets the RO Log's quantity (the shipped quantity when shipped short) if it is empty or holds another number, for example after it was cleared or changed by hand in the sheet. The page lists each cell it put back. Cells the RO Log doesn't know (log-only ROs typed in the tab, notes) are never touched. To stop such edits happening at all, install the `guardRoEdits` trigger (Lock RO Columns).
+
+- **Shipped / Planned split** (Dashboard, Ask, New Plan): the on-its-way total comes from the last plan (Blinkit's incoming file + RO Log incoming). It is split by counting the open ROs **not shipped yet** first, because those cannot be in Blinkit's stock. When Blinkit's file lists less than all open ROs, the difference is taken from shipped ROs, which are most likely already received (GRN).
+  - Example: on the way 200, a shipped RO of 133 and an unshipped RO of 200 → Shipped 0, Planned 200. Before, it showed Shipped 133, Planned 67.
+  - A shipped RO that Blinkit no longer lists as incoming has probably arrived: mark it Delivered.

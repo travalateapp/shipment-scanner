@@ -712,7 +712,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-11-30 repair-ro-cells';
+  var PAGE_BUILD = '2026-11-30 shipped-split';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -1280,8 +1280,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       delivered: S.boot.delivered || [], stockDate: (stockInfoNow() || {}).stockDate || '', today: today()
     }).filter(function (r) { return !(sm[r.item] && sm[r.item].active === false); }); // Settings → SKUs: Active unticked = left out
     // What is on its way splits into Shipped (dispatch day today or earlier) and Planned (not shipped yet).
-    var shp = shippedBy(S.boot.openROs);
-    S.plan.forEach(function (r) { var tot = r.incoming + r.appIncoming; r.shipped = Math.min(tot, shp[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0); });
+    var shp = shippedBy(S.boot.openROs), pend = pendingBy(S.boot.openROs);
+    S.plan.forEach(function (r) { var tot = r.incoming + r.appIncoming, k = PlanCore.whNorm(r.wh) + '|' + Number(r.item); r.shipped = shippedPart(tot, shp[k], pend[k]); });
     var old = keepEdits ? S.edited || {} : {};
     S.edited = {}; S.final = {};
     if (!keepEdits || !S.confirmed) S.confirmed = {}; // a fresh plan starts with every Send box grey (suggested)
@@ -1731,6 +1731,26 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       m[k] = (m[k] || 0) + Math.max(0, (Number(r.qty) || 0) - (Number(r.shortQty) || 0));
     });
     return m;
+  }
+  /** Open ROs (Draft / Planned) not shipped yet, per "warehouse|item": units that cannot be in Blinkit's stock yet. */
+  function pendingBy(list) {
+    var m = {};
+    (list || []).forEach(function (r) {
+      if ((r.status !== 'Created' && r.status !== 'Planned') || isShipped(r)) return;
+      var k = PlanCore.whNorm(r.wh) + '|' + Number(r.item);
+      m[k] = (m[k] || 0) + (Number(r.qty) || 0);
+    });
+    return m;
+  }
+  /**
+   * The Shipped part of what is on its way (tot = the plan's Blinkit incoming + RO Log incoming). ROs not shipped yet
+   * are counted first: they cannot have reached Blinkit's stock, so when Blinkit's file lists less than all open ROs,
+   * the difference is shipped ROs already received (GRN) — not the unshipped ones. E.g. on its way 200, a shipped RO of
+   * 133 and an unshipped RO of 200: Shipped 0, Planned 200 (not Shipped 133, Planned 67).
+   */
+  function shippedPart(tot, shipped, pending) {
+    if (!(tot > 0)) return 0;
+    return Math.min(shipped || 0, Math.max(0, tot - Math.min(tot, pending || 0)));
   }
   /**
    * Hover card for a "Planned" number (New Plan and Dashboard): the RO Log's open ROs for that warehouse + item that
@@ -4524,10 +4544,11 @@ function getRoInvoiceStyles_() {
       if (r.plBlinkit != null) { var b = Math.min(a, r.plBlinkit); r.plBlinkit -= b; if (r.plLog != null) r.plLog = Math.max(0, r.plLog - (a - b)); }
     });
     // On its way splits into Shipped (dispatch day today or earlier) and Planned (not shipped yet), from the ROs now.
-    var shp = shippedBy(d.openROs);
+    var shp = shippedBy(d.openROs), pend = pendingBy(d.openROs);
     rows.forEach(function (r) {
       if (r.planned == null || !(r.planned > 0)) { r.shipped = 0; return; }
-      r.shipped = Math.min(r.planned, shp[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0); r.planned -= r.shipped;
+      var k = PlanCore.whNorm(r.wh) + '|' + Number(r.item);
+      r.shipped = shippedPart(r.planned, shp[k], pend[k]); r.planned -= r.shipped;
     });
     // "Days" counts down every day from the stock date of the plan the dashboard was made from.
     var dsi = PlanCore.stockInfo(d.meta.inventoryAt, today()), el = dsi ? dsi.elapsed : 0;
