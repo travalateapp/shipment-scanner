@@ -178,6 +178,12 @@ The workflow `.github/workflows/deploy-blinkit-planner.yml` pushes `Planner.gs` 
 | Limits | Rounded up to multiples of 5, at least 10 units per line, never above Blinkit's max. Locked rows get 0 and are listed with Blinkit's reason. |
 | Not live yet | Not sent unless **New-listing starters** is on. Then a small starter qty is suggested (half a typical warehouse's need, up to Blinkit's suggested min) for items that sell 1+ a day elsewhere. On the plan, **Show → New-listing starters only** lists just those lines. |
 
+### 🔔 What to ship (bell, top right)
+Lists the Blinkit ROs and Swiggy / Zepto POs not shipped yet whose dispatch day (appointment − shipping days from
+Settings → Dispatch) is **today or tomorrow**, plus **overdue** ones (dispatch day or appointment already passed).
+Before showing them it checks each RO / PO number in the Shipment Manager: ⚠ not entered yet, 📦 packed but not
+dispatched, ✓ dispatched. The red number counts the ones not dispatched yet.
+
 ### Why a line was shipped short
 When a Blinkit RO is shipped with less than the RO quantity, the Shipment Manager's **Box Details** and **JPG** open
 only after a reason is given for each SKU sent less: *Not Enough Quantity*, *Management Decided* or *Other: …*. It is
