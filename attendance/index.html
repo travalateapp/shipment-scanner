@@ -647,6 +647,10 @@
     '🏆 Top OT hours this month · Men': '🏆 इस महीने सबसे ज़्यादा ओवरटाइम · पुरुष', '🏆 Top OT hours this month · Women': '🏆 इस महीने सबसे ज़्यादा ओवरटाइम · महिलाएँ',
     '🎆 Men\'s champion of {month}': '🎆 {month} के चैंपियन · पुरुष', '🎆 Women\'s champion of {month}': '🎆 {month} की चैंपियन · महिलाएँ', 'You!': 'आप!', 'Most OT hours among men': 'पुरुषों में सबसे ज़्यादा ओवरटाइम',
     'Most OT hours among women': 'महिलाओं में सबसे ज़्यादा ओवरटाइम', 'No OT yet this month.': 'इस महीने अभी कोई ओवरटाइम नहीं।',
+    'Most punctual among men': 'पुरुषों में सबसे समय के पाबंद', 'Most punctual among women': 'महिलाओं में सबसे समय की पाबंद',
+    '⏰ Most punctual this month · Men': '⏰ इस महीने सबसे समय के पाबंद · पुरुष', '⏰ Most punctual this month · Women': '⏰ इस महीने सबसे समय की पाबंद · महिलाएँ',
+    'Most days on time by your own shift (in on time, not leaving early).': 'अपनी शिफ़्ट के हिसाब से सबसे ज़्यादा दिन समय पर (समय पर आना, जल्दी न जाना)।',
+    'No on-time days yet this month.': 'इस महीने अभी कोई दिन समय पर नहीं।', '{n} days on time': '{n} दिन समय पर',
     'Congratulations! You are the champion.': 'बधाई हो! आप चैंपियन हैं।',
     '🎂 Happy Birthday, {name}! 🎉': '🎂 जन्मदिन मुबारक हो, {name}! 🎉', 'bday.wish': '{company} की पूरी टीम की ओर से आपको जन्मदिन की ढेरों शुभकामनाएँ। आपका साल खुशियों से भरा हो!',
     '🎂 Today is {names}\'s birthday': '🎂 आज {names} का जन्मदिन है', 'bday.others': 'उन्हें शुभकामनाएँ देना न भूलें! 🎉', ' & ': ' और ',
@@ -1231,7 +1235,7 @@
   }
 
   /** Version of Code.gs this page needs (see SERVER_VERSION in Code.gs). */
-  var NEEDS_SERVER = 20261073;
+  var NEEDS_SERVER = 20261077;
   function serverOldHtml() {
     var h = S.home;
     if (!h || !S.profile || S.profile.role !== 'SUPER_ADMIN' || (h.serverVersion || 0) >= NEEDS_SERVER) return '';
@@ -1314,18 +1318,22 @@
 
   /** Top 3 by hours this month (same gender), or on days 1–5 last month's champion. */
   function leadersHtml(L) {
+    var P = L.kind === 'PUNCTUAL';
     if (L.winner !== undefined) {
       if (!L.winner) return '';
       return '<div class="card champ center"><div class="muted small">' + t(L.gender === 'F' ? '🎆 Women\'s champion of {month}' : '🎆 Men\'s champion of {month}', { month: esc(monthName(L.month)) }) + '</div>' +
         '<div class="champ-name">🏆 ' + esc(L.winner.name) + '</div>' +
-        '<div class="muted small">' + (L.winner.me ? t('Congratulations! You are the champion.') : t(L.gender === 'F' ? 'Most OT hours among women' : 'Most OT hours among men')) + '</div></div>';
+        '<div class="muted small">' + (L.winner.me ? t('Congratulations! You are the champion.') : t(P ? (L.gender === 'F' ? 'Most punctual among women' : 'Most punctual among men')
+          : (L.gender === 'F' ? 'Most OT hours among women' : 'Most OT hours among men'))) + '</div></div>';
     }
     var medals = ['🥇', '🥈', '🥉'];
-    var html = '<div class="card"><h2>' + t(L.gender === 'F' ? '🏆 Top OT hours this month · Women' : '🏆 Top OT hours this month · Men') + '</h2>';
-    if (!L.top || !L.top.length) return html + '<p class="muted small" style="margin:0">' + t('No OT yet this month.') + '</p></div>';
+    var html = '<div class="card"><h2>' + t(P ? (L.gender === 'F' ? '⏰ Most punctual this month · Women' : '⏰ Most punctual this month · Men')
+      : (L.gender === 'F' ? '🏆 Top OT hours this month · Women' : '🏆 Top OT hours this month · Men')) + '</h2>';
+    if (P) html += '<p class="muted small" style="margin:-4px 0 6px">' + t('Most days on time by your own shift (in on time, not leaving early).') + '</p>';
+    if (!L.top || !L.top.length) return html + '<p class="muted small" style="margin:0">' + t(P ? 'No on-time days yet this month.' : 'No OT yet this month.') + '</p></div>';
     return html + L.top.map(function (x, i) {
       return '<div class="row" style="padding:6px 0' + (x.me ? ';font-weight:700;color:var(--green)' : '') + '"><span>' + medals[i] + ' ' + esc(x.name) +
-        (x.me ? ' <span class="chip s-PRESENT">' + t('You!') + '</span>' : '') + '</span><b>' + mins(x.min) + '</b></div>';
+        (x.me ? ' <span class="chip s-PRESENT">' + t('You!') + '</span>' : '') + '</span><b>' + (P ? t('{n} days on time', { n: x.days }) : mins(x.min)) + '</b></div>';
     }).join('') + '</div>';
   }
 
@@ -3902,7 +3910,9 @@
     (r.list || []).sort(function (a, b) { return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id); });
     S.staff = r;
     var html = '<button class="btn" style="margin:0 0 14px" onclick="openStaffForm(-1)">＋ Add employee</button>' +
-      (r.canSetRole ? '<button class="btn ghost" style="margin:0 0 14px" onclick="openLeaderboardPicker()">🏆 Choose OT leaderboard employees</button>' : '') +
+      '<div class="btns" style="margin:-4px 0 14px"><button class="btn ghost" onclick="openOtStatus()">⚙️ OT &amp; Status (many at once)</button>' +
+      '<button class="btn ghost" onclick="openGroups()">👥 Employee groups</button></div>' +
+      (r.canSetRole ? '<button class="btn ghost" style="margin:0 0 14px" onclick="openLeaderboardPicker()">🏆 Leaderboard (type and employees)</button>' : '') +
       '<div class="card"><h2>Employees</h2>';
     r.list.forEach(function (e, i) {
       html += '<div class="list-item"><div><div class="name">' + esc(e.name) + ' <span class="muted" style="font-weight:400">' + esc(e.id) + '</span></div>' +
@@ -3912,10 +3922,11 @@
         })() + ' · joined ' + esc(fmtDate(e.joinDate)) + (e.phone ? ' · ' + esc(e.phone) : '') + '</div>' +
         (!e.active && e.periods && e.periods.length && e.periods[e.periods.length - 1].to ? '<div class="sub">Left on ' + esc(fmtDate(e.periods[e.periods.length - 1].to)) + '</div>' : '') +
         (e.gender ? '' : (e.role === 'GUARD' ? '' : '<div class="sub" style="color:var(--orange)">Gender not set</div>')) +
-        (e.leaderboard === false && e.role !== 'GUARD' ? '<div class="sub">🏆 Not in the OT leaderboard</div>' : '') +
+        (e.leaderboard === false && e.role !== 'GUARD' ? '<div class="sub">🏆 Not in the leaderboard</div>' : '') +
         (e.role !== 'GUARD' ? '<div class="sub">' + (e.face ? '🙂 Face registered' : '<span class="muted">Face not registered</span>') + '</div>' : '') +
-        (e.shiftStart || e.hourlyOt === false || e.morningOt === false || e.anywhere ? '<div class="sub">' + [e.shiftStart ? '⏰ ' + esc(e.shiftStart) + '–' + esc(e.shiftEnd) : '',
-          e.hourlyOt === false ? 'no hourly OT' + (e.lateCut === false ? ', no late cut' : ', late cut from salary') : (e.morningOt === false ? 'evening OT only' : ''), e.anywhere ? '📍 anywhere' : ''].filter(String).join(' · ') + '</div>' : '') + '</div>' +
+        (e.shiftStart || e.hourlyOt === false || e.morningOt === false || (e.morningRanges || []).length || e.anywhere ? '<div class="sub">' + [e.shiftStart ? '⏰ ' + esc(e.shiftStart) + '–' + esc(e.shiftEnd) : '',
+          e.hourlyOt === false ? 'no hourly OT' + (e.lateCut === false ? ', no late cut' : ', late cut from salary') : (e.morningOt === false ? 'evening OT only' :
+            (e.morningRanges || []).length ? 'morning OT ' + e.morningRanges.map(function (x) { return x.from === x.to ? esc(fmtDate(x.from)) : esc(fmtDate(x.from)) + ' – ' + esc(fmtDate(x.to)); }).join(', ') : ''), e.anywhere ? '📍 anywhere' : ''].filter(String).join(' · ') + '</div>' : '') + '</div>' +
         '<div class="right">' + (e.active ? '' : chip('CLOSED').replace('Closed', 'Inactive')) + (e.role !== 'EMPLOYEE' ? ' <span class="chip s-PF">' + esc(e.role.replace('_', ' ')) + '</span>' : '') +
         '<div><button class="link" onclick="openStaffForm(' + i + ')">Edit</button></div></div></div>';
     });
@@ -3991,8 +4002,13 @@
             esc(e.name) + ' <span class="muted">' + esc(e.id) + '</span></label>';
         }).join('') + '</div>' + (g ? '' : '<p class="muted small" style="margin:4px 0 0">Set their gender in Edit to place them on a board.</p>') + '</div>';
     };
-    openModal('<div class="row"><h2 style="margin:0">🏆 OT leaderboard</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small">Ticked employees are ranked by their net OT this month (late and early leaving already taken off). Unticked ones are not ranked but still see the board.</p>' +
+    var k = S.staff.leaderKind === 'PUNCTUAL' ? 'PUNCTUAL' : 'OT';
+    openModal('<div class="row"><h2 style="margin:0">🏆 Leaderboard</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
+      '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px"><b>This month\'s leaderboard</b>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0 2px"><input type="radio" name="lbKind" value="OT"' + (k === 'OT' ? ' checked' : '') + '><span>🏆 <b>Most OT hours</b><br><span class="muted small">Net OT, late and early leaving taken off.</span></span></label>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0 2px"><input type="radio" name="lbKind" value="PUNCTUAL"' + (k === 'PUNCTUAL' ? ' checked' : '') + '><span>⏰ <b>Most punctual</b><br><span class="muted small">Most days on time by each one\'s own shift (in within the grace time, not leaving early); a tie goes to fewer late / early minutes.</span></span></label>' +
+      '<p class="muted small" style="margin:4px 0 0">Applies from this month on, until you change it. Men and women have separate boards.</p></div>' +
+      '<p class="muted small">Ticked employees are ranked. Unticked ones are not ranked but still see the board.</p>' +
       group('♂ Men', 'M') + group('♀ Women', 'F') + group('Gender not set', '') +
       '<button class="btn" id="lbSave" style="margin-top:14px" onclick="saveLeaderboardPicker()">Save</button><div id="lbMsg"></div>');
   }
@@ -4002,7 +4018,8 @@
     // Inactive employees are not listed: keep their current choice.
     (S.staff.list || []).forEach(function (e) { if (!e.active && e.leaderboard !== false) ids.push(e.id); });
     $('lbSave').disabled = true;
-    api('superSetLeaderboard', S.token, ids).then(function (r) { renderStaff(r); closeModal(); toast('Leaderboard saved'); })
+    var kind = (document.querySelector('input[name=lbKind]:checked') || {}).value;
+    api('superSetLeaderboard', S.token, ids, kind).then(function (r) { renderStaff(r); closeModal(); toast('Leaderboard saved'); })
       .catch(function (e) { $('lbSave').disabled = false; $('lbMsg').innerHTML = errBox(e); });
   }
 
@@ -4017,6 +4034,181 @@
       '<div class="grid2"><select id="sfBirthD" class="inp">' + days + '</select><select id="sfBirthM" class="inp">' + mons + '</select></div></div>';
   }
 
+  /* ---------- Morning OT for many employees at once, and employee groups ---------- */
+  /** One date-range row (From – Till, ✕) in the box `boxId`. */
+  function rangeRow(boxId, from, to) {
+    var box = $(boxId); if (!box) return;
+    var row = document.createElement('div'); row.className = 'rgRow row'; row.style.cssText = 'gap:6px;margin-top:6px';
+    var st = ' style="padding:9px 6px;font-size:14px"';
+    row.innerHTML = '<input class="inp rgF" type="date"' + st + ' value="' + esc(from || '') + '" aria-label="From"><span class="muted">–</span>' +
+      '<input class="inp rgT" type="date"' + st + ' value="' + esc(to || '') + '" aria-label="Till"><button type="button" class="x-btn" onclick="this.parentNode.remove()" aria-label="Remove">✕</button>';
+    box.appendChild(row);
+  }
+  function rangeRows(boxId) {
+    return [].map.call(document.querySelectorAll('#' + boxId + ' .rgRow'), function (r) { return { from: r.querySelector('.rgF').value, to: r.querySelector('.rgT').value }; });
+  }
+  /** Group buttons above a tick list: a tap ticks the whole group (or unticks it when all are ticked). */
+  function groupChips(groups, cls) {
+    if (!groups || !groups.length) return '<p class="muted small" style="margin:6px 0 0">Tip: make groups (👥 Employee groups) to tick a whole team in one tap.</p>';
+    S.chipGroups = groups;
+    return '<div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;margin-top:8px"><span class="muted small">Groups:</span>' +
+      groups.map(function (g, i) { return '<button type="button" class="chip s-NOT_MARKED" style="border:0;cursor:pointer" onclick="groupTick(' + i + ',\'' + cls + '\')">👥 ' + esc(g.name) + ' (' + g.ids.length + ')</button>'; }).join('') + '</div>';
+  }
+  function groupTick(i, cls) {
+    var g = S.chipGroups[i], boxes = [].filter.call(document.querySelectorAll('.' + cls), function (c) { return g.ids.indexOf(c.value) >= 0 && !c.disabled; });
+    var all = boxes.length && boxes.every(function (c) { return c.checked; });
+    boxes.forEach(function (c) { c.checked = !all; });
+    allEmpSync(cls); toast((all ? 'Unticked ' : 'Ticked ') + g.name);
+  }
+
+  /* OT & Status: the ticks of many employees at once. Group chips show only that group; a tick in a column heading sets it for everyone shown. */
+  var OTS_COLS = [['hourlyOt', 'Hourly OT'], ['morningOt', 'Morning OT'], ['lateCut', 'Late cut'], ['anywhere', 'Anywhere'], ['active', 'Active']];
+  function openOtStatus() {
+    openModal('<div class="center" style="padding:30px 0"><div class="spinner"></div></div>');
+    api('adminOtStatus', S.token).then(renderOtStatus).catch(function (e) { openModal(errBox(e) + '<button class="btn ghost" onclick="closeModal()">Close</button>'); });
+  }
+  function renderOtStatus(r) {
+    S.ots = r; S.otsGroup = -1;
+    var th = 'style="padding:6px 2px;font-size:11px;line-height:1.15;font-weight:600;text-align:center;vertical-align:bottom"';
+    var rows = r.employees.map(function (e, i) {
+      return '<tr class="otsRow" data-id="' + esc(e.id) + '"' + (e.active ? '' : ' style="opacity:.6"') + '><td style="padding:6px 4px 6px 0"><div style="font-weight:600">' + esc(e.name) + '</div>' +
+        '<div class="muted small">' + esc(e.id) + (e.active ? '' : ' · inactive') + '</div></td>' +
+        OTS_COLS.map(function (c) {
+          return '<td style="text-align:center"><input type="checkbox" class="ots ots-' + c[0] + '" data-i="' + i + '" data-k="' + c[0] + '"' + (e[c[0]] ? ' checked' : '') +
+            ' onchange="otsTick(this)" aria-label="' + c[1] + ' ' + esc(e.name) + '" style="width:20px;height:20px"></td>';
+        }).join('') + '</tr>';
+    }).join('');
+    var chips = (r.groups || []).length ? '<div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;margin-top:8px"><span class="muted small">Show:</span>' +
+      '<button type="button" class="chip s-PRESENT otsChip" data-g="-1" style="border:0;cursor:pointer" onclick="otsShow(-1)">Everyone</button>' +
+      r.groups.map(function (g, i) { return '<button type="button" class="chip s-NOT_MARKED otsChip" data-g="' + i + '" style="border:0;cursor:pointer" onclick="otsShow(' + i + ')">👥 ' + esc(g.name) + ' (' + g.ids.length + ')</button>'; }).join('') + '</div>'
+      : '<p class="muted small" style="margin:6px 0 0">Tip: make groups (👥 Employee groups) to show just one team and set it in one tap.</p>';
+    openModal('<div class="row"><h2 style="margin:0">⚙️ OT &amp; Status</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
+      '<p class="muted small" style="margin:6px 0 4px">Set the ticks of many employees at once. A tick in a <b>column heading</b> sets that column for everyone shown ' +
+      '(pick a group to show only that team). Changed ticks are marked in yellow; nothing is saved until you press Save.</p>' +
+      '<details class="muted small" style="margin:2px 0 6px"><summary>What the ticks mean</summary><ul style="margin:4px 0;padding-left:18px">' +
+      '<li><b>Hourly OT</b>: extra hours are paid as OT (off = fixed salary).</li><li><b>Morning OT</b>: coming before the shift start counts as OT, on the dates below.</li>' +
+      '<li><b>Late cut</b>: with hourly OT off, late / early minutes are cut from the salary.</li><li><b>Anywhere</b>: can mark attendance away from the office.</li>' +
+      '<li><b>Active</b>: untick when the employee leaves; tick to make them active again.</li></ul></details>' +
+      chips +
+      '<div style="margin-top:8px;max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:0 8px">' +
+      '<table style="width:100%;border-collapse:collapse"><thead style="position:sticky;top:0;background:var(--card,#fff);z-index:1"><tr><th ' + th.replace('center', 'left') + '>Employee</th>' +
+      OTS_COLS.map(function (c) {
+        return '<th ' + th + '>' + c[1] + '<br><input type="checkbox" id="otsAll-' + c[0] + '" onchange="otsAll(\'' + c[0] + '\', this.checked)" aria-label="' + c[1] + ' for everyone shown" style="width:20px;height:20px;margin-top:4px"></th>';
+      }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>🌅 Morning OT dates</b>' +
+      '<div id="otsRanges" oninput="S.otsRangesChanged=true"></div><button type="button" class="btn small ghost" style="margin-top:6px" onclick="S.otsRangesChanged=true;rangeRow(\'otsRanges\')">＋ Add dates</button>' +
+      '<p class="muted small" style="margin:4px 0 0">For the employees ticked for Morning OT. No dates = every day. Changing the dates sets them for all of them.</p></div>' +
+      '<div class="field" id="otsDateBox" style="display:none;margin-top:10px"><label>Date for the Active changes <span class="muted small">(last working day, or active again from)</span></label>' +
+      '<input id="otsDate" class="inp" type="date" value="' + esc(r.today || '') + '"></div>' +
+      '<div id="otsMsg"></div><button class="btn" id="otsBtn" onclick="saveOtStatus()">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button>');
+    (r.ranges || []).forEach(function (x) { rangeRow('otsRanges', x.from, x.to); });
+    S.otsRangesChanged = false;
+    $('otsRanges').addEventListener('click', function (ev) { if (ev.target.classList.contains('x-btn')) S.otsRangesChanged = true; });
+    otsSync();
+  }
+  function otsShow(g) {
+    S.otsGroup = g;
+    var ids = g >= 0 ? S.ots.groups[g].ids : null;
+    [].forEach.call(document.querySelectorAll('.otsRow'), function (tr) { tr.style.display = !ids || ids.indexOf(tr.getAttribute('data-id')) >= 0 ? '' : 'none'; });
+    [].forEach.call(document.querySelectorAll('.otsChip'), function (c) { c.className = 'chip otsChip ' + (+c.getAttribute('data-g') === g ? 's-PRESENT' : 's-NOT_MARKED'); });
+    otsSync();
+  }
+  function otsShown(k) {
+    return [].filter.call(document.querySelectorAll('.ots-' + k), function (c) { return c.closest('tr').style.display !== 'none'; });
+  }
+  /** Morning OT needs hourly OT: ticking morning ticks hourly; unticking hourly unticks morning. */
+  function otsTick(c, quiet) {
+    var tr = c.closest('tr'), k = c.getAttribute('data-k');
+    if (k === 'morningOt' && c.checked) tr.querySelector('.ots-hourlyOt').checked = true;
+    if (k === 'hourlyOt' && !c.checked) tr.querySelector('.ots-morningOt').checked = false;
+    if (!quiet) otsSync();
+  }
+  function otsAll(k, on) {
+    otsShown(k).forEach(function (c) { c.checked = on; otsTick(c, true); });
+    otsSync();
+  }
+  function otsSync() {
+    var activeChanged = false;
+    [].forEach.call(document.querySelectorAll('.ots'), function (c) {
+      var e = S.ots.employees[+c.getAttribute('data-i')], k = c.getAttribute('data-k'), diff = c.checked !== !!e[k];
+      c.parentNode.style.background = diff ? 'rgba(250,204,21,.35)' : '';
+      if (diff && k === 'active') activeChanged = true;
+    });
+    OTS_COLS.forEach(function (col) {
+      var shown = otsShown(col[0]), all = $('otsAll-' + col[0]);
+      if (all) { all.checked = shown.length > 0 && shown.every(function (c) { return c.checked; }); all.indeterminate = !all.checked && shown.some(function (c) { return c.checked; }); }
+    });
+    $('otsDateBox').style.display = activeChanged ? '' : 'none';
+  }
+  function saveOtStatus() {
+    var rows = [], left = 0, back = 0;
+    [].forEach.call(document.querySelectorAll('.otsRow'), function (tr, i) {
+      var e = S.ots.employees[i], x = { id: e.id }, diff = false;
+      OTS_COLS.forEach(function (c) { x[c[0]] = tr.querySelector('.ots-' + c[0]).checked; if (x[c[0]] !== !!e[c[0]]) diff = true; });
+      if (x.active !== e.active) { if (x.active) back++; else left++; }
+      if (diff || (S.otsRangesChanged && x.morningOt)) rows.push(x);
+    });
+    if (!rows.length) { toast('Nothing changed'); return; }
+    var ranges = rangeRows('otsRanges').filter(function (x) { return x.from || x.to; }), date = $('otsDate').value;
+    if (!confirm('Save the changes for ' + rows.length + ' employee(s)?' + (left ? '\n' + left + ' will become inactive (last working day ' + date + ').' : '') +
+      (back ? '\n' + back + ' will be active again from ' + date + '.' : ''))) return;
+    $('otsBtn').disabled = true;
+    api('adminSaveOtStatus', S.token, { rows: rows, ranges: ranges, rangesChanged: !!S.otsRangesChanged, date: date }).then(function (r) {
+      closeModal(); toast('Saved for ' + r.changed + ' employee(s)'); S.viewCache = {}; loadStaff();
+    }).catch(function (e) { $('otsBtn').disabled = false; $('otsMsg').innerHTML = errBox(e); });
+  }
+
+  function openGroups() {
+    openModal('<div class="center" style="padding:30px 0"><div class="spinner"></div></div>');
+    api('adminGroups', S.token).then(renderGroups).catch(function (e) { openModal(errBox(e) + '<button class="btn ghost" onclick="closeModal()">Close</button>'); });
+  }
+  function renderGroups(r) {
+    S.groups = r;
+    openModal('<div class="row"><h2 style="margin:0">👥 Employee groups</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
+      '<p class="muted small" style="margin:6px 0 8px">Teams you tick often (e.g. Packing, Dispatch). On OT &amp; Status and other screens, one tap on a group ticks all its members.</p>' +
+      (r.groups.length ? r.groups.map(function (g, i) {
+        var names = g.ids.map(function (id) { var e = r.employees.filter(function (x) { return x.id === id; })[0]; return e ? e.name : id; });
+        return '<div class="list-item"><div><div class="name">👥 ' + esc(g.name) + ' <span class="muted" style="font-weight:400">(' + g.ids.length + ')</span></div><div class="sub">' + esc(names.join(', ')) + '</div></div>' +
+          '<div class="right"><button class="link" onclick="editGroup(' + i + ')">Edit</button> · <button class="link" style="color:var(--red)" onclick="deleteGroup(' + i + ')">Delete</button></div></div>';
+      }).join('') : '<p class="muted">No groups yet.</p>') +
+      '<button class="btn" onclick="editGroup(-1)">＋ New group</button><button class="btn ghost" onclick="closeModal()">Close</button>');
+  }
+  function editGroup(i) {
+    var r = S.groups, g = i >= 0 ? r.groups[i] : { name: '', ids: [] };
+    openModal('<div class="row"><h2 style="margin:0">' + (i >= 0 ? 'Edit group' : 'New group') + '</h2><button class="x-btn" onclick="renderGroups(S.groups)" aria-label="Back">✕</button></div>' +
+      '<div class="field"><label>Group name</label><input id="grpName" class="inp" maxlength="60" placeholder="e.g. Packing team" value="' + esc(g.name) + '"></div>' +
+      '<div style="margin-top:10px;max-height:50vh;overflow:auto">' + allEmpBox('grpEmp') +
+      r.employees.map(function (e) { return '<label style="display:flex;gap:8px;padding:4px 0"><input type="checkbox" class="grpEmp" onchange="allEmpSync(\'grpEmp\')" value="' + esc(e.id) + '"' +
+        (g.ids.indexOf(e.id) >= 0 ? ' checked' : '') + '> ' + esc(e.name) + ' <span class="muted">' + esc(e.id) + '</span></label>'; }).join('') + '</div>' +
+      '<div id="grpMsg"></div><button class="btn" id="grpBtn" onclick="saveGroup(' + i + ')">Save group</button><button class="btn ghost" onclick="renderGroups(S.groups)">Back</button>');
+    allEmpSync('grpEmp');
+  }
+  function saveGroup(i) {
+    var g = { name: $('grpName').value, oldName: i >= 0 ? S.groups.groups[i].name : '', ids: [].filter.call(document.querySelectorAll('.grpEmp'), function (c) { return c.checked; }).map(function (c) { return c.value; }) };
+    $('grpBtn').disabled = true;
+    api('adminSaveGroup', S.token, g).then(function (r) { renderGroups(r); toast('Group saved'); })
+      .catch(function (e) { $('grpBtn').disabled = false; $('grpMsg').innerHTML = errBox(e); });
+  }
+  function deleteGroup(i) {
+    var g = S.groups.groups[i];
+    if (!confirm('Delete the group "' + g.name + '"? The employees stay as they are.')) return;
+    api('adminDeleteGroup', S.token, g.name).then(function (r) { renderGroups(r); toast('Group deleted'); }).catch(function (e) { toast(e.message); });
+  }
+
+  /** Morning OT date ranges (any number): only matter while Morning OT (and hourly OT) is on. */
+  function sfMorningDates() {
+    var on = $('sfMorningOt') && $('sfMorningOt').checked && !$('sfMorningOt').disabled;
+    [].forEach.call(document.querySelectorAll('#sfMorningDates input, #sfMorningDates button'), function (x) { x.disabled = !on; });
+    if ($('sfMorningDates')) $('sfMorningDates').style.opacity = on ? 1 : .45;
+  }
+  function sfMorningAdd(from, to) {
+    var box = $('sfMorningRows'); if (!box) return;
+    var row = document.createElement('div'); row.className = 'sfMr row'; row.style.cssText = 'gap:6px;margin-top:6px';
+    var st = ' style="padding:9px 6px;font-size:14px"';
+    row.innerHTML = '<input class="inp mrF" type="date"' + st + ' value="' + esc(from || '') + '" aria-label="From"><span class="muted">–</span>' +
+      '<input class="inp mrT" type="date"' + st + ' value="' + esc(to || '') + '" aria-label="Till"><button type="button" class="x-btn" onclick="this.parentNode.remove()" aria-label="Remove">✕</button>';
+    box.appendChild(row);
+  }
   function openStaffForm(i) {
     var isNew = i < 0, e = isNew ? { id: '', name: '', salary: '', joinDate: todayLocal(), phone: '', active: true, role: 'EMPLOYEE' } : S.staff.list[i];
     var html = '<h2 style="margin-top:0">' + (isNew ? 'Add employee' : esc(e.name)) + '</h2>' +
@@ -4035,8 +4227,11 @@
         '<p class="muted small" style="margin:4px 0 0">Leave empty for the company shift. With an own shift, late marks, early leaving and OT use these times.</p>' +
         '<div class="grid2"><div class="field"><label>Shift start</label><input id="sfShiftStart" class="inp" type="time" value="' + esc(e.shiftStart || '') + '"></div>' +
         '<div class="field"><label>Shift end</label><input id="sfShiftEnd" class="inp" type="time" value="' + esc(e.shiftEnd || '') + '"></div></div>' +
-        '<label class="check" style="margin-top:8px"><input type="checkbox" id="sfHourlyOt"' + (e.hourlyOt === false ? '' : ' checked') + ' onchange="$(\'sfMorningOt\').disabled=!this.checked;$(\'sfLateCut\').disabled=this.checked"> Hourly OT on working days (untick = only Sunday / week-off work is paid extra)</label>' +
-        '<label class="check"><input type="checkbox" id="sfMorningOt"' + (e.morningOt === false ? '' : ' checked') + (e.hourlyOt === false ? ' disabled' : '') + '> Morning OT: coming before the shift start counts as OT (untick = only evening OT, after the shift end)</label>' +
+        '<label class="check" style="margin-top:8px"><input type="checkbox" id="sfHourlyOt"' + (e.hourlyOt === false ? '' : ' checked') + ' onchange="$(\'sfMorningOt\').disabled=!this.checked;$(\'sfLateCut\').disabled=this.checked;sfMorningDates()"> Hourly OT on working days (untick = only Sunday / week-off work is paid extra)</label>' +
+        '<label class="check"><input type="checkbox" id="sfMorningOt"' + (e.morningOt === false ? '' : ' checked') + (e.hourlyOt === false ? ' disabled' : '') + ' onchange="sfMorningDates()"> Morning OT: coming before the shift start counts as OT (untick = only evening OT, after the shift end)</label>' +
+        '<div id="sfMorningDates" style="margin-left:26px"><div id="sfMorningRows"></div>' +
+        '<button type="button" class="btn small ghost" style="margin-top:6px" onclick="sfMorningAdd()">＋ Add dates</button>' +
+        '<p class="muted small" style="margin:4px 0 0">No dates = every day. With dates (e.g. 1–7, 12–15 and 24–28), morning OT counts only on those days; on other days only evening OT counts.</p></div>' +
         '<label class="check"><input type="checkbox" id="sfLateCut"' + (e.lateCut === false ? '' : ' checked') + (e.hourlyOt === false ? '' : ' disabled') + '> Cut late coming / early leaving from salary, by the minute, on the month\'s balance: extra time on other days covers short days, but is not paid (only without hourly OT; with hourly OT it is taken from the OT)</label></div>') +
       (e.role === 'GUARD' ? '' : '<label class="check" style="margin-top:10px"><input type="checkbox" id="sfAnywhere"' + (e.anywhere ? ' checked' : '') + '> Can mark from anywhere (outstation): no office distance check, location still recorded</label>') +
       (isNew ? '' : '<label class="check" style="margin-top:10px"><input type="checkbox" id="sfActive"' + (e.active ? ' checked' : '') + ' onchange="staffActiveChanged(' + i + ')"> Active (untick when someone leaves the company)</label>' +
@@ -4052,6 +4247,8 @@
       (isNew ? '' : '<div class="card" style="background:var(--bg);margin-top:16px"><b>Reset PIN</b><div class="row" style="margin-top:8px"><input id="sfNewPin" class="inp" inputmode="numeric" placeholder="New PIN"><button class="btn small" onclick="resetPin(\'' + esc(e.id) + '\')">Reset</button></div></div>') +
       '<button class="btn ghost" onclick="closeModal()">Cancel</button><div id="sfMsg"></div>';
     openModal(html);
+    ((i >= 0 && e.morningRanges) || []).forEach(function (x) { sfMorningAdd(x.from, x.to); });
+    sfMorningDates();
   }
 
   /** Unticking Active asks for the last working day; ticking it again asks for the first day back. */
@@ -4133,7 +4330,8 @@
       if (bd && +bd > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][bm - 1]) { $('sfMsg').innerHTML = errBox('That day does not exist in the chosen month.'); return; }
       data.birthDate = bd ? bm + '-' + bd : '';
     }
-    if ($('sfShiftStart')) { data.shiftStart = $('sfShiftStart').value; data.shiftEnd = $('sfShiftEnd').value; data.hourlyOt = $('sfHourlyOt').checked; data.morningOt = $('sfMorningOt').checked; data.lateCut = $('sfLateCut').checked; }
+    if ($('sfShiftStart')) { data.shiftStart = $('sfShiftStart').value; data.shiftEnd = $('sfShiftEnd').value; data.hourlyOt = $('sfHourlyOt').checked; data.morningOt = $('sfMorningOt').checked; data.lateCut = $('sfLateCut').checked;
+      data.morningRanges = [].map.call(document.querySelectorAll('.sfMr'), function (r) { return { from: r.querySelector('.mrF').value, to: r.querySelector('.mrT').value }; }); }
     if ($('sfRole')) data.role = $('sfRole').value;
     $('sfSave').disabled = true;
     api('adminSaveStaff', S.token, data).then(function (r) {

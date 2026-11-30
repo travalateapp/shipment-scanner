@@ -221,7 +221,8 @@ Go to **Admin → Employees → (employee) → Work timing**. These are saved in
 - **Gender** (Male / Female, the *Gender* column): used for the **top OT leaders** on the home screen.
   - Men see the men's top 3 and women the women's top 3, ranked by **net OT this month**: time worked beyond the shift on full days (late coming and early leaving already taken off) plus Sunday / holiday OT. OT earned on days they left early (the extra time on a half day, the hours of a day counted Absent) is **not** counted for the leaderboard, though the salary still pays it. It refreshes every 15 minutes.
   - On the **1st–5th of each month** the card shows only **last month's champion** (the name, with fireworks), then the new month's top 3 again.
-  - **Super admins choose who is ranked:** Employees → *🏆 Choose OT leaderboard employees* (the *In Leaderboard* column; blank = Yes). Employees left out still see the board.
+  - **Super admins choose who is ranked:** Employees → *🏆 Leaderboard (type and employees)* (the *In Leaderboard* column; blank = Yes). Employees left out still see the board.
+  - **Leaderboard type** (same screen): *🏆 Most OT hours* or *⏰ Most punctual*, from the current month on until changed (Settings → *Leaderboard By Month*, e.g. `2026-11: PUNCTUAL`; earlier months keep their own type). **Most punctual** ranks the same ticked employees, men and women separately, by the number of days on time by **their own shift** (a full day, checked in within the grace time and not leaving before the shift end; short days and holidays as usual), a tie going to fewer late + early-leaving minutes. The home card shows "⏰ Most punctual this month" with "N days on time"; on days 1–5 the champion card says "Most punctual among men / women".
   - Employees without a gender (shown as *Gender not set* in the Employees list) don't see the card and are not ranked.
   - **Admins:** the super admin ticks *Men's Leaders Card* and / or *Women's Leaders Card* for each admin (Admin → Admins). Both unticked = only the card of their own gender. Super admins see both.
 
@@ -242,6 +243,18 @@ Choosing the employee in **Give an advance** shows this month so far (salary ear
 
 ### 💳 Advances with "Add more"
 A month only recovers money already given by the end of that month: an amount added on 6 Nov does not raise October's deduction (₹1,499 given 23 Oct + ₹12,000 added 6 Nov at ₹6,000/month → October ₹1,499, November ₹6,000, December ₹6,000). Recovered money pays off the oldest payment first; a payment fully recovered shows **✓ Repaid** on its row.
+
+### 🌅 Morning OT on chosen dates
+Employees → Edit → Work timing: under **Morning OT**, **＋ Add dates** adds a date range (From – Till); add as many as needed, e.g. 1–7, 12–15 and 24–28, and ✕ removes one. No ranges = morning OT counts every day (as before). With ranges, coming before the shift start counts as OT only on days inside one of them; on other days only evening OT (after the shift end) counts. Stored in the Employees column *Morning OT Dates* as `2026-11-01..2026-11-07; 2026-11-12..2026-11-15`; the employee list shows the ranges.
+
+### ⚙️ OT & Status for many employees at once
+Employees → **⚙️ OT & Status (many at once)**: one table with every employee (inactive ones at the bottom) and five ticks each: **Hourly OT**, **Morning OT**, **Late cut**, **Anywhere** (mark from anywhere) and **Active**. Tick or untick single boxes, or the box in a **column heading** to set that column for everyone shown; pick a group chip to show only that team (Everyone shows all). Changed ticks turn yellow; only changed employees are saved, each with an *OT_STATUS* line in the Audit Log.
+- **Morning OT dates** (＋ Add dates; none = every day) go to the employees newly ticked for Morning OT; changing the dates sets them for everyone ticked. Ticking Morning OT also ticks Hourly OT, and unticking Hourly OT unticks Morning OT.
+- **Active**: unticking makes the employee inactive with the chosen last working day; ticking makes an inactive one active again from the chosen date (a date box appears when an Active tick changed). Every Active change is checked before anything is saved.
+- Guards are not listed. The employee form still has the same ticks for one employee.
+
+### 👥 Employee groups
+Employees → **👥 Employee groups**: name a group (e.g. Packing team) and tick its members. On the OT & Status screen a tap on a group shows only its members, so a column-heading tick sets the whole team; on other tick lists a tap ticks (or unticks) all its members. Stored in the *Employee Groups* tab, ready for other screens to use.
 
 ### 🛡 Guard: time correction requests
 On the guard's **Mark attendance** screen, **📝 Time correction requests → ＋ Request a time correction**: choose the employee, the date (up to *Request Back-Date Limit* days back), the correct check-in and/or check-out, and a reason. It becomes that employee's normal correction request, shown to admins in **Requests** with "🛡 Raised by …"; approving it updates the times. The guard sees their requests with status and can **Edit** or **Cancel** a pending one (not after the admin decides); the employee sees "Sent for you by …" in their own Requests. Stored in the Requests tab's *Raised By* column.

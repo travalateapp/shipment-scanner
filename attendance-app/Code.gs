@@ -24,6 +24,7 @@ const SHEET = {
   ARREARS: 'Arrears',
   PURCHASES: 'Purchases',
   EMPLOYMENT: 'Employment History',
+  GROUPS: 'Employee Groups',
   INCREMENTS: 'Salary Increments',
   FACES: 'Faces',
   CELEBRATIONS: 'Celebrations',
@@ -43,7 +44,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261073;
+const SERVER_VERSION = 20261077;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -69,7 +70,8 @@ const PERM_HEADERS = ['Emp ID', 'Name'].concat(PERMISSIONS.map(p => p.label))
 const AUDIT_HEADERS = ['Time', 'By', 'Action', 'Emp ID', 'Date', 'Details'];
 
 const EMP_HEADERS = ['Emp ID', 'Name', 'PIN', 'Monthly Salary', 'Role', 'Active', 'Join Date', 'Phone',
-  'PF Active', 'PF Bank Salary', 'PF Employee', 'PF Employer', 'Mark From Anywhere', 'Shift Start', 'Shift End', 'Hourly OT', 'Morning OT', 'Gender', 'In Leaderboard', 'Late Cut', 'Birth Date'];
+  'PF Active', 'PF Bank Salary', 'PF Employee', 'PF Employer', 'Mark From Anywhere', 'Shift Start', 'Shift End', 'Hourly OT', 'Morning OT', 'Gender', 'In Leaderboard', 'Late Cut', 'Birth Date',
+  'Morning OT Dates'];
 const HOLIDAY_HEADERS = ['Date', 'Holiday Name', 'Type', 'Close At', 'OT For', 'Applies To'];
 // Type 'Short Day' + Close At (e.g. 16:30): a working day on which the office closes early (see shortenDay_).
 const SHORT_DAY = 'Short Day';
@@ -156,6 +158,7 @@ const DEFAULT_SETTINGS = [
   ['Android App Link', 'https://github.com/travalateapp/shipment-scanner/releases/latest/download/Attendance.apk', 'Where the "Update now" button downloads the newest Android app'],
   ['Selfie Folder ID', '', 'Filled automatically'],
   ['Keep Selfies (days)', 60, 'Check-in photos older than this are moved to the Drive trash once a day (0 = keep all)'],
+  ['Leaderboard By Month', '', 'Which leaderboard each month has, from that month on: e.g. "2026-11: PUNCTUAL" (most punctual) or "2026-12: OT" (most OT hours). Set it in Employees → 🏆 Leaderboard'],
   ['Auto-Lock Payroll Day', 8, 'On this day of the month the previous month is locked automatically (0 = off). A month unlocked later is not locked again automatically'],
 ];
 
@@ -197,7 +200,7 @@ function forget_() {
 const CACHED_SHEETS = {
   settings: 'Settings', employees: 'Employees', holidays: 'Holidays', perms: 'Admin Permissions', locks: 'Payroll Locks',
   employment: 'Employment History', increments: 'Salary Increments', faces: 'Faces', celebrations: 'Celebrations',
-  arrears: 'Arrears', purchases: 'Purchases',
+  arrears: 'Arrears', purchases: 'Purchases', groups: 'Employee Groups',
 };
 
 /** All values of a tab (dates as 'yyyy-MM-dd', times as 'HH:mm'); null when the tab does not exist. */
@@ -316,7 +319,7 @@ const API_FUNCTIONS = {
   proxyList, proxyCheckIn, proxyCheckOut,
   adminToday, adminDashboard, adminSummary, adminMonth, adminEmployeeMonth, adminEntryOptions, adminGetEntry, adminSaveEntry,
   adminDeleteEntry, adminBulkEntry, adminRequests, adminDecideRequest, adminDecideOt, adminClearMissed,
-  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
+  adminStaff, adminSaveStaff, adminResetPin, adminEmployees, adminSavePf, adminAdvances, adminAdvanceInfo, adminSaveAdvance, adminSaveArrear, adminDeleteArrear, adminOtStatus, adminSaveOtStatus, adminGroups, adminSaveGroup, adminDeleteGroup, guardRequestTime, guardCancelRequest, adminSavePurchase, adminDeletePurchase,
   adminAttendanceRegister,
   adminHolidays, adminSaveHoliday, adminDeleteHoliday, adminAddIncrement, adminDeleteIncrement,
   adminSetAdvanceStatus, adminSetAdvanceMonth, adminTopUpAdvance, adminLockMonth, superUnlockMonth, adminGetSelfie, adminExportPayroll,
@@ -690,6 +693,8 @@ function parseGender_(v) {
  * Kept in the script cache for up to 15 minutes.
  */
 function otLeaders_(gender, ym) {
+  const kind = leaderKind_(ym);
+  if (kind === 'PUNCTUAL') return punctualLeaders_(gender, ym);
   const cache = CacheService.getScriptCache();
   let key = null;
   try {
@@ -719,6 +724,50 @@ function otLeaders_(gender, ym) {
 }
 
 /**
+ * Which leaderboard a month has: 'OT' (most OT hours) or 'PUNCTUAL' (most punctual). The setting
+ * "Leaderboard By Month" lists changes like "2026-11: PUNCTUAL"; a month takes the last change on or before it.
+ */
+function leaderKinds_() {
+  const raw = String((getSettings_().leaderKinds) || '');
+  return raw.split(/[;,\n]+/).map(x => x.trim().match(/^(\d{4}-\d{2})\s*[:=]\s*(OT|PUNCTUAL)$/i)).filter(Boolean)
+    .map(m => ({ ym: m[1], kind: m[2].toUpperCase() })).sort((a, b) => (a.ym < b.ym ? -1 : 1));
+}
+function leaderKind_(ym) {
+  return leaderKinds_().reduce((k, x) => (x.ym <= ym ? x.kind : k), 'OT');
+}
+
+/**
+ * Most punctual employees of one gender in a month (the same employees as the OT leaderboard), by their own
+ * shift timing: most on-time days (a full day, checked in within the grace time and not leaving before the
+ * shift end), then fewest late + early-leaving minutes. [{ id, name, days, min }] — min = late + early minutes.
+ */
+function punctualLeaders_(gender, ym) {
+  const cache = CacheService.getScriptCache();
+  let key = null;
+  try {
+    key = 'ldp_' + Math.floor(Date.now() / 900000) + '_' + (cache.get('ldrv') || '-') + '_' + gender + '_' + ym;
+    const hit = cache.get(key);
+    if (hit) return JSON.parse(hit);
+  } catch (e) { key = null; }
+  const s = getSettings_(), holidays = getHolidays_();
+  const att = readAttendance_().filter(r => r.date.indexOf(ym) === 0);
+  const list = getEmployees_().filter(e => e.gender === gender && e.leaderboard !== false && employedInMonth_(e, ym)).map(e => {
+    const emp = Object.assign({}, e, { salary: salaryFor_(e, ym), baseSalary: baseSalary_(e) });
+    const sum = monthSummary_(emp, ym, s, byDate_(att, e.id), holidays, 0);
+    let days = 0, min = 0;
+    sum.days.forEach(d => {
+      if (d.planned || ['PRESENT', 'WORKING', 'HALF_DAY'].indexOf(d.status) < 0) return;
+      min += (d.lateMin || 0) + (d.earlyMin || 0);
+      if (d.status !== 'HALF_DAY' && !d.late && !d.earlyMin) days++;
+    });
+    return { id: e.id, name: e.name, days: days, min: Math.round(min) };
+  }).filter(x => x.days > 0)
+    .sort((x, y) => y.days - x.days || x.min - y.min || x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
+  if (key) { try { cache.put(key, JSON.stringify(list), 21600); } catch (e) { /* ignore */ } }
+  return list;
+}
+
+/**
  * OT that counts for the leaderboard: the month's OT without the time worked on days the employee left early
  * — the part beyond half the shift on half days, and the hours of days counted Absent. (The salary still
  * pays that time as OT; only the ranking leaves it out.)
@@ -732,8 +781,19 @@ function newLeaderVersion_() {
 }
 
 /** Super admin: which employees take part in the OT leaderboard (ids = the ones kept in it). */
-function superSetLeaderboard(token, ids) {
+function superSetLeaderboard(token, ids, kind) {
   const ctx = authAdmin_(token, 'superAdmin');
+  kind = String(kind || '').toUpperCase();
+  if (kind === 'OT' || kind === 'PUNCTUAL') {
+    const ym = todayStr_().slice(0, 7), before = leaderKind_(ym);
+    if (kind !== before) {
+      // From this month on (later months keep it until changed again).
+      const list = leaderKinds_().filter(x => x.ym < ym).concat([{ ym: ym, kind: kind }]);
+      setSetting_('Leaderboard By Month', list.map(x => x.ym + ': ' + x.kind).join('; '));
+      newLeaderVersion_();
+      audit_(ctx.emp, 'SET_LEADERBOARD_KIND', '', ym, (kind === 'PUNCTUAL' ? 'Most punctual' : 'Most OT hours') + ' from ' + ym);
+    }
+  }
   const keep = {};
   (ids || []).forEach(id => { keep[String(id).trim().toUpperCase()] = true; });
   const sh = sheet_(SHEET.EMPLOYEES);
@@ -780,11 +840,11 @@ function homeLeaders_(emp, today) {
   return genders.map(g => {
     if (early) {
       const w = otLeaders_(g, prev)[0];
-      return { gender: g, winner: w ? { name: w.name, me: w.id === emp.id } : null, month: prev, monthLabel: ymLabel_(prev) };
+      return { gender: g, kind: leaderKind_(prev), winner: w ? { name: w.name, me: w.id === emp.id } : null, month: prev, monthLabel: ymLabel_(prev) };
     }
     return {
-      gender: g, month: ym, monthLabel: ymLabel_(ym),
-      top: otLeaders_(g, ym).slice(0, 3).map(x => ({ name: x.name, min: x.min, me: x.id === emp.id })),
+      gender: g, kind: leaderKind_(ym), month: ym, monthLabel: ymLabel_(ym),
+      top: otLeaders_(g, ym).slice(0, 3).map(x => ({ name: x.name, min: x.min, days: x.days, me: x.id === emp.id })),
     };
   });
 }
@@ -1877,13 +1937,151 @@ function adminDecideOt(token, empId, date, approve) {
 
 /* --------------------------- Employees ----------------------------- */
 
+/* ------------------- Morning OT (many at once) & groups ------------------- */
+
+/**
+ * Morning OT for many employees at once: the date ranges and who gets it. Ticked employees get morning OT on
+ * those dates (no dates = every day); everyone else gets none (only evening OT). Kept in each employee's
+ * "Morning OT" / "Morning OT Dates" cells, so the employee form shows the same.
+ */
+/** OT & Status for many employees at once: the ticks of every employee (inactive ones too, to make them active again). */
+function adminOtStatus(token) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  const emps = getEmployees_().filter(e => e.role !== 'GUARD' && canEditEmployee_(ctx, e.id));
+  // The Morning OT dates shown: the ranges most of the morning-OT employees have.
+  const count = {};
+  emps.filter(e => e.active && e.morningOt && e.hourlyOt !== false).forEach(e => { const k = (e.morningRanges || []).map(x => x.from + '..' + x.to).join('; '); count[k] = (count[k] || 0) + 1; });
+  const common = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || '';
+  return {
+    ranges: parseDateRanges_(common), today: todayStr_(),
+    employees: emps.map(e => ({ id: e.id, name: e.name, hourlyOt: e.hourlyOt !== false, morningOt: !!e.morningOt && e.hourlyOt !== false,
+      ranges: e.morningRanges || [], lateCut: e.lateCut !== false, anywhere: !!e.anywhere, active: !!e.active }))
+      .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name)),
+    groups: readGroups_(),
+  };
+}
+
+/**
+ * x = { rows: [{ id, hourlyOt, morningOt, lateCut, anywhere, active }], ranges: [{ from, to }], rangesChanged, date }
+ * Only what differs from the sheet is written. Morning OT dates: given to employees newly ticked for morning OT,
+ * and to all morning-OT employees when the dates were changed. `date` = last working day / active again from.
+ */
+function adminSaveOtStatus(token, x) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  x = x || {};
+  const cell = rangesCell_(x.ranges);
+  const date = toDateStr_(x.date) || todayStr_();
+  const rows = Array.isArray(x.rows) ? x.rows : [];
+  const yn = v => (v ? 'Yes' : 'No');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    forget_('employees');
+    const sh = sheet_(SHEET.EMPLOYEES);
+    ensureHeaders_(sh, EMP_HEADERS);
+    const h = headerIndex_(sh);
+    // Check every Active change first, so nothing is half saved.
+    const work = rows.map(r => {
+      const emp = findEmployee_(String(r.id || '').toUpperCase());
+      if (!emp || emp.role === 'GUARD' || !canEditEmployee_(ctx, emp.id)) return null;
+      const active = r.active !== false;
+      if (active !== emp.active) {
+        const last = periods_(emp).slice(-1)[0] || { from: emp.joinDate, to: '' };
+        if (!active && date > todayStr_()) throw new Error('The last working day cannot be in the future (' + emp.name + ').');
+        if (!active && last.from && date < last.from) throw new Error(emp.name + ': the last working day cannot be before ' + last.from + ' (start of the current period).');
+        if (active && last.to && date <= last.to) throw new Error(emp.name + ': the "active again" date must be after the last working day (' + last.to + ').');
+      }
+      return { emp: emp, r: r, active: active };
+    }).filter(Boolean);
+    const changed = [];
+    work.forEach(w => {
+      const emp = w.emp, r = w.r, row = empRow_(emp), what = [];
+      const hourly = r.hourlyOt !== false, morning = !!r.morningOt && hourly, lateCut = r.lateCut !== false, anywhere = !!r.anywhere;
+      const wasMorning = !!emp.morningOt && emp.hourlyOt !== false;
+      if (w.active !== emp.active) {
+        changeEmployment_(ctx, emp, w.active, date);
+        sh.getRange(row, 6).setValue(yn(w.active));
+        what.push(w.active ? 'active again from ' + date : 'inactive (last day ' + date + ')');
+      }
+      if (hourly !== (emp.hourlyOt !== false)) { sh.getRange(row, h['Hourly OT'] + 1).setValue(yn(hourly)); what.push('hourly OT ' + yn(hourly)); }
+      if (morning !== wasMorning || (morning && x.rangesChanged)) {
+        sh.getRange(row, h['Morning OT'] + 1).setValue(yn(morning));
+        const dates = morning && (x.rangesChanged || !wasMorning) ? cell : morning ? rangesCell_(emp.morningRanges || []) : '';
+        sh.getRange(row, h['Morning OT Dates'] + 1).setValue(dates);
+        if (morning !== wasMorning || dates !== rangesCell_(emp.morningRanges || [])) what.push('morning OT ' + yn(morning) + (morning && dates ? ' (' + dates + ')' : ''));
+      }
+      if (lateCut !== (emp.lateCut !== false)) { sh.getRange(row, h['Late Cut'] + 1).setValue(yn(lateCut)); what.push('late cut ' + yn(lateCut)); }
+      if (anywhere !== !!emp.anywhere) { sh.getRange(row, h['Mark From Anywhere'] + 1).setValue(yn(anywhere)); what.push('mark from anywhere ' + yn(anywhere)); }
+      if (what.length) { changed.push(emp.id); audit_(ctx.emp, 'OT_STATUS', emp.id, '', what.join(', ')); }
+    });
+    forget_('employees', 'employment', 'periods');
+    const out = adminOtStatus(token);
+    out.changed = changed.length;
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Employee groups (e.g. "Packing team"), to tick many employees at once: [{ name, ids, row }]. */
+function readGroups_() {
+  return memo_('groups', () => (sheetValues_(SHEET.GROUPS) || []).slice(1).map((r, i) => ({
+    name: String(r[0] || '').trim(), ids: String(r[1] || '').split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(String), row: i + 2,
+  })).filter(g => g.name).sort((a, b) => a.name.localeCompare(b.name)));
+}
+function adminGroups(token) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  return { groups: readGroups_(), employees: getEmployees_().filter(e => e.active && canEditEmployee_(ctx, e.id))
+    .map(e => ({ id: e.id, name: e.name })).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+/** g = { name, oldName (when editing), ids } */
+function adminSaveGroup(token, g) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  g = g || {};
+  const name = String(g.name || '').trim().slice(0, 60);
+  const ids = (Array.isArray(g.ids) ? g.ids : []).map(i => String(i).toUpperCase()).filter(i => findEmployee_(i));
+  if (!name) throw new Error('Enter the group name.');
+  if (!ids.length) throw new Error('Tick the employees in this group.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = sheetOrCreate_(SHEET.GROUPS, ['Group', 'Members', 'By', 'At']);
+    forget_('groups');
+    const list = readGroups_(), old = list.filter(x => x.name.toLowerCase() === String(g.oldName || name).trim().toLowerCase())[0];
+    if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && x !== old)) throw new Error('A group named "' + name + '" already exists.');
+    const row = [name, ids.join(', '), ctx.emp.id + ' ' + ctx.emp.name, Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm')];
+    if (old && g.oldName) sh.getRange(old.row, 1, 1, 4).setValues([row]); else sh.appendRow(row);
+    forget_('groups');
+    audit_(ctx.emp, old && g.oldName ? 'EDIT_GROUP' : 'ADD_GROUP', '', '', name + ': ' + ids.join(', '));
+  } finally {
+    lock.releaseLock();
+  }
+  return adminGroups(token);
+}
+function adminDeleteGroup(token, name) {
+  const ctx = authAdmin_(token, 'manageEmployees');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    forget_('groups');
+    const g = readGroups_().filter(x => x.name === name)[0];
+    if (!g) throw new Error('Group not found. Reload and try again.');
+    sheet_(SHEET.GROUPS).deleteRow(g.row);
+    forget_('groups');
+    audit_(ctx.emp, 'DELETE_GROUP', '', '', name);
+  } finally {
+    lock.releaseLock();
+  }
+  return adminGroups(token);
+}
+
 function adminStaff(token) {
   const ctx = authAdmin_(token, 'manageEmployees');
   return {
-    canSetRole: ctx.perms.superAdmin,
+    canSetRole: ctx.perms.superAdmin, leaderKind: leaderKind_(todayStr_().slice(0, 7)),
     list: getPeople_().filter(e => canEditEmployee_(ctx, e.id)).map(e => ({
       id: e.id, name: e.name, salary: salaryFor_(e, todayStr_().slice(0, 7)), baseSalary: e.salary, role: e.role, active: e.active,
-      joinDate: e.joinDate, phone: e.phone, anywhere: e.anywhere, periods: periods_(e), increments: incrementsOf_(e), shiftStart: e.shiftStart, shiftEnd: e.shiftEnd, hourlyOt: e.hourlyOt, morningOt: e.morningOt, gender: e.gender, leaderboard: e.leaderboard, lateCut: e.lateCut, birthDate: e.birthDate,
+      joinDate: e.joinDate, phone: e.phone, anywhere: e.anywhere, periods: periods_(e), increments: incrementsOf_(e), shiftStart: e.shiftStart, shiftEnd: e.shiftEnd, hourlyOt: e.hourlyOt, morningOt: e.morningOt, morningRanges: e.morningRanges, gender: e.gender, leaderboard: e.leaderboard, lateCut: e.lateCut, birthDate: e.birthDate,
       face: readFaces_()[e.id] ? readFaces_()[e.id].at || 'yes' : '',
     })),
   };
@@ -1932,7 +2130,8 @@ function adminSaveStaff(token, data) {
       row[5] = 'Yes'; row[6] = "'" + joinDate; row[7] = phone;
       if (h['PF Active'] !== undefined) row[h['PF Active']] = 'No';
       row[anyCol - 1] = anywhere ? 'Yes' : 'No';
-      if (timing) { const hh = headerIndex_(sh); row[hh['Shift Start']] = timing[0]; row[hh['Shift End']] = timing[1]; row[hh['Hourly OT']] = timing[2]; row[hh['Morning OT']] = timing[3]; }
+      if (timing) { const hh = headerIndex_(sh); row[hh['Shift Start']] = timing[0]; row[hh['Shift End']] = timing[1]; row[hh['Hourly OT']] = timing[2]; row[hh['Morning OT']] = timing[3];
+        row[hh['Morning OT Dates']] = timing[4]; }
       if (gender !== null) row[h['Gender']] = genderCell(gender);
       if (lateCut !== null) row[h['Late Cut']] = lateCut ? 'Yes' : 'No';
       if (birthDate) row[h['Birth Date']] = "'" + monthDayCell_(birthDate);
@@ -1968,10 +2167,12 @@ function adminSaveStaff(token, data) {
         sh.getRange(row, hh['Shift End'] + 1).setValue(timing[1]);
         sh.getRange(row, hh['Hourly OT'] + 1).setValue(timing[2]);
         sh.getRange(row, hh['Morning OT'] + 1).setValue(timing[3]);
-        if ((emp.shiftStart || '') + '-' + (emp.shiftEnd || '') + '-' + emp.hourlyOt + '-' + emp.morningOt !==
-          String(timing[0]).replace("'", '') + '-' + String(timing[1]).replace("'", '') + '-' + (timing[2] === 'Yes') + '-' + (timing[3] === 'Yes')) {
-          audit_(ctx.emp, 'EDIT_TIMING', emp.id, '', (timing[0] ? String(timing[0]).replace("'", '') + '–' + String(timing[1]).replace("'", '') : 'company shift') +
-            ', hourly OT ' + timing[2] + ', morning OT ' + timing[3]);
+        sh.getRange(row, hh['Morning OT Dates'] + 1).setValue(timing[4]);
+        const plain = v => String(v).replace("'", '');
+        if ((emp.shiftStart || '') + '-' + (emp.shiftEnd || '') + '-' + emp.hourlyOt + '-' + emp.morningOt + '-' + (emp.morningRanges || []).map(x => x.from + '..' + x.to).join('; ') !==
+          plain(timing[0]) + '-' + plain(timing[1]) + '-' + (timing[2] === 'Yes') + '-' + (timing[3] === 'Yes') + '-' + timing[4]) {
+          audit_(ctx.emp, 'EDIT_TIMING', emp.id, '', (timing[0] ? plain(timing[0]) + '–' + plain(timing[1]) : 'company shift') +
+            ', hourly OT ' + timing[2] + ', morning OT ' + timing[3] + (timing[4] ? ' (' + timing[4] + ')' : ''));
         }
       }
       forget_('employees');
@@ -3915,6 +4116,7 @@ function getSettings_() {
       selfieFolderId: str('Selfie Folder ID', ''),
       keepSelfieDays: num('Keep Selfies (days)', 60),
       autoLockDay: num('Auto-Lock Payroll Day', 8),
+      leaderKinds: str('Leaderboard By Month', ''),
     };
   });
 }
@@ -3965,6 +4167,7 @@ function getPeople_() {
           shiftEnd: toTimeStr_(get(r, 'Shift End')),
           hourlyOt: !/^(n|no|false|0|off)$/i.test(String(get(r, 'Hourly OT')).trim()),
           morningOt: !/^(n|no|false|0|off)$/i.test(String(get(r, 'Morning OT')).trim()),
+          morningRanges: parseDateRanges_(get(r, 'Morning OT Dates')), // [] = every day
           gender: parseGender_(get(r, 'Gender')),
           leaderboard: !/^(n|no|false|0|off)$/i.test(String(get(r, 'In Leaderboard')).trim()), // blank = Yes
           lateCut: !/^(n|no|false|0|off)$/i.test(String(get(r, 'Late Cut')).trim()), // blank = Yes
@@ -4046,7 +4249,7 @@ function empSettings_(emp, s) {
   const start = toMinutes_(emp.shiftStart), end = toMinutes_(emp.shiftEnd);
   const own = start != null && end != null && start !== end;
   let o = s;
-  if (own || emp.hourlyOt === false || emp.morningOt === false || emp.lateCut === false) {
+  if (own || emp.hourlyOt === false || emp.morningOt === false || emp.lateCut === false || (emp.morningRanges || []).length) {
     o = Object.assign({}, s);
     if (own) {
       const hours = ((end - start + 1440) % 1440) / 60;
@@ -4058,10 +4261,20 @@ function empSettings_(emp, s) {
     }
     if (emp.hourlyOt === false) o.hourlyOt = false;
     if (emp.morningOt === false) o.morningOt = false;
+    if ((emp.morningRanges || []).length) o.morningRanges = emp.morningRanges; // applied per day in shortenDay_
     if (emp.lateCut === false) o.lateCut = false;
   }
   emp._sBase = s; emp._s = o;
   return o;
+}
+
+/** "2026-11-01..2026-11-07; 2026-11-12..2026-11-15" (a single date = that day) → [{ from, to }], oldest first. */
+function parseDateRanges_(v) {
+  return String(v || '').split(/[;,\n]+/).map(x => x.trim()).filter(String).map(x => {
+    const p = x.split(/\s*(?:\.\.|–|to)\s*/);
+    const from = toDateStr_(p[0]), to = toDateStr_(p[1] || p[0]);
+    return from && to ? { from: from, to: to < from ? from : to } : null;
+  }).filter(Boolean).sort((a, b) => (a.from < b.from ? -1 : 1));
 }
 
 /** Shift Start / Shift End / Hourly OT cells from the Employees form. Blank times = the company shift. */
@@ -4069,7 +4282,20 @@ function shiftFields_(data) {
   const a = toTimeStr_(data.shiftStart), b = toTimeStr_(data.shiftEnd);
   if (!!a !== !!b) throw new Error('Enter both the shift start and end time, or leave both empty for the company shift.');
   if (a && a === b) throw new Error('Shift start and end cannot be the same time.');
-  return [a ? "'" + a : '', b ? "'" + b : '', data.hourlyOt === false ? 'No' : 'Yes', data.morningOt === false ? 'No' : 'Yes'];
+  return [a ? "'" + a : '', b ? "'" + b : '', data.hourlyOt === false ? 'No' : 'Yes', data.morningOt === false ? 'No' : 'Yes',
+    rangesCell_(data.morningRanges)];
+}
+
+/** Date ranges typed in a form → "2026-11-01..2026-11-07; …" (checked: both dates, Till ≥ From; oldest first). */
+function rangesCell_(list) {
+  const ranges = (Array.isArray(list) ? list : []).map(x => ({ from: toDateStr_(x && x.from), to: toDateStr_(x && x.to) }))
+    .filter(x => x.from || x.to);
+  ranges.forEach(x => {
+    if (!x.from || !x.to) throw new Error('Morning OT dates: enter both "From" and "Till" for each range (or remove it).');
+    if (x.to < x.from) throw new Error('Morning OT dates: "Till" must be on or after "From" (' + x.from + ' – ' + x.to + ').');
+  });
+  ranges.sort((x, y) => (x.from < y.from ? -1 : 1));
+  return ranges.map(x => x.from + '..' + x.to).join('; ');
 }
 
 function readAttendance_() {
@@ -4331,6 +4557,10 @@ function shortDays_() {
  * out, otEndMin = the closing time: work after it makes up for coming late but earns no OT (dayWorkedMin_).
  */
 function shortenDay_(es, date, empId) {
+  // Morning OT only on the days of its date ranges (when any are set); on other days only evening OT counts.
+  if (date && es.morningOt !== false && es.morningRanges && es.morningRanges.length && !es.morningRanges.some(x => date >= x.from && date <= x.to)) {
+    es = Object.assign({}, es, { morningOt: false });
+  }
   const sd = date ? shortDays_()[date] : null;
   if (!sd || (empId && !holidayAppliesTo_(date, empId))) return es; // short day not for this employee: normal day
   // (The "Allow Overnight Shift" setting only lets a check-out after midnight close the day before; it must not

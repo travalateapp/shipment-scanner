@@ -191,7 +191,9 @@ function savePO(po, pin) {
     const n = Number(poNumber);
     if (isFinite(n) && n >= (Number(s['Next PO Number']) || 0)) setSetting_('Next PO Number', n + 1);
 
-    upsertProducts_(vendor.id, items, date);
+    // The PO is already saved: a problem with the vendor's product list must not report it as failed
+    // (that made people save again and create the same PO twice).
+    try { upsertProducts_(vendor.id, items, date); } catch (e) { console.error('upsertProducts_: ' + e); }
 
     return Object.assign(pdfResult_(file), { poNumber: poNumber, total: total, init: initData_() });
   } finally {
@@ -293,7 +295,7 @@ function saveVendor(payload, pin) {
         rate: Number(p.rate) || 0,
       }))
       .filter(p => {
-        const k = p.item.toLowerCase();
+        const k = productKey_(p.item, p.description);
         if (!k || seen[k]) return false;
         seen[k] = true;
         return true;
@@ -302,11 +304,11 @@ function saveVendor(payload, pin) {
     const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.PRODUCTS);
     const vals = sh.getDataRange().getValues();
     const old = {};
-    vals.slice(1).forEach(r => { if (String(r[0]) === vendor.id) old[String(r[1]).toLowerCase()] = r; });
+    vals.slice(1).forEach(r => { if (String(r[0]) === vendor.id) old[productKey_(r[1], r[2])] = r; });
     const now = new Date();
     const keep = vals.slice(1).filter(r => r[0] !== '' && String(r[0]) !== vendor.id);
     rows.forEach(p => {
-      const o = old[p.item.toLowerCase()];
+      const o = old[productKey_(p.item, p.description)];
       const changed = !o || String(o[2]) !== p.description || Number(o[3]) !== p.rate;
       keep.push([vendor.id, p.item, p.description, p.rate, o ? o[4] : '', changed ? now : o[5]]);
     });
@@ -410,24 +412,37 @@ function getProducts_() {
     .sort((a, b) => a.item.localeCompare(b.item));
 }
 
+/**
+ * A vendor product is identified by Item # and Description together: several products can share
+ * one Item # (e.g. an HSN code such as 42033000 for different articles).
+ */
+function productKey_(item, description) {
+  const d = String(description || '').trim().toLowerCase();
+  return (String(item || '').trim().toLowerCase() || d) + '|' + d;
+}
+
 /** After a PO: add new items to the vendor's list and store the rate just used as the vendor's rate. */
 function upsertProducts_(vendorId, items, date) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.PRODUCTS);
   const vals = sh.getDataRange().getValues();
   const idx = {};
-  vals.forEach((r, i) => { if (i > 0 && String(r[0]) === vendorId) idx[String(r[1]).trim().toLowerCase()] = i; });
+  vals.forEach((r, i) => { if (i > 0 && String(r[0]) === vendorId) idx[productKey_(r[1], r[2])] = i; });
   const now = new Date();
   items.forEach(it => {
-    const name = it.item || it.description;
-    const i = idx[name.toLowerCase()];
+    const key = productKey_(it.item, it.description);
+    const i = idx[key];
     if (i === undefined) {
-      sh.appendRow([vendorId, name, it.description, it.price, date, now]);
-      idx[name.toLowerCase()] = sh.getLastRow() - 1;
+      const row = [vendorId, it.item || it.description, it.description, it.price, date, now];
+      sh.appendRow(row);
+      vals.push(row);
+      idx[key] = vals.length - 1;
       return;
     }
     const r = vals[i];
-    const changed = Number(r[3]) !== it.price || (it.description && String(r[2]) !== it.description);
-    sh.getRange(i + 1, 3, 1, 4).setValues([[it.description || r[2], it.price, date, changed ? now : r[5]]]);
+    const changed = Number(r[3]) !== it.price;
+    const next = [r[2], it.price, date, changed ? now : r[5]];
+    sh.getRange(i + 1, 3, 1, 4).setValues([next]);
+    vals[i] = r.slice(0, 2).concat(next);
   });
 }
 
@@ -440,7 +455,7 @@ function seedProductsFromHistory_() {
   items.getRange(2, 1, items.getLastRow() - 1, ITEM_HEADERS.length).getValues().forEach(r => {
     const name = String(r[2]).trim() || String(r[3]).trim();
     if (!r[1] || !name) return;
-    map[r[1] + '|' + name.toLowerCase()] = [String(r[1]), name, String(r[3]), Number(r[5]) || 0, '', new Date()];
+    map[r[1] + '|' + productKey_(r[2], r[3])] = [String(r[1]), name, String(r[3]), Number(r[5]) || 0, '', new Date()];
   });
   const rows = Object.keys(map).map(k => map[k]);
   if (rows.length) ss.getSheetByName(SHEET.PRODUCTS).getRange(2, 1, rows.length, PRODUCT_HEADERS.length).setValues(rows);
