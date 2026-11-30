@@ -248,6 +248,7 @@ A month only recovers money already given by the end of that month: an amount ad
 Employees → Edit → Work timing: under **Morning OT**, **＋ Add dates** adds a date range (From – Till); add as many as needed, e.g. 1–7, 12–15 and 24–28, and ✕ removes one. No ranges = morning OT counts every day (as before). With ranges, coming before the shift start counts as OT only on days inside one of them; on other days only evening OT (after the shift end) counts. Stored in the Employees column *Morning OT Dates* as `2026-11-01..2026-11-07; 2026-11-12..2026-11-15`; the employee list shows the ranges.
 
 ### 🌅 Morning OT on Sundays / weekly offs
+Hours inside the Week-Off Shift beyond what the day pay covers are OT too: the ½ day's pay covers half the shift (4 h 30 m on a 9-hour shift) and the full day's pay the whole shift, like a half day on a working day. E.g. 09:30–14:35 = ½ day's pay + 35 m OT. Less than the half-day hours inside the shift still earns nothing extra.
 Working on the weekly off: hours inside the Week-Off Shift earn the half / full day's extra pay, and time after its end is OT. Time **before** the Week-Off Shift Start counts as OT only for employees who have Morning OT on that date (same tick and date ranges as on working days).
 
 ### ⚙️ OT & Status for many employees at once
