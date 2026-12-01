@@ -38,6 +38,7 @@ const SNAP_HEAD = ['Warehouse', 'Item ID', 'Item Name', 'Group', 'Status', 'Dail
 // Delivered: asks for the delivery date; 2 days later the RO's quantities and heading are removed from the month tab.
 const STATUSES = ['Planned', 'Created', 'Delivered', 'Cancelled'];
 const DELIVERED_KEEP_DAYS = 2;
+const DELIVERED_MIN_DAYS = 1; // on Blinkit's GRN an RO leaves the month tab no sooner than 1 day after its delivery day
 const OPEN_STATUSES = ['Planned', 'Created'];
 const ROLES = ['Admin', 'Planner', 'Viewer'];
 const GROUPS = ['TBI', 'TBO', 'TBG'];
@@ -99,7 +100,7 @@ const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
-  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, dueCheck,
+  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck,
   saveManualPlan, updateManualPlan, deleteManualPlan,
 };
 
@@ -396,8 +397,8 @@ function resetUserPin(token, id, pin) {
 /** Everything the page needs after login: who you are, settings, SKUs, warehouses and the open ROs. */
 /**
  * ROs marked Delivered leave the month tab (quantities and RO heading; the RO Log keeps them, "Removed From Tab" =
- * when): the whole RO as soon as Blinkit's stock (daily Inventory, Formula Sheet) shows any of its SKUs was added
- * (grnSeen_), and at the latest 2 days after the delivery day. Right after, the month tabs are tidied (RO columns move
+ * when): the whole RO once Blinkit's stock (daily Inventory, Formula Sheet) shows any of its SKUs was added
+ * (grnSeen_) and at least 1 day has passed since the delivery day, and at the latest 2 days after it. Right after, the month tabs are tidied (RO columns move
  * left, empty ones go). Runs when the planner is opened (at most every 30 minutes) and from cleanupDeliveredROs.
  */
 function cleanupDelivered_() {
@@ -410,7 +411,10 @@ function cleanupDelivered_() {
   let inv = null;
   try { inv = invNow_(); } catch (e) { inv = null; }
   if (inv && inv.stockDate) delivered.forEach(r => { if (grnSeen_(r, inv)) grn[roKey(r)] = 1; });
-  const due = delivered.filter(r => grn[roKey(r)] || today.getTime() >= r.deliveredOn.getTime() + DELIVERED_KEEP_DAYS * 864e5);
+  const due = delivered.filter(r => {
+    const age = today.getTime() - r.deliveredOn.getTime();
+    return (grn[roKey(r)] && age >= DELIVERED_MIN_DAYS * 864e5) || age >= DELIVERED_KEEP_DAYS * 864e5;
+  });
   if (!due.length) return 0;
   const log = ensureLog_(), now = new Date(), cols = {};
   due.forEach(r => {
@@ -972,8 +976,9 @@ function qcPOs_(platform) {
       else if (q > 0) lines.push({ code: it.code, name: it.name, qty: q });
     });
     const ex = String(notes[c] || '').match(/Expiry\s*(\d{4}-\d{2}-\d{2})/i);
+    const pd = String(notes[c] || '').match(/Dispatch planned (\d{4}-\d{2}-\d{2})/); // set in the calendar (Move to)
     pos.push({ col: colLetter_(c + 1), wh: String(v[0][c]).trim(), po: po, release: qcDate_(v[2][c]), ship: qcDate_(v[3][c]),
-      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
+      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', plan: pd ? pd[1] : '', lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
   }
   return { found: true, tab: sh.getName(), pos: pos, items: items };
 }
@@ -1119,7 +1124,8 @@ function importQcPo(token, platform, po) {
     }
     // The column: header rows, then this PO's quantity on each SKU row (other rows emptied).
     sh.getRange(1, col, 3, 1).setValues([[String(po.wh || '')], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
-    sh.getRange(2, col).setNote(po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF');
+    const keepPlan = (String(sh.getRange(2, col).getNote() || '').match(/ · Dispatch planned \d{4}-\d{2}-\d{2}/) || [''])[0];
+    sh.getRange(2, col).setNote((po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF') + keepPlan);
     // Only the SKU rows of this column change (this PO's quantity, or empty); other rows (notes, totals) stay as they are.
     const rows = Math.max(lastItemRow, 7), q = sh.getRange(7, col, rows - 6, 1).getValues();
     const itemRows = {}; Object.keys(rowOf).forEach(k => { itemRows[rowOf[k]] = 1; });
@@ -1160,6 +1166,24 @@ function setQcDates(token, platform, poNo, ship, appt) {
     if (!col) throw new Error('PO ' + poNo + ' is not in the ' + sh.getName() + ' tab.');
     if (ship !== undefined && ship !== null) sh.getRange(4, col).setValue(ship ? parseDate_(ship) : '');
     if (appt !== undefined && appt !== null) sh.getRange(5, col).setValue(appt ? parseDate_(appt) : '');
+    return qcData_();
+  } finally { lock.releaseLock(); }
+}
+/**
+ * Calendar → Move to, for a Swiggy / Zepto PO not shipped yet: its planned dispatch day, kept in the note of its PO
+ * number (row 2) as "Dispatch planned yyyy-mm-dd" — row 4 stays the real shipping date (from the Shipment Manager).
+ * An empty day clears it (the dispatch day then follows the appointment).
+ */
+function setQcPlan(token, platform, poNo, day) {
+  auth_(token, 'Planner');
+  if (day && !/^\d{4}-\d{2}-\d{2}$/.test(String(day))) throw new Error('Bad date: ' + day);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = qcTabForWrite_(platform), col = qcFindPoCol_(sh, poNo);
+    if (!col) throw new Error('PO ' + poNo + ' is not in the ' + sh.getName() + ' tab.');
+    const cell = sh.getRange(2, col), note = String(cell.getNote() || '').replace(/ · Dispatch planned \d{4}-\d{2}-\d{2}/g, '').replace(/^Dispatch planned \d{4}-\d{2}-\d{2}( · )?/, '');
+    cell.setNote(day ? (note ? note + ' · ' : '') + 'Dispatch planned ' + day : note);
     return qcData_();
   } finally { lock.releaseLock(); }
 }
