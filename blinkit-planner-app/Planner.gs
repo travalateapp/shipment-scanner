@@ -38,6 +38,7 @@ const SNAP_HEAD = ['Warehouse', 'Item ID', 'Item Name', 'Group', 'Status', 'Dail
 // Delivered: asks for the delivery date; 2 days later the RO's quantities and heading are removed from the month tab.
 const STATUSES = ['Planned', 'Created', 'Delivered', 'Cancelled'];
 const DELIVERED_KEEP_DAYS = 2;
+const DELIVERED_MIN_DAYS = 1; // on Blinkit's GRN an RO leaves the month tab no sooner than 1 day after its delivery day
 const OPEN_STATUSES = ['Planned', 'Created'];
 const ROLES = ['Admin', 'Planner', 'Viewer'];
 const GROUPS = ['TBI', 'TBO', 'TBG'];
@@ -396,8 +397,8 @@ function resetUserPin(token, id, pin) {
 /** Everything the page needs after login: who you are, settings, SKUs, warehouses and the open ROs. */
 /**
  * ROs marked Delivered leave the month tab (quantities and RO heading; the RO Log keeps them, "Removed From Tab" =
- * when): the whole RO as soon as Blinkit's stock (daily Inventory, Formula Sheet) shows any of its SKUs was added
- * (grnSeen_), and at the latest 2 days after the delivery day. Right after, the month tabs are tidied (RO columns move
+ * when): the whole RO once Blinkit's stock (daily Inventory, Formula Sheet) shows any of its SKUs was added
+ * (grnSeen_) and at least 1 day has passed since the delivery day, and at the latest 2 days after it. Right after, the month tabs are tidied (RO columns move
  * left, empty ones go). Runs when the planner is opened (at most every 30 minutes) and from cleanupDeliveredROs.
  */
 function cleanupDelivered_() {
@@ -410,7 +411,10 @@ function cleanupDelivered_() {
   let inv = null;
   try { inv = invNow_(); } catch (e) { inv = null; }
   if (inv && inv.stockDate) delivered.forEach(r => { if (grnSeen_(r, inv)) grn[roKey(r)] = 1; });
-  const due = delivered.filter(r => grn[roKey(r)] || today.getTime() >= r.deliveredOn.getTime() + DELIVERED_KEEP_DAYS * 864e5);
+  const due = delivered.filter(r => {
+    const age = today.getTime() - r.deliveredOn.getTime();
+    return (grn[roKey(r)] && age >= DELIVERED_MIN_DAYS * 864e5) || age >= DELIVERED_KEEP_DAYS * 864e5;
+  });
   if (!due.length) return 0;
   const log = ensureLog_(), now = new Date(), cols = {};
   due.forEach(r => {

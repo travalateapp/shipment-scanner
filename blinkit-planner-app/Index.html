@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-01 qc-cal-move';
+  var PAGE_BUILD = '2026-12-01 qc-cal-move-1day';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -964,7 +964,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /** "Delivered 24 Nov · leaves the month tab 26 Nov" / "… · removed from the tab 26 Nov". */
   function deliveredPill(r) {
     var d = r.deliveredOn ? prettyDate(r.deliveredOn) : '';
-    var gone = r.removedAt ? 'removed from the month tab ' + prettyDate(r.removedAt) : r.deliveredOn ? 'leaves the month tab when Blinkit\'s stock shows it, by ' + prettyDate(addDays(r.deliveredOn, 2)) : '';
+    var gone = r.removedAt ? 'removed from the month tab ' + prettyDate(r.removedAt) : r.deliveredOn ? 'leaves the month tab on Blinkit\'s stock (from 1 day after delivery), by ' + prettyDate(addDays(r.deliveredOn, 2)) : '';
     return '<span class="pill ok">Delivered' + (d ? ' ' + d : '') + '</span>' + (gone ? ' <span class="small muted">' + gone + '</span>' : '');
   }
   function skuText(sku, item) { return (sku ? String(sku) : 'No SKU') + ' · ' + item; }
@@ -5620,7 +5620,7 @@ function getRoInvoiceStyles_() {
             (actions ? '<div class="rl2">' + actions + '</div>' : '') + '</li>';
         };
         var ag = function (label, inner) { return '<span class="ag"><span class="agl">' + label + '</span>' + inner + '</span>'; };
-        // Mark an arriving RO as delivered (asks the date; it leaves the month tab when Blinkit's stock shows it, by 2 days later).
+        // Mark an arriving RO as delivered (asks the date; it leaves the month tab on Blinkit's stock from 1 day after, by 2 days later).
         var delv = function (r) {
           if (!can('Planner')) return '';
           var dv = S.dashCalDay < todayS ? S.dashCalDay : todayS;
@@ -5660,7 +5660,7 @@ function getRoInvoiceStyles_() {
           (x.exp.length ? '<div class="small" style="margin-top:6px"><b>⏳ RO expires (no appointment)</b></div><ul class="rls">' + x.exp.map(function (r) { return roRow(r, '', '', apptAdd(r)); }).join('') + '</ul>' : '') +
           (x.dlv.length ? '<div class="small" style="margin-top:6px"><b>✅ Delivered</b></div><ul class="rls">' + x.dlv.map(function (r) {
             var rm = r.lines[0].removedAt;
-            return roRow(r, rm ? 'removed from the month tab ' + prettyDate(rm) : 'leaves the month tab when Blinkit\'s stock shows it, by ' + prettyDate(addDays(r.lines[0].deliveredOn, 2)), '', '');
+            return roRow(r, rm ? 'removed from the month tab ' + prettyDate(rm) : 'leaves the month tab on Blinkit\'s stock (from 1 day after delivery), by ' + prettyDate(addDays(r.lines[0].deliveredOn, 2)), '', '');
           }).join('') + '</ul>' : '') +
           (!(x.disp.length || x.pack.length || x.arr.length || x.out.length || x.exp.length || x.dlv.length) ? '<div class="small muted">Nothing on this day.</div>' : '') + addHtml(S.dashCalDay) + '</div>';
       }
@@ -5790,7 +5790,7 @@ function getRoInvoiceStyles_() {
         var k4 = dlb.getAttribute('data-k'), di = q('dlIn', k4), g4 = grp(k4); if (!g4 || !di.value) { toast('Enter the delivery date.', 4000); return; }
         var dv = di.value;
         appConfirm('Mark ' + short(g4.wh) + ' · ' + g4.groups.join(' + ') + ' (' + fmt(g4.units) + ' units) as delivered on ' + dlab(dv) + '?\n\nIts quantities leave the month tab on ' + dlab(addDays(dv, 2)) + '.', 'Mark delivered', 'g').then(function (ok) {
-          if (ok) localSave(g4.batches, { status: 'Delivered', deliveredOn: dv }, short(g4.wh) + ' delivered ' + dlab(dv) + '; it leaves the month tab when Blinkit\'s stock shows it, by ' + dlab(addDays(dv, 2)) + '.');
+          if (ok) localSave(g4.batches, { status: 'Delivered', deliveredOn: dv }, short(g4.wh) + ' delivered ' + dlab(dv) + '; it leaves the month tab on Blinkit\'s stock (from 1 day after delivery), by ' + dlab(addDays(dv, 2)) + '.');
         });
         return;
       }
