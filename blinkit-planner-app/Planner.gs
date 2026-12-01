@@ -395,14 +395,22 @@ function resetUserPin(token, id, pin) {
 
 /** Everything the page needs after login: who you are, settings, SKUs, warehouses and the open ROs. */
 /**
- * ROs marked Delivered: 2 days after the delivery date their quantities and RO heading are removed from the month
- * tab (columns D–H), so the column is free again; the RO Log keeps them ("Removed From Tab" = when). Runs when the
- * planner is opened (at most every 30 minutes) and from cleanupDeliveredROs (e.g. a daily trigger).
+ * ROs marked Delivered leave the month tab (quantities and RO heading; the RO Log keeps them, "Removed From Tab" =
+ * when): the whole RO as soon as Blinkit's stock (daily Inventory, Formula Sheet) shows any of its SKUs was added
+ * (grnSeen_), and at the latest 2 days after the delivery day. Right after, the month tabs are tidied (RO columns move
+ * left, empty ones go). Runs when the planner is opened (at most every 30 minutes) and from cleanupDeliveredROs.
  */
 function cleanupDelivered_() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const due = readLog_().filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length &&
-    today.getTime() >= r.deliveredOn.getTime() + DELIVERED_KEEP_DAYS * 864e5);
+  const delivered = readLog_().filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
+  if (!delivered.length) return 0;
+  // An RO leaves as soon as Blinkit's stock shows any of its SKUs arrived (GRN), else 2 days after its delivery day.
+  const roKey = r => r.merged ? 'M' + r.merged + whNorm_(r.wh) : r.roNo ? 'N' + r.roNo + whNorm_(r.wh) : 'B' + r.batch;
+  const grn = {};
+  let inv = null;
+  try { inv = invNow_(); } catch (e) { inv = null; }
+  if (inv && inv.stockDate) delivered.forEach(r => { if (grnSeen_(r, inv)) grn[roKey(r)] = 1; });
+  const due = delivered.filter(r => grn[roKey(r)] || today.getTime() >= r.deliveredOn.getTime() + DELIVERED_KEEP_DAYS * 864e5);
   if (!due.length) return 0;
   const log = ensureLog_(), now = new Date(), cols = {};
   due.forEach(r => {
@@ -422,7 +430,53 @@ function cleanupDelivered_() {
     const empty = Object.keys(b.items).every(it => { const val = v[b.items[it]][c]; return val === '' || val === null || Number(val) === 0; });
     if (empty) { x.sh.getRange(b.headRow + 1, c + 1).clearContent(); v[b.headRow][c] = ''; }
   });
+  tidyAfterRemoval_();
   return due.length;
+}
+/** After an RO left a month tab (delivered or cancelled): the tidy-up runs at once (RO columns move left, empty ones go). */
+function tidyAfterRemoval_() {
+  try { return compactMonthTabs_(); } catch (e) { return null; /* the daily tidy tries again */ }
+}
+/**
+ * Blinkit's stock now (Formula Sheet, filled by the daily Inventory upload): { stockDate, by: { 'wh|item': { stock,
+ * s7, s15, s30 } } }. Its "generated at" date counts the stock of the day before (the stock date).
+ */
+function invNow_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(FORMULA_SHEET);
+  if (!sh || sh.getLastRow() < 3) return null;
+  const v = sh.getRange(1, FORMULA_FIRST_COL, sh.getLastRow(), FORMULA_COLS).getValues();
+  const g = String(v[0][0] || '').match(/generated at\s+(\d{4}-\d{2}-\d{2})/i);
+  if (!g) return null;
+  let h = -1;
+  for (let i = 0; i < Math.min(10, v.length); i++) if (v[i].indexOf('Item ID') >= 0 && v[i].indexOf('Total sellable') >= 0) { h = i; break; }
+  if (h < 0) return null;
+  const col = n => v[h].indexOf(n), ci = col('Item ID'), cw = col('Warehouse Facility Name'), cs = col('Total sellable');
+  const c7 = col('Last 7 days'), c15 = col('Last 15 days'), c30 = col('Last 30 days'), by = {};
+  for (let i = h + 1; i < v.length; i++) {
+    const it = Number(v[i][ci]); if (!it) continue;
+    const k = whLoose_(v[i][cw]) + '|' + it, x = by[k] = by[k] || { stock: 0, s7: 0, s15: 0, s30: 0 };
+    x.stock += Number(v[i][cs]) || 0;
+    if (c7 >= 0) x.s7 += Number(v[i][c7]) || 0; if (c15 >= 0) x.s15 += Number(v[i][c15]) || 0; if (c30 >= 0) x.s30 += Number(v[i][c30]) || 0;
+  }
+  return { stockDate: addDaysYmd_(g[1], -1), by: by };
+}
+/**
+ * Did Blinkit's stock take in this delivered line? Only with an Inventory whose stock date is on or after the
+ * delivery day, and the stock saved when it was marked Delivered (GRN base): the stock now is compared with what it
+ * would be without the delivery (base − sold per day × days since) — above that by at least half of what was sent
+ * means the goods were added.
+ */
+function grnSeen_(r, inv) {
+  if (r.grnBase == null) return false;
+  const dOn = ymd_(r.deliveredOn);
+  if (inv.stockDate < dOn) return false;
+  const x = inv.by[whLoose_(r.wh) + '|' + Number(r.item)]; if (!x) return false;
+  const sent = r.shippedQty != null ? Number(r.shippedQty) : Math.max(0, r.qty - shortOf_(r));
+  if (!(sent > 0)) return false;
+  const rate = 0.5 * x.s7 / 7 + 0.3 * x.s15 / 15 + 0.2 * x.s30 / 30;
+  const p = s => { const a = s.split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]); };
+  const days = Math.max(0, Math.round((p(inv.stockDate) - p(addDaysYmd_(dOn, -1))) / 864e5));
+  return x.stock > r.grnBase - rate * days + 0.5 * sent;
 }
 
 /** For a time-driven trigger (Apps Script → Triggers → cleanupDeliveredROs, daily). */
@@ -1646,6 +1700,7 @@ function updateROLine(token, key, changes) {
       status = changes.status;
     }
     const newEff = status === 'Cancelled' ? 0 : qty;
+    const leftTab = newEff === 0 && oldEff > 0 && r.refs.length > 0; // cancelled: it leaves the month tab
     if (newEff !== oldEff) {
       r.refs.forEach(ref => {
         const sh = SpreadsheetApp.getActive().getSheetByName(ref.t);
@@ -1671,6 +1726,7 @@ function updateROLine(token, key, changes) {
         try { markShort_(r, short, r.shippedQty, r.qty); } catch (e) { warnings.push('The note could not be added to the month tab: ' + e.message); }
       }
     }
+    if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(readLog_()) }; }
     return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(all) };
   } finally {
     lock.releaseLock();
@@ -1722,10 +1778,12 @@ function updateBatch(token, batch, changes) {
     lines.forEach(r => { if (!first[r.batch]) first[r.batch] = r; });
 
     // 1. The month tab (read once per tab, written in one go).
+    let leftTab = false; // an RO cancelled: it leaves the month tab, and the tidy-up runs at the end
     lines.forEach(r => {
       if (changes.status === undefined || changes.status === r.status) return;
       const oldEff = r.status === 'Cancelled' ? 0 : r.qty, newEff = changes.status === 'Cancelled' ? 0 : r.qty;
       if (newEff === oldEff) return;
+      if (newEff === 0 && r.refs.length) leftTab = true;
       r.refs.forEach(ref => {
         const sh = SpreadsheetApp.getActive().getSheetByName(ref.t);
         const w = sh ? adjustCell_(sh, r.wh, r.group, r.item, r.sku, ref.c, newEff - oldEff) : 'Tab ' + ref.t + ' no longer exists.';
@@ -1783,6 +1841,7 @@ function updateBatch(token, batch, changes) {
     if (changes.appt !== undefined || changes.roNo !== undefined || changes.dispatch !== undefined) {
       try { refreshHeadings_(lines.filter(r => r.status !== 'Cancelled')); } catch (e) { warnings.push('The RO heading in the month tab could not be updated: ' + e.message); }
     }
+    if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(readLog_()) }; }
     return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) };
   } finally {
     lock.releaseLock();
