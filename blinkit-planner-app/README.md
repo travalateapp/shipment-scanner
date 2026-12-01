@@ -213,6 +213,13 @@ shipping), weekly sale and projection 7 days. The Excel download follows the chi
 "belts" finds the same as "belt"; a word finds every SKU that has it (Quick Release Belt too). Several SKUs come as one
 table (per SKU, all warehouses added up, or at the warehouse named), running out first; hover shows the ROs.
 
+### Swiggy / Zepto POs in the calendar
+Like Blinkit ROs: a PO not shipped yet is on its dispatch day (counted in the load) — the day set with **Move to**, else
+appointment − shipping days; one not shipped by its day shows today; expired without shipping is left out. Shipped
+ones are on their shipping day. In the day pop-up: **Move to** (kept in the note of its PO number as "Dispatch planned
+yyyy-mm-dd"; row 4 stays the real shipping date from the Shipment Manager), **↺ Follow appointment**, and the
+**Appointment** (row 5 of its tab).
+
 ### Only what was sent counts
 An RO shipped short (Shipment Manager) counts only what was sent, everywhere: the plan (the part not sent is taken off
 Blinkit's Incoming), Dashboard (Shipped / Planned, warehouse cards, "Planned without RO"), Calendar (units and the

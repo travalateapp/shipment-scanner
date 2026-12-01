@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-01 grn-removal';
+  var PAGE_BUILD = '2026-12-01 qc-cal-move';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -3367,17 +3367,23 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var l = r && r.qc === 'swiggy' ? 'S' : r && r.qc === 'zepto' ? 'Z' : 'B';
     return '<b class="plat plat' + l + '" title="' + (l === 'S' ? 'Swiggy' : l === 'Z' ? 'Zepto' : 'Blinkit') + '">' + l + '</b> ';
   }
-  /** A Swiggy / Zepto PO's dispatch day: shipped on, else appointment − shipping days. */
-  function qcDispOf(p, po) { return po.ship || (po.appt ? prevWorkDay(addDays(po.appt, -transitOf(qcWhLabel(p, po.wh)))) : ''); }
+  /** A Swiggy / Zepto PO's dispatch day: shipped on, else the day set in the calendar (Move to), else appointment − shipping days. */
+  function qcDispOf(p, po) { return po.ship || po.plan || (po.appt ? prevWorkDay(addDays(po.appt, -transitOf(qcWhLabel(p, po.wh)))) : ''); }
   /** Calendar: Swiggy / Zepto POs on their shipping day (🚚, counted in the load) and appointment day (📍). */
   function qcCalItems() {
     if (!S.dash || !S.dash.qc) return [];
     var out = [], t = today();
     Object.keys(QC_NAMES).forEach(function (p) {
       ((S.dash.qc[p] || {}).pos || []).forEach(function (po) {
-        if (!po.ship && !po.appt) return;
-        out.push({ qc: p, key: 'qc' + p + po.po, wh: qcWhLabel(p, po.wh), po: po.po, groups: ['PO ' + po.po], units: po.units, roNo: '', status: 'Created',
-          appt: po.appt, shippedOn: po.ship && po.ship <= t ? po.ship : '', ship: po.ship, lines: [{}] });
+        // Like a Blinkit RO: on its dispatch day (counted in the load) — shipped on, else the day set with Move to, else
+        // appointment − shipping days; one not shipped by its day shows today. Expired without shipping: left out.
+        var shipped = !!(po.ship && po.ship <= t);
+        if (!shipped && po.expiry && po.expiry < t) return;
+        var d = shipped ? po.ship : qcDispOf(p, po);
+        if (!d && !po.appt) return;
+        if (!shipped && d && d < t) d = t;
+        out.push({ qc: p, key: 'qc' + p + '|' + po.po, wh: qcWhLabel(p, po.wh), po: po.po, groups: ['PO ' + po.po], units: po.units, roNo: '', status: 'Created',
+          appt: po.appt, shippedOn: shipped ? po.ship : '', ship: d, plan: po.plan || '', lines: [{}] });
       });
     });
     return out;
@@ -5631,6 +5637,14 @@ function getRoInvoiceStyles_() {
           if (!can('Planner')) return '';
           return '<button class="btn sm rmD" data-k="' + esc(r.key) + '" title="Remove from this day (clears its ' + (r.appt ? 'appointment and ' : '') + 'dispatch day in the sheet)">✕</button>';
         };
+        // Swiggy / Zepto PO (not a manual plan): Move to (its planned dispatch day) while not shipped, and its appointment.
+        var qcActs = function (r, apptOnly) {
+          if (!r.qc || r.man || !can('Planner')) return '';
+          var ap = ag('Appointment', '<input type="date" class="apIn2" data-k="' + esc(r.key) + '" value="' + esc(r.appt || '') + '"' + (r.appt ? '' : ' min="' + todayS + '"') + '> <button class="btn sm apGo2" data-k="' + esc(r.key) + '">' + (r.appt ? 'Change' : 'Save') + '</button>');
+          if (apptOnly || r.shippedOn) return ap;
+          return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(r.ship || '') + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') +
+            (r.plan ? '<button class="btn sm unfixD" data-k="' + esc(r.key) + '" title="Use the dispatch day worked out from the appointment again">↺ Follow appointment</button>' : '') + ap;
+        };
         var mv = function (r) {
           if (!can('Planner')) return '';
           if (r.appt) return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(dispatchOf(r)) + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') +
@@ -5639,9 +5653,9 @@ function getRoInvoiceStyles_() {
           return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(dispatchOf(r)) + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') + apptAdd(r);
         };
         info = '<div class="calinfo"><b>' + dlab(S.dashCalDay) + '</b>' + (isWorkDay(S.dashCalDay) ? '' : ' <span class="small muted">(no dispatch day)</span>') +
-          (x.disp.length ? '<div class="small" style="margin-top:6px"><b>🚚 Dispatch: ' + fmt(x.load) + ' / ' + fmt(c.cap) + ' units</b>' + (x.load > c.cap ? ' <span class="pill bad">over capacity</span>' : '') + '</div><ul class="rls">' + x.disp.map(function (r) { return r.qc ? roRow(r, '', '', '') : r.done ? roRow(r, 'delivered ' + prettyDate(r.lines[0].deliveredOn), '', '') : roRow(r, r.appt ? (r.dispatchFixed ? 'dispatch set by hand' : !can('Planner') ? 'dispatch from appointment' : '') : '', rmBtn(r), mv(r)); }).join('') + '</ul>' : '') +
+          (x.disp.length ? '<div class="small" style="margin-top:6px"><b>🚚 Dispatch: ' + fmt(x.load) + ' / ' + fmt(c.cap) + ' units</b>' + (x.load > c.cap ? ' <span class="pill bad">over capacity</span>' : '') + '</div><ul class="rls">' + x.disp.map(function (r) { return r.qc ? roRow(r, r.qc !== 'man' && !r.shippedOn && r.plan ? 'dispatch set by hand' : '', '', qcActs(r)) : r.done ? roRow(r, 'delivered ' + prettyDate(r.lines[0].deliveredOn), '', '') : roRow(r, r.appt ? (r.dispatchFixed ? 'dispatch set by hand' : !can('Planner') ? 'dispatch from appointment' : '') : '', rmBtn(r), mv(r)); }).join('') + '</ul>' : '') +
           (x.pack.length ? '<div class="small" style="margin-top:6px"><b>📦 Packing</b> for</div><ul class="rls">' + x.pack.map(function (r) { return roRow(r, 'dispatch ' + prettyDate(dispatchOf(r)), '', ''); }).join('') + '</ul>' : '') +
-          (x.arr.length ? '<div class="small" style="margin-top:6px"><b>📍 Arriving</b></div><ul class="rls">' + x.arr.map(function (r) { return r.qc ? roRow(r, 'appointment', '', '') : roRow(r, r.appt ? '' : 'expected', '', apptAdd(r) + delv(r)); }).join('') + '</ul>' : '') +
+          (x.arr.length ? '<div class="small" style="margin-top:6px"><b>📍 Arriving</b></div><ul class="rls">' + x.arr.map(function (r) { return r.qc ? roRow(r, 'appointment', '', r.appt >= todayS ? qcActs(r, true) : '') : roRow(r, r.appt ? '' : 'expected', '', apptAdd(r) + delv(r)); }).join('') + '</ul>' : '') +
           (x.out.length ? '<details style="margin-top:6px"><summary class="small" style="cursor:pointer"><b>⚠ Running out before the next arrival</b> <span class="muted">(' + x.out.length + ' item' + (x.out.length > 1 ? 's' : '') + ' · click to show)</span></summary><ul>' + x.out.map(function (w) { return '<li>' + esc(short(w.r.wh)) + ' · ' + esc(skuText(skuOf(w.r.item), w.r.item)) + ' · next arrival ' + dlab(w.next) + ' · <b>' + w.gap + ' day(s) out</b></li>'; }).join('') + '</ul></details>' : '') +
           (x.exp.length ? '<div class="small" style="margin-top:6px"><b>⏳ RO expires (no appointment)</b></div><ul class="rls">' + x.exp.map(function (r) { return roRow(r, '', '', apptAdd(r)); }).join('') + '</ul>' : '') +
           (x.dlv.length ? '<div class="small" style="margin-top:6px"><b>✅ Delivered</b></div><ul class="rls">' + x.dlv.map(function (r) {
@@ -5723,6 +5737,24 @@ function getRoInvoiceStyles_() {
     /** Clicks inside the day pop-up: move a dispatch, change an appointment, add an open RO. */
     var dayClick = function (e) {
       var box = $('modalBox'), q = function (cls, k) { return box.querySelector('.' + cls + '[data-k="' + k.replace(/"/g, '\\"') + '"]'); };
+      // Swiggy / Zepto POs: Move to (planned dispatch day), ↺ follow the appointment, appointment — shown at once, saved
+      // in the background in their tab.
+      var qb = e.target.closest('.mvGo, .apGo2, .unfixD');
+      if (qb && /^qc/.test(qb.getAttribute('data-k') || '')) {
+        var kq = qb.getAttribute('data-k'), it = qcCalItems().filter(function (x) { return x.key === kq; })[0]; if (!it) return;
+        var setPo = function (ch) { [S.qc, S.dash && S.dash.qc].forEach(function (Q) { ((Q && Q[it.qc] && Q[it.qc].pos) || []).forEach(function (po) { if (po.po === it.po) Object.assign(po, ch); }); }); };
+        if (qb.classList.contains('mvGo')) {
+          var mvv = q('mvIn', kq).value; if (!mvv) return;
+          if (!isWorkDay(mvv)) { toast(dlab(mvv) + ' is not a dispatch day (Settings → Dispatch).', 5000); return; }
+          setPo({ plan: mvv }); refreshAfter(QC_NAMES[it.qc] + ' PO ' + it.po + ' moved to ' + dlab(mvv) + '.'); bgSave('setQcPlan', [S.token, it.qc, it.po, mvv]);
+        } else if (qb.classList.contains('unfixD')) {
+          setPo({ plan: '' }); refreshAfter(QC_NAMES[it.qc] + ' PO ' + it.po + ': dispatch follows the appointment again.'); bgSave('setQcPlan', [S.token, it.qc, it.po, '']);
+        } else {
+          var apv = q('apIn2', kq).value; if (!apv) return;
+          setPo({ appt: apv }); refreshAfter(QC_NAMES[it.qc] + ' PO ' + it.po + ': appointment ' + dlab(apv) + '.'); bgSave('setQcDates', [S.token, it.qc, it.po, null, apv]);
+        }
+        return;
+      }
       var grp = function (k) { return roGroups(d.openROs).filter(function (x) { return x.key === k; })[0]; };
       var mvb = e.target.closest('.mvGo');
       if (mvb) {
