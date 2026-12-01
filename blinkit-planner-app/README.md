@@ -220,6 +220,13 @@ ones are on their shipping day. In the day pop-up: **Move to** (kept in the note
 yyyy-mm-dd"; row 4 stays the real shipping date from the Shipment Manager), **↺ Follow appointment**, and the
 **Appointment** (row 5 of its tab).
 
+### Shipped date = the Shipment Manager's 🚚 Dispatch Date
+An RO's shipped day is its shipment's **Dispatch Date** whenever one is set (once that day has come), for every
+shipment. Only a shipment entered before 26 Nov 2026 with no Dispatch Date falls back to its DATE; a later one without
+a Dispatch Date is not shipped yet. ROs shipped in the last 60 days (also delivered ones, and past the 2-day re-check)
+get their shipped day corrected when the Shipment Manager's date differs. Swiggy / Zepto shipping dates filled from the
+Shipment Manager follow the same rule (a date already in their tab is not changed).
+
 ### Only what was sent counts
 An RO shipped short (Shipment Manager) counts only what was sent, everywhere: the plan (the part not sent is taken off
 Blinkit's Incoming), Dashboard (Shipped / Planned, warehouse cards, "Planned without RO"), Calendar (units and the
