@@ -1216,8 +1216,10 @@ function syncQcShipDates_() {
     if (!(w.p === 'swiggy' ? /swiggy|instamart/i : /zepto/i).test(String(r[4] || ''))) return;
     if (r[10] === true || String(r[10]).toUpperCase() === 'TRUE') return;
     const entered = r[1] instanceof Date ? ymd_(r[1]) : String(r[1] || '').slice(0, 10);
+    const dd = r[13] instanceof Date ? r[13] : (r[13] ? parseDate_(String(r[13]).slice(0, 10)) : null);
     let d;
-    if (entered && entered >= DISPATCH_DATE_FROM) d = r[13] instanceof Date ? r[13] : (r[13] ? parseDate_(String(r[13]).slice(0, 10)) : null);
+    if (dd) d = dd; // the 🚚 Dispatch Date whenever one is set
+    else if (entered && entered >= DISPATCH_DATE_FROM) d = null;
     else d = r[7] instanceof Date ? r[7] : parseDate_(String(r[7] || '').slice(0, 10));
     if (!d || ymd_(d) > today) return;
     w.sh.getRange(4, w.col).setValue(d); delete want[po]; n++;
@@ -2680,12 +2682,17 @@ function syncShipments_() {
   const due = all.filter(r => r.roNo && (r.status !== 'Cancelled' || String(r.notes).indexOf(NOT_SHIPPED) >= 0) &&
     (shortOf_(r) > 0 || !(r.shipSyncUntil instanceof Date && r.shipSyncUntil.getTime() < now.getTime())) &&
     r.roDate instanceof Date && r.roDate.getTime() >= now.getTime() - 60 * 864e5);
-  if (!due.length) return { ros: 0, qty: 0, dates: 0 };
+  // Already shipped ROs of the last 60 days (also past the 2 days, and delivered ones): their shipped day is corrected
+  // when the Shipment Manager's date differs (e.g. its Dispatch Date was set or changed later).
+  const inDue = {}; due.forEach(r => { inDue[r.row] = 1; });
+  const dateOnly = all.filter(r => !inDue[r.row] && r.roNo && r.status !== 'Cancelled' && r.shippedOn instanceof Date &&
+    r.roDate instanceof Date && r.roDate.getTime() >= now.getTime() - 60 * 864e5);
+  if (!due.length && !dateOnly.length) return { ros: 0, qty: 0, dates: 0 };
   const ss = openSm_(id);
   // Shipments by RO (PO) number: their date.
   const shSh = ss.getSheetByName('SHIPMENTS');
   if (!shSh) throw new Error('no SHIPMENTS tab in the Shipment Manager sheet');
-  const want = {}; due.forEach(r => { want[String(r.roNo).trim()] = 1; });
+  const want = {}; due.concat(dateOnly).forEach(r => { want[String(r.roNo).trim()] = 1; });
   // A ID, B TIMESTAMP (entered), … E PLATFORM, F PO_NUMBER, … H DATE, … K DELETED, … N DISPATCH_DATE
   const sv = smShipRows_(shSh);
   const today = ymd_(now), shipDate = {}, waiting = {};
@@ -2694,15 +2701,13 @@ function syncShipments_() {
     if (!/blinkit/i.test(String(r[4] || ''))) return;
     if (r[10] === true || String(r[10]).toUpperCase() === 'TRUE') return;
     const entered = r[1] instanceof Date ? ymd_(r[1]) : String(r[1] || '').slice(0, 10);
-    let d;
-    if (entered && entered >= DISPATCH_DATE_FROM) {
-      // Shipped on its Dispatch Date, once that day has come; until then the RO is not shipped yet.
-      const dd = r[13] instanceof Date ? r[13] : (r[13] ? parseDate_(String(r[13]).slice(0, 10)) : null);
-      d = dd && ymd_(dd) <= today ? dd : null;
-      if (!d) { waiting[po] = 1; return; }
-    } else {
-      d = r[7] instanceof Date ? r[7] : parseDate_(String(r[7] || '').slice(0, 10));
-    }
+    // Shipped on its 🚚 Dispatch Date whenever one is set (once that day has come), for any shipment. Without one:
+    // shipments entered before DISPATCH_DATE_FROM keep their DATE; later ones are not shipped yet.
+    const dd = r[13] instanceof Date ? r[13] : (r[13] ? parseDate_(String(r[13]).slice(0, 10)) : null);
+    let d = null;
+    if (dd) { if (ymd_(dd) <= today) d = dd; else { waiting[po] = 1; return; } }
+    else if (entered && entered >= DISPATCH_DATE_FROM) { waiting[po] = 1; return; }
+    else d = r[7] instanceof Date ? r[7] : parseDate_(String(r[7] || '').slice(0, 10));
     if (d) shipDate[po] = d;
   });
   // ROs the sync marked shipped from a shipment that has no dispatch date yet (e.g. by the DATE, before this change):
@@ -2725,7 +2730,17 @@ function syncShipments_() {
     log.getRange(r.row, L['Updated At'] + 1, 1, 2).setValues([[now, 'Shipment Manager']]);
     out.reverted++; changedRos.push(r);
   });
-  const found = Object.keys(shipDate);
+  // The shipped day of already shipped ROs (outside the re-check): only the date follows the Shipment Manager.
+  dateOnly.forEach(r => {
+    const d = shipDate[String(r.roNo).trim()]; if (!d || fmtDate_(r.shippedOn) === fmtDate_(d)) return;
+    r.shippedOn = d; r.dispatch = d; r.dispatchFixed = true;
+    log.getRange(r.row, L['Shipped On'] + 1).setValue(d);
+    log.getRange(r.row, L['Dispatch Date'] + 1).setValue(d);
+    log.getRange(r.row, L['Dispatch Fixed'] + 1).setValue('Yes');
+    out.dates++;
+    if (OPEN_STATUSES.indexOf(r.status) >= 0 && !(r.removedAt instanceof Date)) changedRos.push(r);
+  });
+  const found = Object.keys(shipDate).filter(po => due.some(r => String(r.roNo).trim() === po));
   if (!found.length) {
     try { refreshHeadings_(changedRos); } catch (e) { /* the RO Log is updated either way */ }
     return out;
