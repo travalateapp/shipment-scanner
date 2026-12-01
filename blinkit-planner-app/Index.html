@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-01 qc-cal-move-1day';
+  var PAGE_BUILD = '2026-12-01 new-month-copy';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -803,7 +803,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     ['#mSave', function () { return 'Save this RO into the RO Log and the month tab?'; }, 'Save RO'],
     ['#cGo', function () { return 'Create these ROs?\n\nThey are saved in the RO Log and the month tab, and the file downloads.'; }, 'Create ROs'],
     ['#sSave, #shSave, #tiSave, #dpSave, #smApiSave, #qcSwSave, #qcZpSave', function () { return 'Save these settings?'; }, 'Save'],
-    ['#sStartM', function () { return 'Start the month now?\n\nIts tab is made (if missing) and open ROs are copied in.'; }, 'Start the month'],
+    ['#sStartM', function () {
+      var v = $('sMonth') && $('sMonth').value, nm = v ? new Date(v + '-01T12:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : 'the month', old = (S.boot.months || [])[0] || 'the newest tab';
+      return 'Start ' + nm + ' now?\n\nIf its tab does not exist yet, it is made as an exact copy of ' + old + ' (ROs, formulas, everything). ' + old + ' is then frozen — its formulas become values — and its ROs continue in the new tab.';
+    }, 'Start the month'],
     ['#sTidy', function () { return 'Tidy the month tabs now?\n\nROs move left into empty columns and empty added columns are deleted.'; }, 'Tidy now'],
     ['#sSync', function () { return 'Sync the month tabs now?\n\nOpen ROs missing from their month tab are written, RO headings updated, and RO cells that do not match the RO Log (emptied or changed in the sheet) are put back.'; }, 'Sync'],
     ['#shSync', function () { return 'Sync now?'; }, 'Sync'],
@@ -5856,7 +5859,8 @@ function getRoInvoiceStyles_() {
   /* ======================= Settings (admin) ======================= */
   function renderSettings() {
     var s = S.boot.settings;
-    var nm = new Date(); nm.setMonth(nm.getMonth() + 1);
+    // This month while its tab does not exist yet (e.g. on the 1st), else next month.
+    var nm = new Date(); nm.setDate(1); if (S.boot.thisMonthTab !== false) nm.setMonth(nm.getMonth() + 1);
     var nextMonth = nm.getFullYear() + '-' + ('0' + (nm.getMonth() + 1)).slice(-2);
     $('app').innerHTML = '<div class="card"><h2>Planning settings</h2><div class="row">' +
       '<div><label class="f">Days of cover</label><input type="number" id="sCover" value="' + s.coverDays + '"></div>' +
@@ -5892,8 +5896,9 @@ function getRoInvoiceStyles_() {
         '<div style="flex:2 1 200px"><label class="f">Planner key <a href="#" class="showLink" data-for="smApiKey">Show</a> · <a href="#" id="smKeyNew">🎲 New key</a></label><input type="password" id="smApiKey" autocomplete="off" placeholder="…"></div>' +
         '<div style="flex:0 0 auto"><button class="btn p" id="smApiSave">Save &amp; test</button></div></div><div id="smApiOut"></div></details>' +
       '<div class="card"><h2>Month tabs</h2><div class="small muted">Newest month tabs: ' + esc((S.boot.months || []).join(', ')) + '.<br>' +
-      '<b>Start new month</b> creates the tab (copy of the newest month, columns D–H emptied, columns I onwards kept as they are) if it does not exist yet, then copies in open ROs from the last ' + s.carryDays + ' days of the old month. ' +
-      'If you create the tab yourself, this only does the copying-in.</div>' +
+      '<b>Start new month</b> creates the tab as an <b>exact copy</b> of the newest month (its ROs in D–H, formulas, columns I onwards — all as they are), then <b>freezes the old tab</b> (formulas turned into values; editing it warns) and moves its ROs to the new tab, so everything from then on happens there. ' +
+      'If you create the tab yourself, this only copies in the open ROs from the last ' + s.carryDays + ' days of the old month.' +
+      ((S.boot.frozenTabs || []).length ? ' Frozen: ' + esc(S.boot.frozenTabs.join(', ')) + '.' : '') + '</div>' +
       '<div class="row" style="margin-top:10px"><div><label class="f">Month</label><input type="month" id="sMonth" value="' + nextMonth + '"></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="sStartM">Start new month</button></div>' +
       '<div style="flex:0 0 auto"><button class="btn" id="sSync">Sync month tabs</button></div>' +
@@ -5977,7 +5982,8 @@ function getRoInvoiceStyles_() {
       var b = this; b.disabled = true; b.innerHTML = '<span class="spin"></span>';
       api('startMonth', S.token, $('sMonth').value).then(function (r) {
         b.disabled = false; b.textContent = 'Start new month';
-        $('mOut2').innerHTML = msgs([(r.created ? 'Created tab ' : 'Tab ') + r.tab + '. Copied in ' + r.carried + ' open RO line(s) from the old month, wrote ' + r.written + ' line(s) of this month.'], 'ok') + msgs(r.warnings, 'warn');
+        $('mOut2').innerHTML = msgs([r.created ? 'Created ' + r.tab + ' (exact copy of ' + r.frozen + '); ' + r.frozen + ' is frozen (values only). ' + (r.moved || 0) + ' RO line(s) continue in ' + r.tab + '; wrote ' + r.written + ' line(s) that were not in a tab yet.'
+          : 'Tab ' + r.tab + '. Copied in ' + r.carried + ' open RO line(s) from the old month, wrote ' + r.written + ' line(s) of this month.'], 'ok') + msgs(r.warnings, 'warn');
         refreshBoot();
       }, function (e) { b.disabled = false; b.textContent = 'Start new month'; $('mOut2').innerHTML = msgs([e.message], 'bad'); });
     };

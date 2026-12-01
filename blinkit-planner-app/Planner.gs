@@ -539,7 +539,7 @@ function compactMonthTabs(token) {
 function compactMonthTabs_() {
   const now = new Date(), out = {};
   const keys = [now.getFullYear() * 12 + now.getMonth(), now.getFullYear() * 12 + now.getMonth() - 1];
-  monthTabs_().filter(x => keys.indexOf(x.key) >= 0).forEach(x => {
+  monthTabs_().filter(x => keys.indexOf(x.key) >= 0 && !isFrozen_(x.name)).forEach(x => {
     const r = compactTab_(x.sheet);
     try { r.rowsFixed = repairItemRows_(x.sheet); } catch (e) { r.rowsFixed = 0; }
     if (r.moved || r.deleted || r.rowsFixed || r.cleaned) out[x.name] = r;
@@ -731,6 +731,8 @@ function getBoot(token) {
     groups: GROUP_NAMES,
     warehouses: latest ? blockWarehouses_(latest.sheet) : [],
     months: tabs.slice(0, 6).map(t => t.name),
+    thisMonthTab: !!monthTabFor_(new Date()), // Settings → Start new month offers this month until its tab exists
+    frozenTabs: frozenTabs_(),
     openROs: openROsOf_(bootLog),
     delivered: recentDeliveredOf_(bootLog),
     shipLinked: !!PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID'), // Shipped = found there
@@ -1392,7 +1394,7 @@ function createROs_(u, data) {
       });
     });
 
-    const tab = monthTabFor_(roDate);
+    const tab = writeTabFor_(roDate);
     const out = { batches: [], warnings: [] };
     // Created with one merged Blinkit file: the group batches of a warehouse are one RO, shown as one in the RO Log.
     // (Each group still gets its own batch, because each goes into its own TBI / TBO / TBG block of the month tab.)
@@ -2236,7 +2238,7 @@ function markShort_(r, short, shipped, ordered) {
 function guardRoEdits(e) {
   if (!e || !e.range) return;
   const rg = e.range, sh = rg.getSheet(), name = sh.getName();
-  if (!/^[A-Za-z]+[\s-]*\d{4}$/.test(name.trim()) || !monthTabs_().some(x => x.name === name)) return;
+  if (!/^[A-Za-z]+[\s-]*\d{4}$/.test(name.trim()) || !monthTabs_().some(x => x.name === name) || isFrozen_(name)) return;
   const first = FIRST_RO_COL, last = FIRST_RO_COL + roColCount_(sh) - 1;
   const c1 = Math.max(rg.getColumn(), first), c2 = Math.min(rg.getLastColumn(), last);
   if (c1 > c2) return;
@@ -2335,15 +2337,20 @@ function startMonth(token, month) {
       if (!src) throw new Error('There is no month tab to copy from.');
       const ss = SpreadsheetApp.getActive();
       const name = MONTH_TAB_NAMES[mi] + ' ' + y;
+      // 1. An exact copy: every column (D–H with its ROs too), formulas, notes and formatting.
       const copy = src.sheet.copyTo(ss).setName(name);
       ss.setActiveSheet(copy);
       ss.moveActiveSheet(src.sheet.getIndex() + 1);
-      clearRoColumns_(copy);
       MONTH_TABS_ = null;
       tab = { name: name, sheet: copy };
+      // 2. The old tab is frozen: its formulas become their values, and editing it warns.
+      freezeTab_(src.sheet);
+      // 3. Every RO in the old tab now lives in the new one (same column): all later changes go there.
+      out.moved = moveRefs_(src.name, name);
       out.created = true;
-      out.warnings.push('Created "' + name + '" from "' + src.name + '" with columns D–H emptied. ' +
-        'Columns I onwards are copied as they were — set the dates there as you usually do.');
+      out.frozen = src.name;
+      out.warnings.push('Created "' + name + '" as an exact copy of "' + src.name + '" (its ROs, formulas and columns I onwards too). ' +
+        '"' + src.name + '" is frozen: values only, no formulas. ' + out.moved + ' RO line(s) now follow in "' + name + '".');
     }
     out.tab = tab.name;
     const s = getSettings_();
@@ -2354,6 +2361,7 @@ function startMonth(token, month) {
     log.forEach(r => {
       if (OPEN_STATUSES.indexOf(r.status) < 0 || !(r.roDate instanceof Date) || r.logOnly) return;
       if (r.refs.some(x => x.t === tab.name)) return;
+      if (out.created && r.refs.length) return; // in a tab already (moved along with the copy)
       const inMonth = r.roDate >= new Date(y, mi, 1) && r.roDate < nextFirst;
       const carry = r.roDate >= carryFrom && r.roDate < new Date(y, mi, 1);
       if (!inMonth && !carry) return;
@@ -2365,6 +2373,44 @@ function startMonth(token, month) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---- Frozen month tabs (the month before, once Start new month made the next one) ---- */
+function frozenTabs_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('FROZEN_TABS') || '[]'); } catch (e) { return []; } }
+function isFrozen_(name) { return frozenTabs_().indexOf(String(name)) >= 0; }
+/** Formulas → their values (the whole tab), a warning when someone edits it, and listed as frozen (left alone by the planner). */
+function freezeTab_(sh) {
+  const rg = sh.getDataRange();
+  rg.setValues(rg.getValues());
+  try { sh.protect().setDescription('Frozen by the planner (Start new month): values only').setWarningOnly(true); } catch (e) { /* the values are frozen either way */ }
+  const list = frozenTabs_(); if (list.indexOf(sh.getName()) < 0) list.push(sh.getName());
+  PropertiesService.getScriptProperties().setProperty('FROZEN_TABS', JSON.stringify(list));
+}
+/** RO Log lines in tab `from`: their place becomes the same column in tab `to` (other, older tabs dropped). Returns how many. */
+function moveRefs_(from, to) {
+  const log = ensureLog_(), n = log.getLastRow() - 1;
+  if (n < 1) return 0;
+  const rMt = log.getRange(2, L['Month Tab'] + 1, n, 1), rTr = log.getRange(2, L['Tab Refs'] + 1, n, 1);
+  const mt = rMt.getValues(), tr = rTr.getValues();
+  let moved = 0;
+  tr.forEach((row, i) => {
+    const refs = parseRefs_(row[0]), hit = refs.filter(x => x.t === from)[0];
+    if (!hit) return;
+    const nr = [{ t: to, c: hit.c }];
+    tr[i][0] = JSON.stringify(nr); mt[i][0] = refsText_(nr); moved++;
+  });
+  if (moved) { rTr.setValues(tr); rMt.setValues(mt); }
+  return moved;
+}
+/**
+ * The month tab an RO is written into: the newest tab when the RO's month is that one or earlier (so once a new month
+ * tab exists, everything goes there, never into a frozen tab), else its own month's tab (a later month made early).
+ */
+function writeTabFor_(d) {
+  const newest = monthTabs_()[0];
+  if (!newest) return null;
+  const key = d.getFullYear() * 12 + d.getMonth();
+  return key <= newest.key ? newest : monthTabFor_(d);
 }
 
 /** Empties the RO quantities and headings (columns D–H) of every warehouse block. */
@@ -2412,6 +2458,7 @@ function repairRoCells_(all) {
   const tabs = {}; open.forEach(r => r.refs.forEach(ref => { tabs[ref.t] = 1; }));
   const out = [];
   Object.keys(tabs).forEach(name => {
+    if (isFrozen_(name)) return;
     const sh = SpreadsheetApp.getActive().getSheetByName(name); if (!sh) return;
     const want = expectedRoCells_(sh), v = readBlockValues_(sh), cols = roCols_(sh), mine = {};
     // Only the cells of open ROs in this tab.
@@ -2442,8 +2489,8 @@ function syncMonthTabs(token) {
     const byTab = {}, all = readLog_();
     all.forEach(r => {
       if (OPEN_STATUSES.indexOf(r.status) < 0 || !(r.roDate instanceof Date) || r.logOnly) return;
-      const tab = monthTabFor_(r.roDate);
-      if (!tab || r.refs.some(x => x.t === tab.name)) return;
+      const tab = writeTabFor_(r.roDate);
+      if (!tab || r.refs.length) return; // already in a tab (a frozen one's ROs were moved on when the next tab was made)
       const t = byTab[tab.name] = byTab[tab.name] || { tab: tab, todo: {} };
       (t.todo[r.batch] = t.todo[r.batch] || []).push(r);
     });

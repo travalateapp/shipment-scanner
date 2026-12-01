@@ -312,10 +312,22 @@ missing, add it. The default is Yes.
 
 ### Starting a new month
 
-**Settings → Start new month**, then pick the month:
+**Settings → Start new month**, then pick the month (it shows the current month while its tab doesn't exist yet, e.g.
+on the 1st, else next month). Nothing happens by itself on the 1st.
 
-1. If the tab doesn't exist, it's created as a copy of the newest month tab, right after it. Columns D–H are emptied; columns I onwards are copied as they were, so set the dates there as you usually do. If you'd rather create the tab yourself, do that first; the app then only does step 2.
-2. Open ROs (Planned / Created) from the last **Carry Over Days** (default 5) of the old month are copied into the new tab. ROs already dated in the new month are written in too. Set Carry Over Days to 0 to turn this off.
+When the tab doesn't exist yet:
+1. It's created as an **exact copy** of the newest month tab, right after it: every column, the ROs in D–H too, the
+   formulas, notes and formatting.
+2. The old tab is **frozen**: its formulas are turned into their values (values only), editing it shows a warning,
+   and the planner leaves it alone (tidy, Sync month tabs, the RO-column guard).
+3. Every RO in the old tab now lives in the **same column of the new tab** (RO Log → Month Tab / Tab Refs): deliveries,
+   cancels, short marks, headings, the tidy — everything from then on happens in the new tab.
+4. ROs that were in no tab yet (e.g. made on the 1st before the tab existed) are written in.
+
+From then on, new ROs go into the newest tab even when their RO date is in an older month (never into a frozen tab).
+
+If you create the tab yourself, Start new month only copies in open ROs from the last **Carry Over Days** (default 5)
+of the old month and the ROs of the new month (nothing is frozen or moved).
 
 ---
 
