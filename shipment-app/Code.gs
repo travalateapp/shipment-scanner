@@ -4221,6 +4221,16 @@ function parseZeptoRowsCrossLine_(text) {
   while ((m = codeRe.exec(text)) !== null) {
     codeMatches.push({ itemCode: m[1], index: m.index });
   }
+  // A row's Material Code can also land on its OWN line above the row,
+  // with no Sr before it, followed directly by amount cells (real PO
+  // P6280387, Sr 6: "1030350   1699.00   9628.81 ..." then "6   Office,
+  // College..." on a later line). Without this the row's EAN/Quantity
+  // got zipped to the previous row's code and the row was dropped.
+  const bareCodeRe = /^[ \t]*(\d{6,10})[ \t]+\d+\.\d{2}\b/gm;
+  while ((m = bareCodeRe.exec(text)) !== null) {
+    codeMatches.push({ itemCode: m[1], index: m.index });
+  }
+  codeMatches.sort((a,b)=>a.index-b.index);
 
   const rows = [];
   const seen = new Set();
