@@ -1112,6 +1112,7 @@ function importQcPo(token, platform, po) {
       lastItemRow = r; added.push(name);
     });
     let col = qcFindPoCol_(sh, po.po), created = false;
+    if (!String(po.wh || '').trim() && !col) throw new Error('PO ' + po.po + ': no warehouse — pick it on its card before writing.');
     if (!col) {
       created = true;
       let lastPo = 0;
@@ -1125,7 +1126,9 @@ function importQcPo(token, platform, po) {
       if (lastPo) sh.getRange(1, lastPo, sh.getMaxRows(), 1).copyTo(sh.getRange(1, col, sh.getMaxRows(), 1), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     }
     // The column: header rows, then this PO's quantity on each SKU row (other rows emptied).
-    sh.getRange(1, col, 3, 1).setValues([[String(po.wh || '')], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
+    // Row 1 = warehouse (kept as it is when this upload has none), row 2 = PO number, row 3 = release date.
+    const wh1 = String(po.wh || '').trim() || String(sh.getRange(1, col).getValue() || '');
+    sh.getRange(1, col, 3, 1).setValues([[wh1], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
     const keepPlan = (String(sh.getRange(2, col).getNote() || '').match(/ · Dispatch planned \d{4}-\d{2}-\d{2}/) || [''])[0];
     sh.getRange(2, col).setNote((po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF') + keepPlan);
     // Only the SKU rows of this column change (this PO's quantity, or empty); other rows (notes, totals) stay as they are.
