@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-01 dispatch-date-wins';
+  var PAGE_BUILD = '2026-12-02 qc-po-warehouse';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -3142,6 +3142,24 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }
   var QC_FC_CITY = { MUM: 'Mumbai', BLR: 'Bengaluru', CHN: 'Chennai', GUR: 'Gurugram', HYD: 'Hyderabad', KOL: 'Kolkata', DEL: 'Delhi', PNQ: 'Pune' };
   /**
+   * A Zepto PO's FC ("MUM - Mumbai"), tried in turn: the FC address code ("Address: MUM-SS-…", 3 letters then - or a
+   * space; GGN = Gurugram…), its code in brackets ("(MUM175M)"), or the one city named in the delivery address. ''
+   * when none is sure — the preview then asks for it.
+   */
+  var QC_FC_ALIAS = { GGN: 'GUR', GRG: 'GUR', BEN: 'BLR', BNG: 'BLR', BAN: 'BLR', MAA: 'CHN', CHE: 'CHN', BOM: 'MUM', CCU: 'KOL', PUN: 'PNQ', PNE: 'PNQ', NCR: 'DEL', NDL: 'DEL' };
+  function qcZeptoFc(flat) {
+    var norm = function (c) { c = String(c || '').toUpperCase(); c = QC_FC_ALIAS[c] || c; return QC_FC_CITY[c] ? c : ''; }, fc = '';
+    (flat.match(/Address:\s*[A-Za-z]{3}[-\s_]/g) || []).some(function (m) { fc = norm(m.replace(/Address:\s*/, '').slice(0, 3)); return !!fc; });
+    if (!fc) (flat.match(/\(([A-Za-z]{3})\d+[A-Za-z]*\)/g) || []).some(function (m) { fc = norm(m.slice(1, 4)); return !!fc; });
+    if (!fc) {
+      var part = (flat.split(/Billing Address/i)[1] || '').split(/Material Code|Sr\.\s/i)[0], hit = [];
+      [[/mumbai|bhiwandi|thane/i, 'MUM'], [/bengaluru|bangalore/i, 'BLR'], [/chennai/i, 'CHN'], [/gurugram|gurgaon/i, 'GUR'], [/hyderabad/i, 'HYD'], [/kolkata|howrah/i, 'KOL'], [/delhi/i, 'DEL'], [/pune/i, 'PNQ']]
+        .forEach(function (c) { if (c[0].test(part)) hit.push(c[1]); });
+      if (hit.length === 1) fc = hit[0];
+    }
+    return fc ? fc + ' - ' + QC_FC_CITY[fc] : '';
+  }
+  /**
    * A Swiggy or Zepto PO PDF → { platform, po, wh, release, expiry, lines: [{ code, code2, qty, desc }] }.
    * Rows are found by their line number + item code; the quantity is the number under the Qty / Quantity heading
    * on that line (the descriptions wrap over several lines, so the text alone is not enough).
@@ -3155,7 +3173,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var out = { platform: platform, po: get(/PO No:\s*([A-Z0-9]+)/i), release: get(/PO Release Date:\s*(\d{4}-\d{2}-\d{2})/i) || get(/PO Date:\s*(\d{4}-\d{2}-\d{2})/i),
       expiry: get(/PO Expiry Date:\s*(\d{4}-\d{2}-\d{2})/i), lines: [] };
     if (platform === 'swiggy') out.wh = get(/Pod Name:\s*(.+?)(?:\s{2,}Pod Name:|\n|$)/i);
-    else { var fc = (get(/Address:\s*([A-Z]{3})-/) || '').toUpperCase(); out.wh = fc ? fc + (QC_FC_CITY[fc] ? ' - ' + QC_FC_CITY[fc] : '') : ''; }
+    else out.wh = qcZeptoFc(flat);
     var qtyHead = null, codeHead = null;
     pages.forEach(function (pg) {
       var lines = qcPdfLines(pg);
@@ -3220,9 +3238,14 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         if (x.err) return '<div class="msg bad">' + esc(x.name) + ': ' + esc(x.err) + '</div>';
         var inTab = ((S.qc && S.qc[x.platform] && S.qc[x.platform].pos) || []).some(function (q) { return q.po === x.po; });
         var nNew = x.lines.filter(function (l) { return !qcNameOf(x.platform, l.code, l.code2); }).length;
+        var whs = {}; (((S.qc && S.qc[x.platform]) || {}).pos || []).forEach(function (q) { if (q.wh) whs[q.wh] = 1; });
+        if (x.platform === 'zepto') Object.keys(QC_FC_CITY).forEach(function (c) { whs[c + ' - ' + QC_FC_CITY[c]] = 1; });
+        var whBox = ed ? '<div style="margin:6px 0"><label class="small"><b>Warehouse (row 1)</b> <input type="text" class="qcPdfWh" data-i="' + i + '" list="qcWhL' + i + '" value="' + esc(x.wh || '') + '" placeholder="Pick or type it" style="width:220px' + (x.wh ? '' : ';border-color:var(--bad)') + '"></label>' +
+          '<datalist id="qcWhL' + i + '">' + Object.keys(whs).sort().map(function (w) { return '<option value="' + esc(w) + '">'; }).join('') + '</datalist>' +
+          (x.wh ? '' : ' <span class="pill bad">not found in the PDF — pick it</span>') + '</div>' : '';
         return '<div class="card" style="margin-top:8px"><b>' + QC_NAMES[x.platform] + ' · ' + esc(x.wh ? qcWhLabel(x.platform, x.wh) : '?') + ' · PO ' + esc(x.po) + '</b> · ' + fmt(x.units) + ' units · released ' + prettyDate(x.release) + (x.expiry ? ' · expires ' + prettyDate(x.expiry) : '') +
           ' ' + (inTab ? '<span class="pill info">already in the tab — its column is updated</span>' : '<span class="pill ok">new column</span>') + (nNew ? ' <span class="pill warn">' + nNew + ' new SKU row(s)</span>' : '') +
-          '<div class="scroll" style="margin-top:6px"><table class="t qct"><tr><th>Their code</th><th>SKU (tab row)</th><th class="right">Qty</th></tr>' +
+          whBox + '<div class="scroll" style="margin-top:6px"><table class="t qct"><tr><th>Their code</th><th>SKU (tab row)</th><th class="right">Qty</th></tr>' +
           x.lines.map(function (l, j) {
             var nm = qcNameOf(x.platform, l.code, l.code2);
             return '<tr><td class="small" style="word-break:break-all;max-width:240px">' + esc(l.code || l.code2) + (l.code && l.code2 ? '<br><span class="muted">' + esc(l.code2) + '</span>' : '') + '</td><td>' +
@@ -3231,6 +3254,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
           }).join('') + '</table></div>' +
           (ed ? '<div style="margin-top:6px"><button class="btn p sm qcPdfGo" data-i="' + i + '">Write to the ' + (x.platform === 'swiggy' ? 'Swiggy Planning' : 'Zepto') + ' tab</button> <button class="btn sm qcPdfDrop" data-i="' + i + '">Leave out</button></div>' : '') + '</div>';
       }).join('');
+    box.onchange = function (e) { var el = e.target; if (!el.classList.contains('qcPdfWh')) return; var x = list[+el.getAttribute('data-i')]; if (x) { x.wh = el.value.trim(); drawQcPdfs(); } };
     box.oninput = function (e) { var el = e.target; if (!el.classList.contains('qcNewName')) return; var x = S.qcPdfs[+el.getAttribute('data-i')]; if (x) x.lines[+el.getAttribute('data-j')].name = el.value; };
     box.onclick = function (e) {
       var b = e.target.closest('.qcPdfGo, .qcPdfDrop, #qcPdfAll'); if (!b) return;
@@ -3241,6 +3265,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     };
   }
   function qcWritePdfs(list) {
+    var noWh = list.filter(function (x) { return !String(x.wh || '').trim(); });
+    if (noWh.length) { $('qcMsg').innerHTML = msgs([noWh.map(function (x) { return 'PO ' + x.po; }).join(', ') + ': pick the warehouse first (Warehouse box on its card).'], 'bad'); return; }
     var done = [], errs = [], chain = Promise.resolve();
     $('qcMsg').innerHTML = '<span class="spin"></span> Writing ' + list.length + ' PO(s) to their tab…';
     list.forEach(function (x) {
