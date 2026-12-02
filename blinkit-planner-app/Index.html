@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-02 qc-po-warehouse';
+  var PAGE_BUILD = '2026-12-02 ask-live-plan';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -1531,7 +1531,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     renderPlanOut();
     // A new plan updates the Dashboard; so does a plan brought back after a refresh (worked out again with the
     // current rules and RO Log), so the Dashboard never keeps an older calculation.
-    if (!keepEdits || S.snapOnce) { S.snapOnce = false; saveSnapshot(); }
+    var snapMeta = (S.dash && S.dash.meta) || (S.boot && S.boot.snapshot) || null;
+    if (!keepEdits || S.snapOnce || !snapMeta || snapMeta.inventoryAt !== S.inv.generatedAt) { S.snapOnce = false; saveSnapshot(); }
   }
 
   /**
@@ -1646,7 +1647,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var units = 0, lines = 0; S.plan.forEach(function (r) { if (r.rec > 0) { units += r.rec; lines++; } });
     api('saveSnapshot', S.token, rows, { inventoryAt: S.inv.generatedAt, bulkAt: S.bulkAt, units: units, lines: lines,
       items: Object.keys(items).map(function (k) { return items[k]; }) })
-      .then(function () { return refreshBoot(); })
+      .then(function () { S.dash = null; store(CACHE_DASH, null); return refreshBoot(); })
       .then(function () {
         // New items may have been added to the SKU list: show their group if an admin set one meanwhile.
         var m = skuMap(); S.plan.forEach(function (r) { var x = m[r.item]; if (x) { r.sku = x.sku; r.group = x.group; r.tier = x.tier; } });
@@ -4647,12 +4648,27 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     return apiCall('getDashboard', [S.token]).then(function (d) { if (d && d.rows) { S.dash = d; cachePut(CACHE_DASH, d); } return d; }, function () { return null; });
   }
   /**
+   * The figures Ask answers from: the plan on New Plan when one is worked out (today's Inventory — the same numbers
+   * New Plan shows), else the Dashboard (last saved plan, brought up to date with the RO Log). Rows like dashCalc's.
+   */
+  function askCalc() {
+    if (S.plan && S.plan.length && S.inv) {
+      return { dsi: PlanCore.stockInfo(S.inv.generatedAt, today()), live: true, rows: S.plan.map(function (r) {
+        var dl = r.delivered || 0, sh = r.shipped || 0;
+        return { wh: r.wh, item: r.item, rate: r.rate, has: r.whStock + r.dsStock + dl, delivAdj: dl, shipped: sh,
+          planned: Math.max(0, r.incoming + r.appIncoming - sh), days: r.daysOnHand, pos: r.position };
+      }) };
+    }
+    var d = S.dash; if (!d || !d.rows || !d.meta) return null;
+    return dashCalc(d);
+  }
+  /**
    * An item's quantities now, per warehouse (all, or the ones named): Stock on Blinkit, Delivered (waiting for GRN),
    * Shipped (on the road), Planned (RO made, not shipped), Per day and Days, the same as the Dashboard.
    */
   function askFigures(item, whs, bySku) {
-    var d = S.dash; if (!d || !d.rows || !d.meta) return '';
-    var cc = dashCalc(d), dsi = cc.dsi;
+    var cc = askCalc(); if (!cc) return '';
+    var dsi = cc.dsi;
     // bySku: every SKU at the warehouse(s) named (one row per SKU, the ones running out first); else one item.
     var rs = cc.rows.filter(function (r) {
       return (bySku || Number(r.item) === Number(item)) && (!whs.length || whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); })) &&
@@ -4671,7 +4687,6 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         (pl == null ? '–' : pl ? '<span class="plTip"' + at + ' data-n="' + pl + '">' + fmt(pl) + '</span>' : '0') + '</td><td class="r">' + fmt(r.rate, 1) + '</td><td class="r">' + fmtDays(r.days) + '</td></tr>';
     };
     var body = rs.map(line).join('');
-    var at = new Date(d.meta.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
     return '<table class="askq"><tr><th>' + (bySku ? 'SKU' : 'Warehouse') + '</th><th class="r">Stock</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
       (rs.length > 1 ? '<tr><th>Total' + (bySku ? ' · ' + rs.length + ' SKUs' : '') + '</th><th class="r">' + fmt(tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr>' : '') +
       '</table>';
@@ -4708,8 +4723,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var ks = Object.keys(sh);
       shortLine = '<div style="margin-top:6px">' + (ks.length ? '<b style="color:var(--bad)">Not sent:</b> ' + ks.map(function (k) { return esc(skuOf(k) || k) + ' ' + fmt(sh[k]); }).join(' · ') + ' (ask for one SKU for the reasons).' : 'Everything on their ROs was sent.') + '</div>';
     }
-    if (!d || !d.rows || !d.meta) return head + '<br>' + skus.map(function (s) { return esc(skuText(s.sku, s.item)); }).join(', ') + shortLine;
-    var cc = dashCalc(d), dsi = cc.dsi, by = {};
+    var cc = askCalc();
+    if (!cc) return head + '<br>' + skus.map(function (s) { return esc(skuText(s.sku, s.item)); }).join(', ') + shortLine;
+    var dsi = cc.dsi, by = {};
     cc.rows.forEach(function (r) {
       if (!want[Number(r.item)] || (whs.length && !whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }))) return;
       var k = r.item + (whs.length > 1 ? '|' + r.wh : ''), x = by[k] = by[k] || { item: r.item, wh: whs.length ? r.wh : '', stock: 0, dl: 0, sh: 0, pl: 0, plKnown: false, rate: 0 };
