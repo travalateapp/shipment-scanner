@@ -120,6 +120,68 @@ function initData_() {
 }
 
 /**
+ * Checks the form data and works out the totals. Used by savePO and updatePO.
+ * Adds or updates the vendor (as before), so call it inside the script lock.
+ */
+function buildPo_(po, s) {
+  const poNumber = String(po.poNumber || '').trim();
+  if (!poNumber) throw new Error('PO # is required.');
+  if (!po.date) throw new Error('Date is required.');
+
+  const items = (po.items || [])
+    .map(it => ({
+      item: String(it.item || '').trim(),
+      description: String(it.description || '').trim(),
+      qty: Number(it.qty) || 0,
+      price: Number(it.price) || 0,
+    }))
+    .filter(it => it.item || it.description);
+  if (!items.length) throw new Error('Add at least one item.');
+  items.forEach(it => { it.total = round2_(it.qty * it.price); });
+
+  const vendor = upsertVendor_(po.vendor || {});
+
+  const subtotal = round2_(items.reduce((a, it) => a + it.total, 0));
+  const taxPct = Number(po.taxPct) || 0;
+  const tax = round2_(subtotal * taxPct / 100);
+  const shipping = Number(po.shipping) || 0;
+  const other = Number(po.other) || 0;
+  const total = round2_(subtotal + tax + shipping + other);
+
+  const date = parseDate_(po.date);
+  return {
+    poNumber: poNumber,
+    date: date,
+    dateText: Utilities.formatDate(date, Session.getScriptTimeZone(), 'dd/MM/yyyy'),
+    vendor: vendor,
+    shipTo: shipTo_(s),
+    contactName: String(po.contactName || '').trim(),
+    contactPhone: String(po.contactPhone || '').trim(),
+    requisitioner: String(po.requisitioner || '').trim(),
+    shipVia: String(po.shipVia || '').trim(),
+    fob: String(po.fob || '').trim(),
+    terms: String(po.terms || '').trim(),
+    items: items,
+    subtotal: subtotal, taxPct: taxPct, tax: tax, shipping: shipping, other: other, total: total,
+    comments: String(po.comments || '').trim(),
+    settings: s,
+  };
+}
+
+/** The Purchase Orders row for a PO (Created By / Created At are passed in so an edit keeps them). */
+function poRow_(d, file, createdBy, createdAt) {
+  return ["'" + d.poNumber, d.date, d.vendor.id, d.vendor.name, d.requisitioner, d.shipVia, d.fob, d.terms,
+    d.subtotal, d.taxPct, d.tax, d.shipping, d.other, d.total, d.comments, file.getUrl(), file.getId(),
+    createdBy, createdAt, d.contactName, "'" + d.contactPhone];
+}
+
+function appendItems_(d) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ITEMS);
+  const rows = d.items.map(it => ["'" + d.poNumber, d.vendor.id, it.item, it.description, it.qty, it.price, it.total]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, ITEM_HEADERS.length).setValues(rows);
+}
+
+/**
  * Saves the PO, adds or updates the vendor, creates the PDF (a copy is kept in the owner's Drive).
  * Returns the PDF itself (base64) so the page downloads it to the device, plus the refreshed lists.
  */
@@ -128,74 +190,87 @@ function savePO(po, pin) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const ss = SpreadsheetApp.getActive();
     const s = getSettings_();
-
     const poNumber = String(po.poNumber || '').trim();
-    if (!poNumber) throw new Error('PO # is required.');
-    if (poExists_(poNumber)) throw new Error('PO # ' + poNumber + ' already exists. Use another number.');
-    if (!po.date) throw new Error('Date is required.');
+    if (poNumber && poExists_(poNumber)) throw new Error('PO # ' + poNumber + ' already exists. Use another number.');
+    const d = buildPo_(po, s);
 
-    const vendor = upsertVendor_(po.vendor || {});
-
-    const items = (po.items || [])
-      .map(it => ({
-        item: String(it.item || '').trim(),
-        description: String(it.description || '').trim(),
-        qty: Number(it.qty) || 0,
-        price: Number(it.price) || 0,
-      }))
-      .filter(it => it.item || it.description);
-    if (!items.length) throw new Error('Add at least one item.');
-    items.forEach(it => { it.total = round2_(it.qty * it.price); });
-
-    const subtotal = round2_(items.reduce((a, it) => a + it.total, 0));
-    const taxPct = Number(po.taxPct) || 0;
-    const tax = round2_(subtotal * taxPct / 100);
-    const shipping = Number(po.shipping) || 0;
-    const other = Number(po.other) || 0;
-    const total = round2_(subtotal + tax + shipping + other);
-
-    const tz = Session.getScriptTimeZone();
-    const date = parseDate_(po.date);
-    const data = {
-      poNumber: poNumber,
-      dateText: Utilities.formatDate(date, tz, 'dd/MM/yyyy'),
-      vendor: vendor,
-      shipTo: shipTo_(s),
-      contactName: String(po.contactName || '').trim(),
-      contactPhone: String(po.contactPhone || '').trim(),
-      requisitioner: String(po.requisitioner || '').trim(),
-      shipVia: String(po.shipVia || '').trim(),
-      fob: String(po.fob || '').trim(),
-      terms: String(po.terms || '').trim(),
-      items: items,
-      subtotal: subtotal, taxPct: taxPct, tax: tax, shipping: shipping, other: other, total: total,
-      comments: String(po.comments || '').trim(),
-      settings: s,
-    };
-
-    const file = createPdf_(data);
-
-    const now = new Date();
-    ss.getSheetByName(SHEET.POS).appendRow([
-      "'" + poNumber, date, vendor.id, vendor.name, data.requisitioner, data.shipVia, data.fob, data.terms,
-      subtotal, taxPct, tax, shipping, other, total, data.comments, file.getUrl(), file.getId(),
-      userEmail_(), now, data.contactName, "'" + data.contactPhone,
-    ]);
-    const itemSheet = ss.getSheetByName(SHEET.ITEMS);
-    const rows = items.map(it => ["'" + poNumber, vendor.id, it.item, it.description, it.qty, it.price, it.total]);
-    itemSheet.getRange(itemSheet.getLastRow() + 1, 1, rows.length, ITEM_HEADERS.length).setValues(rows);
+    const file = createPdf_(d);
+    SpreadsheetApp.getActive().getSheetByName(SHEET.POS).appendRow(poRow_(d, file, userEmail_(), new Date()));
+    appendItems_(d);
 
     // Move the counter past this number (also when a higher number was typed by hand).
-    const n = Number(poNumber);
+    const n = Number(d.poNumber);
     if (isFinite(n) && n >= (Number(s['Next PO Number']) || 0)) setSetting_('Next PO Number', n + 1);
 
     // The PO is already saved: a problem with the vendor's product list must not report it as failed
     // (that made people save again and create the same PO twice).
-    try { upsertProducts_(vendor.id, items, date); } catch (e) { console.error('upsertProducts_: ' + e); }
+    try { upsertProducts_(d.vendor.id, d.items, d.date); } catch (e) { console.error('upsertProducts_: ' + e); }
 
-    return Object.assign(pdfResult_(file), { poNumber: poNumber, total: total, init: initData_() });
+    return Object.assign(pdfResult_(file), { poNumber: d.poNumber, total: d.total, init: initData_() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Everything about a saved PO, to open it on the New PO screen for editing. */
+function getPo(poNumber, pin) {
+  checkPin_(pin);
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.POS);
+  const r = sh.getDataRange().getValues().find((x, k) => k > 0 && String(x[0]) === String(poNumber));
+  if (!r) throw new Error('PO # ' + poNumber + ' not found.');
+  const date = r[1] instanceof Date ? r[1] : new Date(r[1]);
+  return {
+    poNumber: String(r[0]),
+    date: isNaN(date) ? '' : Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+    vendorId: String(r[2]), vendorName: String(r[3]),
+    requisitioner: String(r[4]), shipVia: String(r[5]), fob: String(r[6]), terms: String(r[7]),
+    taxPct: r[9] === '' ? '' : Number(r[9]) || 0,
+    shipping: Number(r[11]) || '', other: Number(r[12]) || '',
+    comments: String(r[14]), contactName: String(r[19] || ''), contactPhone: String(r[20] || ''),
+    items: getPoItems(poNumber, pin),
+  };
+}
+
+/**
+ * Saves changes to an existing PO: replaces its row and items, makes a new PDF (the old one goes to the bin)
+ * and returns the new PDF like savePO. The PO # stays the same.
+ */
+function updatePO(po, pin) {
+  checkPin_(pin);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActive();
+    const sh = ss.getSheetByName(SHEET.POS);
+    const vals = sh.getDataRange().getValues();
+    const poNumber = String(po.poNumber || '').trim();
+    const i = vals.findIndex((r, k) => k > 0 && String(r[0]) === poNumber);
+    if (i < 0) throw new Error('PO # ' + poNumber + ' not found. It may have been deleted.');
+    const old = vals[i];
+
+    const d = buildPo_(po, getSettings_());
+    const file = createPdf_(d);
+    sh.getRange(i + 1, 1, 1, PO_HEADERS.length).setValues([poRow_(d, file, old[17], old[18])]);
+
+    // Replace the PO's item rows (bottom up, so row numbers stay right while deleting).
+    const items = ss.getSheetByName(SHEET.ITEMS);
+    const ivals = items.getDataRange().getValues();
+    for (let k = ivals.length - 1; k > 0; k--) {
+      if (String(ivals[k][0]) !== poNumber) continue;
+      let top = k;
+      while (top - 1 > 0 && String(ivals[top - 1][0]) === poNumber) top--;
+      items.deleteRows(top + 1, k - top + 1);
+      k = top;
+    }
+    appendItems_(d);
+
+    const oldId = String(old[16] || '');
+    if (oldId && oldId !== file.getId()) { try { DriveApp.getFileById(oldId).setTrashed(true); } catch (e) { /* already gone */ } }
+
+    try { upsertProducts_(d.vendor.id, d.items, d.date); } catch (e) { console.error('upsertProducts_: ' + e); }
+
+    return Object.assign(pdfResult_(file), { poNumber: d.poNumber, total: d.total, init: initData_() });
   } finally {
     lock.releaseLock();
   }
@@ -514,15 +589,18 @@ function poHtml_(d) {
   const st = d.shipTo;
   const shipBlock = line(st.name) + line(st.contact) + line(st.address) + line(st.city) + line(st.phone);
 
-  let itemRows = d.items.map(it =>
-    '<tr><td style="' + cell + '">' + e(it.item) + '</td>' +
-    '<td style="' + cell + '">' + e(it.description) + '</td>' +
-    '<td style="' + cell + 'text-align:center">' + e(fmtQty_(it.qty)) + '</td>' +
-    '<td style="' + cell + 'text-align:right">' + e(fmtMoney_(it.price)) + '</td>' +
-    '<td style="' + cell + 'text-align:right;background:#eef0f5">' + e(fmtMoney_(it.total)) + '</td></tr>').join('');
+  // Item table: every line stays on one line. Columns get the width their longest text needs, and the
+  // font gets smaller only when the whole row would not fit across the page.
+  const texts = d.items.map(it => [String(it.item || ''), String(it.description || ''), fmtQty_(it.qty),
+    fmtMoney_(it.price), fmtMoney_(it.total)]);
+  const fit = fitColumns_(['ITEM #', 'DESCRIPTION', 'QTY', 'UNIT PRICE', 'TOTAL'], texts, [18, 40, 10, 15, 17]);
+  const icell = 'border:1px solid #9aa3b5;padding:3px 4px;font-size:' + fit.font + 'pt;height:14px;white-space:nowrap;';
+  const ihead = 'background:' + blue + ';color:#fff;font-weight:bold;font-size:' + Math.min(9, fit.font) +
+    'pt;padding:4px 4px;text-align:center;white-space:nowrap;';
+  const align = ['', '', 'text-align:center;', 'text-align:right;', 'text-align:right;background:#eef0f5;'];
+  let itemRows = texts.map(t => '<tr>' + t.map((x, c) => '<td style="' + icell + align[c] + '">' + e(x) + '</td>').join('') + '</tr>').join('');
   for (let i = d.items.length; i < PDF_MIN_ROWS; i++) {
-    itemRows += '<tr>' + [0, 1, 2, 3].map(() => '<td style="' + cell + '">&nbsp;</td>').join('') +
-      '<td style="' + cell + 'background:#eef0f5">&nbsp;</td></tr>';
+    itemRows += '<tr>' + align.map(a => '<td style="' + icell + a + '">&nbsp;</td>').join('') + '</tr>';
   }
 
   const tot = (label, value, extra) =>
@@ -562,18 +640,15 @@ function poHtml_(d) {
 
     // Items
     '<table style="margin-top:18px"><tr>' +
-    '<td style="' + head + 'text-align:center;width:18%">ITEM #</td>' +
-    '<td style="' + head + 'text-align:center;width:40%">DESCRIPTION</td>' +
-    '<td style="' + head + 'text-align:center;width:10%">QTY</td>' +
-    '<td style="' + head + 'text-align:center;width:15%">UNIT PRICE</td>' +
-    '<td style="' + head + 'text-align:center;width:17%">TOTAL</td></tr>' +
+    ['ITEM #', 'DESCRIPTION', 'QTY', 'UNIT PRICE', 'TOTAL'].map((h, c) =>
+      '<td style="' + ihead + 'width:' + fit.widths[c] + '%">' + h + '</td>').join('') + '</tr>' +
     itemRows + '</table>' +
 
     // Comments + totals
     '<table style="margin-top:6px"><tr>' +
-    '<td style="width:55%;padding-top:16px"><div style="border:1px solid #9aa3b5">' +
-    '<div style="background:#bfbfbf;font-weight:bold;padding:3px 6px">Comments or Special Instructions</div>' +
-    '<div style="padding:4px 6px;min-height:60px;white-space:pre-wrap">' + e(d.comments) + '</div></div></td>' +
+    '<td style="width:55%;padding-top:16px"><table style="border:1px solid #9aa3b5"><tr>' +
+    '<td style="height:78px;vertical-align:bottom;text-align:left;padding:4px 6px;white-space:pre-wrap">' +
+    e(d.comments) + '</td></tr></table></td>' +
     '<td style="width:12%"></td>' +
     '<td style="width:33%"><table>' +
     tot('SUBTOTAL', e(fmtMoney_(d.subtotal)), 'background:#eef0f5') +
@@ -587,6 +662,37 @@ function poHtml_(d) {
     '<div style="text-align:center;margin-top:24px;line-height:1.5">' +
     'If you have any questions about this purchase order, please contact<br>' + e(contactLine_(d, s)) + '</div>' +
     '</body></html>';
+}
+
+/**
+ * Column widths (% of the table) and font size (pt) so no item cell wraps.
+ * Text width is estimated from its length (Arial: about 0.56 × font size per character, capitals a bit more).
+ * Columns keep the template's widths when their text fits; a column that needs more takes it from the others' spare room.
+ */
+function fitColumns_(headers, rows, template) {
+  const PAGE_PT = 530;   // usable page width in points
+  const PAD_PT = 10;     // cell padding + borders, per column
+  const BASE = 9, MIN = 5.5;
+  const chars = headers.map((h, c) => Math.max(h.length * 1.2, ...rows.map(r => r[c].length), 1));
+  const need = f => chars.map(n => n * 0.56 * f + PAD_PT);       // points per column at font f
+  const sum = a => a.reduce((x, y) => x + y, 0);
+
+  let font = BASE;
+  if (sum(need(BASE)) > PAGE_PT) {
+    // Solve sum(chars) * 0.56 * f + PAD * cols = PAGE for f.
+    font = Math.max(MIN, Math.floor((PAGE_PT - PAD_PT * chars.length) / (0.56 * sum(chars)) * 10) / 10);
+  }
+  const needPct = need(font).map(p => p / PAGE_PT * 100);
+  let widths = template.map((t, c) => Math.max(t, needPct[c]));
+  const over = sum(widths) - 100;
+  if (over > 0) {
+    const slack = widths.map((w, c) => Math.max(0, w - needPct[c]));
+    const total = sum(slack);
+    widths = total >= over
+      ? widths.map((w, c) => w - over * slack[c] / total)
+      : needPct.map(p => p * 100 / sum(needPct));
+  }
+  return { font: font, widths: widths.map(w => Math.round(w * 10) / 10) };
 }
 
 function pdfFolder_() {

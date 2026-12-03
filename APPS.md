@@ -2,7 +2,7 @@
 
 | # | App | Folder | Auto-deploy |
 |---|---|---|---|
-| 1 | Travalate Inventory App | `inventory-app/` | Yes, once set up (`deploy-inventory.yml`) |
+| 1 | Travalate Inventory App | `inventory-app/` (+ Android app `inventory-android/`) | Yes, once set up (`deploy-inventory.yml`); Android APK: `inventory-apk.yml` |
 | 2 | Travalate Shipment Manager App | `shipment-app/` (+ Box Scanner page `index.html` at the top) | Yes, once set up (`deploy-shipment.yml`); Box Scanner: GitHub Pages |
 | 3 | Travalate Attendance App | `attendance-app/` (+ hosted copy `attendance/`) | Yes (`deploy-apps-script.yml`) |
 | 4 | Travalate Daily Task Sheet | `daily-task-app/` | Yes, once set up (`deploy-daily-task.yml`) |
