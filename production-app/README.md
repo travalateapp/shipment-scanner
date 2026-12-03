@@ -63,6 +63,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   Material Room (🏷 under the name); the same group in another case joins the first spelling. The Material Room has
   group filters (All · each group · No group) and **Opening stock** under each material (staff with "store").
 - **Store & bills is now called Stock & bills** (menu and heading).
+- **Orders in Stock & bills:** tab **Orders** lists every open Material Room order by vendor (ordered, received, bills),
+  with **✔ Mark complete** and **🧾 Enter bill** (opens a new bill with that vendor and the orders' quantities still to
+  come). In a purchase bill, typing the supplier shows that vendor's **open orders**: **+ Add to bill** puts what is
+  still to come as a line; **Complete with this bill** (one or several orders) closes them when the bill is saved, also
+  when less came (sheet Purchase Orders, new column **Closed Bill**). The bills list shows the orders each bill filled.
 - **Material Room columns:** Available, Reserved (next jobs), **On order (to come)** (still to come on open orders) and
   **Projected = Available + On order − Reserved** (red below 0); Base stock and Allocated are removed.
 - **Man hours** (Karigars & rates): each karigar has a **team**: mains (count 1 each) and helpers (0.4, 0.5 or 0.6 each;

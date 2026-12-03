@@ -76,8 +76,9 @@ HEADERS[SHEET.MAT_ORDERS] = ['Material Code', 'Status', 'Order Date', 'Qty', 'By
 // Material Room orders (several per material): Qty in the purchase unit (roll, kg …), Units = in the BOM unit (Qty × units per
 // purchase). Purchase bills of the SAME supplier and material, dated on/after the order date, fill the oldest open orders
 // first; an order is completed when it has all its units, or by hand (CLOSED, even with less). CANCELLED = removed.
+// Closed Bill = the purchase bill it was marked complete with (Stock & bills → bill → "complete with this bill").
 HEADERS[SHEET.PORDERS] = ['ID', 'Material Code', 'Supplier', 'Order Date', 'Qty', 'Purchase Unit', 'Units', 'Status', 'Note', 'By', 'At',
-  'Closed By', 'Closed At'];
+  'Closed By', 'Closed At', 'Closed Bill'];
 // Projections: the last upload of each sales channel (sales of the period, per channel SKU), the channel SKU → our SKU
 // mapping, each product's source (JAIPUR = made in the Jaipur factory = an item of this app; VENDOR = bought) and man
 // minutes per piece, and the orders of finished products placed with other vendors.
@@ -1442,7 +1443,7 @@ function readPOrders_() {
   return memo_('porders', () => rows_(SHEET.PORDERS).map((r, i) => ({ row: i + 2, id: String(r[0]), material: String(r[1]).trim().toUpperCase(),
     supplier: String(r[2] || '').trim(), date: toDateStr_(r[3]), qty: Number(r[4]) || 0, purchaseUnit: String(r[5] || ''), units: Number(r[6]) || 0,
     status: (x => (['CLOSED', 'CANCELLED'].indexOf(x) >= 0 ? x : 'OPEN'))(String(r[7]).trim().toUpperCase()), note: String(r[8] || ''),
-    by: String(r[9] || ''), at: String(r[10] || ''), closedBy: String(r[11] || ''), closedAt: String(r[12] || '') })).filter(o => o.id && o.material));
+    by: String(r[9] || ''), at: String(r[10] || ''), closedBy: String(r[11] || ''), closedAt: String(r[12] || ''), closedBill: String(r[13] || '') })).filter(o => o.id && o.material));
 }
 
 /**
@@ -1462,7 +1463,7 @@ function poState_() {
     lines.sort((a, b) => (a.date + a.at).localeCompare(b.date + b.at)).forEach(l => {
       let left = l.units;
       by[l.k].forEach(o => {
-        if (left <= 1e-9 || o.date > l.date || (o.status === 'CLOSED' && o.closedAt && o.closedAt <= l.at) || o.received >= o.units - 1e-9) return;
+        if (left <= 1e-9 || o.date > l.date || (o.status === 'CLOSED' && o.closedAt && o.closedAt < l.at) || o.received >= o.units - 1e-9) return;
         const take = Math.min(left, o.units - o.received);
         o.received = round3_(o.received + take); left -= take;
         if (o.bills.indexOf(l.bill) < 0) o.bills.push(l.bill);
@@ -2958,7 +2959,15 @@ function storeView(token) {
   const list = readMaterials_().map(m => storeRow_(m, st, open));
   const month = todayStr_().slice(0, 7);
   const bills = readBills_().slice().reverse();
-  return { list: list, bills: bills.slice(0, 300), suppliers: supplierList_(), canEdit: can_(u, 'store'),
+  const mats = materialMap_(), pos = poState_(), fills = {};
+  pos.forEach(o => { o.bills.forEach(b => (fills[b] = fills[b] || []).push(o.id)); if (o.closedBill) (fills[o.closedBill] = fills[o.closedBill] || []).indexOf(o.id) < 0 && fills[o.closedBill].push(o.id); });
+  const openOrders = pos.filter(o => !o.done).map(o => {
+    const m = mats[o.material] || {}, ba = m.code ? boughtAs_(m) : { unit: o.purchaseUnit, per: 1 };
+    return { id: o.id, material: o.material, name: m.name || o.material, unit: m.unit || '', supplier: o.supplier, date: o.date, qty: o.qty, purchaseUnit: o.purchaseUnit,
+      units: o.units, received: o.received, note: o.note, bills: o.bills, per: ba.per, byMeter: m.purchaseType === 'METER' };
+  });
+  bills.forEach(b => { b.orders = fills[b.id] || []; });
+  return { list: list, bills: bills.slice(0, 300), suppliers: supplierList_(), canEdit: can_(u, 'store'), openOrders: openOrders,
     monthCharges: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.charges, 0)),
     monthPurchases: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.itemsTotal, 0)),
     stockValue: round2_(list.reduce((n, x) => n + (x.tracked && x.value ? x.value : 0), 0)) };
@@ -3073,7 +3082,20 @@ function saveBill(token, data) {
   });
   // Material Room orders of this supplier filled by the bill (same vendor and material, see poState_).
   forget_('bills');
-  const filled = poState_().filter(o => (o.received || 0) !== (poBefore[o.id] || 0)).map(o => ({ id: o.id, name: (mats[o.material] || {}).name || o.material,
+  // Orders ticked "complete with this bill": closed now, even when less came (nothing more expected on them).
+  const want = (data.completeOrders || []).map(String);
+  if (want.length) {
+    const sh = sheet_(SHEET.PORDERS);
+    if (String(sh.getRange(1, 14).getValues()[0][0] || '') === '') sh.getRange(1, 14).setValue('Closed Bill').setFontWeight('bold').setBackground('#e8eefc');
+    poState_().filter(o => want.indexOf(o.id) >= 0 && !o.done).forEach(o => {
+      if (o.supplier.toLowerCase() !== supplier.toLowerCase()) throw new Error(o.id + ' is an order of ' + o.supplier + ', not of ' + supplier + '.');
+      sh.getRange(o.row, 8).setValue('CLOSED');
+      sh.getRange(o.row, 12, 1, 3).setValues([[u.id, nowStr_(), id]]);
+      log_(u, 'PURCHASE_ORDER_DONE', o.id, o.material + ' from ' + o.supplier + ': completed with bill ' + id);
+    });
+    forget_('porders');
+  }
+  const filled = poState_().filter(o => (o.received || 0) !== (poBefore[o.id] || 0) || want.indexOf(o.id) >= 0).map(o => ({ id: o.id, name: (mats[o.material] || {}).name || o.material,
     received: o.received, units: o.units, unit: (mats[o.material] || {}).unit || '', done: o.done }));
   return Object.assign(storeView(token), { ordersFilled: filled });
 }

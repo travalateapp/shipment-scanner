@@ -2824,10 +2824,11 @@ VIEWS.store = function (tab) {
     S.data.st = r;
     var low = r.list.filter(function (x) { return x.low || x.negative; }).length;
     render('<h1 class="page">🏬 Stock & bills <small>opening stock + purchase bills − issued to karigars</small></h1>' +
-      '<div class="tabs"><a class="' + (tab === 'stock' ? 'on' : '') + '" onclick="go(\'store\',\'stock\')">Stock</a><a class="' + (tab === 'bills' ? 'on' : '') + '" onclick="go(\'store\',\'bills\')">Purchase bills</a></div>' +
+      '<div class="tabs"><a class="' + (tab === 'stock' ? 'on' : '') + '" onclick="go(\'store\',\'stock\')">Stock</a><a class="' + (tab === 'bills' ? 'on' : '') + '" onclick="go(\'store\',\'bills\')">Purchase bills</a>' +
+        '<a class="' + (tab === 'orders' ? 'on' : '') + '" onclick="go(\'store\',\'orders\')">Orders (' + (r.openOrders || []).length + ')</a></div>' +
       '<div class="tiles"><div class="tile"><div class="l">Stock value</div><div class="n">' + money(r.stockValue) + '</div></div><div class="tile ' + (low ? 'err' : 'ok') + '"><div class="l">Low / short</div><div class="n">' + low + '</div></div>' +
       '<div class="tile info"><div class="l">Bought this month</div><div class="n">' + money(r.monthPurchases) + '</div></div><div class="tile"><div class="l">Bilty / loading this month</div><div class="n">' + money(r.monthCharges) + '</div></div></div>' +
-      (tab === 'stock' ? storeStock(r) : storeBills(r)));
+      (tab === 'stock' ? storeStock(r) : tab === 'orders' ? storeOrders(r) : storeBills(r)));
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 function storeStock(r) {
@@ -2861,27 +2862,81 @@ function openingForm(code, fromRoom) {
   if (sized) osLine();
   $('osB').onclick = function () { busy(this, true); apiBg($('osB'), 'setOpeningStock', S.token, code, val('osQ'), [val('osN'), osText(), $('osSq') && Number(val('osSq')) > 0 && Number(val('osSw')) > 0 ? val('osSq') + ' sq m ÷ width ' + val('osSw') + ' m' : '', $('osM') && Number(val('osM')) > 0 ? val('osM') + ' m' : ''].filter(String).join(' · ')).then(function (r) { closeModal(); toast('Opening stock saved'); if (fromRoom) go('cutstock'); else { preload('storeView', r); go('store', 'stock'); } }).catch(function (e) { fail(e, $('osB')); }); };
 }
+/* Open Material Room orders of one vendor (any case / spacing). */
+function vendorOrders(name) { var k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' '); return k ? (S.data.st.openOrders || []).filter(function (o) { return o.supplier.toLowerCase() === k; }) : []; }
+function ordLeft(o) { return Math.max(0, Math.round((o.units - o.received) / (o.per || 1) * 1000) / 1000); }
+/*
+ * In the bill: the vendor's open orders. "+ Add to bill" puts what is still to come as a line; "Complete with this bill"
+ * closes the order when the bill is saved (also when less came). Orders that get everything complete by themselves.
+ */
+function billOrders() {
+  var box = $('bfO'); if (!box) return;
+  var list = vendorOrders(val('bfS'));
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="msg info" style="margin-top:8px"><b>Open orders of ' + esc(list[0].supplier) + '</b> <span class="muted">(Material Room)</span>' + list.map(function (o) {
+    var left = ordLeft(o);
+    return '<div style="border-top:1px solid #bfdbfe;margin-top:6px;padding-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between"><div style="flex:1 1 220px"><b>' + esc(o.id) + '</b> · ' + esc(o.name) +
+      '<div class="muted" style="font-size:12.5px">ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) + ' on ' + d(o.date) + ' · received ' + num(o.received) + ' of ' + num(o.units) + ' ' + esc(o.unit) + ' · to come ' + num(left) + ' ' + esc(o.purchaseUnit) + '</div></div>' +
+      '<div style="display:flex;gap:8px;align-items:center"><button class="btn sec sm" style="margin:0" onclick="billFromOrder(\'' + o.id + '\')">+ Add to bill</button>' +
+      '<label class="chk" style="margin:0;white-space:nowrap"><input type="checkbox"' + (S.data.bfDone[o.id] ? ' checked' : '') + ' onchange="S.data.bfDone[\'' + o.id + '\']=this.checked"> Complete with this bill</label></div></div>';
+  }).join('') + '<div class="muted" style="font-size:12px;margin-top:6px">An order that gets all its quantity from bills of this vendor completes by itself; tick to complete one that got less (nothing more coming).</div></div>';
+}
+function billFromOrder(oid, quiet) {
+  var o = (S.data.st.openOrders || []).filter(function (x) { return x.id === oid; })[0]; if (!o) return;
+  var empty = Array.prototype.filter.call(document.querySelectorAll('#bfL .ln'), function (ln) { return !ln.children[0].value; })[0];
+  if (empty) empty.remove();
+  billLine(o.material, ordLeft(o) || '', undefined, null);
+  billSum();
+  if (!quiet) toast(o.name + ' added: check the quantity and the rate');
+}
+/* Stock & bills → Orders: every open Material Room order, by vendor. */
+function storeOrders(r) {
+  var by = {};
+  (r.openOrders || []).forEach(function (o) { (by[o.supplier] = by[o.supplier] || []).push(o); });
+  var vs = Object.keys(by).sort();
+  if (!vs.length) return '<div class="card muted">No open orders. Orders are placed in the Material Room (+ Order).</div>';
+  return vs.map(function (v) {
+    return '<div class="card"><div class="mtop"><h2 style="margin:0">' + esc(v) + ' <span class="pill">' + by[v].length + '</span></h2>' +
+      (r.canEdit ? '<button class="btn sm" onclick="billForm(null,{supplier:\'' + q(v) + '\',orders:[' + by[v].map(function (o) { return '\'' + o.id + '\''; }).join(',') + ']})">🧾 Enter bill</button>' : '') + '</div>' +
+      '<div class="list">' + by[v].map(function (o) {
+        var pct = o.units ? Math.min(100, Math.round(100 * o.received / o.units)) : 0;
+        return '<div class="it"><div class="grow"><b>' + esc(o.name) + '</b> <span class="muted">' + esc(o.id) + ' · ' + d(o.date) + '</span><div class="muted">ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) +
+          (o.purchaseUnit !== o.unit ? ' (' + num(o.units) + ' ' + esc(o.unit) + ')' : '') + ' · received ' + num(o.received) + ' (' + pct + '%)' + (o.bills.length ? ' · bills ' + o.bills.map(esc).join(', ') : '') + (o.note ? ' · ' + esc(o.note) : '') + '</div></div>' +
+          (r.canEdit ? '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sec sm" onclick="storeOrdDone(\'' + o.id + '\',this)">✔ Mark complete</button></div>' : '') + '</div>';
+      }).join('') + '</div></div>';
+  }).join('');
+}
+function storeOrdDone(id, btn) {
+  var o = (S.data.st.openOrders || []).filter(function (x) { return x.id === id; })[0];
+  if (!confirm('Mark ' + id + ' (' + o.supplier + ') complete?' + (o.received < o.units ? '\n\nOnly ' + num(o.received) + ' of ' + num(o.units) + ' ' + o.unit + ' received. Nothing more is expected on this order.' : ''))) return;
+  busy(btn, true);
+  api('completeOrder', S.token, id).then(function () { toast(id + ' completed'); go('store', 'orders'); }).catch(function (e) { fail(e, btn); });
+}
 function storeBills(r) {
   return (r.canEdit ? '<div class="card"><button class="btn" onclick="billForm()">+ New purchase bill</button></div>' : '') +
     '<div class="card"><div class="list">' + (r.bills.map(function (b) {
       return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span>' +
         '<div class="muted">' + b.lines.map(function (l) { return esc(l.name) + ' ' + num(l.qty) + ' ' + esc(l.purchaseUnit) + ' @ ' + money(l.price); }).join(' · ') + '</div>' +
+        (b.orders && b.orders.length ? '<div style="margin-top:3px">' + b.orders.map(function (x) { return '<span class="pill info" style="font-size:11px">' + esc(x) + '</span>'; }).join(' ') + '</div>' : '') +
         (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
         '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px"><button class="btn sec sm" onclick="billForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
     }).join('') || '<div class="muted">No bills yet.</div>') + '</div></div>';
 }
-function billForm(id) {
+function billForm(id, pre) {
   var b = id ? S.data.st.bills.filter(function (x) { return x.id === id; })[0] : null;
+  S.data.bfDone = {}; // orders ticked: complete with this bill
   var t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
   modal(b ? 'Edit bill ' + b.id : 'New purchase bill',
     '<div class="row"><div><label class="f">Date</label><input id="bfD" type="date" value="' + (b ? b.date : ds) + '"></div><div><label class="f">Bill no.</label><input id="bfN" value="' + esc(b ? b.billNo : '') + '"></div></div>' +
-    '<label class="f">Supplier</label><div class="sugg"><input id="bfS" autocomplete="off" placeholder="Start typing: saved suppliers show here" value="' + esc(b ? b.supplier : '') + '" oninput="supSuggest()" onkeydown="sugKey(event,this,\'bfSS\')" onblur="setTimeout(function(){var x=document.getElementById(\'bfSS\');if(x)x.style.display=\'none\'},180)"><div class="box" id="bfSS" style="display:none"></div></div><div id="supRen"></div>' +
+    '<label class="f">Supplier</label><div class="sugg"><input id="bfS" autocomplete="off" placeholder="Start typing: saved suppliers show here" value="' + esc(b ? b.supplier : '') + '" oninput="supSuggest();billOrders()" onkeydown="sugKey(event,this,\'bfSS\')" onblur="setTimeout(function(){var x=document.getElementById(\'bfSS\');if(x)x.style.display=\'none\';billOrders()},180)"><div class="box" id="bfSS" style="display:none"></div></div><div id="supRen"></div><div id="bfO"></div>' +
     '<label class="f">Materials bought</label><div class="lines"><div class="ln bill hdr"><div>Material</div><div>Qty bought</div><div>Rate ₹ / unit</div><div></div></div><div id="bfL"></div></div><button class="btn sec sm" onclick="billLine()">+ Add material</button>' +
     '<label class="f">Bilty / loading / unloading charges (not part of any material\'s price)</label><div class="row"><input id="bfC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="billSum()"><input id="bfCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
     '<label class="f">Note</label><input id="bfNote" value="' + esc(b ? b.note : '') + '"><div class="msg info" id="bfT" style="margin-top:10px"></div><button class="btn block" id="bfB">Save bill</button>' +
     '<div class="muted" style="margin-top:6px">Qty and rate are in the unit you buy in (roll, kg, pack …, as set in Materials → Price): e.g. 2 rolls at ₹7,250 per roll = ₹14,500. Changing the material fills in its last rate. The newest bill also becomes the material\'s price.</div>');
-  (b ? b.lines : [{}]).forEach(function (l) { billLine(l.material, l.qty, l.price, l.material ? { per: l.perPurchase, length: l.length, width: l.width } : null); });
-  billSum();
+  (b ? b.lines : pre && pre.orders && pre.orders.length ? [] : [{}]).forEach(function (l) { billLine(l.material, l.qty, l.price, l.material ? { per: l.perPurchase, length: l.length, width: l.width } : null); });
+  if (pre && pre.supplier) $('bfS').value = pre.supplier;
+  if (pre && pre.orders) pre.orders.forEach(function (oid) { billFromOrder(oid, true); });
+  billSum(); billOrders();
   $('bfB').onclick = function () {
     var lines = Array.prototype.map.call(document.querySelectorAll('#bfL .ln'), function (ln) {
       var L = ln.querySelector('.bL'), W = ln.querySelector('.bW'), P = ln.querySelector('.bP');
@@ -2889,7 +2944,8 @@ function billForm(id) {
       return { material: ln.children[0].value, qty: ln.children[1].value, price: ln.children[2].value, length: L ? L.value : '', width: W ? W.value : '', per: P ? P.value : WD && Number(WD.value) > 0 ? String(1 / Number(WD.value)) : '' };
     }).filter(function (l) { return l.material; });
     busy(this, true);
-    apiBg($('bfB'), 'saveBill', S.token, { id: id || '', date: val('bfD'), billNo: val('bfN'), supplier: val('bfS'), lines: lines, charges: val('bfC'), chargesNote: val('bfCN'), note: val('bfNote') })
+    var done = Object.keys(S.data.bfDone || {}).filter(function (k) { return S.data.bfDone[k]; });
+    apiBg($('bfB'), 'saveBill', S.token, { id: id || '', date: val('bfD'), billNo: val('bfN'), supplier: val('bfS'), lines: lines, charges: val('bfC'), chargesNote: val('bfCN'), note: val('bfNote'), completeOrders: done })
       .then(function (r) {
         preload('storeView', r); closeModal();
         var f = r.ordersFilled || [];
