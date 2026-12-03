@@ -44,11 +44,11 @@
 
   /* ---- item lines: grid rows on desktop, cards on phones ---- */
   .lines { display:flex; flex-direction:column; }
-  .lhead, .line { display:grid; grid-template-columns:minmax(120px,1.1fr) minmax(160px,2fr) 100px 120px 110px 34px; gap:8px; align-items:center; }
+  .lhead, .line { display:grid; grid-template-columns:max(120px, min(var(--itemw, 22%), calc(100% - 564px))) minmax(160px,2fr) 100px 120px 110px 34px; gap:8px; align-items:center; }
   .lhead { font-size:12px; color:var(--muted); font-weight:600; padding:0 0 6px; }
   .line { padding:6px 0; border-top:1px solid #eef0f4; }
   .line.picked { background:var(--blue2); border-radius:8px; }
-  .lhead.prod, .line.prod { grid-template-columns:minmax(120px,1.1fr) minmax(160px,2fr) 120px 34px; }
+  .lhead.prod, .line.prod { grid-template-columns:max(120px, min(var(--itemw, 30%), calc(100% - 338px))) minmax(160px,2fr) 120px 34px; }
   .line .name { font-weight:600; }
   .line .sub { font-size:13px; color:var(--muted); }
   .line .amt { text-align:right; font-variant-numeric:tabular-nums; }
@@ -604,7 +604,31 @@
     $('tax').textContent = money(tax);
     $('total').textContent = $('mTotal').textContent = money(total);
     $('lineCount').textContent = $('mCount').textContent = count;
+    fitItemCols($('extraLines').closest('.card'));
   }
+
+  /**
+   * Item # column as wide as its longest entry (like the PDF), so the Item # isn't cut off;
+   * Description takes the rest. The CSS caps it so Description keeps at least 160px and
+   * Qty / Rate / Total stay on the card. Phones stack the fields, so it changes nothing there.
+   */
+  let measureCtx = null;
+  function fitItemCols(box) {
+    if (!box) return;
+    measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
+    const probe = box.querySelector('input.item') || document.querySelector('input');
+    const cs = getComputedStyle(probe);
+    let widest = 0;
+    box.querySelectorAll('input.item, .line .name').forEach(el => {
+      measureCtx.font = getComputedStyle(el).fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      widest = Math.max(widest, measureCtx.measureText(el.value != null && el.tagName === 'INPUT' ? (el.value || el.placeholder) : el.textContent).width);
+    });
+    const px = Math.ceil(widest) + 46; // padding, border and the list arrow
+    box.style.setProperty('--itemw', Math.min(Math.max(px, 120), 340) + 'px');
+  }
+  document.addEventListener('input', e => {
+    if (e.target.matches && e.target.matches('input.item')) fitItemCols(e.target.closest('.card'));
+  });
 
   /** Same rule as productKey_ in Code.gs: Item # and Description together identify a product. */
   function productKey(item, description) {
@@ -772,6 +796,7 @@
     }
     el.querySelector('.del').addEventListener('click', () => el.remove());
     $('veProducts').appendChild(el);
+    fitItemCols($('veProducts').closest('.card'));
     if (!p && $('veProducts').children.length > 1) el.querySelector('.item').focus();
   }
 
