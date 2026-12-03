@@ -63,6 +63,21 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   Material Room (🏷 under the name); the same group in another case joins the first spelling. The Material Room has
   group filters (All · each group · No group) and **Opening stock** under each material (staff with "store").
 - **Store & bills is now called Stock & bills** (menu and heading).
+- **POs from the PO App:** Stock & bills → Orders → **connect** the PO App once (its web-app /exec link + the **API
+  Secret** from the PO App's Settings tab; Settings "PO App URL" / "PO App Secret"). Then:
+  - Material Room **+ Order** → tick **📄 Also make the PO in the PO App**: the PO App's rate and HSN for that vendor and
+    material are used; only what it does not have yet is asked (rate; HSN optional), and then remembered there.
+  - **📄 Make PO** (one order, Material Room) or **📄 Create PO** (all of a vendor's orders without a PO, Stock & bills →
+    Orders): one PO with the PO App's next PO #; the PDF downloads at once.
+  - Every order shows **📄 PO 245 @ ₹rate** (tap = download the PDF again, from the PO App). Fabric bought by the meter
+    goes on the PO in m at ₹ / m; anything else in its purchase unit (roll, pack, kg …).
+  - **Edited in the PO App** (quantity, rate): the orders change here too (sheet Purchase Orders columns **PO App No** and
+    **Rate**), read again at most every 10 minutes and every hour; every change is in the Change log.
+- **Orders in Stock & bills:** tab **Orders** lists every open Material Room order by vendor (ordered, received, bills),
+  with **✔ Mark complete** and **🧾 Enter bill** (opens a new bill with that vendor and the orders' quantities still to
+  come). In a purchase bill, typing the supplier shows that vendor's **open orders**: **+ Add to bill** puts what is
+  still to come as a line; **Complete with this bill** (one or several orders) closes them when the bill is saved, also
+  when less came (sheet Purchase Orders, new column **Closed Bill**). The bills list shows the orders each bill filled.
 - **Material Room columns:** Available, Reserved (next jobs), **On order (to come)** (still to come on open orders) and
   **Projected = Available + On order − Reserved** (red below 0); Base stock and Allocated are removed.
 - **Man hours** (Karigars & rates): each karigar has a **team**: mains (count 1 each) and helpers (0.4, 0.5 or 0.6 each;

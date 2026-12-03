@@ -51,6 +51,8 @@ const SETTING_DEFAULTS = [
   ['PDF Folder ID', ''],
   // Leave empty for no PIN. When set, the app asks for it once on each phone/computer.
   ['App PIN', ''],
+  // Shared secret for the Production App (it creates POs here and downloads their PDFs). Empty = no other app can.
+  ['API Secret', ''],
 ];
 
 const PDF_MIN_ROWS = 15; // empty rows keep the item table the same height as the template
@@ -187,10 +189,14 @@ function appendItems_(d) {
  */
 function savePO(po, pin) {
   checkPin_(pin);
+  return savePO_(po);
+}
+function savePO_(po) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const s = getSettings_();
+    if (!String(po.poNumber || '').trim()) po.poNumber = String(nextPoNumber_(s)); // the next number (Production App)
     const poNumber = String(po.poNumber || '').trim();
     if (poNumber && poExists_(poNumber)) throw new Error('PO # ' + poNumber + ' already exists. Use another number.');
     const d = buildPo_(po, s);
@@ -285,6 +291,9 @@ function regeneratePdf(poNumber, pin) {
 /** The PDF of an existing PO for download. Made again if the Drive copy was deleted. */
 function getPdf(poNumber, pin) {
   checkPin_(pin);
+  return getPdf_(poNumber);
+}
+function getPdf_(poNumber) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.POS);
   const row = sh.getDataRange().getValues().find((r, k) => k > 0 && String(r[0]) === String(poNumber));
   if (!row) throw new Error('PO # ' + poNumber + ' not found.');
@@ -324,6 +333,71 @@ function regenerate_(poNumber) {
   if (oldId) { try { DriveApp.getFileById(oldId).setTrashed(true); } catch (e) { /* already gone */ } }
   sh.getRange(i + 1, 16, 1, 2).setValues([[file.getUrl(), file.getId()]]);
   return file;
+}
+
+
+// ---------------------------------------------------------------- Production App (doPost, shared secret)
+//
+// The Production App's Material Room creates POs here (with the next PO #), downloads their PDFs and reads them back,
+// so a PO edited here changes there too. Every request carries Settings → "API Secret"; empty = nothing is allowed.
+// Request (text/plain JSON): { secret, action: 'vendorInfo' | 'createPO' | 'getPdf' | 'poStatus', … }
+
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const want = String(getSettings_()['API Secret'] || '').trim();
+    if (!want || String(req.secret || '') !== want) throw new Error('Unauthorized.');
+    if (req.action === 'vendorInfo') out = apiVendorInfo_(req.vendor);
+    else if (req.action === 'createPO') out = apiCreatePo_(req.po || {});
+    else if (req.action === 'getPdf') out = getPdf_(String(req.poNumber || ''));
+    else if (req.action === 'poStatus') out = apiPoStatus_(req.poNumbers || []);
+    else throw new Error('Unknown action.');
+    out = Object.assign({ success: true }, out);
+  } catch (err) {
+    out = { success: false, error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** A vendor (by name, any case) with its products: Item # (the HSN code) and rate. */
+function apiVendorInfo_(name) {
+  const k = String(name || '').trim().toLowerCase();
+  const v = k ? getVendors_().find(x => x.name.trim().toLowerCase() === k) : null;
+  const s = getSettings_();
+  return { vendor: v ? { id: v.id, name: v.name, products: v.products } : null, nextPoNumber: nextPoNumber_(s), taxPct: Number(s['Default Tax %']) || 0 };
+}
+
+/**
+ * A new PO from the Production App: po = { date, vendor: name, items: [{ item (HSN), description, qty, price }], comments }.
+ * An existing vendor keeps its details; a new one is added by name (fill in its details on the Vendors screen).
+ */
+function apiCreatePo_(p) {
+  const s = getSettings_();
+  const k = String(p.vendor || '').trim().toLowerCase();
+  const v = getVendors_().find(x => x.name.trim().toLowerCase() === k);
+  const contacts = getContacts_(s);
+  const r = savePO_({
+    poNumber: '', date: p.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+    vendor: v ? { id: v.id, name: v.name, contact: v.contact, address: v.address, city: v.city, phone: v.phone, email: v.email, gstin: v.gstin } : { name: String(p.vendor || '').trim() },
+    items: p.items || [], taxPct: p.taxPct === undefined ? Number(s['Default Tax %']) || 0 : p.taxPct,
+    comments: p.comments || s['Default Comments'] || '', contactName: (contacts[0] || {}).name || '', contactPhone: (contacts[0] || {}).phone || '',
+    requisitioner: 'Production App',
+  });
+  return { poNumber: r.poNumber, total: r.total, fileName: r.fileName, pdfBase64: r.pdfBase64 };
+}
+
+/** The POs as they are now (so edits made here reach the Production App); a deleted one comes back as missing. */
+function apiPoStatus_(nums) {
+  const ss = SpreadsheetApp.getActive(), tz = Session.getScriptTimeZone();
+  const pos = ss.getSheetByName(SHEET.POS).getDataRange().getValues().slice(1);
+  const items = ss.getSheetByName(SHEET.ITEMS).getDataRange().getValues().slice(1);
+  return { pos: nums.map(n => {
+    const r = pos.find(x => String(x[0]) === String(n));
+    if (!r) return { poNumber: String(n), missing: true };
+    return { poNumber: String(n), date: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') : String(r[1]), vendor: String(r[3]), total: Number(r[13]) || 0,
+      items: items.filter(x => String(x[0]) === String(n)).map(x => ({ item: String(x[2]), description: String(x[3]), qty: Number(x[4]) || 0, price: Number(x[5]) || 0 })) };
+  }) };
 }
 
 // ---------------------------------------------------------------- vendors
