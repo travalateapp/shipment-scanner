@@ -411,9 +411,11 @@ function cleanupDelivered_() {
   let inv = null;
   try { inv = invNow_(); } catch (e) { inv = null; }
   if (inv && inv.stockDate) delivered.forEach(r => { if (grnSeen_(r, inv)) grn[roKey(r)] = 1; });
+  // Whole days since the delivery day (the stored time of day — e.g. 12:00 — does not count).
+  const ymdToday = ymd_(today), p = s => { const a = s.split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]); };
   const due = delivered.filter(r => {
-    const age = today.getTime() - r.deliveredOn.getTime();
-    return (grn[roKey(r)] && age >= DELIVERED_MIN_DAYS * 864e5) || age >= DELIVERED_KEEP_DAYS * 864e5;
+    const days = Math.round((p(ymdToday) - p(ymd_(r.deliveredOn))) / 864e5);
+    return (grn[roKey(r)] && days >= DELIVERED_MIN_DAYS) || days >= DELIVERED_KEEP_DAYS;
   });
   if (!due.length) return 0;
   const log = ensureLog_(), now = new Date(), cols = {};
