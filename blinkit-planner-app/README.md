@@ -317,6 +317,11 @@ function **guardRoEdits**, event source **From spreadsheet** and event type **On
 **To turn it off:** in the planner's **Settings** tab of the sheet, set **Lock RO Columns** to `No`. If the row is
 missing, add it. The default is Yes.
 
+### One RO = one column per block
+An RO made from one merged Blinkit file (or with one RO number) is kept as one batch per group (TBI / TBO / TBG). Where
+a group has no block of its own at a warehouse (e.g. no TBG block, so TBG falls back into the TBO block), its lines go
+into the **same column** the RO already has in that block, not a second column with the same heading.
+
 ### Starting a new month
 
 **Settings → Start new month**, then pick the month (it shows the current month while its tab doesn't exist yet, e.g.
