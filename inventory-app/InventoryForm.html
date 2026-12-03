@@ -683,12 +683,31 @@
      so it already renders above modals (z-index ~1000) without
      needing a separate override here. */
 
-  @media(max-width:480px){
-    .sku-row { flex-wrap: wrap; }
-    .sku-search-wrap, .stock-wrap, .qty-wrap, .comment-wrap { min-width: 100%; flex: none; }
+  /* ── Phones (and the Android app) ── */
+  @media (max-width: 600px) {
+    /* The name moves into the menu header (set in showApp) so it can't overlap the title. */
+    .topbar-user { display: none; }
+    .topbar { padding-left: 12px; padding-right: 12px; }
+    .topbar-right { gap: 6px; }
+    .btn-topbar { padding: 6px 10px; }
+  }
+  @media (max-width: 480px) {
+    /* SKU line: SKU on top, Stock + Qty + ✕ side by side, per-SKU comment below. */
+    .sku-row { flex-wrap: wrap; align-items: center; }
+    .sku-search-wrap, .comment-wrap { flex: 1 1 100%; min-width: 0; }
+    .stock-wrap, .qty-wrap { flex: 1 1 0; min-width: 0; }
+    .remove-btn { flex: none; order: 4; }
+    .comment-wrap { order: 5; }
+    #colLabels { display: none; } /* column headings no longer line up once the line wraps */
+    /* Admin rows (Edit Any dates + Load, favorite SKU + Toggle) wrap instead of running off the screen. */
+    .admin-row { flex-wrap: wrap; }
+    .admin-row input, .admin-row select, .admin-row .sku-search-wrap { min-width: 0; }
+    .admin-row input[type="date"] { flex: 1 1 40%; }
+    .admin-row .admin-action-btn { flex: 1 1 100%; }
+    /* 16px text in inputs: no auto-zoom when a field is tapped. */
+    input[type="date"], input[type="text"], input[type="number"], select, textarea, .sku-input { font-size: 16px; }
   }
 </style>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
 
@@ -1300,6 +1319,108 @@
 </div><!-- end appShell -->
 
 <script>
+// ── Android app (inventory-android/) ─────────────────────────
+// Inside Apps Script, google.script.run talks to Code.gs. In the Android
+// app the page is bundled in the APK, so this stands in for it: the same
+// calls (withSuccessHandler / withFailureHandler / fn(args)) go as a POST
+// {fn, args, rid} to the web app's /exec link (doPost → pageApiCall_ in
+// Code.gs). Nothing changes when the page runs inside Apps Script.
+const IN_ANDROID_APP = !(typeof google !== "undefined" && google.script && google.script.run);
+if (IN_ANDROID_APP) {
+  // Read-only calls are retried on a bad connection. Saves are not retried
+  // automatically (the same rid would still stop a double save, but a
+  // clear error is better than a long silent wait).
+  const RETRY_OK = /^(get|verify)/;
+  const apiUrl = () => {
+    let id = null;
+    try { id = new URLSearchParams(location.search).get("id"); } catch (e) { /* old WebView */ }
+    try { if (id) localStorage.setItem("inventory_api", id); else id = localStorage.getItem("inventory_api"); } catch (e) { /* no storage */ }
+    if (!id) {
+      const v = (window.prompt("Paste the Inventory web-app link (ending in /exec) once:") || "").trim();
+      const m = v.match(/\/macros\/s\/([A-Za-z0-9_-]+)/);
+      id = m ? m[1] : v;
+      if (!/^[A-Za-z0-9_-]{40,}$/.test(id)) return null;
+      try { localStorage.setItem("inventory_api", id); } catch (e) { /* no storage */ }
+    }
+    return "https://script.google.com/macros/s/" + id + "/exec";
+  };
+  const callServer = (fn, args) => {
+    const url = apiUrl();
+    if (!url) return Promise.reject(new Error("The app is not connected to the Inventory yet."));
+    const body = JSON.stringify({ fn, args, rid: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12) });
+    const tries = RETRY_OK.test(fn) ? 3 : 0;
+    const attempt = n => fetch(url, { method: "POST", credentials: "omit", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body })
+      .then(r => {
+        if (!r.ok) throw Object.assign(new Error("The server is busy (" + r.status + "). Try again."), { retry: true });
+        return r.text().then(t => { try { return JSON.parse(t); } catch (e) { throw Object.assign(new Error("The server is busy. Try again."), { retry: true }); } });
+      }, () => { throw Object.assign(new Error("No internet connection, or the server could not be reached."), { retry: true }); })
+      .catch(e => { if (!e.retry || n >= tries) throw e; return new Promise(r => setTimeout(r, [700, 1500, 3000][n])).then(() => attempt(n + 1)); });
+    return attempt(0).then(res => {
+      if (!res || !res.ok) throw new Error((res && res.error) || "Something went wrong.");
+      return res.result;
+    });
+  };
+  const runner = (ok, fail) => new Proxy({}, {
+    get: (_, fn) => {
+      if (fn === "withSuccessHandler") return h => runner(h, fail);
+      if (fn === "withFailureHandler") return h => runner(ok, h);
+      if (fn === "withUserObject") return () => runner(ok, fail);
+      return (...args) => {
+        callServer(String(fn), args).then(
+          r => { if (ok) ok(r); },
+          e => { if (fail) fail(e); else console.error(e); });
+      };
+    }
+  });
+  window.google = { script: { run: runner(null, null) } };
+}
+
+/** Saves a downloaded file: through the Android app when inside it, else a normal browser download. */
+function saveBlob_(blob, name) {
+  if (window.InventoryApp && window.InventoryApp.saveFile) {
+    const rd = new FileReader();
+    rd.onload = () => window.InventoryApp.saveFile(String(rd.result).split(",")[1], name, blob.type || "application/octet-stream");
+    rd.readAsDataURL(blob);
+    return;
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** jsPDF (~360 KB) loads only when a PDF report is first downloaded, not at every start. */
+let jsPdfLoad_ = null;
+function loadJsPdf_() {
+  if (window.jspdf) return Promise.resolve();
+  return jsPdfLoad_ || (jsPdfLoad_ = new Promise((res, rej) => {
+    const el = document.createElement("script");
+    el.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+    el.onload = res;
+    el.onerror = () => { jsPdfLoad_ = null; el.remove(); rej(new Error("Could not load the PDF tool. Check the internet and try again.")); };
+    document.head.appendChild(el);
+  }));
+}
+
+/**
+ * Android Back button (called by the app): closes a pop-up / the menu, then
+ * goes to the Dashboard. Returns "handled", or "" on the Dashboard / login
+ * screen so the app can exit on a second Back.
+ */
+function appBack() {
+  const open = id => { const el = document.getElementById(id); return el && el.classList.contains("open"); };
+  if (document.querySelector(".idle-warning-overlay")) { resetIdleTimer(); return "handled"; }
+  if (open("resetPinOverlay")) { closeResetPinModal_(); return "handled"; }
+  if (open("settingsOverlay")) { closeSettingsModal_(); return "handled"; }
+  if (open("groupEditOverlay")) { closeGroupEditModal(); return "handled"; }
+  if (open("confirmTypeOverlay")) { closeConfirmTypeModal(); return "handled"; }
+  if (open("sideMenu")) { closeSideMenu_(); return "handled"; }
+  if (!document.getElementById("publicSnapshotPage").classList.contains("hidden")) { closePublicSnapshot_(); return "handled"; }
+  const shell = document.getElementById("appShell");
+  const dash = document.getElementById("tab-dashboard-content");
+  if (shell && !shell.classList.contains("hidden") && dash && dash.classList.contains("hidden")) { showTab("dashboard"); return "handled"; }
+  return "";
+}
+
 // ── State ────────────────────────────────────────────────────
 let allSKUs         = [];
 let allEmployeeNames = [];
@@ -1408,6 +1529,9 @@ function showApp() {
     }
   } catch (e) { /* ignore */ }
   document.getElementById("topbarUser").textContent = "👤 " + currentUser.name + (currentUser.isAdmin ? " (Admin)" : "");
+  // On phones the topbar has no room for the name; the menu header shows it instead.
+  const menuTitle = document.querySelector("#sideMenu .side-menu-header .title");
+  if (menuTitle) menuTitle.textContent = "👤 " + currentUser.name + (currentUser.isAdmin ? " (Admin)" : "");
   document.getElementById("side-nav-admin").classList.toggle("hidden", !currentUser.isAdmin);
   document.getElementById("side-nav-editany").classList.toggle("hidden", !currentUser.isAdmin);
   showTab("dashboard");
@@ -2646,14 +2770,12 @@ function downloadReport(format) {
     csv += "Rank,SKU,Quantity\n";
     rows.forEach((r, i) => { csv += (i+1) + "," + '"' + r.sku.replace(/"/g,'""') + '"' + "," + r.qty + "\n"; });
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = title.replace(/[^a-z0-9]/gi, "_") + ".csv";
-    link.click();
+    saveBlob_(blob, title.replace(/[^a-z0-9]/gi, "_") + ".csv");
     setTimeout(() => showAdminStatus("reportsStatus", "✅ Excel file downloaded.", "success"), 200);
   } else {
     // True PDF generation via jsPDF — downloads automatically,
-    // no print dialog or new tab involved.
+    // no print dialog or new tab involved. jsPDF is fetched on first use.
+    loadJsPdf_().then(() => {
     try {
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF();
@@ -2694,11 +2816,12 @@ function downloadReport(format) {
         });
       }
 
-      doc.save(title.replace(/[^a-z0-9]/gi, "_") + ".pdf");
+      saveBlob_(doc.output("blob"), title.replace(/[^a-z0-9]/gi, "_") + ".pdf");
       setTimeout(() => showAdminStatus("reportsStatus", "✅ PDF downloaded.", "success"), 200);
     } catch (err) {
       showAdminStatus("reportsStatus", "❌ Failed to generate PDF: " + err.message, "error");
     }
+    }, err => showAdminStatus("reportsStatus", "❌ " + err.message, "error"));
   }
 }
 

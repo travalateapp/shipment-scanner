@@ -10,6 +10,10 @@ App (`productionIn`, `setInProduction`, see `production-app/inventory-app-addon.
 | `StockSnapshot.gs` | `StockSnapshot.gs` (daily Stock_Snapshot_Log for Looker Studio; run by a daily trigger on `dailyStockSnapshot`) |
 | HTML file `InventoryForm` | `InventoryForm.html` |
 
+Deployed automatically on every merge to `main` that changes this folder (`.github/workflows/deploy-inventory.yml`,
+same `/exec` link). Phones: the Android app in [`inventory-android/`](../inventory-android/README.md) carries this same
+page and calls the same functions through `doPost` (`pageApiCall_` in `Code.gs`, `{fn, args}` requests).
+
 ## Secrets kept out of GitHub
 The shared secret between the Inventory App and the Shipment Manager (`SHARED_SECRET` / `INVENTORY_SHARED_SECRET`)
 is written as `XXXX` here. The real value stays only in the Apps Script editor. When copying a file from here into

@@ -3366,6 +3366,43 @@ function getInventorySkuListForMapping() {
 //
 // NOTE: doPost only handles THIS integration. The existing doGet()
 // (the manual entry form) is untouched and keeps working as before.
+// ─────────────────────────────────────────────────────────────
+//  ANDROID APP API  —  the Inventory page bundled in the APK
+//  (inventory-android/) cannot use google.script.run, so it POSTs
+//  {fn, args, rid} here instead. Only the functions the page itself
+//  already calls through google.script.run are allowed, so this opens
+//  nothing new: they check the PIN / admin code exactly as before.
+//  rid (request id): a retried request returns the first answer from
+//  the cache instead of saving an entry twice.
+// ─────────────────────────────────────────────────────────────
+const PAGE_API_ = {
+  getFormInitData, getDashboardData, getInventorySnapshot, getCurrentStock, getEmployees,
+  loginEmployeeSession, verifyEmployeeCode, verifyAdminCode, updateOwnPin,
+  processInventoryEntry, addNewSKU, getMyTodayEntries, editTransactionGroup,
+  getCustomRangeReport, getAllEntriesForAdmin, getFavorites, toggleFavorite,
+  getAdminPanelInitData, getEmployeeNamesForAdmin, resetEmployeePin, addEmployee, removeEmployee,
+};
+
+function pageApiCall_(body) {
+  const rid = /^[\w-]{8,64}$/.test(String(body.rid || "")) ? "rid_" + body.rid : "";
+  const cache = CacheService.getScriptCache();
+  let json = rid ? cache.get(rid) : null;
+  if (!json) {
+    try {
+      const fn = Object.prototype.hasOwnProperty.call(PAGE_API_, body.fn) ? PAGE_API_[body.fn] : null;
+      if (!fn) throw new Error("Unknown action.");
+      const result = fn.apply(null, Array.isArray(body.args) ? body.args : []);
+      json = JSON.stringify({ ok: true, result: result === undefined ? null : result });
+    } catch (err) {
+      json = JSON.stringify({ ok: false, error: String((err && err.message) || err) });
+    }
+    if (rid && json.length < 95000) {
+      try { cache.put(rid, json, 600); } catch (err) { /* too big / cache busy: fine */ }
+    }
+  }
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
+}
+
 function doPost(e) {
   let body;
   try {
@@ -3374,6 +3411,9 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify({ success: false, error: "Invalid JSON body." }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+
+  // Android app: the page bundled in the APK calls the same functions as google.script.run does.
+  if (body && typeof body.fn === "string") return pageApiCall_(body);
 
   if (body.secret !== SHIPMENT_SYNC.SHARED_SECRET) {
     return ContentService.createTextOutput(JSON.stringify({ success: false, error: "Unauthorized." }))
