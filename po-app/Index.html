@@ -38,6 +38,8 @@
   .msg.err { background:#fdecea; color:var(--err); }
   .msg a, .msg .link { color:inherit; font-weight:600; margin-right:14px; }
 
+  .editbar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+    background:#fff4e0; color:#7a4b00; border:1px solid #f0c987; border-radius:9px; padding:10px 14px; margin-bottom:14px; }
   .vsum { background:var(--bg); border-radius:9px; padding:10px 12px; line-height:1.5; margin-top:10px; font-size:14px; }
 
   /* ---- item lines: grid rows on desktop, cards on phones ---- */
@@ -140,6 +142,10 @@
 
   <!-- ============================== NEW PO ============================== -->
   <section id="view-new">
+    <div id="editBar" class="editbar hidden">
+      <span>Editing <b>PO # <span id="editNo"></span></b>. Saving replaces this PO and makes a new PDF.</span>
+      <button class="btn ghost small" onclick="resetForm()">Cancel editing</button>
+    </div>
     <div class="layout">
       <div>
         <div class="card">
@@ -276,8 +282,10 @@
   }
   function showMsg(html, kind) { $('msg').innerHTML = html ? '<div class="msg ' + kind + '">' + html + '</div>' : ''; if (html) window.scrollTo(0, 0); }
   const fail = e => { busy(false); showMsg(esc(e.message || e), 'err'); };
+  let EDIT_PO = '';          // PO # being edited ('' = making a new PO)
+  const saveLabel = () => EDIT_PO ? 'Save changes & PDF' : 'Save & create PDF';
   function busy(on, text) {
-    document.querySelectorAll('.savebtn,.savebtn2').forEach(b => { b.disabled = on; b.textContent = on ? (text || 'Working…') : 'Save & create PDF'; });
+    document.querySelectorAll('.savebtn,.savebtn2').forEach(b => { b.disabled = on; b.textContent = on ? (text || 'Working…') : saveLabel(); });
   }
 
   // ---------------------------------------------------------------- server calls + PIN
@@ -389,6 +397,7 @@
       '<tr class="click" title="Show the items" onclick="toggleHist(this, \'' + esc(p.poNumber) + '\')"><td data-l="PO #"><b>' + esc(p.poNumber) + '</b></td><td data-l="Date">' + esc(p.date) + '</td>' +
       '<td data-l="Vendor">' + esc(p.vendor) + '</td><td class="r" data-l="Total">' + money(p.total) + '</td><td onclick="event.stopPropagation()">' +
       '<button class="link" onclick="pdfFor(\'' + esc(p.poNumber) + '\')">Download PDF</button>' +
+      '<button class="link" onclick="editPo(\'' + esc(p.poNumber) + '\')">Edit</button>' +
       '<button class="link" onclick="repeatPo(\'' + esc(p.poNumber) + '\')">Repeat</button>' +
       '<button class="link" onclick="regen(\'' + esc(p.poNumber) + '\')">Remake PDF</button></td></tr>').join('')
       : '<tr><td colspan="5" class="muted">No purchase orders yet.</td></tr>';
@@ -420,6 +429,7 @@
   }
 
   function resetForm() {
+    setEditing('');
     $('poNumber').value = DATA.nextPoNumber;
     $('date').value = DATA.today;
     ['requisitioner', 'shipVia', 'fob', 'terms', 'shipping', 'other'].forEach(id => $(id).value = '');
@@ -602,14 +612,21 @@
     return (String(item || '').trim().toLowerCase() || d) + '|' + d;
   }
 
-  /** Put the lines of an earlier PO into the form (qty on matching products, others as extra items). */
-  function fillFromPo(items) {
+  /**
+   * Put the lines of an earlier PO into the form (qty on matching products, others as extra items).
+   * keepPrices: use the PO's own rates (editing) instead of the vendor's current rates (repeating).
+   */
+  function fillFromPo(items, keepPrices) {
     $('extraLines').innerHTML = '';
     [...$('catalogLines').children].forEach(c => c.querySelector('.qty').value = '');
     items.forEach(it => {
       const key = productKey(it.item, it.description);
       const c = [...$('catalogLines').children].find(x => productKey(x.dataset.item, x.dataset.desc) === key);
-      if (c) { c.querySelector('.qty').value = it.qty; return; }
+      if (c) {
+        c.querySelector('.qty').value = it.qty;
+        if (keepPrices) c.querySelector('.price').value = it.price;
+        return;
+      }
       const el = addExtra(true);
       el.querySelector('.item').value = it.item;
       el.querySelector('.descr').value = it.description;
@@ -643,6 +660,37 @@
     }, fail);
   }
 
+  // ---------------------------------------------------------------- edit a saved PO
+
+  function setEditing(poNumber) {
+    EDIT_PO = poNumber || '';
+    $('editBar').classList.toggle('hidden', !EDIT_PO);
+    $('editNo').textContent = EDIT_PO;
+    $('poNumber').readOnly = !!EDIT_PO; // the PO # of a saved PO doesn't change
+    busy(false);
+  }
+
+  /** Opens a saved PO on the New PO screen; Save then updates it instead of making a new one. */
+  function editPo(poNumber) {
+    showMsg('Opening PO # ' + esc(poNumber) + '…', 'ok');
+    api('getPo', poNumber).then(po => {
+      const v = DATA.vendors.find(x => x.id === po.vendorId);
+      if (!v) return showMsg('The vendor of PO # ' + esc(poNumber) + ' (' + esc(po.vendorName) + ') was not found.', 'err');
+      resetForm();
+      $('vendorSel').value = v.id;
+      onVendorChange();
+      fillFromPo(po.items, true);
+      $('poNumber').value = po.poNumber;
+      if (po.date) $('date').value = po.date;
+      ['contactName', 'contactPhone', 'requisitioner', 'shipVia', 'fob', 'terms', 'taxPct', 'shipping', 'other', 'comments']
+        .forEach(id => $(id).value = po[id] == null ? '' : po[id]);
+      recalc();
+      setEditing(po.poNumber);
+      showTab('new');
+      showMsg('PO # ' + esc(po.poNumber) + ' is open for editing. Make the changes, then press “Save changes & PDF”.', 'ok');
+    }, fail);
+  }
+
   // ---------------------------------------------------------------- save PO
 
   function save() {
@@ -662,13 +710,16 @@
       vendor: vendor, items: items,
       taxPct: $('taxPct').value, shipping: $('shipping').value, other: $('other').value, comments: $('comments').value,
     };
+    const editing = EDIT_PO;
+    if (editing) po.poNumber = editing;
     busy(true, 'Creating PDF…');
     showMsg('', '');
-    api('savePO', po).then(r => {
-      busy(false);
+    api(editing ? 'updatePO' : 'savePO', po).then(r => {
+      delete histItems[r.poNumber];
       applyData(r.init); resetForm();
       downloadPdf(r);
-      showMsg('PO # ' + esc(r.poNumber) + ' saved (total ' + money(r.total) + ') and downloaded as ' + esc(r.fileName) + '. ' + againLink, 'ok');
+      showMsg('PO # ' + esc(r.poNumber) + (editing ? ' updated' : ' saved') + ' (total ' + money(r.total) + ') and downloaded as ' +
+        esc(r.fileName) + '. ' + againLink, 'ok');
     }, fail);
   }
 
