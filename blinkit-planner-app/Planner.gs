@@ -1405,6 +1405,7 @@ function createROs_(u, data) {
     // (Each group still gets its own batch, because each goes into its own TBI / TBO / TBG block of the month tab.)
     const mergedId = data.merged ? Utilities.formatDate(now, tz_(), 'yyMMdd-HHmmss') + '-M' + Utilities.getUuid().slice(0, 4) : '';
     const rows = [], written = []; // written: the month tab columns filled, undone if the RO Log can't be saved
+    const sameRo = data.merged || String(data.roNo || '').trim() ? {} : null; // its group batches are one Blinkit RO
     Object.keys(batches).forEach(k => {
       const b = batches[k];
       const batchId = Utilities.formatDate(now, tz_(), 'yyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 4);
@@ -1412,7 +1413,7 @@ function createROs_(u, data) {
       if (data.logOnly) {
         // Already typed into the month tab by hand: only logged.
       } else if (tab) {
-        const w = writeBatch_(tab.sheet, b.wh, b.group, b.lines, roLabel_(roDate, data.roNo, appt, b.wh, null));
+        const w = writeBatch_(tab.sheet, b.wh, b.group, b.lines, roLabel_(roDate, data.roNo, appt, b.wh, null), sameRo);
         if (w.col) { ref = mkRef_(tab.name, w.col); written.push({ sh: tab.sheet, wh: b.wh, group: b.group, lines: b.lines, col: w.col }); }
         w.warnings.forEach(x => out.warnings.push(b.wh + ' ' + b.group + ': ' + x));
       } else {
@@ -2043,7 +2044,12 @@ function setTabLabel_(sh, i, c, label) {
  * A column is free when no item row of the block has a quantity in it. A missing item gets its own row,
  * copied from the item row above so the formulas in columns I onwards keep working.
  */
-function writeBatch_(sh, wh, group, lines, label) {
+/**
+ * same (optional): one object per RO, shared by its group batches. When a batch lands in a block where another batch
+ * of the same RO already took a column (e.g. TBG falling back into the TBO block), it goes into that column too —
+ * one RO = one column per block — as long as its own rows there are empty.
+ */
+function writeBatch_(sh, wh, group, lines, label, same) {
   const warnings = [];
   let v = tabValues_(sh);
   let b = blockFor_(v, wh, group);
@@ -2057,8 +2063,12 @@ function writeBatch_(sh, wh, group, lines, label) {
   }
 
   let col = -1;
-  const nCols = roColCount_(sh);
-  for (let c = 0; c < nCols; c++) {
+  const nCols = roColCount_(sh), sameKey = sh.getName() + '|' + whNorm_(wh) + '|' + b.group;
+  if (same && same[sameKey]) {
+    const c0 = roCols_(sh).indexOf(same[sameKey]), ci0 = FIRST_RO_COL - 1 + c0;
+    if (c0 >= 0 && lines.every(l => { const x = v[b.items[l.item]][ci0]; return x === '' || x === null; })) col = c0;
+  }
+  for (let c = 0; c < nCols && col < 0; c++) {
     const ci = FIRST_RO_COL - 1 + c;
     let used = false;
     for (let i = b.start + 1; i <= b.end; i++) {
@@ -2077,6 +2087,7 @@ function writeBatch_(sh, wh, group, lines, label) {
   const ci = FIRST_RO_COL - 1 + col;
   lines.forEach(l => { setTabValue_(sh, b.items[l.item], ci, l.qty); });
   setTabLabel_(sh, b.headRow, ci, label);
+  if (same) same[sameKey] = colLetter_(FIRST_RO_COL + col);
   return { col: colLetter_(FIRST_RO_COL + col), warnings: warnings };
 }
 
@@ -2435,12 +2446,15 @@ function clearRoColumns_(sh) {
 /** Writes RO Log batches into a tab and stores where they went. Returns warnings. */
 function writeBatchesToTab_(tab, todo) {
   const warnings = [];
-  const log = sheet_(TAB.LOG);
+  const log = sheet_(TAB.LOG), sameBy = {};
   Object.keys(todo).forEach(batch => {
     const rs = todo[batch], r0 = rs[0];
     const appt = r0.appt instanceof Date ? r0.appt : null;
+    // The group batches of one RO (merged, or the same RO number) share their column where they share a block.
+    const rk = r0.merged ? 'M' + r0.merged : String(r0.roNo || '').trim() ? 'N' + String(r0.roNo).trim() : '';
+    const same = rk ? (sameBy[rk] = sameBy[rk] || {}) : null;
     const w = writeBatch_(tab.sheet, r0.wh, r0.group,
-      rs.map(r => ({ item: r.item, sku: r.sku, qty: r.qty })), roLabel_(r0.roDate, r0.roNo, appt, r0.wh, r0.dispatch, r0.dispatchFixed));
+      rs.map(r => ({ item: r.item, sku: r.sku, qty: r.qty })), roLabel_(r0.roDate, r0.roNo, appt, r0.wh, r0.dispatch, r0.dispatchFixed), same);
     w.warnings.forEach(x => warnings.push(r0.wh + ' ' + r0.group + ': ' + x));
     if (!w.col) return;
     rs.forEach(r => {
