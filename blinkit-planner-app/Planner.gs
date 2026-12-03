@@ -25,7 +25,7 @@ const TAB = {
 const LOG_HEAD = ['RO Key', 'Batch', 'Created At', 'Created By', 'RO Date', 'Warehouse', 'Group', 'Item ID', 'SKU',
   'Item Name', 'Qty', 'Status', 'Appointment Date', 'Blinkit RO No.', 'Source', 'Month Tab', 'Notes', 'Updated At',
   'Updated By', 'Tab Refs', 'Blinkit Created At', 'Merged RO', 'Dispatch Date', 'Delivered On', 'Removed From Tab', 'Dispatch Fixed',
-  'Shipped Qty', 'GRN Base', 'Shipped On', 'Ship Sync Until', 'Short Note'];
+  'Shipped Qty', 'GRN Base', 'Shipped On', 'Ship Sync Until', 'Short Note', 'GRN Base Date'];
 const L = {}; LOG_HEAD.forEach((h, i) => { L[h] = i; });
 
 // 'TI SKU' = the SKU's name in the Travalate Inventory (TI) app, when it differs from 'SKU' (blank = same as SKU).
@@ -37,7 +37,7 @@ const SNAP_HEAD = ['Warehouse', 'Item ID', 'Item Name', 'Group', 'Status', 'Dail
 
 // Delivered: asks for the delivery date; 2 days later the RO's quantities and heading are removed from the month tab.
 const STATUSES = ['Planned', 'Created', 'Delivered', 'Cancelled'];
-const DELIVERED_KEEP_DAYS = 2;
+const DELIVERED_KEEP_DAYS = 5; // without Blinkit's stock showing it, a delivered RO leaves the month tab 5 days after delivery
 const DELIVERED_MIN_DAYS = 1; // on Blinkit's GRN an RO leaves the month tab no sooner than 1 day after its delivery day
 const OPEN_STATUSES = ['Planned', 'Created'];
 const ROLES = ['Admin', 'Planner', 'Viewer'];
@@ -467,6 +467,29 @@ function invNow_() {
   return { stockDate: addDaysYmd_(g[1], -1), by: by };
 }
 /**
+ * The GRN base for an RO marked Delivered: Blinkit's stock from BEFORE its delivery day — the Formula Sheet's when its
+ * stock date is before the delivery day, else the last plan's (Dashboard snapshot) when that one is; else none (the
+ * stock check can't confirm it, so the RO leaves DELIVERED_KEEP_DAYS after delivery). { date: stock date, by: {} }.
+ */
+function grnBases_(deliveredOn) {
+  const dOn = ymd_(deliveredOn instanceof Date ? deliveredOn : new Date());
+  const inv = invNow_();
+  if (inv && inv.stockDate && inv.stockDate < dOn) {
+    const by = {}; Object.keys(inv.by).forEach(k => { by[k] = inv.by[k].stock; });
+    return { date: inv.stockDate, by: by };
+  }
+  const meta = snapshotMeta_(), g = meta && String(meta.inventoryAt || '').match(/(\d{4}-\d{2}-\d{2})/);
+  const sd = g ? addDaysYmd_(g[1], -1) : '';
+  if (sd && sd < dOn) {
+    const sh = SpreadsheetApp.getActive().getSheetByName(TAB.SNAP), by = {};
+    if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, SNAP_HEAD.length).getValues().forEach(r => {
+      if (r[10] === '' || r[10] == null) return; by[whLoose_(r[0]) + '|' + Number(r[1])] = Number(r[10]) || 0; // Has = Blinkit stock
+    });
+    return { date: sd, by: by };
+  }
+  return { date: '', by: {} };
+}
+/**
  * Did Blinkit's stock take in this delivered line? Only with an Inventory whose stock date is on or after the
  * delivery day, and the stock saved when it was marked Delivered (GRN base): the stock now is compared with what it
  * would be without the delivery (base − sold per day × days since) — above that by at least half of what was sent
@@ -481,7 +504,8 @@ function grnSeen_(r, inv) {
   if (!(sent > 0)) return false;
   const rate = 0.5 * x.s7 / 7 + 0.3 * x.s15 / 15 + 0.2 * x.s30 / 30;
   const p = s => { const a = s.split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]); };
-  const days = Math.max(0, Math.round((p(inv.stockDate) - p(addDaysYmd_(dOn, -1))) / 864e5));
+  // Sales since the base's own stock date (older lines without one: the day before delivery).
+  const days = Math.max(0, Math.round((p(inv.stockDate) - p(r.grnBaseDate || addDaysYmd_(dOn, -1))) / 864e5));
   return x.stock > r.grnBase - rate * days + 0.5 * sent;
 }
 
@@ -1319,6 +1343,7 @@ function readLog_() {
     dispatchFixed: String(r[L['Dispatch Fixed']] || '') === 'Yes', updatedAt: r[L['Updated At']], updatedBy: String(r[L['Updated By']] || ''),
     shippedQty: r[L['Shipped Qty']] === '' || r[L['Shipped Qty']] == null ? null : Number(r[L['Shipped Qty']]),
     grnBase: r[L['GRN Base']] === '' || r[L['GRN Base']] == null ? null : Number(r[L['GRN Base']]),
+    grnBaseDate: r[L['GRN Base Date']] instanceof Date ? fmtDate_(r[L['GRN Base Date']]) : String(r[L['GRN Base Date']] || '').slice(0, 10),
     shippedOn: r[L['Shipped On']], shipSyncUntil: r[L['Ship Sync Until']], // a dispatch day set by hand: used even with an appointment
     shortNote: String(r[L['Short Note']] == null ? '' : r[L['Short Note']]), // why the not-sent part was not sent
   })).filter(r => r.key);
@@ -1338,7 +1363,7 @@ function publicRo_(r) {
     key: r.key, batch: r.batch, createdAt: fmtStamp_(r.createdAt), createdBy: r.createdBy, roDate: fmtDate_(r.roDate),
     wh: r.wh, group: r.group, item: r.item, sku: r.sku, name: r.name, qty: r.qty, status: r.status,
     appt: fmtDate_(r.appt), roNo: r.roNo, source: r.source, notes: r.notes, blinkitAt: fmtStamp_(r.blinkitAt), merged: r.merged, dispatch: fmtDate_(r.dispatch), dispatchFixed: !!r.dispatchFixed, updatedAt: fmtStamp_(r.updatedAt),
-    shippedQty: r.shippedQty, grnBase: r.grnBase, shippedOn: fmtDate_(r.shippedOn),
+    shippedQty: r.shippedQty, grnBase: r.grnBase, grnBaseDate: r.grnBaseDate || '', shippedOn: fmtDate_(r.shippedOn),
     shortQty: shortOf_(r), shortNote: r.shortNote || '', updatedBy: r.updatedBy || '',
     deliveredOn: fmtDate_(r.deliveredOn), removedAt: fmtDate_(r.removedAt),
     tabs: r.logOnly ? LOG_ONLY : r.refs.map(x => x.t + ' (' + x.c + ')').join(', '),
@@ -1804,9 +1829,9 @@ function updateBatch(token, batch, changes) {
     // Marked Delivered: Blinkit shows the goods in its stock only after its GRN (2–3 days). Until then the plan counts
     // them as "Delivered": the quantity actually shipped (Shipment Manager) and, to see when Blinkit has them, the
     // item's stock on Blinkit now (Formula Sheet), its "GRN base".
-    let grnBase = {}, shipped = {};
+    let grnBase = {}, grnDate = '', shipped = {};
     if (changes.status === 'Delivered') {
-      try { grnBase = invStockMap_(); } catch (e) { grnBase = {}; }
+      try { const g = grnBases_(delivered); grnBase = g.by; grnDate = g.date; } catch (e) { grnBase = {}; }
       try { shipped = shippedQtyMap_(lines.map(r => changes.roNo !== undefined ? String(changes.roNo) : r.roNo).filter(Boolean)); } catch (e) { warnings.push('Shipped quantities could not be read from the Shipment Manager (' + e.message + '); the RO quantities are used.'); }
     }
     const first = {}; // per batch: its first line (appointment / RO number when not changed)
@@ -1838,6 +1863,8 @@ function updateBatch(token, batch, changes) {
         const gb = changes.status === 'Delivered' ? grnBase[whLoose_(r.wh) + '|' + r.item] : undefined;
         r.shippedQty = sq === undefined ? null : sq; r.grnBase = gb === undefined ? null : gb;
         log.getRange(r.row, L['Shipped Qty'] + 1, 1, 2).setValues([[r.shippedQty == null ? '' : r.shippedQty, r.grnBase == null ? '' : r.grnBase]]);
+        r.grnBaseDate = r.grnBase == null ? '' : grnDate;
+        log.getRange(r.row, L['GRN Base Date'] + 1).setValue(r.grnBaseDate ? parseDate_(r.grnBaseDate) : '');
         if (changes.status !== 'Delivered' && r.removedAt) warnings.push('RO ' + (r.roNo || r.batch) + ' was already removed from the month tab; its quantities are not put back.');
         r.deliveredOn = changes.status === 'Delivered' ? delivered : '';
       }
