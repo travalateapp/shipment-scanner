@@ -1758,6 +1758,7 @@ function updateROLine(token, key, changes) {
         try { markShort_(r, short, r.shippedQty, r.qty); } catch (e) { warnings.push('The note could not be added to the month tab: ' + e.message); }
       }
     }
+    if (status === 'Delivered' && changes.status === 'Delivered') { try { cleanupDelivered_(); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(readLog_()) }; }
     if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(readLog_()) }; }
     return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(all) };
   } finally {
@@ -1873,6 +1874,8 @@ function updateBatch(token, batch, changes) {
     if (changes.appt !== undefined || changes.roNo !== undefined || changes.dispatch !== undefined) {
       try { refreshHeadings_(lines.filter(r => r.status !== 'Cancelled')); } catch (e) { warnings.push('The RO heading in the month tab could not be updated: ' + e.message); }
     }
+    // Marked Delivered: the delivered clean-up runs at once (a delivery 2+ days ago, or already in Blinkit's stock, leaves the tab now).
+    if (changes.status === 'Delivered') { try { cleanupDelivered_(); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(readLog_()) }; }
     if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(readLog_()) }; }
     return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) };
   } finally {
