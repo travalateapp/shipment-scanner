@@ -1231,6 +1231,8 @@ function mrOrderCell(x, canOrder) {
     return '<div class="mrord"><div><b>' + esc(o.supplier) + '</b> · ' + num(o.qty) + ' ' + esc(o.purchaseUnit) + (o.purchaseUnit !== x.unit ? ' <span class="muted">(' + num(o.units) + ' ' + esc(x.unit) + ')</span>' : '') +
       ' · <span class="muted">' + d(o.date) + ' · ' + esc(o.id) + '</span></div>' +
       '<div class="muted" style="font-size:12px">Received ' + num(o.received) + ' of ' + num(o.units) + ' ' + esc(x.unit) + (o.received ? ' (' + pct + '%)' : '') + (o.note ? ' · ' + esc(o.note) : '') + '</div>' +
+      (o.poNo ? '<div style="font-size:12.5px">' + poLink(o.poNo) + (o.rate ? ' <span class="muted">@ ' + money(o.rate) + ' / ' + esc(o.poUnit) + '</span>' : '') + '</div>' :
+        canOrder && S.data.mr.poApp ? '<div style="font-size:12.5px"><a class="lnk" onclick="mrPo(\'' + esc(o.id) + '\')">📄 Make PO</a></div>' : '') +
       (canOrder ? '<div style="margin-top:3px"><a class="lnk" style="font-size:12.5px" onclick="mrComplete(\'' + esc(o.id) + '\',this)">✔ Mark complete</a>' + (o.received ? '' : ' · <a class="lnk" style="font-size:12.5px" onclick="mrRemove(\'' + esc(o.id) + '\',this)">Remove</a>') + '</div>' : '') + '</div>';
   }).join('');
   return h + (canOrder ? '<button class="btn sec sm" style="margin:2px 0 0" onclick="mrOrder(\'' + esc(x.code) + '\')">+ Order</button>' : x.orders.length ? '' : '<span class="muted">–</span>');
@@ -1293,6 +1295,7 @@ function mrGroupSave(code, btn) {
   busy(btn, true);
   api('setMaterialGroup', S.token, code, val('mgG')).then(function (g) { closeModal(); toast(g.group ? 'Group: ' + g.group : 'Group removed'); go('cutstock'); }).catch(function (e) { fail(e, btn); });
 }
+function mrPo(id) { var f = mrFind(id); poMake(f.o.supplier, [f.o], function () { go('cutstock'); }); }
 function mrMat(code) { var r = S.data.mr; return r.cr.concat(r.other).filter(function (x) { return x.code === code; })[0]; }
 /* The order pop-up: vendor (pick a saved one or add a new one), date, quantity in the unit the material is bought in. */
 function mrOrder(code) {
@@ -1304,7 +1307,8 @@ function mrOrder(code) {
     '<div><label class="f">Quantity (' + esc(x.purchaseUnit) + ')</label><input id="poQ" type="number" step="any" min="0" inputmode="decimal" oninput="mrOrderCalc(\'' + esc(code) + '\')"><div class="muted" id="poU" style="font-size:12.5px">' +
     (x.purchaseUnit !== x.unit ? '1 ' + esc(x.purchaseUnit) + ' = ' + num(x.perPurchase) + ' ' + esc(x.unit) : '') + '</div></div></div>' +
     '<label class="f">Note (optional)</label><input id="poN">' +
-    '<button class="btn block ok" onclick="mrOrderSave(\'' + esc(code) + '\',this)">✔ Place order</button>');
+    (r.poApp ? '<div class="chk" style="margin-top:8px"><input type="checkbox" id="poMk" checked> 📄 Also make the PO in the PO App (next PO #, PDF)</div>' : '') +
+    '<div id="poStep"></div><button class="btn block ok" id="poGo" onclick="mrOrderSave(\'' + esc(code) + '\',this)">✔ Place order</button>');
 }
 function mrVendor() { var n = val('poS') === '__new'; $('poSN').style.display = n ? '' : 'none'; if (n) $('poSN').focus(); }
 function mrOrderCalc(code) {
@@ -1316,8 +1320,32 @@ function mrOrderSave(code, btn) {
   if (!sup) return toast('Choose or add the vendor.');
   if (!val('poD')) return toast('Choose the order date.');
   if (!(Number(val('poQ')) > 0)) return toast('Enter the quantity ordered.');
+  var data = { material: code, supplier: sup, date: val('poD'), qty: Number(val('poQ')), note: val('poN') };
+  var send = function () {
+    busy(btn, true);
+    api('placeOrder', S.token, data).then(function (r) {
+      preload('materialRoom', r); closeModal();
+      if (r.po) { dlPdf(r.po.fileName, r.po.pdfBase64); toast('Order placed · PO ' + r.po.poNumber + ' made in the PO App'); }
+      else if (r.poError) alert(r.poError); else toast('Order placed');
+      go('cutstock');
+    }).catch(function (e) { fail(e, btn); });
+  };
+  if (!$('poMk') || !$('poMk').checked) return send();
+  if ($('poStep').dataset.ready) { // second tap: the rate (and HSN) typed
+    var l = poRowsVals()[0];
+    if (!(Number(l.rate) > 0)) return toast('Enter the rate for the PO.');
+    data.po = { rate: l.rate, hsn: l.hsn }; return send();
+  }
+  // first tap: the PO App's rate / HSN for this vendor; asked only when it does not have them
   busy(btn, true);
-  api('placeOrder', S.token, { material: code, supplier: sup, date: val('poD'), qty: Number(val('poQ')), note: val('poN') }).then(function (r) { toast('Order placed'); preload('materialRoom', r); closeModal(); go('cutstock'); }).catch(function (e) { fail(e, btn); });
+  api('poAppPrefill', S.token, sup, [code]).then(function (p) {
+    busy(btn, false);
+    var x = mrMat(code), qn = Number(val('poQ')), meter = x.purchaseUnit === 'roll' && x.unit === 'm';
+    var o = { id: 'new order', poQty: meter ? Math.round(qn * x.perPurchase * 1000) / 1000 : qn, poUnit: meter ? 'm' : x.purchaseUnit }, l = p.lines[0];
+    if (l.hsnKnown && l.rateKnown) { data.po = { rate: l.rate, hsn: l.hsn }; return send(); }
+    $('poStep').innerHTML = '<div class="msg info" style="margin-top:8px"><b>For the PO' + (p.vendorKnown ? '' : ' (' + esc(sup) + ' is new in the PO App)') + '</b>' + poRowsHtml(p, [o]) + '</div>';
+    $('poStep').dataset.ready = '1'; btn.textContent = '✔ Place order & make PO';
+  }).catch(function (e) { fail(e, btn); });
 }
 function mrFind(id) { var r = S.data.mr, o = null; r.cr.concat(r.other).forEach(function (x) { x.orders.forEach(function (y) { if (y.id === id) o = { o: y, x: x }; }); }); return o; }
 function mrComplete(id, el) {
@@ -2862,6 +2890,60 @@ function openingForm(code, fromRoom) {
   if (sized) osLine();
   $('osB').onclick = function () { busy(this, true); apiBg($('osB'), 'setOpeningStock', S.token, code, val('osQ'), [val('osN'), osText(), $('osSq') && Number(val('osSq')) > 0 && Number(val('osSw')) > 0 ? val('osSq') + ' sq m ÷ width ' + val('osSw') + ' m' : '', $('osM') && Number(val('osM')) > 0 ? val('osM') + ' m' : ''].filter(String).join(' · ')).then(function (r) { closeModal(); toast('Opening stock saved'); if (fromRoom) go('cutstock'); else { preload('storeView', r); go('store', 'stock'); } }).catch(function (e) { fail(e, $('osB')); }); };
 }
+/* ---------- PO App: an order becomes a PO there (its PO #, its PDF) ---------- */
+function dlPdf(name, b64) {
+  var bin = atob(b64), arr = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  var url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' })), a = document.createElement('a');
+  a.href = url; a.download = name || 'PO.pdf'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+}
+function poPdf(no, el) {
+  if (el) el.style.pointerEvents = 'none';
+  toast('Getting PO ' + no + '…');
+  api('poAppPdf', S.token, no).then(function (r) { if (el) el.style.pointerEvents = ''; dlPdf(r.fileName, r.pdfBase64); toast('PO ' + no + ' downloaded'); })
+    .catch(function (e) { if (el) el.style.pointerEvents = ''; toast(e.message); });
+}
+function poLink(no) { return '<a class="lnk" style="white-space:nowrap" onclick="event.stopPropagation();poPdf(\'' + esc(no) + '\',this)">📄 PO ' + esc(no) + '</a>'; }
+/* The rate (and the HSN, only when the PO App does not have it yet) of each line, then one PO for these orders. */
+function poRowsHtml(p, orders) {
+  return '<div class="scroll"><table class="tbl"><tr><th>Material</th><th class="r">Qty on the PO</th><th class="r">Rate ₹</th><th>HSN</th></tr>' + p.lines.map(function (l, i) {
+    var o = orders[i];
+    return '<tr class="pol" data-id="' + esc(o.id) + '"><td>' + esc(l.name) + '<div class="muted" style="font-size:12px">' + esc(o.id) + '</div></td><td class="r" style="white-space:nowrap">' + num(o.poQty) + ' ' + esc(o.poUnit) + '</td>' +
+      '<td class="r" style="white-space:nowrap"><input class="polR" type="number" step="any" inputmode="decimal" style="width:100px;display:inline-block;margin:0" value="' + (l.rate || '') + '"><div class="muted" style="font-size:11.5px">per ' + esc(o.poUnit) + (l.rateKnown ? ' · PO App' : '') + '</div></td>' +
+      '<td>' + (l.hsnKnown ? '<b>' + esc(l.hsn) + '</b><input class="polH" type="hidden" value="' + esc(l.hsn) + '">' : '<input class="polH" placeholder="optional" style="width:110px;display:inline-block;margin:0">') + '</td></tr>';
+  }).join('') + '</table></div>';
+}
+function poRowsVals() {
+  return Array.prototype.map.call(document.querySelectorAll('#modal .pol'), function (tr) { return { orderId: tr.dataset.id, rate: tr.querySelector('.polR').value, hsn: tr.querySelector('.polH').value }; });
+}
+function poMake(supplier, orders, after) {
+  modalWait('PO for ' + supplier, api('poAppPrefill', S.token, supplier, orders.map(function (o) { return o.material; })), function (p) {
+    modal('PO for ' + supplier + ' · PO # ' + p.nextPoNumber, (p.vendorKnown ? '' : '<div class="msg warn">' + esc(supplier) + ' is new in the PO App: it is added by name (fill in its address / GSTIN there, Vendors).</div>') +
+      poRowsHtml(p, orders) + '<div class="muted" style="margin-top:6px">The rate and HSN are kept in the PO App for this vendor: next time they are not asked again.</div>' +
+      '<button class="btn block ok" onclick="poMakeSave(\'' + q(supplier) + '\',this)">📄 Create PO &amp; download PDF</button>');
+    S.data.poAfter = after;
+  });
+}
+function poMakeSave(supplier, btn) {
+  var lines = poRowsVals();
+  if (lines.some(function (l) { return !(Number(l.rate) > 0); })) return toast('Enter the rate of every line.');
+  busy(btn, true);
+  api('createPoForOrders', S.token, { supplier: supplier, lines: lines }).then(function (r) {
+    closeModal(); dlPdf(r.po.fileName, r.po.pdfBase64); toast('PO ' + r.po.poNumber + ' made in the PO App'); preload('storeView', r);
+    var a = S.data.poAfter; S.data.poAfter = null; if (a) a(); else go(S.view, S.arg);
+  }).catch(function (e) { fail(e, btn); });
+}
+/* Connect the PO App: its web-app link and its Settings → API Secret. */
+function poConnect() {
+  modal('Connect the PO App', '<div class="muted">The PO App\'s web-app link (Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>) and the <b>API Secret</b> written in the PO App\'s Settings tab (any long password; the same in both).</div>' +
+    '<label class="f">Link</label><input id="paL" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">API Secret</label><input id="paS" type="password" autocomplete="off">' +
+    '<button class="btn block" onclick="poConnectSave(this)">Connect</button>');
+}
+function poConnectSave(btn) {
+  busy(btn, true);
+  api('poAppLink', S.token, val('paL').trim(), val('paS').trim()).then(function (r) { preload('storeView', r); closeModal(); toast(val('paL').trim() ? 'PO App connected' : 'PO App disconnected'); go(S.view, S.arg); }).catch(function (e) { fail(e, btn); });
+}
 /* Open Material Room orders of one vendor (any case / spacing). */
 function vendorOrders(name) { var k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' '); return k ? (S.data.st.openOrders || []).filter(function (o) { return o.supplier.toLowerCase() === k; }) : []; }
 function ordLeft(o) { return Math.max(0, Math.round((o.units - o.received) / (o.per || 1) * 1000) / 1000); }
@@ -2876,7 +2958,7 @@ function billOrders() {
   box.innerHTML = '<div class="msg info" style="margin-top:8px"><b>Open orders of ' + esc(list[0].supplier) + '</b> <span class="muted">(Material Room)</span>' + list.map(function (o) {
     var left = ordLeft(o);
     return '<div style="border-top:1px solid #bfdbfe;margin-top:6px;padding-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between"><div style="flex:1 1 220px"><b>' + esc(o.id) + '</b> · ' + esc(o.name) +
-      '<div class="muted" style="font-size:12.5px">ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) + ' on ' + d(o.date) + ' · received ' + num(o.received) + ' of ' + num(o.units) + ' ' + esc(o.unit) + ' · to come ' + num(left) + ' ' + esc(o.purchaseUnit) + '</div></div>' +
+      '<div class="muted" style="font-size:12.5px">' + (o.poNo ? 'PO ' + esc(o.poNo) + ' · ' : '') + 'ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) + ' on ' + d(o.date) + ' · received ' + num(o.received) + ' of ' + num(o.units) + ' ' + esc(o.unit) + ' · to come ' + num(left) + ' ' + esc(o.purchaseUnit) + '</div></div>' +
       '<div style="display:flex;gap:8px;align-items:center"><button class="btn sec sm" style="margin:0" onclick="billFromOrder(\'' + o.id + '\')">+ Add to bill</button>' +
       '<label class="chk" style="margin:0;white-space:nowrap"><input type="checkbox"' + (S.data.bfDone[o.id] ? ' checked' : '') + ' onchange="S.data.bfDone[\'' + o.id + '\']=this.checked"> Complete with this bill</label></div></div>';
   }).join('') + '<div class="muted" style="font-size:12px;margin-top:6px">An order that gets all its quantity from bills of this vendor completes by itself; tick to complete one that got less (nothing more coming).</div></div>';
@@ -2894,18 +2976,22 @@ function storeOrders(r) {
   var by = {};
   (r.openOrders || []).forEach(function (o) { (by[o.supplier] = by[o.supplier] || []).push(o); });
   var vs = Object.keys(by).sort();
-  if (!vs.length) return '<div class="card muted">No open orders. Orders are placed in the Material Room (+ Order).</div>';
-  return vs.map(function (v) {
-    return '<div class="card"><div class="mtop"><h2 style="margin:0">' + esc(v) + ' <span class="pill">' + by[v].length + '</span></h2>' +
-      (r.canEdit ? '<button class="btn sm" onclick="billForm(null,{supplier:\'' + q(v) + '\',orders:[' + by[v].map(function (o) { return '\'' + o.id + '\''; }).join(',') + ']})">🧾 Enter bill</button>' : '') + '</div>' +
+  var conn = '<div class="muted" style="margin:0 0 10px">📄 PO App: ' + (r.poApp ? '<b>connected</b>: orders become POs there (its PO #, its PDF).' : 'not connected.') + (r.canEdit ? ' <a class="lnk" onclick="poConnect()">' + (r.poApp ? 'change' : 'connect') + '</a>' : '') + '</div>';
+  if (!vs.length) return conn + '<div class="card muted">No open orders. Orders are placed in the Material Room (+ Order).</div>';
+  return conn + vs.map(function (v) {
+    var noPo = by[v].filter(function (o) { return !o.poNo; });
+    return '<div class="card"><div class="mtop"><h2 style="margin:0">' + esc(v) + ' <span class="pill">' + by[v].length + '</span></h2><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      (r.poApp && r.canPo && noPo.length ? '<button class="btn sec sm" onclick="storePo(\'' + q(v) + '\')">📄 Create PO' + (noPo.length > 1 ? ' (' + noPo.length + ')' : '') + '</button>' : '') +
+      (r.canEdit ? '<button class="btn sm" onclick="billForm(null,{supplier:\'' + q(v) + '\',orders:[' + by[v].map(function (o) { return '\'' + o.id + '\''; }).join(',') + ']})">🧾 Enter bill</button>' : '') + '</div></div>' +
       '<div class="list">' + by[v].map(function (o) {
         var pct = o.units ? Math.min(100, Math.round(100 * o.received / o.units)) : 0;
         return '<div class="it"><div class="grow"><b>' + esc(o.name) + '</b> <span class="muted">' + esc(o.id) + ' · ' + d(o.date) + '</span><div class="muted">ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) +
-          (o.purchaseUnit !== o.unit ? ' (' + num(o.units) + ' ' + esc(o.unit) + ')' : '') + ' · received ' + num(o.received) + ' (' + pct + '%)' + (o.bills.length ? ' · bills ' + o.bills.map(esc).join(', ') : '') + (o.note ? ' · ' + esc(o.note) : '') + '</div></div>' +
+          (o.purchaseUnit !== o.unit ? ' (' + num(o.units) + ' ' + esc(o.unit) + ')' : '') + ' · received ' + num(o.received) + ' (' + pct + '%)' + (o.bills.length ? ' · bills ' + o.bills.map(esc).join(', ') : '') + (o.note ? ' · ' + esc(o.note) : '') + '</div>' + (o.poNo ? '<div style="font-size:12.5px">' + poLink(o.poNo) + (o.rate ? ' <span class="muted">@ ' + money(o.rate) + ' / ' + esc(o.poUnit) + '</span>' : '') + '</div>' : '') + '</div>' +
           (r.canEdit ? '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sec sm" onclick="storeOrdDone(\'' + o.id + '\',this)">✔ Mark complete</button></div>' : '') + '</div>';
       }).join('') + '</div></div>';
   }).join('');
 }
+function storePo(v) { poMake(v, (S.data.st.openOrders || []).filter(function (o) { return o.supplier === v && !o.poNo; }), function () { go('store', 'orders'); }); }
 function storeOrdDone(id, btn) {
   var o = (S.data.st.openOrders || []).filter(function (x) { return x.id === id; })[0];
   if (!confirm('Mark ' + id + ' (' + o.supplier + ') complete?' + (o.received < o.units ? '\n\nOnly ' + num(o.received) + ' of ' + num(o.units) + ' ' + o.unit + ' received. Nothing more is expected on this order.' : ''))) return;

@@ -77,8 +77,9 @@ HEADERS[SHEET.MAT_ORDERS] = ['Material Code', 'Status', 'Order Date', 'Qty', 'By
 // purchase). Purchase bills of the SAME supplier and material, dated on/after the order date, fill the oldest open orders
 // first; an order is completed when it has all its units, or by hand (CLOSED, even with less). CANCELLED = removed.
 // Closed Bill = the purchase bill it was marked complete with (Stock & bills → bill → "complete with this bill").
+// PO App No / Rate = the PO made for it in the PO App (its PDF) and the rate on that PO.
 HEADERS[SHEET.PORDERS] = ['ID', 'Material Code', 'Supplier', 'Order Date', 'Qty', 'Purchase Unit', 'Units', 'Status', 'Note', 'By', 'At',
-  'Closed By', 'Closed At', 'Closed Bill'];
+  'Closed By', 'Closed At', 'Closed Bill', 'PO App No', 'Rate'];
 // Projections: the last upload of each sales channel (sales of the period, per channel SKU), the channel SKU → our SKU
 // mapping, each product's source (JAIPUR = made in the Jaipur factory = an item of this app; VENDOR = bought) and man
 // minutes per piece, and the orders of finished products placed with other vendors.
@@ -125,6 +126,8 @@ const DEFAULT_SETTINGS = [
   ['Shift Hours', 13, 'Man hours: hours in one shift'],
   ['Working Days', 26, 'Man hours: working days in a month'],
   ['Blinkit Planner URL', '', 'Projections: the Blinkit planner web-app link (/exec); Blinkit sales then come by themselves'],
+  ['PO App URL', '', 'Material Room orders as POs in the PO App (its web-app /exec link)'],
+  ['PO App Secret', '', 'Same as the PO App\'s Settings → API Secret. Never put it in GitHub'],
   ['Projection Days', 30, 'Projections: stock to keep, in days of sales (the suggested quantity fills up to this)'],
   ['Count 2', 'Paused', 'Paused = count 1 is the final count (the job is completed at count 1). On = a second, blind count. Super admins switch it in Staff & permissions'],
 ];
@@ -171,7 +174,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2,
-  cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings,
+  cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
   setAdvanceStatus, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, inventorySkus,
@@ -921,6 +924,7 @@ function syncInventory() {
     sendInProduction_();
     pSet_('inprod_at', String(Date.now()));
   }
+  try { syncPoApp_(true); } catch (e) { /* the PO App can wait */ }
   cleanSessions_();
 }
 
@@ -1443,7 +1447,8 @@ function readPOrders_() {
   return memo_('porders', () => rows_(SHEET.PORDERS).map((r, i) => ({ row: i + 2, id: String(r[0]), material: String(r[1]).trim().toUpperCase(),
     supplier: String(r[2] || '').trim(), date: toDateStr_(r[3]), qty: Number(r[4]) || 0, purchaseUnit: String(r[5] || ''), units: Number(r[6]) || 0,
     status: (x => (['CLOSED', 'CANCELLED'].indexOf(x) >= 0 ? x : 'OPEN'))(String(r[7]).trim().toUpperCase()), note: String(r[8] || ''),
-    by: String(r[9] || ''), at: String(r[10] || ''), closedBy: String(r[11] || ''), closedAt: String(r[12] || ''), closedBill: String(r[13] || '') })).filter(o => o.id && o.material));
+    by: String(r[9] || ''), at: String(r[10] || ''), closedBy: String(r[11] || ''), closedAt: String(r[12] || ''), closedBill: String(r[13] || ''),
+    poNo: String(r[14] || '').trim(), rate: Number(r[15]) > 0 ? Number(r[15]) : null })).filter(o => o.id && o.material));
 }
 
 /**
@@ -1479,6 +1484,135 @@ function poState_() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* PO App: purchase orders as PDFs, made there with its PO numbers      */
+/* ------------------------------------------------------------------ */
+// A Material Room order can become a PO in the PO App (its next PO #, its PDF layout). The PO App keeps each vendor's
+// products with their Item # (= HSN) and rate: what it already has is not asked again. A PO edited there changes the
+// orders here (quantity, rate), read again at most every 10 minutes. Settings: PO App URL + PO App Secret (= the PO
+// App's Settings → API Secret).
+
+function poApp_(body) {
+  const s = getSettings_();
+  if (!s.poAppUrl || !s.poAppSecret) throw new Error('The PO App is not connected (Stock & bills → Orders → connect).');
+  const res = UrlFetchApp.fetch(s.poAppUrl, { method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify(Object.assign({ secret: s.poAppSecret }, body)) });
+  let out;
+  try { out = JSON.parse(res.getContentText()); } catch (e) { throw new Error('The PO App did not answer (HTTP ' + res.getResponseCode() + '). Is it updated?'); }
+  if (!out || !out.success) throw new Error('PO App: ' + ((out && out.error) || 'refused the request.'));
+  return out;
+}
+
+/** How an order goes on a PO: fabric by the meter in m at ₹ / m, anything else in its purchase unit (roll, pack, kg …). */
+function poQtyOf_(o, m) {
+  const meter = m && m.purchaseType === 'METER';
+  return { qty: meter ? round3_(o.units) : round3_(o.qty), unit: meter ? 'm' : o.purchaseUnit, meter: meter };
+}
+
+/** Connects the PO App: its web-app link (/exec) and the shared secret (its Settings → API Secret). '' disconnects. */
+function poAppLink(token, url, secret) {
+  const u = authStaff_(token, 'store');
+  url = String(url || '').trim(); secret = String(secret || '').trim() || getSettings_().poAppSecret;
+  if (url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) throw new Error('Paste the PO App\'s web-app link (https://script.google.com/…/exec).');
+  const before = { url: getSettings_().poAppUrl, secret: getSettings_().poAppSecret };
+  setSetting_('PO App URL', url); setSetting_('PO App Secret', url ? secret : '');
+  if (url) {
+    try { poApp_({ action: 'vendorInfo', vendor: '' }); }
+    catch (e) { setSetting_('PO App URL', before.url); setSetting_('PO App Secret', before.secret); throw e; }
+  }
+  log_(u, 'SETTING', 'PO App', url ? 'connected' : 'disconnected');
+  return storeView(token);
+}
+
+/**
+ * Before a PO: per material, its HSN and rate from the PO App (that vendor's products, matched by the material's name);
+ * hsnKnown / rateKnown = already there, so not asked. Else the rate starts at the material's last bought price.
+ */
+function poAppPrefill(token, supplier, codes) {
+  authStaff_(token, 'store|cutting|machines');
+  const r = poApp_({ action: 'vendorInfo', vendor: cleanSupplier_(supplier) });
+  const prods = (r.vendor && r.vendor.products) || [], mats = materialMap_();
+  return { nextPoNumber: r.nextPoNumber, vendorKnown: !!r.vendor, lines: (codes || []).map(c => {
+    const m = mats[String(c).toUpperCase()] || {}, name = String(m.name || c);
+    // the vendor's product with this name; when it is there twice (with and without an HSN), the one with the HSN
+    const hsnOf = x => (x.item && x.item.trim().toLowerCase() !== String(x.description || '').trim().toLowerCase() ? x.item.trim() : '');
+    const same = prods.filter(x => String(x.description || '').trim().toLowerCase() === name.toLowerCase());
+    const p = same.filter(x => hsnOf(x))[0] || same[0];
+    const hsn = p ? hsnOf(p) : '';
+    const meter = m.purchaseType === 'METER';
+    return { code: m.code || c, name: name, unit: meter ? 'm' : boughtAs_(m).unit, hsn: hsn, hsnKnown: !!hsn, rate: p && p.rate > 0 ? p.rate : (m.price || ''), rateKnown: !!(p && p.rate > 0) };
+  }) };
+}
+
+/**
+ * One PO in the PO App for open orders of one vendor: data = { supplier, date, lines: [{ orderId, hsn, rate }] }.
+ * Each order keeps the PO # and the rate. Returns the PO # and its PDF.
+ */
+function createPoForOrders_(u, data) {
+  const sup = cleanSupplier_(data.supplier), mats = materialMap_(), pos = poState_();
+  const lines = (data.lines || []).map(l => {
+    const o = pos.filter(x => x.id === l.orderId)[0];
+    if (!o || o.done) throw new Error(l.orderId + ' is not an open order.');
+    if (o.poNo) throw new Error(o.id + ' is already on PO ' + o.poNo + '.');
+    if (o.supplier.toLowerCase() !== sup.toLowerCase()) throw new Error(o.id + ' is an order of ' + o.supplier + '.');
+    const rate = Number(l.rate);
+    if (!(rate > 0)) throw new Error('Enter the rate of ' + ((mats[o.material] || {}).name || o.material) + '.');
+    return { o: o, m: mats[o.material] || {}, hsn: String(l.hsn || '').trim().slice(0, 30), rate: rate };
+  });
+  if (!lines.length) throw new Error('Choose the orders for the PO.');
+  const r = poApp_({ action: 'createPO', po: { vendor: sup, date: toDateStr_(data.date) || todayStr_(),
+    items: lines.map(l => { const pq = poQtyOf_(l.o, l.m); return { item: l.hsn, description: l.m.name || l.o.material, qty: pq.qty, price: l.rate }; }) } });
+  const sh = sheet_(SHEET.PORDERS);
+  if (String(sh.getRange(1, 15).getValues()[0][0] || '') === '') sh.getRange(1, 15, 1, 2).setValues([['PO App No', 'Rate']]).setFontWeight('bold').setBackground('#e8eefc');
+  lines.forEach(l => sh.getRange(l.o.row, 15, 1, 2).setValues([["'" + r.poNumber, l.rate]]));
+  forget_('porders');
+  log_(u, 'PO_APP_PO', 'PO ' + r.poNumber, sup + ': ' + lines.map(l => l.o.id + ' ' + (l.m.name || l.o.material) + ' @ ' + l.rate + (l.hsn ? ' HSN ' + l.hsn : '')).join(', '));
+  return { poNumber: r.poNumber, fileName: r.fileName, pdfBase64: r.pdfBase64 };
+}
+function createPoForOrders(token, data) {
+  const u = authStaff_(token, 'store|cutting|machines');
+  const po = createPoForOrders_(u, data || {});
+  return Object.assign(storeView(token), { po: po });
+}
+
+/** The PDF of a PO from the PO App (made again there if its Drive copy was deleted). */
+function poAppPdf(token, poNumber) {
+  authStaff_(token, 'store|cutting|machines|reports');
+  const r = poApp_({ action: 'getPdf', poNumber: String(poNumber || '') });
+  return { fileName: r.fileName, pdfBase64: r.pdfBase64 };
+}
+
+/**
+ * POs changed in the PO App change their orders here: quantity (in the order's unit) and rate, per material (the PO
+ * line with the material's name). At most every 10 minutes (force = now), also from the hourly sync.
+ */
+function syncPoApp_(force) {
+  const s = getSettings_();
+  if (!s.poAppUrl || !s.poAppSecret) return;
+  if (!force && Date.now() - Number(pGet_('poapp_sync') || 0) < 600000) return;
+  pSet_('poapp_sync', String(Date.now()));
+  const open = poState_().filter(o => !o.done && o.poNo);
+  if (!open.length) return;
+  let r;
+  try { r = poApp_({ action: 'poStatus', poNumbers: open.map(o => o.poNo).filter((x, i, a) => a.indexOf(x) === i) }); } catch (e) { return; }
+  const mats = materialMap_(), sh = sheet_(SHEET.PORDERS), by = {};
+  (r.pos || []).forEach(p => { by[p.poNumber] = p; });
+  let changed = 0;
+  open.forEach(o => {
+    const p = by[o.poNo]; if (!p || p.missing) return;
+    const m = mats[o.material] || {}, name = String(m.name || o.material).toLowerCase();
+    const it = p.items.filter(x => String(x.description || '').trim().toLowerCase() === name);
+    if (!it.length) return;
+    const pq = it.reduce((n, x) => n + x.qty, 0), rate = it[0].price, ba = boughtAs_(m), meter = m.purchaseType === 'METER';
+    const qty = meter ? round3_(pq / (ba.per || 1)) : round3_(pq), units = meter ? round3_(pq) : round3_(pq * (ba.per || 1));
+    if (Math.abs(units - o.units) < 1e-6 && Math.abs(rate - (o.rate || 0)) < 1e-6) return;
+    sh.getRange(o.row, 5).setValue(qty); sh.getRange(o.row, 7).setValue(units); sh.getRange(o.row, 16).setValue(rate);
+    changed++;
+    log_({ id: 'PO-APP', name: 'PO App' }, 'PO_APP_EDIT', o.id, 'PO ' + o.poNo + ' changed there: ' + o.units + ' → ' + units + ' ' + (m.unit || '') + ', rate ' + (o.rate || '–') + ' → ' + rate);
+  });
+  if (changed) forget_('porders');
+}
+
 /**
  * Material Room, per material (CR-tagged and the others): Base stock = in the store + Allocated; Allocated = given to
  * karigars for their running jobs and not made into goods yet; Available = in the store; Reserved = what the Next jobs
@@ -1487,6 +1621,7 @@ function poState_() {
  */
 function materialRoom(token) {
   const u = authStaff_(token, 'cutting|reports|machines|store');
+  syncPoApp_(false);
   const st = storeStockMap_(), prog = ordersWithProgress_(), bom = bomMap_(), alloc = {}, res = {}, open = {};
   prog.filter(o => o.open).forEach(o => orderMaterial_(o).forEach(x => {
     const per = o.qty ? x.need / o.qty : 0;
@@ -1495,7 +1630,8 @@ function materialRoom(token) {
   prog.filter(o => o.next).forEach(o => (bom[o.item] || []).forEach(x => { res[x.material] = (res[x.material] || 0) + x.qty * o.qty; }));
   const pos = poState_(), mats = materialMap_(), names = {}, opening = readOpening_();
   pos.filter(o => !o.done).forEach(o => (open[o.material] = open[o.material] || []).push(o));
-  const poView = o => ({ id: o.id, supplier: o.supplier, date: o.date, qty: o.qty, purchaseUnit: o.purchaseUnit, units: o.units, received: o.received,
+  const poView = o => ({ id: o.id, supplier: o.supplier, date: o.date, qty: o.qty, purchaseUnit: o.purchaseUnit, units: o.units, received: o.received, poNo: o.poNo || '', rate: o.rate,
+    material: o.material, poQty: poQtyOf_(o, mats[o.material]).qty, poUnit: poQtyOf_(o, mats[o.material]).unit,
     note: o.note, bills: o.bills, doneHow: o.doneHow, doneOn: o.doneOn, byName: staffName_(o.by), closedByName: o.closedBy ? staffName_(o.closedBy) : '' });
   const rows = readMaterials_().filter(m => m.active).map(m => {
     names[m.code] = m.name;
@@ -1518,6 +1654,7 @@ function materialRoom(token) {
   return { cr: rows.filter(r => r.cr), other: rows.filter(r => !r.cr), historyCr: hist.filter(h => h.cr), historyOther: hist.filter(h => !h.cr),
     suppliers: supplierList_().map(x => x.name), canOrder: can_(u, 'store') || can_(u, 'cutting') || can_(u, 'machines'), today: todayStr_(),
     groups: rows.map(r => r.group).filter((g, i, a) => g && a.indexOf(g) === i).sort(), canStock: can_(u, 'store'),
+    poApp: !!(getSettings_().poAppUrl && getSettings_().poAppSecret),
     canGroup: can_(u, 'masters') || can_(u, 'store') || can_(u, 'cutting') };
 }
 
@@ -1540,6 +1677,12 @@ function placeOrder(token, data) {
     return id;
   });
   log_(u, 'PURCHASE_ORDER', id, m.name + ': ' + q + ' ' + pu + (pu !== m.unit ? ' (' + units + ' ' + m.unit + ')' : '') + ' from ' + name + ' on ' + day);
+  if (data.po) { // also a PO in the PO App, with its PDF
+    try {
+      const po = createPoForOrders_(u, { supplier: name, date: day, lines: [{ orderId: id, hsn: data.po.hsn, rate: data.po.rate }] });
+      return Object.assign(materialRoom(token), { po: po });
+    } catch (e) { return Object.assign(materialRoom(token), { poError: id + ' is saved, but its PO could not be made: ' + (e.message || e) + ' (Stock & bills → Orders → Create PO)' }); }
+  }
   return materialRoom(token);
 }
 
@@ -2955,6 +3098,7 @@ function lowStockAlerts_(before) {
 
 function storeView(token) {
   const u = authStaff_(token, 'store|reports|masters');
+  syncPoApp_(false);
   const st = storeStockMap_(), open = readOpening_();
   const list = readMaterials_().map(m => storeRow_(m, st, open));
   const month = todayStr_().slice(0, 7);
@@ -2964,10 +3108,12 @@ function storeView(token) {
   const openOrders = pos.filter(o => !o.done).map(o => {
     const m = mats[o.material] || {}, ba = m.code ? boughtAs_(m) : { unit: o.purchaseUnit, per: 1 };
     return { id: o.id, material: o.material, name: m.name || o.material, unit: m.unit || '', supplier: o.supplier, date: o.date, qty: o.qty, purchaseUnit: o.purchaseUnit,
-      units: o.units, received: o.received, note: o.note, bills: o.bills, per: ba.per, byMeter: m.purchaseType === 'METER' };
+      units: o.units, received: o.received, note: o.note, bills: o.bills, per: ba.per, byMeter: m.purchaseType === 'METER', poNo: o.poNo || '', rate: o.rate,
+      poQty: poQtyOf_(o, m).qty, poUnit: poQtyOf_(o, m).unit };
   });
   bills.forEach(b => { b.orders = fills[b.id] || []; });
   return { list: list, bills: bills.slice(0, 300), suppliers: supplierList_(), canEdit: can_(u, 'store'), openOrders: openOrders,
+    poApp: !!(getSettings_().poAppUrl && getSettings_().poAppSecret), canPo: can_(u, 'store') || can_(u, 'cutting') || can_(u, 'machines'),
     monthCharges: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.charges, 0)),
     monthPurchases: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.itemsTotal, 0)),
     stockValue: round2_(list.reduce((n, x) => n + (x.tracked && x.value ? x.value : 0), 0)) };
@@ -3604,6 +3750,7 @@ function getSettings_() {
       nextAt: /1/.test(String(m['Next Job Starts At'] || '')) ? 'COUNT1' : 'COUNT2', // default: after count 2
       count2: /^(on|yes|true|running|resumed)$/i.test(String(m['Count 2'] || '').trim()), // default: paused (count 1 is final)
       blinkitUrl: String(m['Blinkit Planner URL'] || '').trim(),
+      poAppUrl: String(m['PO App URL'] || '').trim(), poAppSecret: String(m['PO App Secret'] || '').trim(),
       projDays: Number(m['Projection Days']) > 0 ? Number(m['Projection Days']) : 30,
       shiftHours: Number(m['Shift Hours']) > 0 ? Number(m['Shift Hours']) : 13, workDays: Number(m['Working Days']) > 0 ? Number(m['Working Days']) : 26,
     };
