@@ -3807,7 +3807,7 @@ function parseBlinkitRoPdf_(rawText) {
  *  Code counts when it is followed by the HSN code and then the UPC
  *  (742177...), with or without spaces (both layouts the two row
  *  parsers below read). A 7-digit Item Code whose 8th digit wrapped
- *  onto the next line isn't caught here; the Claude cross-check is. */
+ *  onto the next line isn't caught here. */
 function findBlinkitCodesWithoutQty_(text, rows) {
   const have = new Set(rows.map(r => r.itemCode));
   const out = [];
@@ -4030,9 +4030,7 @@ function uploadBlinkitPo(params) {
   try {
     const parsed = parseBlinkitRoPdf_(params.rawText||"");
     if (!parsed.success) return parsed;
-    const {poNumber,expiryDate} = parsed;
-    const override = poRowsOverride_(params.rowsOverride); // Claude's list, when the user chose it in the preview
-    const rows = override || parsed.rows;
+    const {poNumber,expiryDate,rows} = parsed;
     const warehouse = getWarehouseByName_(params.warehouseName);
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('blinkit');
@@ -4059,7 +4057,7 @@ function uploadBlinkitPo(params) {
     // can add the SKU_MASTER mapping (BLINKIT_ITEM_ID column) and those items
     // become packable without needing to re-upload the PO itself.
     const unmappedItemCodes = findUnmappedPoItemCodes_(rows, 'blinkit');
-    const skippedItemCodes = override ? [] : (parsed.skippedItemCodes || []);
+    const skippedItemCodes = parsed.skippedItemCodes || [];
     return {success:true,poNumber,rowsAdded:newRows.length,totalRows:rows.length,unmappedItemCodes,skippedItemCodes};
   } catch(err) { return {success:false,message:err.message}; }
 }
@@ -4355,9 +4353,7 @@ function uploadZeptoPo(params) {
   try {
     const parsed = parseZeptoPo_(params.rawText||"");
     if (!parsed.success) return parsed;
-    const {poNumber,expiryDate} = parsed;
-    const override = poRowsOverride_(params.rowsOverride); // Claude's list, when the user chose it in the preview
-    const rows = override || parsed.rows;
+    const {poNumber,expiryDate,rows} = parsed;
     const warehouse = getWarehouseByName_(params.warehouseName);
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('zepto');
@@ -4370,119 +4366,9 @@ function uploadZeptoPo(params) {
     sheet.getRange(sheet.getLastRow()+1,1,newRows.length,newRows[0].length).setValues(newRows);
     invalidateOpenPosCache_('zepto');
     const unmappedItemCodes = findUnmappedPoItemCodes_(rows, 'zepto');
-    const skippedItemCodes = override ? [] : (parsed.skippedItemCodes || []);
+    const skippedItemCodes = parsed.skippedItemCodes || [];
     return {success:true,poNumber,rowsAdded:newRows.length,totalRows:rows.length,unmappedItemCodes,skippedItemCodes};
   } catch(err) { return {success:false,message:err.message}; }
-}
-
-// ════════════════════════════════════════════════════════════════
-//  CLAUDE PO CROSS-CHECK (Blinkit / Zepto / Swiggy)
-// ════════════════════════════════════════════════════════════════
-// After a PO PDF is parsed, the upload preview also sends the PDF itself
-// to Claude, which reads the item table independently. The preview then
-// says whether both readings agree, and if they don't, lists the
-// differences and lets the user save Claude's list instead
-// (rowsOverride on uploadBlinkitPo / uploadZeptoPo / uploadSwiggyPo).
-// Nothing is changed without the user choosing it.
-//
-// SETUP: Apps Script editor → Project Settings → Script Properties → add
-// ANTHROPIC_API_KEY = an API key from console.anthropic.com (billed per
-// use, separate from a claude.ai subscription). Without it the check is
-// simply off and the preview looks as before.
-const CLAUDE_PO_MODEL_ = "claude-opus-5-5";
-const CLAUDE_PO_COLUMNS_ = {
-  blinkit: { code: 'Item Code (an 8-digit number starting with 10; not the UPC/EAN barcode starting 742177, not the HSN code)', qty: 'the ordered quantity column' },
-  zepto:   { code: 'Material Code (a 7-8 digit number in the second column; not the SKU Code, which is a long id with dashes, not the EAN starting 742177, not the HSN code)', qty: 'Quantity' },
-  swiggy:  { code: 'Item Code (not the HSN code)', qty: 'Qty' }
-};
-
-/** Validates a rowsOverride sent back by the client (Claude's list the
- *  user chose); null when absent or not a clean list, so the upload
- *  falls back to the parser's own rows. */
-function poRowsOverride_(list) {
-  if (!Array.isArray(list) || !list.length || list.length > 500) return null;
-  const out = [], seen = new Set();
-  for (const r of list) {
-    const itemCode = String(r && r.itemCode || '').trim();
-    const qty = Number(r && r.qty);
-    if (!/^[A-Za-z0-9\-]{3,30}$/.test(itemCode) || !Number.isInteger(qty) || qty <= 0 || seen.has(itemCode)) return null;
-    seen.add(itemCode);
-    out.push({ itemCode, qty });
-  }
-  return out.sort((a,b)=>a.itemCode.localeCompare(b.itemCode));
-}
-
-/** Called from the upload preview. pdfBase64 = the PO PDF file itself.
- *  Returns {success, rows:[{itemCode,qty}], poNumber, unmappedItemCodes}
- *  or {success:false, notConfigured:true} when there is no API key. */
-function claudeReadPoPdf(platform, pdfBase64) {
-  try {
-    const key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
-    if (!key) return { success:false, notConfigured:true };
-    const p = String(platform||'').toLowerCase();
-    const cols = CLAUDE_PO_COLUMNS_[p];
-    if (!cols) return { success:false, message:'Claude check is only for Blinkit, Zepto and Swiggy POs.' };
-    const data = String(pdfBase64||'');
-    if (!data || data.length > 20 * 1024 * 1024) return { success:false, message:'PDF missing or too large for the Claude check.' };
-
-    const schema = {
-      type: 'object',
-      properties: {
-        poNumber: { type: 'string' },
-        items: { type: 'array', items: {
-          type: 'object',
-          properties: { sr: { type: 'integer' }, itemCode: { type: 'string' }, qty: { type: 'integer' } },
-          required: ['sr', 'itemCode', 'qty'], additionalProperties: false
-        } }
-      },
-      required: ['poNumber', 'items'], additionalProperties: false
-    };
-    const body = {
-      model: CLAUDE_PO_MODEL_,
-      max_tokens: 16000,
-      fallbacks: 'default', // if Claude Opus 5.5 declines, the API retries on its recommended fallback model
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: schema } },
-      system: 'You read purchase order PDFs for a warehouse team and copy the line-item table exactly. Never guess: copy digits exactly as printed.',
-      messages: [{ role: 'user', content: [
-        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: data } },
-        { type: 'text', text: 'This is a ' + p + ' purchase order. List EVERY line item in its item table, across all pages, in Sr. order. ' +
-          'For each: sr = the row number, itemCode = the ' + cols.code + ', qty = ' + cols.qty + ' as a whole number. ' +
-          'Rows can wrap over several lines in the PDF; each Sr. number is one item. Ignore totals, taxes and terms. ' +
-          'poNumber = the PO / R.O. number printed on the document.' }
-      ] }]
-    };
-    const resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
-      payload: JSON.stringify(body),
-      muteHttpExceptions: true
-    });
-    const code = resp.getResponseCode();
-    let json = null;
-    try { json = JSON.parse(resp.getContentText()); } catch (e) { /* handled below */ }
-    if (code !== 200 || !json) {
-      const msg = json && json.error && json.error.message ? json.error.message : ('HTTP ' + code);
-      return { success:false, message:'Claude API error: ' + msg };
-    }
-    if (json.stop_reason === 'refusal') return { success:false, message:'Claude declined to read this PDF.' };
-    if (json.stop_reason === 'max_tokens') return { success:false, message:'Claude\'s answer was cut off (PO too long).' };
-    const textBlock = (json.content||[]).filter(b => b.type === 'text').pop();
-    if (!textBlock) return { success:false, message:'Claude returned no answer.' };
-    const out = JSON.parse(textBlock.text);
-    const rows = [], seen = new Set();
-    (out.items||[]).forEach(it => {
-      const itemCode = String(it.itemCode||'').replace(/\s+/g,'');
-      const qty = parseInt(it.qty, 10);
-      if (!itemCode || !(qty > 0) || seen.has(itemCode)) return;
-      seen.add(itemCode);
-      rows.push({ itemCode, qty });
-    });
-    rows.sort((a,b)=>a.itemCode.localeCompare(b.itemCode));
-    return { success:true, rows, poNumber:String(out.poNumber||'').trim(), unmappedItemCodes: findUnmappedPoItemCodes_(rows, p) };
-  } catch (err) {
-    return { success:false, message:'Claude check failed: ' + err.message };
-  }
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -4780,10 +4666,7 @@ function uploadSwiggyPo(params) {
   try {
     const parsed = parseSwiggyPo_(params.rawText||"");
     if (!parsed.success) return parsed;
-    const {poNumber,expiryDate} = parsed;
-    const override = poRowsOverride_(params.rowsOverride); // Claude's list, when the user chose it in the preview
-    const rows = override || parsed.rows;
-    const skippedItemCodes = override ? [] : parsed.skippedItemCodes;
+    const {poNumber,expiryDate,rows,skippedItemCodes} = parsed;
     const warehouse = getWarehouseByName_(params.warehouseName);
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('swiggy');

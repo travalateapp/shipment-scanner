@@ -86,19 +86,7 @@ action button it clicks the original button again, so each button's own code is 
 
 Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipments. The reasons are saved in ZEPTO_PO / SWIGGY_PO (columns SHORT_REASON, SHORT_REASON_QTY). The Blinkit Planner copies them into the Zepto / Swiggy Planning tab cell notes. `getBlinkitShortLines(poNumbers, platform)` and `saveBlinkitShortReasons(po, reasons, employee, platform)` take the platform; Blinkit is the default.
 
-## 🤖 Claude checks every uploaded PO (Blinkit, Zepto, Swiggy)
+## "Quantity could not be read" warning (Blinkit, Zepto, Swiggy)
 
-When a PO PDF is uploaded, the preview first shows what the app's own parser read. The PDF itself is then
-sent to Claude (`claudeReadPoPdf` in `Code.gs`), which reads the item table separately. A box under the
-warnings says either that Claude found the same items and quantities, or lists each difference
-(an item missing from the list, an extra item, a different quantity) with a **Use Claude's list** button.
-That button replaces the preview rows (Undo puts them back), and the chosen list is what gets saved
-(`rowsOverride` on `uploadBlinkitPo` / `uploadZeptoPo` / `uploadSwiggyPo`). Nothing changes unless someone
-clicks it.
-
-Setup: create an API key at console.anthropic.com (billed per use, separate from a claude.ai plan), then in
-the Apps Script editor go to Project Settings → Script Properties and add `ANTHROPIC_API_KEY`. Without it the
-box is hidden and uploads work as before. Each check reads the whole PDF with Claude Opus 5.5.
-
-Separately, all three parsers now name any item code they saw on the PDF but could not read a quantity for
-(the amber "quantity could not be read" warning), instead of dropping it silently.
+All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
+warning in the upload preview and after saving), instead of dropping it silently.
