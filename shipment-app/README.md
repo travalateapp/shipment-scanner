@@ -85,3 +85,8 @@ Enter-key shortcuts are not affected. One click listener (`SAVE_GUARDS_` in `Ind
 action button it clicks the original button again, so each button's own code is unchanged.
 
 Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipments. The reasons are saved in ZEPTO_PO / SWIGGY_PO (columns SHORT_REASON, SHORT_REASON_QTY). The Blinkit Planner copies them into the Zepto / Swiggy Planning tab cell notes. `getBlinkitShortLines(poNumbers, platform)` and `saveBlinkitShortReasons(po, reasons, employee, platform)` take the platform; Blinkit is the default.
+
+## "Quantity could not be read" warning (Blinkit, Zepto, Swiggy)
+
+All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
+warning in the upload preview and after saving), instead of dropping it silently.
