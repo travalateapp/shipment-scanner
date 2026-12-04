@@ -4070,23 +4070,87 @@ function uploadBlinkitPo(params) {
  *  way Blinkit's was. */
 function parseZeptoPo_(rawText) {
   try {
-    const text = rawText.replace(/\r\n/g,"\n").replace(/\r/g,"\n");
+    // The client sends Zepto PDFs as a JSON array of [text,x,y] (see
+    // extractPdfItemsJson_ in the HTML), like Swiggy's — read by column
+    // in parseZeptoRowsPositional_. A plain string, or headers not found,
+    // falls back to the line-based parseZeptoRows_.
+    const raw = (rawText||"").toString();
+    let items = null;
+    try {
+      const j = JSON.parse(raw);
+      if (Array.isArray(j) && j.length && Array.isArray(j[0])) items = j;
+    } catch(e) { /* plain text */ }
+    let text, posRows = null;
+    if (items) {
+      // Rebuild lines (top of page first, left to right) for the PO No. /
+      // expiry / warehouse scans and the line-based fallback.
+      const lineMap = {};
+      items.forEach(it => { (lineMap[it[2]] = lineMap[it[2]] || []).push(it); });
+      text = Object.keys(lineMap).map(Number).sort((a,b)=>b-a)
+        .map(y => lineMap[y].sort((a,b)=>a[1]-b[1]).map(it=>it[0]).join(' ')).join('\n');
+      posRows = parseZeptoRowsPositional_(items);
+    } else {
+      text = raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n");
+    }
     const poMatch = text.match(/PO\s*No\.?\s*:?\s*([A-Za-z0-9\-\/]+)/i);
     if (!poMatch) return { success:false, message:"Could not find the PO No. in the extracted text. Please check the file is the correct Zepto PO PDF." };
     const poNumber = poMatch[1].trim();
     const expiryMatch = text.match(/PO\s*Expiry\s*Date\s*:?\s*(\d{4}-\d{2}-\d{2})/i);
     const expiryDate = expiryMatch ? expiryMatch[1].trim() : "";
 
-    const rows = parseZeptoRows_(text);
+    const rows = posRows && posRows.rows.length ? posRows.rows : parseZeptoRows_(text);
+    const skippedItemCodes = posRows && posRows.rows.length ? posRows.skipped : [];
     if (!rows.length) return {success:false,message:"PDF text extracted but no item rows could be parsed. Raw text shown below.",poNumber,expiryDate,rawText:text.slice(0,3000)};
     const detectedWarehouse = matchWarehouseFromPoText_('zepto', text);
-    return {success:true,poNumber,expiryDate,rows,detectedWarehouse};
+    return {success:true,poNumber,expiryDate,rows,skippedItemCodes,detectedWarehouse};
   } catch(err) {
     return {success:false,message:"Parse error: "+err.message};
   }
 }
 
-/** Real extracted text from actual Zepto PO uploads shows PDF.js keeps
+/** PRIMARY Zepto row reader (same idea as parseSwiggyRowsPositional_).
+ *  The line-based parser below kept dropping rows whose cells sit a
+ *  point or two off each other's baseline (PO P6280387 row 6, PO
+ *  P6205588 rows 7 and 8), each layout needing a new regex patch.
+ *  This reads by column instead: every bare 4-10 digit number under the
+ *  "Material Code" header (per page) is a row, and its Quantity is the
+ *  bare integer under the "Quantity" header nearest to it in height.
+ *  Returns null when the headers aren't found (caller falls back to the
+ *  line-based parser); else {rows, skipped}, skipped = Material Codes
+ *  whose Quantity couldn't be found, surfaced rather than dropped. */
+function parseZeptoRowsPositional_(items) {
+  const pts = items.map(it => ({t:String(it[0]).trim(), x:+it[1], y:+it[2]}));
+  const codeHeads = pts.filter(p => /^Material\s*Code$/i.test(p.t));
+  const qtyHeads = pts.filter(p => /^Quantity$/i.test(p.t));
+  if (!codeHeads.length || !qtyHeads.length) return null;
+  const COL_TOL = 20;   // pt from the header's x (real POs: codes 6-8pt, qty 7-9pt right of it)
+  const ROW_TOL = 8;    // pt between a code and its qty (real POs: <=2pt; rows are ~19pt apart)
+  const PAGE = 1000;    // the client offsets each page's y by 100000, so a header only covers its own page
+  const rows = [], skipped = [], seen = new Set();
+  codeHeads.forEach(ch => {
+    const qh = qtyHeads.reduce((b, q) => Math.abs(q.y - ch.y) < Math.abs(b.y - ch.y) ? q : b);
+    const onPage = p => p.y < ch.y && p.y > ch.y - PAGE;
+    pts.filter(p => onPage(p) && /^\d{4,10}$/.test(p.t) && Math.abs(p.x - ch.x) <= COL_TOL)
+      .sort((a,b) => b.y - a.y)
+      .forEach(c => {
+        if (seen.has(c.t)) return;
+        let best = null;
+        pts.forEach(p => {
+          if (!onPage(p) || !/^\d{1,6}$/.test(p.t) || Math.abs(p.x - qh.x) > COL_TOL) return;
+          const dy = Math.abs(p.y - c.y);
+          if (dy <= ROW_TOL && (!best || dy < best.dy)) best = {p, dy};
+        });
+        const qty = best ? parseInt(best.p.t, 10) : 0;
+        seen.add(c.t);
+        if (qty > 0) rows.push({ itemCode: c.t, qty }); else skipped.push(c.t);
+      });
+  });
+  rows.sort((a,b)=>a.itemCode.localeCompare(b.itemCode));
+  return { rows, skipped };
+}
+
+/** LEGACY fallback (see parseZeptoRowsPositional_ above).
+ *  Real extracted text from actual Zepto PO uploads shows PDF.js keeps
  *  Sr, Material Code, and the full amounts tail (Quantity, MRP, Unit
  *  Base Cost, Taxable Value, and every rate/amount/Total column)
  *  together on ONE single backbone line — the same behavior already
