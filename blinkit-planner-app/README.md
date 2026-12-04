@@ -233,6 +233,11 @@ Blinkit's Incoming), Dashboard (Shipped / Planned, warehouse cards, "Planned wit
 dispatch load, "(N not sent)"), RO Log card ("N not sent"), Projections (old and new view, Shipped 30d), Ask, the
 Planned / Shipped / Delivered hovers, the month-tab cells and the Swiggy / Zepto tabs (the cell holds what was sent).
 
+### Dashboard → Items: ⬇ Excel
+Downloads the items as the table shows them — platform chip (Blinkit / Swiggy / Zepto), warehouse picked, search,
+"Planned without RO" and the sort order — all pages: Platform, Warehouse, SKU, Item ID, Group, Per day, Stock (of which
+delivered, awaiting GRN), Shipped, Planned, Days, Suggested, Locked, Planned without RO.
+
 ### Column names
 **TI** = stock in Travalate Inventory (was "Our stock" / "TI stock"). **Stock** = the platform's stock — Blinkit, Swiggy or Zepto (was "Stock there", "Has", "Current inventory", "Swiggy / Zepto / Platform stock").
 
