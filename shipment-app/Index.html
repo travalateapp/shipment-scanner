@@ -8168,7 +8168,8 @@ function parsePoPdf_() {
     // for the recurring "N-1 of N items" bug — see extractPdfItemsJson_
     // and parseSwiggyRowsPositional_). Blinkit/Zepto are unaffected and
     // keep using the original line-based extractor unchanged.
-    const extractFn = poUploadPlatform_ === 'swiggy' ? extractPdfItemsJson_ : extractPdfText_;
+    // Zepto too since PO P6205588 (same bug family, see parseZeptoRowsPositional_).
+    const extractFn = (poUploadPlatform_ === 'swiggy' || poUploadPlatform_ === 'zepto') ? extractPdfItemsJson_ : extractPdfText_;
     extractFn(new Uint8Array(e.target.result), function(rawText, err) {
       if (err) {
         btn.disabled=false; btn.textContent='Parse PDF →';
