@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-03 grn-first-5days';
+  var PAGE_BUILD = '2026-12-04 dash-items-excel';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -5482,6 +5482,7 @@ function getRoInvoiceStyles_() {
       '<details class="card" id="dCal"' + (S.dashCalOpen ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700">📅 Calendar <span class="small muted" style="font-weight:400">— dispatch plan, last 20 days + next 30: 🚚 load per day, 📦 packing, 📍 arrivals, ⚠ warnings' + (S.dashWh ? ' · ' + esc(S.dashWh) : '') + '</span></summary><div id="dCalBody"></div></details>' +
       '<div class="card"><div class="row" style="align-items:center;margin-bottom:8px"><h3 style="flex:1 1 300px;margin:0">' + (S.dashWh && plat === 'blinkit' ? esc(S.dashWh) + ' — ' : '') + 'Items <span class="small muted">(sorted by ' + esc(sortHint) + ' — click a heading to sort' + (S.dashWh && plat === 'blinkit' ? ' · <a href="#" id="dAll">show all</a>' : '') + ')</span></h3>' +
         '<div style="flex:0 0 auto' + (plat === 'blinkit' ? '' : ';display:none') + '"><label class="chip' + (S.dashNoRo ? ' on' : '') + '" title="Items whose Planned (on its way) has no open RO in the RO Log"><input type="checkbox" id="dNoRo"' + (S.dashNoRo ? ' checked' : '') + ' style="display:none">Planned without RO <b>' + noRoCount + '</b></label></div>' +
+        '<div style="flex:0 0 auto"><button class="btn" id="dXls" title="Download the items as shown (platform, warehouse, search and sort) as an Excel file">⬇ Excel</button></div>' +
         '<div style="flex:0 1 280px"><input type="search" id="dQ" placeholder="🔍 Search (Ctrl+F)" title="SKU, item ID, warehouse or group — several words narrow it down" value="' + esc(S.dashQ || '') + '" autocomplete="off"></div></div>' +
         '<div class="chips" id="dPlat" style="margin:-2px 0 8px">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']].map(function (o) {
           return '<span class="chip' + (plat === o[0] ? ' on' : '') + '" data-p="' + o[0] + '" style="' + (plat === o[0] ? 'background:var(--brand);color:#fff;border-color:var(--brand);font-weight:700' : '') + '">' + o[1] + '</span>'; }).join('') +
@@ -5504,6 +5505,30 @@ function getRoInvoiceStyles_() {
     box.querySelector('.stats').onclick = function (e) { var s = e.target.closest('.stat'); if (!s) return; var w = s.getAttribute('data-wh'); S.dashWh = S.dashWh === w ? '' : w; S.dashPage = 1; drawDash(); };
     $('dNoRo').onchange = function () { S.dashNoRo = this.checked; S.dashPage = 1; drawDash(); };
     $('dQ').oninput = function () { S.dashQ = this.value; S.dashPage = 1; redrawRows(); };
+    // ⬇ Excel: every item that passes the filters (all pages), in the order shown, with the table's columns.
+    $('dXls').onclick = function () {
+      var m = list.filter(dashMatch);
+      if (!m.length) { toast('No items to download for these filters.', 4000); return; }
+      needLib('xlsx').then(function () {
+        var out = m.map(function (r) {
+          var has = r.has == null ? r.pos : r.has, o = { Platform: QC_NAMES[r.qc] || 'Blinkit', Warehouse: r.wh, SKU: r.qc ? r.sku : skuOf(r.item) || 'No SKU', 'Item ID': r.qc ? (r.code || r.item) : r.item, Group: r.group || '' };
+          o['Per day'] = Math.round((r.rate || 0) * 10) / 10;
+          o.Stock = has == null ? '' : has;
+          if (!r.qc) o['Of which delivered (awaiting GRN)'] = r.delivAdj || 0;
+          o.Shipped = r.shipped || 0;
+          o.Planned = r.planned == null ? '' : r.planned;
+          o.Days = r.days == null ? '' : Math.round(d0(r.days) * 10) / 10;
+          o.Suggested = r.rec || 0;
+          if (!r.qc) { o.Locked = r.locked ? 'Yes' : ''; o['Planned without RO'] = noRo(r) || ''; }
+          return o;
+        });
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Items');
+        saveBlob(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+          'Dashboard_Items_' + (plat !== 'blinkit' ? plat + '_' : '') + (S.dashWh && plat === 'blinkit' ? S.dashWh.replace(/[^A-Za-z0-9]+/g, '_') + '_' : '') + today() + '.xlsx');
+        toast(fmt(out.length) + ' item(s) downloaded.', 3000);
+      }, function (e) { toast(e.message, 6000); });
+    };
     $('dQ').onkeydown = function (e) { if (e.key === 'Escape') { this.value = ''; this.oninput(); } };
     $('dTab').querySelector('tr').onclick = function (e) {
       var th = e.target.closest('th[data-c]'); if (!th) return;
