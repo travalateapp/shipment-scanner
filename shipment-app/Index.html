@@ -1167,6 +1167,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
         <div id="poWarehouseDetectBanner" style="display:none;padding:8px 10px;border-radius:7px;font-size:12px;margin-bottom:10px;line-height:1.5"></div>
         <div id="poUnmappedWarning" style="display:none;background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;padding:8px 10px;border-radius:7px;font-size:12px;margin-bottom:10px;line-height:1.5"></div>
         <div id="poSkippedWarning" style="display:none;background:#fffbeb;color:#92400e;border:1px solid #fcd34d;padding:8px 10px;border-radius:7px;font-size:12px;margin-bottom:10px;line-height:1.5"></div>
+        <div id="poClaudeCheck" style="display:none;padding:8px 10px;border-radius:7px;font-size:12px;margin-bottom:10px;line-height:1.5"></div>
         <div style="overflow-x:auto;margin-bottom:12px">
           <table class="data-table" id="poPreviewTable" style="font-size:12px">
             <thead><tr><th>Item Code</th><th>PO Qty</th></tr></thead>
@@ -8008,6 +8009,8 @@ function closePodViewModal_() {
 let poUploadPlatform_ = 'blinkit'; // set by openPoUploadModal()  -  drives which parse/upload RPC the rest of the flow calls
 function openPoUploadModal() {
   parsedPoData_ = null;
+  poPdfBase64_ = null; poClaudeSeq_++;
+  document.getElementById('poClaudeCheck').style.display = 'none';
   poUploadPlatform_ = (document.getElementById('selectedPlatform').value || 'blinkit').toLowerCase();
   if (!poRpc_(poUploadPlatform_)) poUploadPlatform_ = 'blinkit'; // fallback if somehow opened outside a PO-driven platform
   const titleEl = document.getElementById('poUploadModalTitle');
@@ -8161,6 +8164,7 @@ function parsePoPdf_() {
 
   const reader = new FileReader();
   reader.onload = function(e) {
+    poPdfBase64_ = arrayBufferToBase64_(e.target.result); // for the Claude cross-check (see startClaudePoCheck_)
     // Extract text asynchronously, then pass to a plain (non-async) function
     // to call google.script.run  -  calling it inside async/await breaks in
     // Apps Script's sandbox because the proxy loses its method bindings.
@@ -8346,6 +8350,83 @@ function renderSkippedPoWarning_(elId, skippedItemCodes) {
     + '<br><br>Open the original PO PDF and check these item(s) manually  -  if they\'re genuinely on the PO, add them to the shipment by hand.';
 }
 
+/* ---- Claude cross-check of an uploaded PO (server: claudeReadPoPdf) ----
+ * Once the preview shows, the PDF itself goes to Claude, which reads the
+ * item table on its own. The box under the warnings then says whether
+ * Claude found the same items and quantities. If not, it lists the
+ * differences and offers "Use Claude's list", which replaces the preview
+ * rows and is what gets saved (rowsOverride); Undo goes back. Off (box
+ * hidden) until ANTHROPIC_API_KEY is set in Script Properties. */
+let poPdfBase64_ = null, poClaudeSeq_ = 0;
+function arrayBufferToBase64_(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function startClaudePoCheck_() {
+  const el = document.getElementById('poClaudeCheck');
+  const d = parsedPoData_;
+  if (!el || !d) return;
+  if (d.claudeResult) { renderClaudePoCheck_(); return; } // already asked for this PDF (e.g. after Use / Undo)
+  if (!poPdfBase64_) { el.style.display = 'none'; return; }
+  const seq = ++poClaudeSeq_;
+  setClaudeBox_('grey', '🤖 Claude is double-checking this PO against the PDF…');
+  google.script.run
+    .withSuccessHandler(r => { if (seq !== poClaudeSeq_ || parsedPoData_ !== d) return; d.claudeResult = r; renderClaudePoCheck_(); })
+    .withFailureHandler(err => { if (seq !== poClaudeSeq_ || parsedPoData_ !== d) return; setClaudeBox_('grey', '🤖 Claude check could not run: ' + esc_(err.message)); })
+    .claudeReadPoPdf(poUploadPlatform_, poPdfBase64_);
+}
+function setClaudeBox_(kind, html) {
+  const el = document.getElementById('poClaudeCheck');
+  const c = { grey: ['#f8fafc', '#cbd5e1', '#334155'], green: ['#f0fdf4', '#86efac', '#166534'], amber: ['#fffbeb', '#fcd34d', '#92400e'] }[kind];
+  el.style.display = 'block';
+  el.style.background = c[0]; el.style.border = '1px solid ' + c[1]; el.style.color = c[2];
+  el.innerHTML = html;
+}
+function esc_(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+function renderClaudePoCheck_() {
+  const d = parsedPoData_, r = d && d.claudeResult;
+  if (!r) return;
+  if (r.notConfigured) { document.getElementById('poClaudeCheck').style.display = 'none'; return; }
+  if (!r.success) { setClaudeBox_('grey', '🤖 Claude check could not run: ' + esc_(r.message)); return; }
+  if (d.rowsOverride) {
+    setClaudeBox_('green', '🤖 <b>Using Claude\'s list (' + r.rows.length + ' items).</b> This is what will be saved. <button type="button" class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-left:6px" onclick="undoClaudePoRows_()">Undo</button>');
+    return;
+  }
+  const mine = {}, theirs = {};
+  d.rows.forEach(x => mine[x.itemCode] = x.qty);
+  r.rows.forEach(x => theirs[x.itemCode] = x.qty);
+  const diffs = [];
+  r.rows.forEach(x => { if (!(x.itemCode in mine)) diffs.push('• <b>' + esc_(x.itemCode) + '</b> (Qty ' + x.qty + ')  -  on the PDF per Claude, <b>missing</b> from the list above'); });
+  d.rows.forEach(x => {
+    if (!(x.itemCode in theirs)) diffs.push('• <b>' + esc_(x.itemCode) + '</b> (Qty ' + x.qty + ')  -  in the list above, but Claude did not find it on the PDF');
+    else if (theirs[x.itemCode] !== x.qty) diffs.push('• <b>' + esc_(x.itemCode) + '</b>  -  Qty ' + x.qty + ' above, Claude reads <b>' + theirs[x.itemCode] + '</b>');
+  });
+  const poNote = r.poNumber && d.poNumber && r.poNumber.replace(/\s+/g, '') !== String(d.poNumber) ? '<br>Claude reads the PO number as <b>' + esc_(r.poNumber) + '</b>.' : '';
+  if (!diffs.length) {
+    setClaudeBox_('green', '🤖 Claude read the PDF separately and found the <b>same ' + r.rows.length + ' items and quantities</b>.' + poNote);
+    return;
+  }
+  setClaudeBox_('amber', '🤖 <b>Claude read the PDF separately and found ' + r.rows.length + ' items  -  ' + diffs.length + ' difference(s):</b><br>' + diffs.join('<br>') + poNote +
+    '<br><br>Check these against the PDF. <button type="button" class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="useClaudePoRows_()">Use Claude\'s list (' + r.rows.length + ' items)</button>');
+}
+function useClaudePoRows_() {
+  const d = parsedPoData_, r = d && d.claudeResult;
+  if (!r || !r.success) return;
+  d.parserRows = d.rows; d.parserUnmapped = d.unmappedItemCodes; d.parserSkipped = d.skippedItemCodes;
+  d.rows = r.rows; d.unmappedItemCodes = r.unmappedItemCodes; d.skippedItemCodes = [];
+  d.rowsOverride = r.rows;
+  showPoPreview_(d, d.warehouseName, null);
+}
+function undoClaudePoRows_() {
+  const d = parsedPoData_;
+  if (!d || !d.rowsOverride) return;
+  d.rows = d.parserRows; d.unmappedItemCodes = d.parserUnmapped; d.skippedItemCodes = d.parserSkipped;
+  delete d.rowsOverride;
+  showPoPreview_(d, d.warehouseName, null);
+}
+
 function showPoPreview_(res, warehouse, detectHint) {
   parsedPoData_ = res; parsedPoData_.warehouseName = warehouse;
   document.getElementById('poUploadStep1').style.display = 'none';
@@ -8368,6 +8449,7 @@ function showPoPreview_(res, warehouse, detectHint) {
   }).join('');
   renderUnmappedPoWarning_('poUnmappedWarning', res.unmappedItemCodes);
   renderSkippedPoWarning_('poSkippedWarning', res.skippedItemCodes);
+  startClaudePoCheck_();
   // Raw extracted text is kept available even on a "successful" parse
   // (not just a total-failure one)  -  if the item count on a real PO
   // ever looks wrong again, this is the fastest way to grab the exact
@@ -8391,6 +8473,8 @@ function togglePoRawText_() {
 
 function poUploadGoBack_() {
   parsedPoData_=null;
+  poClaudeSeq_++; // drop a Claude answer still on its way
+  document.getElementById('poClaudeCheck').style.display='none';
   document.getElementById('poUploadStep1').style.display='';
   document.getElementById('poUploadStep2').style.display='none';
   document.getElementById('poUploadError').style.display='none';
@@ -8427,6 +8511,7 @@ function confirmPoUpload_() {
     .withFailureHandler(err => { btn.disabled=false; btn.textContent='✅ Confirm & Save PO'; errEl.textContent='Server error: '+err.message; errEl.style.display='block'; })
     [rpc.upload]({
       rawText:parsedPoData_._rawText||'',
+      rowsOverride:parsedPoData_.rowsOverride||null, // Claude's list, if chosen in the preview
       warehouseName:parsedPoData_.warehouseName,
       uploadedBy:currentUser?currentUser.name:'',
       isDummy: poUploadPlatform_==='blinkit' && !!document.getElementById('poDummyOrderCheckbox')?.checked
