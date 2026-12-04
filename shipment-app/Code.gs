@@ -4009,7 +4009,27 @@ function checkPoAlreadyUploaded_(sheet, poNumber, platform) {
   if (!found) return {duplicate:false};
   let label = 'Uploaded';
   if (allFulfilled) label = (platform && isPoPodUploaded_(platform, poNumber)) ? 'Fulfilled' : 'Packed';
-  return {duplicate:true, message:'PO ' + poNumber + ' is Already ' + label + '.'};
+  return {duplicate:true, label, message:'PO ' + poNumber + ' is Already ' + label + '.'};
+}
+
+/** Re-uploading a PO that is already uploaded but not fully packed adds
+ *  only the line items it doesn't have yet — e.g. rows an older version
+ *  of a parser dropped (Zepto PO P6205588 was first saved with 7 of its
+ *  9 items). Lines already there are left exactly as they are. Returns
+ *  the PO's current item codes and warehouse, or null when the re-upload
+ *  must be refused (Already Packed / Fulfilled). */
+function existingOpenPoLines_(sheet, poNumber, dupCheck) {
+  if (!dupCheck.duplicate || dupCheck.label !== 'Uploaded') return null;
+  const data = sheet.getDataRange().getValues();
+  const codes = new Set();
+  let warehouse = '';
+  for (let i=1;i<data.length;i++) {
+    if ((data[i][PO_COLS.PO_NUMBER-1]||"").toString().trim()!==poNumber) continue;
+    if ((data[i][PO_COLS.STATUS-1]||"").toString().trim().toUpperCase()==="CANCELLED") continue;
+    codes.add((data[i][PO_COLS.ITEM_CODE-1]||"").toString().trim());
+    if (!warehouse) warehouse = (data[i][PO_COLS.WAREHOUSE-1]||"").toString().trim();
+  }
+  return {codes, warehouse};
 }
 
 /** Server receives the plain text already extracted by PDF.js in the browser.
@@ -4035,7 +4055,11 @@ function uploadBlinkitPo(params) {
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('blinkit');
     const dupCheck = checkPoAlreadyUploaded_(sheet, poNumber, 'blinkit');
-    if (dupCheck.duplicate) return {success:false,message:dupCheck.message};
+    const existing = dupCheck.duplicate ? existingOpenPoLines_(sheet, poNumber, dupCheck) : null;
+    if (dupCheck.duplicate && !existing) return {success:false,message:dupCheck.message};
+    const addRows = existing ? rows.filter(r => !existing.codes.has(r.itemCode)) : rows; // already uploaded: only the missing lines
+    if (existing && !addRows.length) return {success:false,message:dupCheck.message+' All '+rows.length+' of its items are already there.'};
+    const whName = existing && existing.warehouse ? existing.warehouse : params.warehouseName;
     const uploadDate = toDateString_(new Date());
     const uploadedBy = (params.uploadedBy||"").trim();
     // The UPC column is kept for schema/backward-compat reasons but now
@@ -4048,7 +4072,7 @@ function uploadBlinkitPo(params) {
     // createDummyRoInvoice_impl_ for what changes downstream once a
     // shipment is built against it.
     const isDummy = !!params.isDummy;
-    const newRows = rows.map(r => [poNumber,params.warehouseName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",isDummy]);
+    const newRows = addRows.map(r => [poNumber,whName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",isDummy]);
     if (!newRows.length) return {success:false,message:'PO '+poNumber+' has no item rows to upload.'};
     sheet.getRange(sheet.getLastRow()+1,1,newRows.length,newRows[0].length).setValues(newRows);
     invalidateOpenPosCache_('blinkit');
@@ -4358,10 +4382,14 @@ function uploadZeptoPo(params) {
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('zepto');
     const dupCheck = checkPoAlreadyUploaded_(sheet, poNumber, 'zepto');
-    if (dupCheck.duplicate) return {success:false,message:dupCheck.message};
+    const existing = dupCheck.duplicate ? existingOpenPoLines_(sheet, poNumber, dupCheck) : null;
+    if (dupCheck.duplicate && !existing) return {success:false,message:dupCheck.message};
+    const addRows = existing ? rows.filter(r => !existing.codes.has(r.itemCode)) : rows; // already uploaded: only the missing lines
+    if (existing && !addRows.length) return {success:false,message:dupCheck.message+' All '+rows.length+' of its items are already there.'};
+    const whName = existing && existing.warehouse ? existing.warehouse : params.warehouseName;
     const uploadDate = toDateString_(new Date());
     const uploadedBy = (params.uploadedBy||"").trim();
-    const newRows = rows.map(r => [poNumber,params.warehouseName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",false]); // Dummy Order is Blinkit-only — always false here
+    const newRows = addRows.map(r => [poNumber,whName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",false]); // Dummy Order is Blinkit-only — always false here
     if (!newRows.length) return {success:false,message:'PO '+poNumber+' has no item rows to upload.'};
     sheet.getRange(sheet.getLastRow()+1,1,newRows.length,newRows[0].length).setValues(newRows);
     invalidateOpenPosCache_('zepto');
@@ -4671,10 +4699,14 @@ function uploadSwiggyPo(params) {
     if (!warehouse) return {success:false,message:'Warehouse "'+params.warehouseName+'" not found. Please add it first.'};
     const sheet = ensurePoSheet_('swiggy');
     const dupCheck = checkPoAlreadyUploaded_(sheet, poNumber, 'swiggy');
-    if (dupCheck.duplicate) return {success:false,message:dupCheck.message};
+    const existing = dupCheck.duplicate ? existingOpenPoLines_(sheet, poNumber, dupCheck) : null;
+    if (dupCheck.duplicate && !existing) return {success:false,message:dupCheck.message};
+    const addRows = existing ? rows.filter(r => !existing.codes.has(r.itemCode)) : rows; // already uploaded: only the missing lines
+    if (existing && !addRows.length) return {success:false,message:dupCheck.message+' All '+rows.length+' of its items are already there.'};
+    const whName = existing && existing.warehouse ? existing.warehouse : params.warehouseName;
     const uploadDate = toDateString_(new Date());
     const uploadedBy = (params.uploadedBy||"").trim();
-    const newRows = rows.map(r => [poNumber,params.warehouseName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",false]); // Dummy Order is Blinkit-only — always false here
+    const newRows = addRows.map(r => [poNumber,whName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",false]); // Dummy Order is Blinkit-only — always false here
     if (!newRows.length) return {success:false,message:'PO '+poNumber+' has no item rows to upload.'};
     sheet.getRange(sheet.getLastRow()+1,1,newRows.length,newRows[0].length).setValues(newRows);
     invalidateOpenPosCache_('swiggy');
