@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-04 dash-items-excel';
+  var PAGE_BUILD = '2026-12-04 quick-delivered';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -1571,6 +1571,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (state === 'bad') SQ.t = setTimeout(function () { el.classList.add('hidden'); }, 8000);
   }
   function bgSave(fn, args) {
+    if (fn === 'updateBatch' || fn === 'updateROLine') S.tidyWanted = true; // an RO may have left a month tab
     SQ.n++; savePill('busy', 'Saving' + (SQ.n > 1 ? ' ' + SQ.n + ' changes' : '') + '…');
     var p = SQ.chain.then(function () { return apiCall(fn, args); });
     SQ.chain = p.then(function () {}, function () {});
@@ -1579,6 +1580,15 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (SQ.n > 0) { savePill('busy', 'Saving' + (SQ.n > 1 ? ' ' + SQ.n + ' changes' : '') + '…'); return r; }
       savePill('ok', '✓ Saved');
       adoptServer(r);
+      // All saved: the month-tab tidy-up, once, in the background (only does something when an RO left a tab).
+      // (8 s after the last save, so a run of clicks — e.g. several "Mark delivered" — is tidied once)
+      if (S.tidyWanted) {
+        clearTimeout(S.tidyTimer);
+        S.tidyTimer = setTimeout(function () {
+          if (SQ.n > 0 || !S.tidyWanted) return; S.tidyWanted = false;
+          apiCall('tidyPending', [S.token]).then(function (x) { if (x && Object.keys(x).length) refreshBoot().then(function () {}, function () {}); }, function () {});
+        }, 8000);
+      }
       if (r && r.warnings && r.warnings.length) toast(r.warnings.join(' '), 7000);
       return r;
     }, function (e) {

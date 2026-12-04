@@ -100,7 +100,7 @@ const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
-  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck,
+  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan,
 };
 
@@ -401,9 +401,9 @@ function resetUserPin(token, id, pin) {
  * (grnSeen_) and at least 1 day has passed since the delivery day, and at the latest 2 days after it. Right after, the month tabs are tidied (RO columns move
  * left, empty ones go). Runs when the planner is opened (at most every 30 minutes) and from cleanupDeliveredROs.
  */
-function cleanupDelivered_() {
+function cleanupDelivered_(logRows) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const delivered = readLog_().filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
+  const delivered = (logRows || readLog_()).filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
   if (!delivered.length) return 0;
   // An RO leaves as soon as Blinkit's stock shows any of its SKUs arrived (GRN), else 2 days after its delivery day.
   const roKey = r => r.merged ? 'M' + r.merged + whNorm_(r.wh) : r.roNo ? 'N' + r.roNo + whNorm_(r.wh) : 'B' + r.batch;
@@ -439,15 +439,39 @@ function cleanupDelivered_() {
   tidyAfterRemoval_();
   return due.length;
 }
-/** After an RO left a month tab (delivered or cancelled): the tidy-up runs at once (RO columns move left, empty ones go). */
+/**
+ * After an RO left a month tab (delivered or cancelled): the tidy-up is due. It is only noted here (saves stay quick,
+ * several in a row are tidied once); the page runs it right after its saves (tidyPending), and so do the opening and
+ * the triggers.
+ */
 function tidyAfterRemoval_() {
-  try { return compactMonthTabs_(); } catch (e) { return null; /* the daily tidy tries again */ }
+  PropertiesService.getScriptProperties().setProperty('TIDY_PENDING', '1');
+}
+/** The tidy-up when one is due (an RO left a month tab). Call with the script lock held. */
+function runPendingTidy_() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('TIDY_PENDING')) return null;
+  props.deleteProperty('TIDY_PENDING');
+  try { return compactMonthTabs_(); } catch (e) { props.setProperty('TIDY_PENDING', '1'); return null; }
+}
+/** From the page, after its saves are done: the tidy-up if an RO left a month tab. */
+function tidyPending(token) {
+  auth_(token);
+  if (!PropertiesService.getScriptProperties().getProperty('TIDY_PENDING')) return null;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return null; // busy: the next opening tries again
+  try { return runPendingTidy_(); } finally { lock.releaseLock(); }
 }
 /**
  * Blinkit's stock now (Formula Sheet, filled by the daily Inventory upload): { stockDate, by: { 'wh|item': { stock,
  * s7, s15, s30 } } }. Its "generated at" date counts the stock of the day before (the stock date).
  */
+let INV_NOW_ = undefined; // read once per run
 function invNow_() {
+  if (INV_NOW_ !== undefined) return INV_NOW_;
+  return (INV_NOW_ = invNowRead_());
+}
+function invNowRead_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(FORMULA_SHEET);
   if (!sh || sh.getLastRow() < 3) return null;
   const v = sh.getRange(1, FORMULA_FIRST_COL, sh.getLastRow(), FORMULA_COLS).getValues();
@@ -515,7 +539,7 @@ function cleanupDeliveredROs() {
   lock.waitLock(30000);
   try {
     const n = cleanupDelivered_();
-    try { maybeDailyTidy_(); } catch (e) { /* tried again next time */ }
+    try { if (!maybeDailyTidy_()) runPendingTidy_(); } catch (e) { /* tried again next time */ }
     return n;
   } finally { lock.releaseLock(); }
 }
@@ -537,7 +561,7 @@ function tidyIfDue(token) {
   auth_(token);
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return null; // busy: the next opening tries again
-  try { return maybeDailyTidy_(); } finally { lock.releaseLock(); }
+  try { return maybeDailyTidy_() || runPendingTidy_(); } finally { lock.releaseLock(); }
 }
 /** For a time-driven trigger: Apps Script → Triggers → dailyTidy, Day timer, 10am to 11am. */
 function dailyTidy() {
@@ -1785,8 +1809,8 @@ function updateROLine(token, key, changes) {
         try { markShort_(r, short, r.shippedQty, r.qty); } catch (e) { warnings.push('The note could not be added to the month tab: ' + e.message); }
       }
     }
-    if (status === 'Delivered' && changes.status === 'Delivered') { try { cleanupDelivered_(); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(readLog_()) }; }
-    if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(readLog_()) }; }
+    if (status === 'Delivered' && changes.status === 'Delivered') { try { cleanupDelivered_(all); } catch (e) { /* the next opening tries again */ } }
+    if (leftTab) tidyAfterRemoval_();
     return { warnings: warnings, rows: [publicRo_(r)], openROs: openROsOf_(all) };
   } finally {
     lock.releaseLock();
@@ -1904,8 +1928,9 @@ function updateBatch(token, batch, changes) {
       try { refreshHeadings_(lines.filter(r => r.status !== 'Cancelled')); } catch (e) { warnings.push('The RO heading in the month tab could not be updated: ' + e.message); }
     }
     // Marked Delivered: the delivered clean-up runs at once (a delivery 2+ days ago, or already in Blinkit's stock, leaves the tab now).
-    if (changes.status === 'Delivered') { try { cleanupDelivered_(); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(readLog_()) }; }
-    if (leftTab) { tidyAfterRemoval_(); return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(readLog_()) }; }
+    // (the log read above, already up to date, is reused; the open ROs don't change when a delivered one leaves the tab)
+    if (changes.status === 'Delivered') { try { cleanupDelivered_(all); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) }; }
+    if (leftTab) tidyAfterRemoval_();
     return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) };
   } finally {
     lock.releaseLock();
