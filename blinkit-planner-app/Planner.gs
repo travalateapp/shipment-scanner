@@ -405,20 +405,26 @@ function cleanupDelivered_(logRows) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const all = logRows || readLog_();
   try { recordStockHistory_(all); } catch (e) { /* the GRN check works without it */ }
-  const delivered = all.filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
-  if (!delivered.length) return 0;
-  // Lines marked Delivered without a stock reading from on / before the delivery day: one from the history, once it has it.
+  // Lines marked Delivered (last 7 days, log-only ones too) without a stock reading from on / before the delivery day
+  // — none, or one with no stock date / a later one (marked late, before the history): one from the stock history,
+  // else from the month tab's own daily stock columns. A base already there is replaced only by a lower reading (one
+  // taken after the GRN is higher than the stock before it), so a right one is never undone.
+  const weekAgo = Date.now() - 8 * 864e5;
   try {
-    const miss = delivered.filter(r => r.grnBase == null), hist = miss.length ? stockHistory_() : {}, logSh = miss.length ? ensureLog_() : null;
+    const miss = all.filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.deliveredOn.getTime() >= weekAgo &&
+      (r.grnBase == null || !r.grnBaseDate || r.grnBaseDate > ymd_(r.deliveredOn)));
+    const hist = miss.length ? stockHistory_() : {}, logSh = miss.length ? ensureLog_() : null;
     miss.forEach(r => {
       const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date <= ymd_(r.deliveredOn)).pop()
         || tabStockOn_(r, ymd_(r.deliveredOn)); // else the month tab's own daily stock columns
       if (!h) return;
-      r.grnBase = h.stock; r.grnBaseDate = h.date;
-      logSh.getRange(r.row, L['GRN Base'] + 1).setValue(h.stock);
+      r.grnBase = r.grnBase == null ? h.stock : Math.min(r.grnBase, h.stock); r.grnBaseDate = h.date;
+      logSh.getRange(r.row, L['GRN Base'] + 1).setValue(r.grnBase);
       logSh.getRange(r.row, L['GRN Base Date'] + 1).setValue(parseDate_(h.date));
     });
   } catch (e) { /* checked again next time */ }
+  const delivered = all.filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
+  if (!delivered.length) return 0;
   // An RO leaves as soon as Blinkit's stock shows any of its SKUs arrived (GRN), else 2 days after its delivery day.
   const roKey = r => r.merged ? 'M' + r.merged + whNorm_(r.wh) : r.roNo ? 'N' + r.roNo + whNorm_(r.wh) : 'B' + r.batch;
   const grn = {};
@@ -539,8 +545,11 @@ function tabStockOn_(r, ymd) {
     const m = String(x || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
   };
-  for (let n = 0; n < r.refs.length; n++) {
-    const sh = SpreadsheetApp.getActive().getSheetByName(r.refs[n].t); if (!sh) continue;
+  // The RO's own tabs, else (log-only lines) the month tab of that day, then the next month's (it starts a few days back).
+  const names = r.refs.map(x => x.t), d = r.deliveredOn instanceof Date ? r.deliveredOn : null;
+  if (d) [0, 1].forEach(m => { const t = monthTabFor_(new Date(d.getFullYear(), d.getMonth() + m, 1)); if (t && names.indexOf(t.name) < 0) names.push(t.name); });
+  for (let n = 0; n < names.length; n++) {
+    const sh = SpreadsheetApp.getActive().getSheetByName(names[n]); if (!sh) continue;
     const k = sh.getName();
     const v = TAB_FULL_[k] || (TAB_FULL_[k] = sh.getRange(1, 1, Math.max(2, sh.getLastRow()), Math.max(1, sh.getLastColumn())).getValues());
     const b = blockFor_(v, r.wh, r.group), i = b ? b.items[r.item] : undefined; if (i === undefined) continue;
