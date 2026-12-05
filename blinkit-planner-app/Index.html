@@ -166,7 +166,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px;table-layout:auto}table.askq th,table.askq td{padding:3px 3px;border-bottom:1px solid var(--line);text-align:left}table.askq td.r,table.askq th.r{text-align:right;white-space:nowrap}table.askq th{font-size:10.5px;color:var(--muted)}table.askq td:first-child{word-break:break-word}
 #plTipBox table{border-collapse:collapse;width:100%;margin-top:6px}#plTipBox th,#plTipBox td{padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}#plTipBox th{color:var(--muted);font-size:11px}#plTipBox .r{text-align:right}
 .roShort{background:#fef3c7;color:#92400e;border-radius:4px;padding:0 4px}
-.plTip,.dlTip,.shTip,.roTip,.qcTip,.qcLnTip,.hv{cursor:help;text-decoration:underline dotted;text-underline-offset:3px}
+.plTip,.dlTip,.shTip,.roTip,.qcTip,.qcLnTip,.tiTip,.hv{cursor:help;text-decoration:underline dotted;text-underline-offset:3px}
 .hsub{display:block;font-size:9px;font-weight:400;color:var(--muted);line-height:1.15;margin-top:1px;white-space:normal}
 #askBtn{position:fixed;right:16px;bottom:84px;z-index:40;border:0;border-radius:999px;background:var(--brand);color:#fff;font-weight:700;padding:10px 16px;box-shadow:0 6px 18px rgba(0,0,0,.2);cursor:pointer;font-size:14px}
 #askBox{position:fixed;right:16px;bottom:136px;z-index:45;width:min(420px,calc(100vw - 32px));max-height:min(70vh,620px);display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.25);overflow:hidden}
@@ -717,7 +717,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-04 quick-delivered';
+  var PAGE_BUILD = '2026-12-05 ti-hover-stock-history';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -2188,6 +2188,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         clearTimeout(S.poBalTimer);
         S.poBalTimer = setTimeout(function () { if (box._ro === qk && box.style.display === 'block') fetchPoBal(qpo, box, el, qp); }, 400);
       }
+    } else if (el.classList.contains('tiTip')) {
+      box.innerHTML = tiTipHtml(el.getAttribute('data-it'), el.getAttribute('data-sku'));
     } else if (el.classList.contains('qcLnTip')) {
       box.innerHTML = qcLinesTipHtml(el.getAttribute('data-p'), el.getAttribute('data-wh'), el.getAttribute('data-code'), el.getAttribute('data-k'));
     } else if (el.classList.contains('shTip')) {
@@ -2209,7 +2211,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   // Mouse: shows on hover. Touch (phone app): a tap shows it too, except on a Planned number that opens its own
   // pop-up when tapped (Dashboard) — there only the pop-up opens.
   document.addEventListener('pointerover', function (e) {
-    var el = e.target.closest && e.target.closest('.plTip, .dlTip, .shTip, .roTip, .qcTip, .qcLnTip');
+    var el = e.target.closest && e.target.closest('.plTip, .dlTip, .shTip, .roTip, .qcTip, .qcLnTip, .tiTip');
     if (el && e.pointerType && e.pointerType !== 'mouse' && el.closest('.plk')) { hidePlTip(); return; }
     if (el) showPlTip(el); else hidePlTip();
   });
@@ -2222,8 +2224,22 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var why = 'TI ' + fmt(tiQty(r)) + (res ? ' − ' + fmt(res) + ' on open ROs not shipped yet' : '') + ' = ' + fmt(q) + ' free';
     // The number = what stays free in TI after this plan: free − the Send boxes of this SKU (all warehouses), updated
     // as you type; red once the plan sends more than TI has. Below it: free before the plan and what this plan sends.
-    return '<b class="hv" title="' + why + (send ? ' − ' + fmt(send) + ' in this plan (all warehouses) = ' + fmt(q - send) + ' left' : '') + '">' + fmt(q - send) + '</b>' +
+    return '<b class="tiTip" data-it="' + r.item + '" data-sku="' + esc(r.sku || '') + '">' + fmt(q - send) + '</b>' +
       (send > 0 ? '<span class="tiw hv' + (over ? '' : ' ok') + '" title="Free in TI before this plan, and the Send quantity of this SKU in this plan (all warehouses together)">' + fmt(q) + ' − sending ' + fmt(send) + '</span>' : '');
+  }
+  /** Hover card on TI: Travalate Inventory now, the open ROs not shipped yet that it is kept for, this plan's Send. */
+  function tiTipHtml(item, sku) {
+    var r = { item: Number(item), sku: sku }, ti = tiQty(r), send = sendOfItem(r.item);
+    var ros = (S.boot.openROs || []).filter(function (x) { return Number(x.item) === r.item && (x.status === 'Created' || x.status === 'Planned') && !isShipped(x); })
+      .sort(function (a, b) { return String(dispatchOf(a) || '9').localeCompare(String(dispatchOf(b) || '9')) || String(a.wh).localeCompare(String(b.wh)); });
+    var res = ros.reduce(function (a, x) { return a + (Number(x.qty) || 0); }, 0);
+    var h = '<b>TI ' + fmt(ti) + '</b> · ' + esc(skuText(skuOf(r.item), r.item)) + '<div class="small muted">Travalate Inventory now; the open ROs not shipped yet still have to take this much from it.</div>';
+    h += ros.length ? '<table><tr><th>Warehouse</th><th>RO No.</th><th>Status</th><th>Dispatch</th><th class="r">Qty</th></tr>' + ros.map(function (x) {
+      var d = dispatchOf(x);
+      return '<tr><td>' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</td><td>' + esc(x.roNo || '—') + '</td><td>' + esc(stLabel(x.status, x.shippedOn)) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td class="r">' + fmt(x.qty) + '</td></tr>';
+    }).join('') + '<tr><th colspan="4">On open ROs</th><th class="r">' + fmt(res) + '</th></tr></table>' : '<div class="muted" style="margin-top:6px">No open RO not shipped yet for this SKU.</div>';
+    h += '<div style="margin-top:6px">Free: ' + fmt(ti) + (res ? ' − ' + fmt(res) : '') + ' = <b>' + fmt(ti - res) + '</b>' + (send ? ' · this plan sends ' + fmt(send) + ' (all warehouses) → <b>' + fmt(ti - res - send) + '</b> left' : '') + '</div>';
+    return h;
   }
   function tiCell(r) {
     var q = tiFree(r), over = q != null && sendOfItem(r.item) > q;
