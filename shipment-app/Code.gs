@@ -3811,7 +3811,7 @@ function parseBlinkitRoPdf_(rawText) {
 function findBlinkitCodesWithoutQty_(text, rows) {
   const have = new Set(rows.map(r => r.itemCode));
   const out = [];
-  const re = /(?<!\d)(10\d{6})\s*\d{5}\s*(?:\d{3}\s*)?742177/g;
+  const re = /(?<!\d)([1-9]\d{7})\s*\d{5}\s*(?:\d{3}\s*)?742177/g;
   let m;
   while ((m = re.exec(text)) !== null) {
     if (!have.has(m[1]) && out.indexOf(m[1]) === -1) out.push(m[1]);
@@ -3838,7 +3838,7 @@ function findBlinkitCodesWithoutQty_(text, rows) {
  *  else about the existing per-line strategy needs to change. */
 function parseRoRowsByLine_(text) {
   const lines = text.split('\n');
-  const lineRe = /^\s*\d{1,2}\s+(10\d{5,6})\s+\d{5}\s+\d{7,8}\s+(.*)$/;
+  const lineRe = /^\s*\d{1,2}\s+([1-9]\d{6,7})\s+\d{5}\s+\d{7,8}\s+(.*)$/;
   const wrappedDigitRe = /^\s*(\d)(?=\D|$)/;
   const rows = [];
   lines.forEach((line, idx) => {
@@ -3881,7 +3881,7 @@ function parseRoRowsByGluedAnchor_(text) {
   const tableText = (startIdx >= 0 ? text.slice(startIdx) : text)
     .slice(0, endIdx >= 0 ? (endIdx - (startIdx >= 0 ? startIdx : 0)) : undefined);
 
-  const rowRe = /(10\d{6})\s*(\d{5}\s*\d{3})\s*(742177\d{1,2}\s*\d{3,4})/g;
+  const rowRe = /([1-9]\d{7})\s*(\d{5}\s*\d{3})\s*(742177\d{1,2}\s*\d{3,4})/g;
   const anchors = [];
   let m;
   while ((m = rowRe.exec(tableText)) !== null) {
