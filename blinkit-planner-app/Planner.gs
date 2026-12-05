@@ -1857,6 +1857,35 @@ function openROsOf_(all) {
 }
 
 /** Changes one line: qty, status or notes. The month tab follows (a cancelled line is taken out of it). */
+/**
+ * RO lines that are open again (marked Delivered by mistake, then set back to Planned / Shipped) after they had already
+ * left the month tab: "Removed From Tab" is cleared and the RO is written into its month tab again (next free column of
+ * its block, with its heading; a short-shipped line shows what was shipped). Log-only lines only get the date cleared.
+ */
+function restoreToTab_(lines) {
+  const back = lines.filter(r => OPEN_STATUSES.indexOf(r.status) >= 0 && r.removedAt instanceof Date);
+  if (!back.length) return [];
+  const log = ensureLog_(), byTab = {}, warnings = [];
+  back.forEach(r => {
+    r.removedAt = '';
+    log.getRange(r.row, L['Removed From Tab'] + 1).setValue('');
+    if (r.logOnly) return;
+    r.refs = [];
+    log.getRange(r.row, L['Month Tab'] + 1).setValue('');
+    log.getRange(r.row, L['Tab Refs'] + 1).setValue('[]');
+    const tab = writeTabFor_(r.roDate instanceof Date ? r.roDate : new Date());
+    if (!tab) { warnings.push('RO ' + (r.roNo || r.batch) + ': no month tab to put it back in.'); return; }
+    const t = byTab[tab.name] = byTab[tab.name] || { tab: tab, todo: {} };
+    (t.todo[r.batch] = t.todo[r.batch] || []).push(r);
+  });
+  Object.keys(byTab).forEach(k => { warnings.push.apply(warnings, writeBatchesToTab_(byTab[k].tab, byTab[k].todo)); });
+  back.forEach(r => {
+    const short = shortOf_(r);
+    if (short > 0 && r.refs.length) { try { markShort_(r, short, r.shippedQty, r.qty); } catch (e) { /* the cell keeps the RO quantity */ } }
+  });
+  return warnings;
+}
+
 function updateROLine(token, key, changes) {
   const u = auth_(token, 'Planner');
   changes = changes || {};
@@ -1892,7 +1921,11 @@ function updateROLine(token, key, changes) {
     log.getRange(r.row, L['Status'] + 1).setValue(status);
     if (changes.notes !== undefined) log.getRange(r.row, L['Notes'] + 1).setValue(String(changes.notes));
     log.getRange(r.row, L['Updated At'] + 1, 1, 2).setValues([[new Date(), u.name || u.id]]);
+    const wasDelivered = r.status === 'Delivered' && status !== 'Delivered';
+    if (wasDelivered) { log.getRange(r.row, L['Delivered On'] + 1).setValue(''); r.deliveredOn = ''; }
     r.qty = qty; r.status = status;
+    // Delivered by mistake and already out of the month tab: it goes back in.
+    if (wasDelivered) { try { warnings.push.apply(warnings, restoreToTab_([r])); } catch (e) { warnings.push('It could not be put back into the month tab: ' + e.message + ' (Settings → Sync month tabs tries again).'); } }
     // A short-shipped line shows what was shipped in the month tab: after a quantity change it is set again.
     if (changes.qty !== undefined && shortOf_(r) > 0 && !r.removedAt) { try { markShort_(r, shortOf_(r), r.shippedQty, r.qty); } catch (e) { /* the cell keeps the sum */ } }
     if (changes.notes !== undefined) r.notes = String(changes.notes);
@@ -1985,7 +2018,6 @@ function updateBatch(token, batch, changes) {
         log.getRange(r.row, L['Shipped Qty'] + 1, 1, 2).setValues([[r.shippedQty == null ? '' : r.shippedQty, r.grnBase == null ? '' : r.grnBase]]);
         r.grnBaseDate = r.grnBase == null ? '' : gbx.date;
         log.getRange(r.row, L['GRN Base Date'] + 1).setValue(r.grnBaseDate ? parseDate_(r.grnBaseDate) : '');
-        if (changes.status !== 'Delivered' && r.removedAt) warnings.push('RO ' + (r.roNo || r.batch) + ' was already removed from the month tab; its quantities are not put back.');
         r.deliveredOn = changes.status === 'Delivered' ? delivered : '';
       }
       if (changes.status !== undefined && changes.status !== r.status) {
@@ -2019,6 +2051,10 @@ function updateBatch(token, batch, changes) {
       r.appt = appt || ''; r.roNo = roNo;
     });
 
+    // Delivered by mistake and set back to Planned / Shipped after it had left the month tab: it goes back in.
+    if (changes.status !== undefined && changes.status !== 'Delivered') {
+      try { warnings.push.apply(warnings, restoreToTab_(lines)); } catch (e) { warnings.push('The RO could not be put back into the month tab: ' + e.message + ' (Settings → Sync month tabs tries again).'); }
+    }
     // 3. The RO headings (RO number, dispatch day - appointment).
     if (changes.appt !== undefined || changes.roNo !== undefined || changes.dispatch !== undefined) {
       try { refreshHeadings_(lines.filter(r => r.status !== 'Cancelled')); } catch (e) { warnings.push('The RO heading in the month tab could not be updated: ' + e.message); }
@@ -2659,6 +2695,9 @@ function syncMonthTabs(token) {
   lock.waitLock(60000);
   try {
     const byTab = {}, all = readLog_();
+    // Open ROs that had left the tab as delivered (set back from Delivered before this was done by itself) go back in.
+    let restored = [];
+    try { restored = restoreToTab_(all); } catch (e) { restored = ['Putting un-delivered ROs back failed: ' + e.message]; }
     all.forEach(r => {
       if (OPEN_STATUSES.indexOf(r.status) < 0 || !(r.roDate instanceof Date) || r.logOnly) return;
       const tab = writeTabFor_(r.roDate);
@@ -2666,7 +2705,7 @@ function syncMonthTabs(token) {
       const t = byTab[tab.name] = byTab[tab.name] || { tab: tab, todo: {} };
       (t.todo[r.batch] = t.todo[r.batch] || []).push(r);
     });
-    let warnings = [], n = 0;
+    let warnings = restored, n = 0;
     Object.keys(byTab).forEach(k => {
       n += Object.keys(byTab[k].todo).length;
       warnings = warnings.concat(writeBatchesToTab_(byTab[k].tab, byTab[k].todo));
