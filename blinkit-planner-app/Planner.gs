@@ -411,7 +411,9 @@ function cleanupDelivered_(logRows) {
   try {
     const miss = delivered.filter(r => r.grnBase == null), hist = miss.length ? stockHistory_() : {}, logSh = miss.length ? ensureLog_() : null;
     miss.forEach(r => {
-      const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date <= ymd_(r.deliveredOn)).pop(); if (!h) return;
+      const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date <= ymd_(r.deliveredOn)).pop()
+        || tabStockOn_(r, ymd_(r.deliveredOn)); // else the month tab's own daily stock columns
+      if (!h) return;
       r.grnBase = h.stock; r.grnBaseDate = h.date;
       logSh.getRange(r.row, L['GRN Base'] + 1).setValue(h.stock);
       logSh.getRange(r.row, L['GRN Base Date'] + 1).setValue(parseDate_(h.date));
@@ -525,6 +527,32 @@ function grnBases_(deliveredOn, keys) {
     }
   }
   return by;
+}
+/**
+ * The daily stock a month tab itself keeps for the RO line's warehouse block + item (the columns after the RO ones,
+ * a stock date in row 1 or 2): the latest day on or before ymd with a number — { stock, date } or null.
+ */
+let TAB_FULL_ = {};
+function tabStockOn_(r, ymd) {
+  const parse = x => {
+    if (x instanceof Date && !isNaN(x)) return fmtDate_(x);
+    const m = String(x || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
+  };
+  for (let n = 0; n < r.refs.length; n++) {
+    const sh = SpreadsheetApp.getActive().getSheetByName(r.refs[n].t); if (!sh) continue;
+    const k = sh.getName();
+    const v = TAB_FULL_[k] || (TAB_FULL_[k] = sh.getRange(1, 1, Math.max(2, sh.getLastRow()), Math.max(1, sh.getLastColumn())).getValues());
+    const b = blockFor_(v, r.wh, r.group), i = b ? b.items[r.item] : undefined; if (i === undefined) continue;
+    let best = null;
+    for (let c = FIRST_RO_COL - 1 + roColCount_(sh); c < v[0].length; c++) {
+      const d = parse(v[0][c]) || parse(v[1] && v[1][c]), x = v[i][c];
+      if (!d || d > ymd || x === '' || x == null || isNaN(Number(x))) continue;
+      if (!best || d > best.date) best = { stock: Number(x), date: d };
+    }
+    if (best) return best;
+  }
+  return null;
 }
 /* ---- Blinkit stock history: the SKUs of open and delivered ROs, one reading per Inventory day, kept 21 days ---- */
 const TAB_STOCK_HIST = 'Planner Stock History';

@@ -331,14 +331,15 @@ var PlanCore = (function () {
     // Delivered, awaiting GRN: an RO marked Delivered is in Blinkit's stock only after its GRN (2–3 days), and it may
     // have left Blinkit's Incoming already. Its quantity (the one actually shipped, else the RO's) is counted until
     // the Inventory shows the goods: when the item's stock is above what it was when the RO was marked Delivered
-    // ("GRN base"; without one, once the stock date is 2 days past the delivery), and at most 7 days.
+    // ("GRN base"; without one, once the stock date is 2 days past the delivery), and at most 7 days. Once the RO
+    // has left the month tab (GRN seen, or 5 days on) it is in the stock.
     var dlv = {}, stockDate = o.stockDate || '', todayS = o.today || '';
     (o.delivered || []).forEach(function (r) {
       if (!r.deliveredOn) return;
       var k = whNorm(r.wh) + '|' + num(r.item);
       // q = what was actually shipped (counted as Delivered); ord = the RO's quantity, which is what Blinkit's
       // Incoming still lists for it until the GRN, also the part not sent when it was shipped short.
-      (dlv[k] = dlv[k] || []).push({ q: r.shippedQty != null ? num(r.shippedQty) : num(r.qty), ord: Math.max(num(r.qty), r.shippedQty != null ? num(r.shippedQty) : 0), on: String(r.deliveredOn), base: r.grnBase });
+      (dlv[k] = dlv[k] || []).push({ q: r.shippedQty != null ? num(r.shippedQty) : num(r.qty), ord: Math.max(num(r.qty), r.shippedQty != null ? num(r.shippedQty) : 0), on: String(r.deliveredOn), base: r.grnBase, gone: !!r.removedAt });
     });
     var plusDays = function (d, n) { var p = d.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); };
 
@@ -356,6 +357,7 @@ var PlanCore = (function () {
       var dq = 0, dOrd = 0;
       (dlv[kk] || []).forEach(function (l) {
         if (todayS && plusDays(l.on, 7) < todayS) return;                    // a week on: surely in the stock
+        if (l.gone) return;                                                   // left the month tab: GRN seen (or 5 days on)
         var waiting = stockDate && stockDate < l.on ? true                      // Inventory from before the delivery
           : l.base != null && l.base !== '' ? (x ? x.sellable : 0) <= num(l.base) // stock not up yet: no GRN
           : !!(stockDate && stockDate < plusDays(l.on, 2));
@@ -717,7 +719,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-05 ti-hover-stock-history';
+  var PAGE_BUILD = '2026-12-05 delivered-left-tab';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -2050,6 +2052,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var state = function (x) {
       var on = String(x.deliveredOn);
       if (addDays(on, 7) < todayS) return ['done', 'in stock (a week since delivery)'];
+      if (x.removedAt) return ['done', 'in stock (left the month tab ' + prettyDate(x.removedAt) + ')'];
       if (stockDate && stockDate < on) return ['wait', 'waiting — inventory is from before the delivery'];
       if (x.grnBase != null && x.grnBase !== '') return sellable != null && sellable > Number(x.grnBase) ? ['done', 'GRN done — stock went up from ' + fmt(x.grnBase)] : ['wait', 'waiting for GRN — stock ' + (sellable == null ? '?' : fmt(sellable)) + ', was ' + fmt(x.grnBase) + ' at delivery'];
       return stockDate && stockDate < addDays(on, 2) ? ['wait', 'waiting for GRN (2 days after delivery)'] : ['done', 'GRN done (2 days passed)'];
