@@ -403,8 +403,20 @@ function resetUserPin(token, id, pin) {
  */
 function cleanupDelivered_(logRows) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const delivered = (logRows || readLog_()).filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
+  const all = logRows || readLog_();
+  try { recordStockHistory_(all); } catch (e) { /* the GRN check works without it */ }
+  const delivered = all.filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.refs.length);
   if (!delivered.length) return 0;
+  // Lines marked Delivered without a stock reading from on / before the delivery day: one from the history, once it has it.
+  try {
+    const miss = delivered.filter(r => r.grnBase == null), hist = miss.length ? stockHistory_() : {}, logSh = miss.length ? ensureLog_() : null;
+    miss.forEach(r => {
+      const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date <= ymd_(r.deliveredOn)).pop(); if (!h) return;
+      r.grnBase = h.stock; r.grnBaseDate = h.date;
+      logSh.getRange(r.row, L['GRN Base'] + 1).setValue(h.stock);
+      logSh.getRange(r.row, L['GRN Base Date'] + 1).setValue(parseDate_(h.date));
+    });
+  } catch (e) { /* checked again next time */ }
   // An RO leaves as soon as Blinkit's stock shows any of its SKUs arrived (GRN), else 2 days after its delivery day.
   const roKey = r => r.merged ? 'M' + r.merged + whNorm_(r.wh) : r.roNo ? 'N' + r.roNo + whNorm_(r.wh) : 'B' + r.batch;
   const grn = {};
@@ -491,27 +503,74 @@ function invNowRead_() {
   return { stockDate: addDaysYmd_(g[1], -1), by: by };
 }
 /**
- * The GRN base for an RO marked Delivered: Blinkit's stock from BEFORE its delivery day — the Formula Sheet's when its
- * stock date is before the delivery day, else the last plan's (Dashboard snapshot) when that one is; else none (the
- * stock check can't confirm it, so the RO leaves DELIVERED_KEEP_DAYS after delivery). { date: stock date, by: {} }.
+ * The GRN base for an RO marked Delivered: Blinkit's stock per warehouse | item ON OR BEFORE its delivery day (the
+ * stock at the end of the delivery day hardly ever has the GRN yet) — { key: { stock, date } }, from, in turn: the
+ * Formula Sheet now (when its stock date is not after the delivery day), the stock history (latest day not after it),
+ * the last plan's (Dashboard snapshot). A key with none: the stock can't confirm it (5-day fallback).
  */
-function grnBases_(deliveredOn) {
-  const dOn = ymd_(deliveredOn instanceof Date ? deliveredOn : new Date());
+function grnBases_(deliveredOn, keys) {
+  const dOn = ymd_(deliveredOn instanceof Date ? deliveredOn : new Date()), by = {};
   const inv = invNow_();
-  if (inv && inv.stockDate && inv.stockDate < dOn) {
-    const by = {}; Object.keys(inv.by).forEach(k => { by[k] = inv.by[k].stock; });
-    return { date: inv.stockDate, by: by };
+  if (inv && inv.stockDate && inv.stockDate <= dOn) Object.keys(inv.by).forEach(k => { by[k] = { stock: inv.by[k].stock, date: inv.stockDate }; });
+  const hist = stockHistory_(), want = (keys || []).filter(k => !by[k]);
+  want.forEach(k => { const h = (hist[k] || []).filter(x => x.date <= dOn).pop(); if (h) by[k] = { stock: h.stock, date: h.date }; });
+  if (want.some(k => !by[k])) {
+    const meta = snapshotMeta_(), g = meta && String(meta.inventoryAt || '').match(/(\d{4}-\d{2}-\d{2})/), sd = g ? addDaysYmd_(g[1], -1) : '';
+    if (sd && sd <= dOn) {
+      const sh = SpreadsheetApp.getActive().getSheetByName(TAB.SNAP);
+      if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, SNAP_HEAD.length).getValues().forEach(r => {
+        const k = whLoose_(r[0]) + '|' + Number(r[1]);
+        if (!by[k] && r[10] !== '' && r[10] != null) by[k] = { stock: Number(r[10]) || 0, date: sd }; // Has = Blinkit stock
+      });
+    }
   }
-  const meta = snapshotMeta_(), g = meta && String(meta.inventoryAt || '').match(/(\d{4}-\d{2}-\d{2})/);
-  const sd = g ? addDaysYmd_(g[1], -1) : '';
-  if (sd && sd < dOn) {
-    const sh = SpreadsheetApp.getActive().getSheetByName(TAB.SNAP), by = {};
-    if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, SNAP_HEAD.length).getValues().forEach(r => {
-      if (r[10] === '' || r[10] == null) return; by[whLoose_(r[0]) + '|' + Number(r[1])] = Number(r[10]) || 0; // Has = Blinkit stock
-    });
-    return { date: sd, by: by };
+  return by;
+}
+/* ---- Blinkit stock history: the SKUs of open and delivered ROs, one reading per Inventory day, kept 21 days ---- */
+const TAB_STOCK_HIST = 'Planner Stock History';
+const STOCK_HIST_HEAD = ['Stock Date', 'Warehouse', 'Item ID', 'Stock'];
+let STOCK_HIST_ = null;
+/** { 'wh|item': [{ date, stock }] } oldest first. */
+function stockHistory_() {
+  if (STOCK_HIST_) return STOCK_HIST_;
+  const out = {}, sh = SpreadsheetApp.getActive().getSheetByName(TAB_STOCK_HIST);
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
+    const d = r[0] instanceof Date ? fmtDate_(r[0]) : String(r[0] || '').slice(0, 10); if (!d) return;
+    (out[String(r[1]) + '|' + Number(r[2])] = out[String(r[1]) + '|' + Number(r[2])] || []).push({ date: d, stock: Number(r[3]) || 0 });
+  });
+  Object.keys(out).forEach(k => out[k].sort((a, b) => a.date < b.date ? -1 : 1));
+  return (STOCK_HIST_ = out);
+}
+/** The stock date of the Formula Sheet now (its row 1 only), or ''. */
+function formulaStockDate_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(FORMULA_SHEET); if (!sh) return '';
+  const g = String(sh.getRange(1, FORMULA_FIRST_COL).getValue() || '').match(/generated at\s+(\d{4}-\d{2}-\d{2})/i);
+  return g ? addDaysYmd_(g[1], -1) : '';
+}
+/** Once per new Inventory day: the stock of every SKU on an open or delivered (not yet removed) RO is noted. */
+function recordStockHistory_(logRows) {
+  const props = PropertiesService.getScriptProperties(), sd = formulaStockDate_();
+  if (!sd || props.getProperty('STOCK_HIST_LAST') === sd) return 0;
+  const inv = invNow_(); if (!inv || inv.stockDate !== sd) return 0;
+  const keys = {};
+  logRows.forEach(r => {
+    if (r.removedAt instanceof Date || !r.refs.length) return;
+    if (OPEN_STATUSES.indexOf(r.status) < 0 && r.status !== 'Delivered') return;
+    keys[whLoose_(r.wh) + '|' + Number(r.item)] = 1;
+  });
+  const rows = Object.keys(keys).filter(k => inv.by[k]).map(k => { const i = k.lastIndexOf('|'); return [parseDate_(sd), k.slice(0, i), Number(k.slice(i + 1)), inv.by[k].stock]; });
+  const sh = ensureSheet_(TAB_STOCK_HIST, STOCK_HIST_HEAD);
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+  // Kept 21 days (rows are added in date order: the old ones are at the top).
+  const cut = addDaysYmd_(sd, -21), n = sh.getLastRow() - 1;
+  if (n > 0) {
+    const d = sh.getRange(2, 1, n, 1).getValues();
+    let old = 0; while (old < d.length && (d[old][0] instanceof Date ? fmtDate_(d[old][0]) : String(d[old][0]).slice(0, 10)) < cut) old++;
+    if (old) sh.deleteRows(2, old);
   }
-  return { date: '', by: {} };
+  props.setProperty('STOCK_HIST_LAST', sd);
+  STOCK_HIST_ = null;
+  return rows.length;
 }
 /**
  * Did Blinkit's stock take in this delivered line? Only with an Inventory whose stock date is on or after the
@@ -1853,9 +1912,9 @@ function updateBatch(token, batch, changes) {
     // Marked Delivered: Blinkit shows the goods in its stock only after its GRN (2–3 days). Until then the plan counts
     // them as "Delivered": the quantity actually shipped (Shipment Manager) and, to see when Blinkit has them, the
     // item's stock on Blinkit now (Formula Sheet), its "GRN base".
-    let grnBase = {}, grnDate = '', shipped = {};
+    let grnBase = {}, shipped = {};
     if (changes.status === 'Delivered') {
-      try { const g = grnBases_(delivered); grnBase = g.by; grnDate = g.date; } catch (e) { grnBase = {}; }
+      try { grnBase = grnBases_(delivered, lines.map(r => whLoose_(r.wh) + '|' + Number(r.item))); } catch (e) { grnBase = {}; }
       try { shipped = shippedQtyMap_(lines.map(r => changes.roNo !== undefined ? String(changes.roNo) : r.roNo).filter(Boolean)); } catch (e) { warnings.push('Shipped quantities could not be read from the Shipment Manager (' + e.message + '); the RO quantities are used.'); }
     }
     const first = {}; // per batch: its first line (appointment / RO number when not changed)
@@ -1884,10 +1943,10 @@ function updateBatch(token, batch, changes) {
         // Delivered: keep the date (the quantities leave the month tab 2 days later); un-delivered: clear it.
         log.getRange(r.row, L['Delivered On'] + 1).setValue(changes.status === 'Delivered' ? delivered : '');
         const sq = changes.status === 'Delivered' ? shipped[String(changes.roNo !== undefined ? changes.roNo : r.roNo).trim() + '|' + r.item] : undefined;
-        const gb = changes.status === 'Delivered' ? grnBase[whLoose_(r.wh) + '|' + r.item] : undefined;
+        const gbx = changes.status === 'Delivered' ? grnBase[whLoose_(r.wh) + '|' + Number(r.item)] : undefined, gb = gbx ? gbx.stock : undefined;
         r.shippedQty = sq === undefined ? null : sq; r.grnBase = gb === undefined ? null : gb;
         log.getRange(r.row, L['Shipped Qty'] + 1, 1, 2).setValues([[r.shippedQty == null ? '' : r.shippedQty, r.grnBase == null ? '' : r.grnBase]]);
-        r.grnBaseDate = r.grnBase == null ? '' : grnDate;
+        r.grnBaseDate = r.grnBase == null ? '' : gbx.date;
         log.getRange(r.row, L['GRN Base Date'] + 1).setValue(r.grnBaseDate ? parseDate_(r.grnBaseDate) : '');
         if (changes.status !== 'Delivered' && r.removedAt) warnings.push('RO ' + (r.roNo || r.batch) + ' was already removed from the month tab; its quantities are not put back.');
         r.deliveredOn = changes.status === 'Delivered' ? delivered : '';
