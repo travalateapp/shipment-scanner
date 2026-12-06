@@ -374,6 +374,34 @@ input::placeholder{color:#b0bec5;font-style:italic}
 .items-header span{font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.4px}
 .item-row{display:grid;grid-template-columns:minmax(160px,1fr) 140px 70px 60px 75px 36px;gap:6px;align-items:center;margin-bottom:7px}
 .item-row input{padding:7px 8px;font-size:12px}
+/* Phones: a row needs ~570px side by side, so it goes on two lines: SKU + ✕, then UPC · Stock · QTY · Total Wt. */
+@media (max-width:640px){
+  .items-header,.item-row{grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) 36px;row-gap:6px}
+  .items-header>span:nth-child(1),.item-row>.sku-wrapper{grid-column:1 / 5;grid-row:1}
+  .items-header>span:nth-child(6),.item-row>button:last-child{grid-column:5;grid-row:1}
+  .items-header>span:nth-child(2),.item-row>.upc-cell{grid-column:1;grid-row:2;min-width:0}
+  .items-header>span:nth-child(3),.item-row>input[id^="stock-"]{grid-column:2;grid-row:2}
+  .items-header>span:nth-child(4),.item-row>input[id^="qty-"]{grid-column:3;grid-row:2}
+  .items-header>span:nth-child(5),.item-row>input[id^="twt-"]{grid-column:4 / 6;grid-row:2}
+  .item-row{padding-bottom:8px;border-bottom:1px dashed #e2e8f0}
+  .item-row input,.item-row select{min-width:0;width:100%}
+}
+@media (max-width:640px){
+  #nonBlinkitHeaderFields{grid-template-columns:1fr 1fr!important}
+  #nonBlinkitHeaderFields>:first-child{grid-column:1 / -1}
+  .card{padding:16px 14px}
+  .sticky-form-header{margin:-16px -14px 14px -14px;padding:10px 14px}
+}
+html.in-app .sticky-form-header{top:56px}
+@media (max-width:640px){
+  #editItemsHeader,.item-row[id^="editItem-"]{grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) 36px!important;row-gap:6px}
+  #editItemsHeader>span:nth-child(1),.item-row[id^="editItem-"]>.sku-wrapper{grid-column:1 / 5;grid-row:1}
+  #editItemsHeader>span:nth-child(6),.item-row[id^="editItem-"]>button:last-child{grid-column:5;grid-row:1}
+  #editItemsHeader>span:nth-child(2),.item-row[id^="editItem-"]>input[id^="eupc-"]{grid-column:1;grid-row:2}
+  #editItemsHeader>span:nth-child(3),.item-row[id^="editItem-"]>input[id^="estock-"]{grid-column:2;grid-row:2}
+  #editItemsHeader>span:nth-child(4),.item-row[id^="editItem-"]>input[id^="eqty-"]{grid-column:3;grid-row:2}
+  #editItemsHeader>span:nth-child(5),.item-row[id^="editItem-"]>input[id^="ewpu-"]{grid-column:4 / 6;grid-row:2}
+}
 
 /* -- SKU SEARCH -- */
 .sku-wrapper{position:relative}
@@ -1659,11 +1687,13 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           <label style="font-size:11px;font-weight:600;color:#475569;text-transform:uppercase;display:block">Boxes &amp; Items (SKU / UPC / Qty)</label>
           <button type="button" class="btn btn-outline btn-sm" onclick="addEditBox()">+ Add Box</button>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 130px 60px 70px;gap:6px;padding:0 14px 8px;border-bottom:2px solid #e2e8f0">
+        <div id="editItemsHeader" style="display:grid;grid-template-columns:1fr 130px 65px 60px 70px 30px;gap:6px;padding:0 14px 8px;border-bottom:2px solid #e2e8f0">
           <span style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase">SKU</span>
           <span style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase">UPC</span>
+          <span style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase">Stock</span>
           <span style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase">QTY</span>
           <span style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase">Wt/unit</span>
+          <span></span>
         </div>
       </div>
     </div>
