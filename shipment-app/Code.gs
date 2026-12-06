@@ -5175,6 +5175,8 @@ function uploadPod(params) {
     if (!poNumber) return {success:false,message:"No PO Number given."};
     if (!poPlatformConfig_(platform)) return {success:false,message:"POD is only available for Blinkit/Zepto/Swiggy POs."};
     if (!isPoFullyFulfilled_(platform, poNumber)) return {success:false,message:"POD can only be uploaded once PO "+poNumber+" is fully Fulfilled."};
+    const dispatchDate = (params.dispatchDate||"").toString().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dispatchDate)) return {success:false,message:"Enter the Dispatch Date first."};
     const imageDataUrl = (params.imageDataUrl||"").toString();
     const mimeMatch = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
     if (!mimeMatch) return {success:false,message:"No valid image received."};
@@ -5185,8 +5187,32 @@ function uploadPod(params) {
     if (rowIdx > 0) podSheet.getRange(rowIdx,1,1,rowValues.length).setValues([rowValues]);
     else podSheet.appendRow(rowValues);
     invalidateOpenPosCache_(platform);
-    return {success:true};
+    const shipmentIds = setDispatchDateForPo_(platform, poNumber, dispatchDate);
+    return {success:true, dispatchDate, shipmentIds};
   } catch(err) { return {success:false,message:err.message}; }
+}
+
+/** Upload POD asks for the Dispatch Date: it is written to every (not deleted) shipment of that PO, the same
+ *  column the 🚚 Dispatch Date button edits (setShipmentDispatchDate). Returns the shipment IDs it set. */
+function setDispatchDateForPo_(platform, poNumber, ymd) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = ensureShipmentsSheet_();
+    const n = sheet.getLastRow() - 1;
+    if (n < 1) return [];
+    const data = sheet.getRange(2, 1, n, SHIP_COLS.DISPATCH_DATE).getValues();
+    const p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
+    const ids = [];
+    data.forEach((r, i) => {
+      if (r[SHIP_COLS.DELETED - 1] === true || r[SHIP_COLS.DELETED - 1] === "TRUE") return;
+      if (String(r[SHIP_COLS.PLATFORM - 1] || '').toLowerCase().trim() !== platform) return;
+      if (String(r[SHIP_COLS.PO_NUMBER - 1] || '').trim() !== poNumber) return;
+      sheet.getRange(i + 2, SHIP_COLS.DISPATCH_DATE).setValue(d).setNumberFormat('yyyy-mm-dd');
+      ids.push(r[SHIP_COLS.ID - 1]);
+    });
+    return ids;
+  } finally { lock.releaseLock(); }
 }
 
 function getPod_impl_(platform, poNumber) {

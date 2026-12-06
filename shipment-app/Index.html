@@ -1349,6 +1349,11 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     </div>
     <div id="podUploadError" style="display:none;background:#fee2e2;color:#b91c1c;padding:8px 12px;border-radius:7px;font-size:12.5px;margin-bottom:12px"></div>
     <div style="margin-bottom:12px">
+      <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:6px">🚚 Dispatch Date <span style="color:#dc2626">*</span></label>
+      <input type="date" id="podDispatchDate" oninput="updatePodSaveBtn_()" onchange="updatePodSaveBtn_()" style="width:100%;padding:9px 10px;border:2px solid #e2e8f0;border-radius:8px;font-size:14px;box-sizing:border-box">
+      <div style="font-size:11.5px;color:#64748b;margin-top:4px">The day this PO's shipment left. Required before the POD can be saved.</div>
+    </div>
+    <div style="margin-bottom:12px">
       <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:6px">Proof of Delivery photo</label>
       <input type="file" id="podFileInput" accept="image/*" capture="environment" onchange="onPodFileSelected_()">
     </div>
@@ -6383,7 +6388,7 @@ function renderShipmentsList() {
             <button class="btn btn-secondary btn-sm" onclick="downloadLabelsPdf(${i})" title="Download Box Labels as PDF">📥 PDF</button>
           </div>` : ''}
           ${hasModule_('SHIPMENT_EDIT') && !s.isDummy ? `<div class="action-group ag-edit"><button class="btn btn-warning btn-sm" onclick="editShipment(${i})">✏️ Edit</button></div>` : ''}
-          ${!s.isDummy ? `<div class="action-group ag-dispatch"><button class="btn btn-sm" style="background:${s.dispatchDate ? '#d1fae5;color:#065f46' : '#1e3a8a;color:#fff'}" onclick="openDispatchModal_(${i})" title="The day this shipment actually left (the Blinkit Planner's shipped day)">🚚 ${s.dispatchDate ? 'Dispatched ' + formatDDMMYYYY_(s.dispatchDate) : 'Dispatch Date'}</button></div>` : ''}
+          ${!s.isDummy && (!isPoDrivenPlatform_(s.platform) || podStatusMap_[poCacheKey_(s.platform, String(s.poNumber || '').trim())]) ? `<div class="action-group ag-dispatch"><button class="btn btn-sm" style="background:${s.dispatchDate ? '#d1fae5;color:#065f46' : '#1e3a8a;color:#fff'}" onclick="openDispatchModal_(${i})" title="The day this shipment actually left (the Blinkit Planner's shipped day)">🚚 ${s.dispatchDate ? 'Dispatched ' + formatDDMMYYYY_(s.dispatchDate) : 'Dispatch Date'}</button></div>` : ''}
           ${isPoDrivenPlatform_(s.platform) && s.poNumber && !s.isDummy
             ? (() => {
                 const fulfillment = poFulfillmentMap_[poCacheKey_(s.platform, s.poNumber.toString().trim())];
@@ -7875,6 +7880,7 @@ function openPodUploadModal_(platform, poNumber) {
   podUploadCtx_ = { platform, poNumber };
   podCompressedDataUrl_ = '';
   document.getElementById('podFileInput').value = '';
+  document.getElementById('podDispatchDate').value = '';
   document.getElementById('podPreviewImg').style.display = 'none';
   document.getElementById('podCompressHint').textContent = '';
   document.getElementById('podUploadError').style.display = 'none';
@@ -7882,6 +7888,10 @@ function openPodUploadModal_(platform, poNumber) {
   saveBtn.disabled = true;
   saveBtn.textContent = '✅ Save POD';
   document.getElementById('podUploadModal').style.display = 'flex';
+}
+/** Save POD is enabled only once BOTH the Dispatch Date is entered and the photo is ready. */
+function updatePodSaveBtn_() {
+  document.getElementById('podSaveBtn').disabled = !(podCompressedDataUrl_ && document.getElementById('podDispatchDate').value);
 }
 function closePodUploadModal_() {
   document.getElementById('podUploadModal').style.display = 'none';
@@ -7942,7 +7952,7 @@ function onPodFileSelected_() {
       img.src = dataUrl;
       img.style.display = 'block';
       hint.textContent = 'Ready  -  ' + Math.round(dataUrl.length / 1024) + ' KB';
-      saveBtn.disabled = false;
+      updatePodSaveBtn_();
     })
     .catch(err => {
       podCompressedDataUrl_ = '';
@@ -7956,6 +7966,8 @@ function savePod_() {
   if (!podUploadCtx_ || !podCompressedDataUrl_) return;
   const btn = document.getElementById('podSaveBtn');
   const errEl = document.getElementById('podUploadError');
+  const dispatchDate = document.getElementById('podDispatchDate').value;
+  if (!dispatchDate) { errEl.textContent = 'Enter the Dispatch Date first.'; errEl.style.display = 'block'; return; }
   errEl.style.display = 'none';
   btn.disabled = true; btn.textContent = 'Saving…';
   google.script.run
@@ -7967,7 +7979,10 @@ function savePod_() {
         return;
       }
       podStatusMap_[poCacheKey_(podUploadCtx_.platform, podUploadCtx_.poNumber)] = true;
+      const setIds = (res.shipmentIds || []).map(String);
+      savedShipments.forEach(sh => { if (setIds.indexOf(String(sh.id)) !== -1) sh.dispatchDate = res.dispatchDate; });
       closePodUploadModal_();
+      showSuccessToast_('POD saved · Dispatched ' + formatDDMMYYYY_(res.dispatchDate));
       renderShipmentsList();
     })
     .withFailureHandler(err => {
@@ -7979,6 +7994,7 @@ function savePod_() {
       platform: podUploadCtx_.platform,
       poNumber: podUploadCtx_.poNumber,
       imageDataUrl: podCompressedDataUrl_,
+      dispatchDate: dispatchDate,
       uploadedBy: currentUser ? currentUser.name : ''
     });
 }
@@ -9629,7 +9645,7 @@ const SAVE_GUARDS_ = {
   saveSkuForm_: [() => 'Save this SKU?', 'Save SKU'],
   saveRoSettings: [() => 'Save these settings?', 'Save'],
   confirmPoUpload_: [() => 'Save this PO' + (typeof parsedPoData_ !== 'undefined' && parsedPoData_ && parsedPoData_.poNumber ? ' (' + parsedPoData_.poNumber + ')' : '') + '?', 'Save PO'],
-  savePod_: [() => 'Save this POD?', 'Save POD'],
+  savePod_: [() => { const v = guardVal_('podDispatchDate'); return v ? 'Save this POD with Dispatch Date ' + formatDDMMYYYY_(v) + '?\n\nEvery shipment of this PO gets this dispatch date.' : null; }, 'Save POD'],
   saveUpc: [() => 'Save this UPC?', 'Save'],
   saveInvMap: [() => 'Save this inventory mapping?', 'Save'],
   saveSettings_: [() => 'Save your profile changes?', 'Save changes'],
