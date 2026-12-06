@@ -2620,9 +2620,63 @@ function plannerDummyRoFromPost_(e) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Web-app POST entry point. Only the Blinkit Planner's Dummy RO Invoice uses it so far. */
+// ─────────────────────────────────────────────────────────────
+//  ANDROID APP API  —  the Shipment Manager page bundled in the APK
+//  (shipment-android/) cannot use google.script.run, so it POSTs
+//  {fn, args, rid} here instead. Only the functions the page itself
+//  already calls through google.script.run are allowed (the same ones
+//  anybody with the web-app link can already call), so this opens
+//  nothing new. rid (request id): a retried request returns the first
+//  answer from the cache instead of saving a shipment twice.
+// ─────────────────────────────────────────────────────────────
+const PAGE_API_ = {
+  addBlinkitWarehouse, addEmployee, addSkuRow, addUpc, adjustShipmentQuantities, cancelDummyPo,
+  createDummyRoInvoice, createRoInvoice, deleteEmployee, deleteShipmentRecord, deleteSkuRow,
+  generateSkuLabelTspl, getAiSuggestedBoxLayout, getBlinkitShortLines, getBlinkitWarehouses,
+  getCancelledInvoiceNumbers, getDashboardStats, getDummyRoEligibility, getEmployeeSession, getEmployees,
+  getInventorySkuListFromInventory, getInventoryStockForSkus, getInventoryStockSnapshot, getOpenBlinkitPos,
+  getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodStatusMap,
+  getQzCertificate, getRoEligibility, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
+  getSkuMasterFull, getSwiggyPoFulfillmentMap, getSwiggyPoLineItems, getZeptoPoFulfillmentMap,
+  getZeptoPoLineItems, loginEmployee, parsePoPdfBytes, parseSwiggyPoPdfBytes, parseZeptoPoPdfBytes,
+  redownloadRoInvoice, restoreCancelledInvoiceNumber, saveBlinkitShortReasons, setInventorySkuMapping,
+  setInvoiceNumberAndSyncRo, setRoFieldsForSku, setShipmentDispatchDate, signQzRequest, submitShipment,
+  syncRoInvoiceNumber, toggleEmployeeStatus, updateBlinkitWarehouse, updateEmployee, updateOwnProfile,
+  updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
+  uploadPod, uploadSwiggyPo, uploadZeptoPo,
+};
+
+function pageApiCall_(body) {
+  const rid = /^[\w-]{8,64}$/.test(String(body.rid || "")) ? "rid_" + body.rid : "";
+  const cache = CacheService.getScriptCache();
+  let json = rid ? cache.get(rid) : null;
+  if (!json) {
+    try {
+      const fn = Object.prototype.hasOwnProperty.call(PAGE_API_, body.fn) ? PAGE_API_[body.fn] : null;
+      if (!fn) throw new Error("Unknown action.");
+      const result = fn.apply(null, Array.isArray(body.args) ? body.args : []);
+      json = JSON.stringify({ ok: true, result: result === undefined ? null : result });
+    } catch (err) {
+      json = JSON.stringify({ ok: false, error: String((err && err.message) || err) });
+    }
+    if (rid && json.length < 95000) {
+      try { cache.put(rid, json, 600); } catch (err) { /* too big / cache busy: fine */ }
+    }
+  }
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** The Android app's {fn, args, rid} request, or null for any other POST. */
+function pageApiFromPost_(e) {
+  let body;
+  try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return null; }
+  return body && typeof body.fn === 'string' ? pageApiCall_(body) : null;
+}
+
+/** Web-app POST entry point: the Blinkit Planner's Dummy RO Invoice, then the Android app. */
 function doPost(e) {
   const __p = plannerDummyRoFromPost_(e); if (__p) return __p;
+  const __a = pageApiFromPost_(e); if (__a) return __a;
   return ContentService.createTextOutput(JSON.stringify({ success: false, message: 'Unknown request.' }))
     .setMimeType(ContentService.MimeType.JSON);
 }

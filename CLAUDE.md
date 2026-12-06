@@ -17,6 +17,7 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `inventory-app/` | Travalate Inventory App | `Code.gs`, `StockSnapshot.gs`, `InventoryForm.html`; auto-deploy: `.github/workflows/deploy-inventory.yml` |
 | `inventory-android/` | Android app for the Inventory (APK built by `.github/workflows/inventory-apk.yml`, release `inventory-apk`) | Bundles `inventory-app/InventoryForm.html` at build time |
 | `shipment-app/` | Travalate Shipment Manager (Apps Script side) | `Code.gs` + `Index.html` |
+| `shipment-android/` | Android app for the Shipment Manager (APK built by `.github/workflows/shipment-apk.yml`, release `shipment-apk`) | Bundles `shipment-app/Index.html` at build time |
 | `daily-task-app/` | Travalate Daily Task Sheet | `Code.gs` + `Index.html` |
 | `po-app/` | PO Web App with Vendor Autofill | `Code.gs` + `Index.html` |
 | `blinkit-planner-app/` | Blinkit Shipment Planner (lives in the Blinkit sheet's script, next to its inventory updater) | `Planner.gs` + `Index.html`; auto-deploy: `.github/workflows/deploy-blinkit-planner.yml` (replaces only `Planner` and `Index`) |

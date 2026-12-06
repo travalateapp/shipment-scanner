@@ -90,3 +90,9 @@ Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipmen
 
 All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
 warning in the upload preview and after saving), instead of dropping it silently.
+
+## Android app
+`shipment-android/` wraps this page as a phone app (teal app bar, bottom navigation). Inside the app the page's
+`google.script.run` calls go to `doPost` → `pageApiCall_` instead; only the functions in `PAGE_API_` (the ones the
+page already calls) are allowed. **When the page starts calling a new server function, add it to `PAGE_API_` in
+`Code.gs`**, or that button will say "Unknown action." in the app. See `shipment-android/README.md`.

@@ -1,0 +1,106 @@
+name: Build Shipment Manager APK
+
+# Builds the Android app for the Shipment Manager (shipment-android/). The app carries its page
+# (shipment-app/Index.html, copied in here) and talks to the Shipment Manager's Apps Script web app.
+#
+# - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
+# - A push to main also publishes it, signed with the private key,
+#   to the GitHub Release "shipment-apk", so this link always gives the newest app:
+#     https://github.com/<owner>/<repo>/releases/download/shipment-apk/ShipmentManager.apk
+#   Installed apps find it there and offer the update themselves. That release is never marked "latest", so the
+#   Attendance app's updates are not affected.
+#
+# The Shipment Manager's Apps Script Deployment ID (AKfycb…) is taken from the repository secret SHIPMENT_DEPLOYMENT_ID
+# (the same one the auto-deploy uses); without it the app asks for the Shipment Manager link once on first start.
+on:
+  push:
+    paths:
+      - 'shipment-android/**'
+      - 'shipment-app/Index.html'
+      - '.github/workflows/shipment-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shipment-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_BRANCH: main
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Put the Shipment Manager page into the app
+        run: |
+          mkdir -p shipment-android/app/src/main/assets
+          cp shipment-app/Index.html shipment-android/app/src/main/assets/index.html
+
+      # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
+      # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test
+      # branches) a throwaway key is used and nothing is published.
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ "$GITHUB_REF_NAME" = "$RELEASE_BRANCH" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > shipment-android/app/secret.keystore
+            echo "real=true" >> "$GITHUB_OUTPUT"
+            echo "Signing with the private key from the repository secrets."
+          else
+            keytool -genkeypair -keystore shipment-android/app/secret.keystore -storetype PKCS12 -alias attendance -keyalg RSA \
+              -keysize 2048 -validity 2 -storepass test-build-only -keypass test-build-only -dname "CN=Test build only" >/dev/null 2>&1
+            echo "real=false" >> "$GITHUB_OUTPUT"
+            echo "Test build: signed with a throwaway key (not for the team)."
+          fi
+
+      - name: Build the APK
+        working-directory: shipment-android
+        env:
+          ORG_GRADLE_PROJECT_storeFile: secret.keystore
+          ORG_GRADLE_PROJECT_storePassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
+          ORG_GRADLE_PROJECT_keyPassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
+          ORG_GRADLE_PROJECT_deploymentId: ${{ secrets.SHIPMENT_DEPLOYMENT_ID }}
+        run: |
+          gradle --no-daemon assembleRelease \
+            -PversionCode=${{ github.run_number }} \
+            -PversionName=1.${{ github.run_number }} \
+            -PupdateRepo="${GITHUB_REPOSITORY}"
+          cp app/build/outputs/apk/release/app-release.apk ../ShipmentManager.apk
+          ls -l ../ShipmentManager.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShipmentManager-apk
+          path: ShipmentManager.apk
+
+      - name: Publish to the "shipment-apk" release
+        if: steps.key.outputs.real == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Shipment Manager 1.${{ github.run_number }}"
+          link="https://github.com/${GITHUB_REPOSITORY}/releases/download/shipment-apk/ShipmentManager.apk"
+          notes="Android app for the Travalate Shipment Manager. Install: open ${link} on the phone. Installed apps offer this update themselves."
+          if gh release view shipment-apk >/dev/null 2>&1; then
+            gh release upload shipment-apk ShipmentManager.apk --clobber
+            gh release edit shipment-apk --title "$title" --notes "$notes" --latest=false
+          else
+            gh release create shipment-apk ShipmentManager.apk --target "${{ github.sha }}" --title "$title" --notes "$notes" --latest=false
+          fi
+          echo "### Shipment Manager APK ready ($title)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Install / share: $link" >> "$GITHUB_STEP_SUMMARY"

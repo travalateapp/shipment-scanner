@@ -5,6 +5,104 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Travalate Shipment Manager</title>
 <script>
+/* ── ANDROID APP (shipment-android/) ─────────────────────────────
+   Runs only when this page is inside the Shipment Manager Android app
+   (served from appassets.androidplatform.net); in Apps Script nothing
+   here does anything. It stands in for what the app has no browser
+   for: google.script.run (sent as a POST {fn, args, rid} to the web
+   app's /exec link → doPost → pageApiCall_ in Code.gs), file downloads
+   (handed to the app, saved to Downloads) and the print window (handed
+   to Android's print screen). The app bar and bottom navigation are at
+   the end of this file. */
+(function () {
+  if (location.hostname !== 'appassets.androidplatform.net') return;
+  document.documentElement.classList.add('in-app');
+
+  // google.script.run → fetch. Reads are retried on a bad connection; saves are not (a clear error is better
+  // than a long wait, and the same rid would still stop a double save).
+  const RETRY_OK = /^(get|parse)/;
+  const apiUrl = () => {
+    let id = null;
+    try { id = new URLSearchParams(location.search).get('id'); } catch (e) { /* old WebView */ }
+    try { if (id) localStorage.setItem('shipment_api', id); else id = localStorage.getItem('shipment_api'); } catch (e) { /* no storage */ }
+    if (!id) {
+      const v = (window.prompt('Paste the Shipment Manager web-app link (ending in /exec) once:') || '').trim();
+      const m = v.match(/\/macros\/s\/([A-Za-z0-9_-]+)/);
+      id = m ? m[1] : v;
+      if (!/^[A-Za-z0-9_-]{40,}$/.test(id)) return null;
+      try { localStorage.setItem('shipment_api', id); } catch (e) { /* no storage */ }
+    }
+    return 'https://script.google.com/macros/s/' + id + '/exec';
+  };
+  const callServer = (fn, args) => {
+    const url = apiUrl();
+    if (!url) return Promise.reject(new Error('The app is not connected to the Shipment Manager yet.'));
+    const body = JSON.stringify({ fn, args, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
+    const tries = RETRY_OK.test(fn) ? 3 : 0;
+    const attempt = n => fetch(url, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
+      .then(r => {
+        if (!r.ok) throw Object.assign(new Error('The server is busy (' + r.status + '). Try again.'), { retry: true });
+        return r.text().then(t => { try { return JSON.parse(t); } catch (e) { throw Object.assign(new Error('The server is busy. Try again.'), { retry: true }); } });
+      }, () => { throw Object.assign(new Error('No internet connection, or the server could not be reached.'), { retry: true }); })
+      .catch(e => { if (!e.retry || n >= tries) throw e; return new Promise(r => setTimeout(r, [700, 1500, 3000][n])).then(() => attempt(n + 1)); });
+    return attempt(0).then(res => {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Something went wrong.');
+      return res.result;
+    });
+  };
+  const runner = (ok, fail, user) => new Proxy({}, {
+    get: (_, fn) => {
+      if (fn === 'withSuccessHandler') return h => runner(h, fail, user);
+      if (fn === 'withFailureHandler') return h => runner(ok, h, user);
+      if (fn === 'withUserObject') return u => runner(ok, fail, u);
+      return (...args) => {
+        callServer(String(fn), args).then(
+          r => { if (ok) ok(r, user); },
+          e => { if (fail) fail(e, user); else console.error(e); });
+      };
+    }
+  });
+  window.google = { script: { run: runner(null, null, undefined) } };
+
+  // Downloads (jsPDF .save, XLSX.writeFile, JPG links): a link with download="…" pointing at a blob: / data: URL is
+  // read here and handed to the app, which saves it to Downloads.
+  const grab = a => {
+    const href = a.href || '';
+    if (!window.ShipmentApp || !a.hasAttribute('download') || !/^(blob:|data:)/.test(href)) return false;
+    const name = a.getAttribute('download') || 'download';
+    fetch(href).then(r => r.blob()).then(blob => {
+      const rd = new FileReader();
+      rd.onload = () => window.ShipmentApp.saveFile(String(rd.result).split(',')[1], name, blob.type || 'application/octet-stream');
+      rd.readAsDataURL(blob);
+    }).catch(e => alert('Could not save the file: ' + e.message));
+    return true;
+  };
+  const aClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (grab(this)) return; return aClick.apply(this, arguments); };
+  const aDispatch = EventTarget.prototype.dispatchEvent;
+  HTMLAnchorElement.prototype.dispatchEvent = function (ev) {
+    if (ev && ev.type === 'click' && grab(this)) return true;
+    return aDispatch.apply(this, arguments);
+  };
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+    if (a && grab(a)) e.preventDefault();
+  }, true);
+
+  // The print window (openPrintWindow): its HTML goes to Android's print screen (a printer, or Save as PDF).
+  // Any other link opens in the phone's browser.
+  window.open = function (url) {
+    if (url && url !== 'about:blank') { location.href = url; return null; }
+    let html = '';
+    return {
+      closed: false,
+      document: { open() {}, write(h) { html += h; }, writeln(h) { html += h + '\n'; }, close() { if (window.ShipmentApp) window.ShipmentApp.printHtml(html, 'Shipment Manager'); } },
+      focus() {}, print() {}, close() {}
+    };
+  };
+})();
+</script>
+<script>
 // Anti-flash for a returning session: sessionStorage is checked here,
 // synchronously, before the page has painted anything - if a saved
 // session exists, #loginPage is hidden via CSS the instant it appears
@@ -9670,6 +9768,163 @@ document.addEventListener('click', function (e) {
     try { b.click(); } finally { saveGuardPass_ = false; }
   }, pick(g[2]) || 'btn-primary');
 }, true);
+</script>
+<!-- ── ANDROID APP: app bar, bottom navigation, More menu, Back, pull to refresh ──
+     Only inside the Android app (html.in-app, set at the top of this file). The page's own
+     top bar and side menu are hidden there; these drive the same showTab() / functions. -->
+<style>
+html.in-app .topbar,html.in-app #sideMenu,html.in-app #sideMenuOverlay,html.in-app #aiHelpToggleBtn{display:none!important}
+html.in-app #mainWrap{display:block;min-height:0}
+html.in-app #mainContent{margin:0!important;padding:12px 12px 100px!important}
+html.in-app body.app-in{padding-top:56px}
+html.in-app #topbarStockPopup{top:64px!important;right:10px!important}
+#appBar,#appNav,#appFab,#appMore,#appPull{display:none}
+html.in-app body.app-in #appBar{display:flex;position:fixed;top:0;left:0;right:0;height:56px;background:#0f766e;color:#fff;z-index:8500;align-items:center;gap:10px;padding:0 12px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#appBar img{width:32px;height:32px;border-radius:8px;background:#fff;padding:2px;object-fit:contain;flex-shrink:0}
+#appBar .t{flex:1;min-width:0;font-weight:700;font-size:17px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#appBar .t small{display:block;font-weight:400;font-size:11px;opacity:.85}
+#appBar button{border:0;cursor:pointer;font-family:inherit}
+#appStockChip{background:rgba(255,255,255,.18);color:#fff;border-radius:16px;padding:6px 11px;font-size:12.5px;font-weight:600}
+#appAvatar{width:32px;height:32px;border-radius:50%;background:#fff;color:#0f766e;font-weight:700;font-size:13px;flex-shrink:0}
+html.in-app body.app-in #appNav{display:flex;position:fixed;left:0;right:0;bottom:0;height:64px;background:#fff;border-top:1px solid #e2e8f0;z-index:8500;align-items:center}
+.app-ni{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:#64748b;background:none;border:0;padding:4px 0;font-family:inherit}
+.app-ni .ic{width:56px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:19px}
+.app-ni.on{color:#0f766e;font-weight:700}.app-ni.on .ic{background:#ccfbf1}
+html.in-app body.app-in.app-home #appFab.can{display:block;position:fixed;right:16px;bottom:80px;background:#0f766e;color:#fff;border:0;border-radius:16px;padding:14px 18px;font-weight:700;font-size:14px;box-shadow:0 6px 16px rgba(0,0,0,.25);z-index:8400;font-family:inherit}
+html.in-app #appMore.open{display:block;position:fixed;inset:0;z-index:9500}
+#appMore .dim{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+#appMore .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:10px 16px 18px;box-shadow:0 -6px 20px rgba(0,0,0,.2);max-height:80vh;overflow-y:auto}
+#appMore .grab{width:40px;height:4px;background:#cbd5e1;border-radius:2px;margin:0 auto 10px}
+#appMore .who{font-size:12px;color:#64748b;padding:0 4px 6px}
+.app-mi{display:flex;align-items:center;gap:14px;width:100%;padding:12px 4px;font-size:15px;border:0;border-bottom:1px solid #f1f5f9;background:none;text-align:left;color:#0f172a;font-family:inherit}
+.app-mi span{font-size:18px;width:24px;text-align:center}
+.app-mi.on{color:#0f766e;font-weight:700}
+#appMore .ver{font-size:11px;color:#94a3b8;text-align:center;margin-top:10px}
+html.in-app #appPull{display:flex;position:fixed;left:50%;top:60px;width:40px;height:40px;margin-left:-20px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.2);z-index:8600;align-items:center;justify-content:center;font-size:20px;color:#0f766e;opacity:0;transform:translateY(-60px);pointer-events:none}
+#appPull.spin{animation:appSpin .8s linear infinite}
+@keyframes appSpin{to{rotate:360deg}}
+</style>
+<div id="appBar"><img id="appLogo" alt=""><div class="t"><span id="appTitle">Dashboard</span><small>Travalate Shipment Manager</small></div><button id="appStockChip" type="button" onclick="toggleTopbarStockPopup_()">📦 Stock</button><button id="appAvatar" type="button" onclick="appMoreOpen_()"></button></div>
+<button id="appFab" type="button" onclick="showTab('entry')">＋ New Shipment</button>
+<div id="appNav"></div>
+<div id="appMore"><div class="dim" onclick="appMoreClose_()"></div><div class="sheet"><div class="grab"></div><div class="who" id="appMoreWho"></div><div id="appMoreList"></div><div class="ver" id="appMoreVer"></div></div></div>
+<div id="appPull">⟳</div>
+<script>
+(function () {
+  if (!document.documentElement.classList.contains('in-app')) return;
+  const NAV = [['dashboard', '🏠', 'Home', 'Dashboard'], ['entry', '➕', 'New', 'New Shipment'],
+    ['shipments', '📂', 'Shipments', 'Shipments'], ['invsnapshot', '📦', 'Stock', 'Inventory Snapshot']];
+  const MORE = [['warehouses', '🏬', 'Warehouses'], ['sku', '🗂️', 'SKU Master'], ['skulabels', '🏷️', 'SKU Labels'], ['admin', '⚙️', 'Admin']];
+  const $ = id => document.getElementById(id);
+  const tabVisible = t => { const b = $('side-tab-' + t); return !!b && !b.classList.contains('hidden'); };
+  const curTab = () => (typeof currentTabName_ !== 'undefined' ? currentTabName_ : 'dashboard');
+  const user = () => (typeof currentUser !== 'undefined' ? currentUser : null);
+  const loggedIn = () => { const s = $('appShell'); return !!s && !s.classList.contains('hidden') && !!user(); };
+
+  const logo = document.querySelector('.login-logo-img, .app-logo-img');
+  if (logo) $('appLogo').src = logo.src;
+  $('appNav').innerHTML = NAV.map(([t, ic, l]) => `<button type="button" class="app-ni" data-tab="${t}" onclick="showTab('${t}')"><span class="ic">${ic}</span>${l}</button>`).join('') +
+    '<button type="button" class="app-ni" id="appNavMore" onclick="appMoreOpen_()"><span class="ic">☰</span>More</button>';
+
+  function sync() {
+    const inApp = loggedIn();
+    document.body.classList.toggle('app-in', inApp);
+    if (!inApp) { appMoreClose_(); return; }
+    const cur = curTab();
+    document.body.classList.toggle('app-home', cur === 'dashboard');
+    document.querySelectorAll('#appNav .app-ni[data-tab]').forEach(b => {
+      b.style.display = tabVisible(b.dataset.tab) ? '' : 'none';
+      b.classList.toggle('on', b.dataset.tab === cur);
+    });
+    const inMore = MORE.some(m => m[0] === cur);
+    $('appNavMore').classList.toggle('on', inMore || $('appMore').classList.contains('open'));
+    const label = (NAV.find(n => n[0] === cur) || [, , , ''])[3] || (MORE.find(m => m[0] === cur) || [, , ''])[2] || 'Shipment Manager';
+    $('appTitle').textContent = label;
+    const stockBtn = $('topbarStockBtn');
+    $('appStockChip').style.display = stockBtn && !stockBtn.classList.contains('hidden') ? '' : 'none';
+    $('appFab').classList.toggle('can', tabVisible('entry'));
+    const u = user(), name = (u && u.name) || '';
+    $('appAvatar').textContent = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '👤';
+  }
+  window.appSync_ = sync;
+
+  window.appMoreOpen_ = function () {
+    const cur = curTab(), u = user();
+    const items = MORE.filter(m => tabVisible(m[0])).map(([t, ic, l]) =>
+      `<button type="button" class="app-mi${t === cur ? ' on' : ''}" onclick="appMoreClose_();showTab('${t}')"><span>${ic}</span>${l}</button>`);
+    items.push('<button type="button" class="app-mi" onclick="appMoreClose_();openSettingsModal_()"><span>🔧</span>Settings</button>');
+    if (window.ShipmentApp && ShipmentApp.checkUpdate) items.push('<button type="button" class="app-mi" onclick="appMoreClose_();ShipmentApp.checkUpdate()"><span>🔄</span>Check for update</button>');
+    items.push('<button type="button" class="app-mi" onclick="appMoreClose_();doLogout()"><span>🚪</span>Logout</button>');
+    $('appMoreList').innerHTML = items.join('');
+    $('appMoreWho').textContent = u ? '👤 ' + u.name + (u.role ? ' · ' + u.role : '') : '';
+    let ver = ''; try { ver = window.ShipmentApp && ShipmentApp.version ? 'App version ' + ShipmentApp.version() : ''; } catch (e) { ver = ''; }
+    $('appMoreVer').textContent = ver;
+    $('appMore').classList.add('open');
+    sync();
+  };
+  window.appMoreClose_ = function () { const m = $('appMore'); if (m && m.classList.contains('open')) { m.classList.remove('open'); sync(); } };
+
+  // Every tab change (bottom bar, More, the page's own buttons) goes through showTab: keep the bars in step.
+  if (typeof showTab === 'function') {
+    const orig = showTab;
+    window.showTab = function (name) { appMoreClose_(); const r = orig.apply(this, arguments); sync(); window.scrollTo(0, 0); return r; };
+  }
+  const watch = new MutationObserver(sync);
+  ['appShell', 'sideMenu', 'topbarStockBtn'].forEach(id => { const el = $(id); if (el) watch.observe(el, { attributes: true, subtree: id === 'sideMenu', attributeFilter: ['class'] }); });
+  sync();
+
+  const shown = el => { if (!el || el.classList.contains('hidden')) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getClientRects().length > 0; };
+  /** The top-most open pop-up that closes when its backdrop is tapped. */
+  const openPopup = () => {
+    let best = null, bestZ = -1;
+    document.querySelectorAll('[onclick*="event.target===this"]').forEach(el => {
+      if (!shown(el)) return;
+      const z = parseInt(getComputedStyle(el).zIndex, 10) || 0;
+      if (z >= bestZ) { best = el; bestZ = z; }
+    });
+    return best;
+  };
+
+  /** Android Back (called by the app): closes the More menu or a pop-up, then goes to the Dashboard. Returns
+   *  "handled", or "" on the Dashboard / login screen so the app can exit on a second Back. */
+  window.appBack = function () {
+    if ($('appMore').classList.contains('open')) { appMoreClose_(); return 'handled'; }
+    const stock = $('topbarStockPopup');
+    if (shown(stock) && typeof toggleTopbarStockPopup_ === 'function') { toggleTopbarStockPopup_(); return 'handled'; }
+    const pop = openPopup();
+    if (pop) { pop.click(); return 'handled'; }
+    if (!loggedIn()) return '';
+    if (curTab() !== 'dashboard') { showTab('dashboard'); return 'handled'; }
+    return '';
+  };
+
+  // Pull down at the top of a tab to refresh its data (not the whole page, so nothing being typed is lost).
+  const pull = $('appPull');
+  let startY = null, dist = 0;
+  const scrolledAncestor = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return true; return false; };
+  document.addEventListener('touchstart', e => {
+    startY = null;
+    if (!loggedIn() || window.scrollY > 0 || e.touches.length !== 1 || openPopup() || $('appMore').classList.contains('open') || scrolledAncestor(e.target)) return;
+    startY = e.touches[0].clientY; dist = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (startY == null) return;
+    dist = Math.max(0, e.touches[0].clientY - startY);
+    const d = Math.min(dist * 0.5, 80);
+    pull.style.opacity = Math.min(1, d / 60);
+    pull.style.transform = 'translateY(' + (d - 60) + 'px)';
+    pull.style.rotate = (d * 4) + 'deg';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (startY == null) return;
+    startY = null;
+    if (dist * 0.5 >= 60 && typeof refreshCurrentTab_ === 'function') {
+      pull.style.transform = 'translateY(20px)'; pull.classList.add('spin');
+      try { refreshCurrentTab_(true); } catch (e) { /* the tab shows its own error */ }
+      setTimeout(() => { pull.classList.remove('spin'); pull.style.opacity = 0; pull.style.transform = 'translateY(-60px)'; }, 900);
+    } else { pull.style.opacity = 0; pull.style.transform = 'translateY(-60px)'; }
+  });
+})();
 </script>
 </body>
 </html>
