@@ -63,6 +63,18 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   Material Room (🏷 under the name); the same group in another case joins the first spelling. The Material Room has
   group filters (All · each group · No group) and **Opening stock** under each material (staff with "store").
 - **Store & bills is now called Stock & bills** (menu and heading).
+- **Fabric cut leaves the store:** a cutting **on the table** or **completed** (Cutting Room) takes its fabric out of the
+  store: the actual cut when entered, else the calculation; Planned and removed cuttings do not (Stock & bills column
+  **Cut**). A job then gets cut pieces, so its CR material is taken from the store only for the pieces its cutting does
+  not cover (Cut Used × per piece). The Material Room's Reserved (next jobs) counts CR fabric only for the pieces the cut
+  pieces on hand do not cover.
+- **± Change quantity** of a running machine job (more or fewer pieces given to the karigar): asked in the machine
+  window with a reason (not below what is received), shown on the card and the dashboard, and **approved by a different
+  person** (a super admin can approve their own; the one who asked can withdraw it). On approval the work order's
+  quantity changes and its raw material follows: more → the extra pieces' material is given (store down; cut pieces taken
+  when there are some); fewer → what was given beyond the new need comes back (store up, confirmed at once; cut pieces go
+  back to the Cutting Room's available cutting). Sheet **Qty Change Requests**; returns are in Material Moves (RETURN)
+  and count in the lot cost and the material given for the job.
 - **POs from the PO App:** Stock & bills → Orders → **connect** the PO App once (its web-app /exec link + the **API
   Secret** from the PO App's Settings tab; Settings "PO App URL" / "PO App Secret"). Then:
   - Material Room **+ Order** → tick **📄 Also make the PO in the PO App**: the PO App's rate and HSN for that vendor and

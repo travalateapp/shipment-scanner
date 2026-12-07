@@ -906,6 +906,7 @@ VIEWS.machines = function (f) {
       '<div class="muted" style="margin:-4px 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">Next job starts at: ' +
       (r.canSetup ? '<select class="fix" style="width:auto" onchange="machSetting(this.value)"><option value="COUNT2"' + (r.nextAt === 'COUNT2' ? ' selected' : '') + '>Count 2 (final count) of the job before</option><option value="COUNT1"' + (r.nextAt === 'COUNT1' ? ' selected' : '') + '>Count 1 of the job before</option></select>' +
         ' <button class="btn sec sm" onclick="machAdd(this)">+ Add machine</button>' : '<b>' + (r.nextAt === 'COUNT2' ? 'Count 2 (final count)' : 'Count 1') + '</b> of the job before') + '</div>' +
+      (function () { var w = r.list.filter(function (m) { return m.job && m.job.qtyReq; }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">± Quantity changes waiting for approval: ' + w.map(function (m) { return '<a class="lnk" onclick="machWin(\'' + m.id + '\')">' + esc(m.name) + ' ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + '</a>'; }).join(' · ') + '</div>' : ''; })() +
       '<div class="mgrid">' + (list.map(function (m) {
         var st = mState(m), j = m.job || m.pending[0];
         var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
@@ -917,6 +918,7 @@ VIEWS.machines = function (f) {
           '<div class="mk">' + esc(j.karigar) + '</div><div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>' +
           (m.job ? '<div class="ms">Started ' + d(j.date) + (j.target ? ' · ' + (j.late ? '<b style="color:var(--err)">due ' + d(j.target) + '</b>' : 'due ' + d(j.target)) : '') + (j.received ? ' · received ' + j.received : '') + '</div>' +
             '<div class="mbar"><i style="width:' + pct + '%"></i></div>' : '') +
+          (m.job && m.job.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
           (ms ? '<div class="mshortl">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
           m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + '</div>';
       }).join('') || '<div class="muted">No machine here.</div>') + '</div>');
@@ -960,7 +962,8 @@ function machWin(id) {
   if (j) {
     h += '<div class="kv"><div>Karigar</div><div><b>' + esc(j.karigar) + '</b></div><div>Job</div><div><b>' + esc(j.id) + '</b> · ' + esc(j.item) + ' × ' + j.qty + (j.rate !== null && j.rate !== undefined ? ' · ' + money(j.rate) + ' / piece' : '') + '</div>' +
       '<div>Started</div><div>' + d(j.date) + '</div><div>Target date</div><div>' + (j.target ? (j.late ? '<b style="color:var(--err)">' + d(j.target) + ' · late</b>' : d(j.target)) : '<span class="muted">none</span>') + ' <a class="lnk" onclick="machTarget(\'' + j.id + '\',\'' + (j.target || '') + '\',\'' + m.id + '\')">change</a></div>' +
-      '<div>Received so far</div><div>' + j.received + ' of ' + j.qty + (j.extra ? ' <span class="pill warn">+' + j.extra + ' extra</span>' : '') + ' <a class="lnk" onclick="machMore(\'' + m.id + '\')">+ more pieces given</a></div></div>' +
+      '<div>Received so far</div><div>' + j.received + ' of ' + j.qty + (j.extra ? ' <span class="pill warn">+' + j.extra + ' extra</span>' : '') + (j.qtyReq ? '' : ' <a class="lnk" onclick="machQty(\'' + m.id + '\')">± change quantity</a>') + '</div></div>' +
+      (j.qtyReq ? machQtyReqHtml(j, r) : '') +
       (j.matShort && j.matShort.length ? '<div class="msg err" style="margin-top:12px"><b>⚠ Raw material pending for ' + esc(j.id) + '</b>: give it before the count.' +
         '<div class="scroll"><table class="tbl" style="margin-top:6px"><tr><th>Raw material · Given / Pending</th></tr>' + j.matShort.slice().sort(function (a, b) { return (a.cr ? 1 : 0) - (b.cr ? 1 : 0); }).map(function (x) {
           return matRowHtml(x, x.short, (r.store || {})[x.code], 'mir').replace('<div class="muted" style="font-size:12px">', '<div class="muted" style="font-size:12px">' + (x.given ? '<b>partial</b>: ' + num(x.given) + ' of ' + num(x.need) + ' given · ' : '<b>pending</b> · ') + 'still ');
@@ -1073,6 +1076,47 @@ function machStartGo(id, btn) {
   }).catch(function (e) { fail(e, btn); });
 }
 /* More pieces given to the karigar on the running job: the quantity goes up and the extra material is given. */
+/* Quantity change of a running job: asked here, approved by a different person (or a super admin), then applied. */
+function machQtyReqHtml(j, r) {
+  var q = j.qtyReq, mine = q.by === r.me, can = !mine || isSuper();
+  return '<div class="msg warn" style="margin-top:12px"><b>± Quantity change requested: ' + q.oldQty + ' → ' + q.newQty + ' pieces</b> <span class="muted">(' + esc(q.byName) + ', ' + d(q.at) + ')</span>' +
+    '<div>' + esc(q.reason) + '</div>' + (q.material.length ? '<div class="muted" style="font-size:12.5px;margin-top:4px">Material: ' + q.material.map(function (x) {
+      return esc(x.name) + ' <b>' + (x.change > 0 ? '+' : '−') + num(Math.abs(x.change)) + ' ' + esc(x.unit) + '</b> ' + (x.cr ? (x.change > 0 ? 'from cut pieces' : 'back to the Cutting Room') : (x.change > 0 ? 'given from the store' : 'back to the store'));
+    }).join(' · ') + '</div>' : '') +
+    '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">' + (can ? '<button class="btn sm ok" onclick="machQtyDecide(\'' + q.id + '\',true,this)">✔ Approve</button>' : '<span class="muted">Waiting for another person to approve.</span>') +
+    '<button class="btn sec sm" onclick="machQtyDecide(\'' + q.id + '\',false,this)">' + (mine ? 'Withdraw' : 'Reject') + '</button></div></div>';
+}
+function machQty(id) {
+  var m = machOf(id), j = m.job;
+  modal('Change quantity · ' + j.id, '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> · ' + esc(j.karigar) + '</div><div>Given now</div><div><b>' + j.qty + '</b> pieces</div><div>Received so far</div><div>' + j.received + '</div></div>' +
+    '<div class="row"><div><label class="f">New quantity (pieces)</label><input id="mqQ" type="number" inputmode="numeric" min="' + Math.max(1, j.received) + '" oninput="machQtyCalc(\'' + id + '\')"></div>' +
+    '<div><label class="f">Reason</label><input id="mqR" placeholder="e.g. 20 more pieces cut / fabric short"></div></div>' +
+    '<div id="mqM" class="muted" style="margin-top:8px"></div>' +
+    '<div class="muted" style="margin-top:6px">A different person approves it. Then the job\'s quantity changes and its raw material follows: more pieces → the extra material is given (store goes down); fewer → the material of those pieces comes back (store goes up; cut pieces go back to the Cutting Room).</div>' +
+    '<button class="btn block" onclick="machQtySave(\'' + id + '\',this)">Send for approval</button>');
+  modalBack(function () { machWin(id); });
+}
+function machQtyCalc(id) {
+  var j = machOf(id).job, n = Number(val('mqQ')) || 0, bom = (S.data.mv.bom || {})[j.item] || [];
+  if (!n || n === j.qty) { $('mqM').innerHTML = ''; return; }
+  if (n < j.received) { $('mqM').innerHTML = '<b style="color:var(--err)">' + j.received + ' pieces are already received: not less than that.</b>'; return; }
+  var dlt = n - j.qty;
+  $('mqM').innerHTML = (dlt > 0 ? '<b>+' + dlt + ' pieces</b> · material to give: ' : '<b>' + dlt + ' pieces</b> · material back to the store (about): ') +
+    bom.map(function (x) { return esc(x.name) + ' ' + num(Math.round(Math.abs(dlt) * x.perPiece * 1000) / 1000) + ' ' + esc(x.unit); }).join(' · ');
+}
+function machQtySave(id, btn) {
+  var j = machOf(id).job, n = Number(val('mqQ'));
+  if (!(n > 0) || n % 1) return toast('Enter the new quantity.');
+  if (n === j.qty) return toast('That is the quantity now.');
+  if (val('mqR').trim().length < 3) return toast('Write the reason.');
+  busy(btn, true);
+  api('requestQtyChange', S.token, j.id, n, val('mqR').trim()).then(function (r) { toast('Sent for approval: ' + j.qty + ' → ' + n); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
+function machQtyDecide(qid, ok, btn) {
+  if (ok && !confirm('Approve the quantity change? The job and its raw material change now.')) return;
+  busy(btn, true);
+  api('decideQtyChange', S.token, qid, ok).then(function (r) { toast(ok ? 'Quantity changed' : 'Request closed'); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
 function machMore(id) {
   var m = machOf(id), j = m.job;
   modal('More pieces · ' + j.id, '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> × ' + j.qty + ' · ' + esc(j.karigar) + '</div></div>' +
@@ -2865,14 +2909,14 @@ function storeStock(r) {
     var st = !x.tracked ? '<span class="pill">no opening stock yet</span>' : x.negative ? '<span class="pill err">more issued than in store</span>' : x.low ? '<span class="pill err">low: reorder</span>' : '';
     return { st: st, btn: r.canEdit ? '<button class="btn sec sm" onclick="openingForm(\'' + q(x.code) + '\')">' + (x.tracked ? 'Opening stock' : 'Set opening stock') + '</button>' : '' };
   };
-  return '<div class="card"><div class="muted">Start by entering each material\'s <b>opening stock</b> (what is in the store today). From then on every purchase bill adds to it and every issue to a karigar takes from it.</div></div>' +
-    '<div class="card scroll"><div class="only-desk"><table class="tbl"><tr><th>Material</th><th class="r">Opening</th><th class="r">Purchased</th><th class="r">Issued</th><th class="r">In store</th><th class="r">Reorder at</th><th class="r">Value</th><th></th><th></th></tr>' +
+  return '<div class="card"><div class="muted">Start by entering each material\'s <b>opening stock</b> (what is in the store today). From then on every purchase bill adds to it, and every issue to a karigar and every cutting (on the table or completed, Cutting Room) takes from it.</div></div>' +
+    '<div class="card scroll"><div class="only-desk"><table class="tbl"><tr><th>Material</th><th class="r">Opening</th><th class="r">Purchased</th><th class="r">Issued</th><th class="r">Cut</th><th class="r">In store</th><th class="r">Reorder at</th><th class="r">Value</th><th></th><th></th></tr>' +
     list.map(function (x) { var w = row(x);
-      return '<tr><td><b>' + esc(x.name) + '</b></td><td class="r">' + (x.tracked ? num(x.opening) : '–') + '</td><td class="r">' + num(x.purchased) + '</td><td class="r">' + num(x.issued) + '</td>' +
+      return '<tr><td><b>' + esc(x.name) + '</b></td><td class="r">' + (x.tracked ? num(x.opening) : '–') + '</td><td class="r">' + num(x.purchased) + '</td><td class="r">' + num(x.issued) + '</td><td class="r">' + (x.cut ? num(x.cut) : '<span class="muted">–</span>') + '</td>' +
         '<td class="r ' + (x.negative || x.low ? 'neg' : '') + '"><b>' + (x.tracked ? num(x.inStore) : '–') + '</b> ' + esc(x.unit) + (x.tracked && x.purchaseType === 'METER' && x.rollL ? '<div class="muted">≈ ' + num(Math.round(x.inStore / x.rollL * 10) / 10) + ' rolls</div>' : '') + '</td><td class="r">' + (x.reorder ? num(x.reorder) : '') + '</td><td class="r">' + (x.tracked && x.value !== null ? money(x.value) : '') + '</td><td>' + w.st + '</td><td>' + w.btn + '</td></tr>';
     }).join('') + '</table></div><div class="only-phone">' + list.map(function (x) { var w = row(x);
       return '<div class="mcard"><div class="mtop"><b>' + esc(x.name) + '</b><span class="cost ' + (x.negative || x.low ? 'neg' : '') + '">' + (x.tracked ? num(x.inStore) : '–') + ' <span class="muted" style="font-weight:600">' + esc(x.unit) + '</span></span></div>' +
-        '<div class="muted">opening ' + (x.tracked ? num(x.opening) : '–') + ' + bought ' + num(x.purchased) + ' − issued ' + num(x.issued) + (x.reorder ? ' · reorder at ' + num(x.reorder) : '') + '</div><div style="margin-top:6px">' + w.st + ' ' + w.btn + '</div></div>';
+        '<div class="muted">opening ' + (x.tracked ? num(x.opening) : '–') + ' + bought ' + num(x.purchased) + ' − issued ' + num(x.issued) + (x.cut ? ' − cut ' + num(x.cut) : '') + (x.reorder ? ' · reorder at ' + num(x.reorder) : '') + '</div><div style="margin-top:6px">' + w.st + ' ' + w.btn + '</div></div>';
     }).join('') + '</div></div>';
 }
 function osPU(x) { return x.purchaseType === 'METER' ? 'roll' : x.purchaseUnit; }
