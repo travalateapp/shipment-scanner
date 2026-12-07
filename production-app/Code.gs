@@ -44,6 +44,7 @@ const SHEET = {
   SKU_MAP: 'SKU Map',
   PRODUCTS: 'Products',
   PROD_ORDERS: 'Product Orders',
+  QTY_REQS: 'Qty Change Requests',
 };
 
 const HEADERS = {};
@@ -87,6 +88,8 @@ HEADERS[SHEET.CH_SALES] = ['Channel', 'Channel SKU', 'Name', 'Qty', 'From', 'To'
 HEADERS[SHEET.SKU_MAP] = ['Channel', 'Channel SKU', 'SKU', 'By', 'At'];
 HEADERS[SHEET.PRODUCTS] = ['SKU', 'Source', 'Man Minutes', 'Note', 'By', 'At'];
 HEADERS[SHEET.PROD_ORDERS] = ['ID', 'SKU', 'Vendor', 'Order Date', 'Qty', 'Status', 'Note', 'By', 'At', 'Closed By', 'Closed At'];
+// A running job's quantity changed (more / fewer pieces given): requested, approved by a different person, then applied.
+HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At'];
 // Machines (M1, M2 …): a work order on a machine has its ID in 'Machine'. 'Off Machine' = when 'Complete job' (count 1)
 // freed the machine; the work order is then marked completed at its final count, even with fewer pieces.
 HEADERS[SHEET.MACHINES] = ['ID', 'Name', 'Active', 'Added By', 'At'];
@@ -173,7 +176,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -1105,7 +1108,10 @@ function machineState_() {
     readBatches_().filter(b => b.status === 'COUNT2').forEach(b => b.count1.forEach(l => { if (l.wo) waiting[l.wo] = b; }));
     const view = o => {
       const w = waiting[o.id];
-      return { id: o.id, matShort: o.open ? orderMaterial_(o).filter(x => x.short > 0) : [], karigarId: o.karigarId, karigar: names[o.karigarId] || o.karigarId, item: o.item, qty: o.qty, received: o.received,
+      const rq = readQtyReqs_().filter(x => x.wo === o.id && x.status === 'PENDING')[0];
+      return { id: o.id, matShort: o.open ? orderMaterial_(o).filter(x => x.short > 0) : [],
+        qtyReq: rq ? { id: rq.id, newQty: rq.newQty, oldQty: rq.oldQty, reason: rq.reason, by: rq.by, byName: staffName_(rq.by), at: rq.at,
+          material: o.open ? qtyChangeMaterial_(o, rq.newQty) : [] } : null, karigarId: o.karigarId, karigar: names[o.karigarId] || o.karigarId, item: o.item, qty: o.qty, received: o.received,
         remaining: o.remaining, extra: o.extra, date: o.date, target: o.target, late: o.late, rate: o.rate, offMachine: o.offMachine,
         batch: w ? w.id : '', count1By: w ? w.count1By : '', count1ByName: w ? staffName_(w.count1By) : '', count1At: w ? w.count1At : '' };
     };
@@ -1125,7 +1131,10 @@ function machineState_() {
 function orderMaterial_(o) {
   const given = memo_('givenbywo', () => {
     const g = {};
-    readMoves_().forEach(m => { if (m.workOrder && m.type === 'ISSUE' && m.status !== 'REJECTED') { const k = m.workOrder + '|' + m.materialCode; g[k] = (g[k] || 0) + m.qty; } });
+    readMoves_().forEach(m => {
+      if (!m.workOrder || m.status === 'REJECTED' || (m.type === 'RETURN' && m.status !== 'CONFIRMED')) return;
+      const k = m.workOrder + '|' + m.materialCode; g[k] = (g[k] || 0) + (m.type === 'RETURN' ? -m.qty : m.qty);
+    });
     return g;
   });
   const mats = materialMap_();
@@ -1184,6 +1193,96 @@ function giveOrderMaterial(token, id, lines) {
   forget_('givenbywo');
   lowStockAlerts_(before);
   return machineView(token);
+}
+
+/* ------------------------------------------------------------------ */
+/* Change of a running job's quantity: requested, then approved         */
+/* ------------------------------------------------------------------ */
+// More or fewer pieces given to the karigar on a machine job. Someone asks for the new quantity (with a reason); a
+// different person (or a super admin) approves it. Then the work order's quantity changes and so does its material:
+// more pieces → the extra material is given (store goes down, cut pieces are taken when there are some); fewer pieces →
+// the material of the pieces taken back is returned (store goes up; cut pieces go back to the Cutting Room).
+
+function readQtyReqs_() {
+  return memo_('qtyreqs', () => rows_(SHEET.QTY_REQS).map((r, i) => ({ row: i + 2, id: String(r[0]), wo: String(r[1]).trim(), karigarId: String(r[2] || ''),
+    item: String(r[3] || ''), oldQty: Number(r[4]) || 0, newQty: Number(r[5]) || 0, reason: String(r[6] || ''), status: String(r[7] || 'PENDING').trim().toUpperCase(),
+    by: String(r[8] || ''), at: String(r[9] || ''), decidedBy: String(r[10] || ''), decidedAt: String(r[11] || '') })).filter(x => x.id && x.wo));
+}
+
+/** What the change does to the material: per BOM material, + to give / − to return (never more than was given). */
+function qtyChangeMaterial_(o, newQty) {
+  return orderMaterial_(o).map(x => {
+    const per = o.qty ? x.need / o.qty : 0, want = round3_(per * newQty);
+    // more: the extra pieces' material (anything still short stays pending as before); fewer: what was given beyond the new need
+    return { code: x.code, name: x.name, unit: x.unit, cr: x.cr, change: newQty > o.qty ? round3_(per * (newQty - o.qty)) : -round3_(Math.max(0, x.given - want)) };
+  }).filter(x => Math.abs(x.change) > 1e-9);
+}
+
+function requestQtyChange(token, wo, newQty, reason) {
+  const u = authStaff_(token, 'machines|orders');
+  const o = ordersWithProgress_().filter(x => x.id === wo)[0];
+  if (!o || o.status !== 'OPEN') throw new Error('Only a running job can be changed.');
+  const n = Number(newQty);
+  if (!(n > 0) || n % 1) throw new Error('Enter the new quantity (pieces).');
+  if (n === o.qty) throw new Error('That is the quantity now.');
+  if (n < o.received) throw new Error(o.received + ' pieces are already received: the quantity cannot be less.');
+  reason = String(reason || '').trim();
+  if (reason.length < 3) throw new Error('Write the reason.');
+  if (readQtyReqs_().some(x => x.wo === wo && x.status === 'PENDING')) throw new Error(wo + ' already has a change waiting for approval.');
+  const id = withLock_(() => {
+    const id = nextId_(SHEET.QTY_REQS, 'QC-');
+    sheet_(SHEET.QTY_REQS).appendRow([id, wo, o.karigarId, o.item, o.qty, n, reason.slice(0, 200), 'PENDING', u.id, nowStr_(), '', '']);
+    forget_('qtyreqs');
+    return id;
+  });
+  log_(u, 'QTY_REQUEST', id, wo + ' ' + o.item + ': ' + o.qty + ' → ' + n + ' | ' + reason);
+  return machineView(token);
+}
+
+/** ok = approve (applies it) or reject. A different person than the one who asked, or a super admin. */
+function decideQtyChange(token, id, ok) {
+  const u = authStaff_(token, 'machines|orders');
+  const q = readQtyReqs_().filter(x => x.id === id)[0];
+  if (!q || q.status !== 'PENDING') throw new Error('This request is not waiting.');
+  if (q.by === u.id && u.role !== 'SUPER') throw new Error('A different person must approve it.');
+  if (ok) {
+    const o = ordersWithProgress_().filter(x => x.id === q.wo)[0];
+    if (!o || o.status !== 'OPEN') throw new Error(q.wo + ' is not running any more: reject the request.');
+    if (q.newQty < o.received) throw new Error(o.received + ' pieces are already received: reject the request.');
+    const k = readKarigars_().filter(x => x.id === o.karigarId)[0] || { id: o.karigarId, name: o.karigarId };
+    const mat = qtyChangeMaterial_(o, q.newQty), before = storeStockMap_(), today = todayStr_();
+    sheet_(SHEET.ORDERS).getRange(o.row, 5).setValue(q.newQty);
+    if (q.newQty < o.qty && o.cutUsed > q.newQty) sheet_(SHEET.ORDERS).getRange(o.row, 16).setValue(q.newQty); // cut pieces go back
+    forget_('orders');
+    const give = mat.filter(x => x.change > 0).map(x => ({ material: x.code, qty: x.change }));
+    if (give.length) addMoves_(u, k, give, 'Work order ' + o.id + ': ' + o.qty + ' → ' + q.newQty + ' (' + id + ')', o.id, today);
+    const back = mat.filter(x => x.change < 0).map(x => ({ material: x.code, qty: -x.change }));
+    if (back.length) returnMoves_(u, k, back, 'Work order ' + o.id + ': ' + o.qty + ' → ' + q.newQty + ' (' + id + ')', o.id, today);
+    forget_('givenbywo');
+    if (q.newQty > o.qty) takeCutting_(o.id);
+    lowStockAlerts_(before);
+    pushInProduction_();
+  }
+  sheet_(SHEET.QTY_REQS).getRange(q.row, 8, 1, 5).setValues([[ok ? 'APPROVED' : 'REJECTED', q.by, q.at, u.id, nowStr_()]]);
+  forget_('qtyreqs');
+  log_(u, ok ? 'QTY_APPROVED' : 'QTY_REJECTED', id, q.wo + ': ' + q.oldQty + ' → ' + q.newQty);
+  return machineView(token);
+}
+
+/** Material taken back from a karigar for a work order (confirmed at once: the store gets it back). */
+function returnMoves_(u, k, lines, note, workOrder, date) {
+  if (!lines.length) return [];
+  const ids = withLock_(() => {
+    const sh = sheet_(SHEET.MOVES), mats = materialMap_();
+    let n = sh.getLastRow();
+    const rows = lines.map(l => ['M-' + ('000' + (n++)).slice(-4), "'" + (date || todayStr_()), 'RETURN', k.id, l.material, round3_(Number(l.qty)), note,
+      u.id, nowStr_(), 'CONFIRMED', u.id + ' (quantity change)', nowStr_(), workOrder || '', (mats[l.material] || {}).unitCost === null || !mats[l.material] ? '' : mats[l.material].unitCost]);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    forget_('moves');
+    return rows.map(r => r[0]);
+  });
+  log_(u, 'RETURN', ids.join(','), k.id + ' ' + k.name + (workOrder ? ' for ' + workOrder : '') + ': ' + lines.map(l => l.material + ' ' + l.qty).join(', '));
+  return ids;
 }
 
 /** The machine a karigar is working on now ('' if none). */
@@ -1627,7 +1726,15 @@ function materialRoom(token) {
     const per = o.qty ? x.need / o.qty : 0;
     alloc[x.code] = (alloc[x.code] || 0) + Math.max(0, Math.min(x.given, per * o.remaining));
   }));
-  prog.filter(o => o.next).forEach(o => (bom[o.item] || []).forEach(x => { res[x.material] = (res[x.material] || 0) + x.qty * o.qty; }));
+  // Next jobs' need; for CR materials only the pieces the cut pieces on hand do not cover (that fabric already left the
+  // store when it was cut), oldest next job first.
+  const cutLeft = cutAvailable_(), crTag = {};
+  readMaterials_().forEach(x => { if (x.tags.indexOf('CR') >= 0) crTag[x.code] = true; });
+  prog.filter(o => o.next).forEach(o => {
+    const fromCut = Math.min(o.qty, Math.max(0, cutLeft[o.item] || 0));
+    cutLeft[o.item] = (cutLeft[o.item] || 0) - fromCut;
+    (bom[o.item] || []).forEach(x => { res[x.material] = (res[x.material] || 0) + x.qty * (crTag[x.material] ? o.qty - fromCut : o.qty); });
+  });
   const pos = poState_(), mats = materialMap_(), names = {}, opening = readOpening_();
   pos.filter(o => !o.done).forEach(o => (open[o.material] = open[o.material] || []).push(o));
   const poView = o => ({ id: o.id, supplier: o.supplier, date: o.date, qty: o.qty, purchaseUnit: o.purchaseUnit, units: o.units, received: o.received, poNo: o.poNo || '', rate: o.rate,
@@ -1747,12 +1854,14 @@ function saveCutting(token, data) {
   const rolls = data.rolls || {};
   const mats = cr.map(x => Object.assign({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * q) },
     Number(rolls[x.code]) > 0 ? { rolls: Number(rolls[x.code]), perRoll: x.perRoll } : {}));
+  const stockBefore = storeStockMap_();
   const id = withLock_(() => {
     const id = nextId_(SHEET.CUTTINGS, 'C-');
     sheet_(SHEET.CUTTINGS).appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'TODO', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '']);
     forget_('cuttings');
     return id;
   });
+  lowStockAlerts_(stockBefore);
   log_(u, 'CUTTING', id, item + ' × ' + q + ': ' + mats.map(m => m.name + ' ' + m.qty + ' ' + m.unit + (m.rolls ? ' (' + m.rolls + ' rolls)' : '')).join(', '));
   return cuttingView(token);
 }
@@ -2122,7 +2231,8 @@ function lotCost_(o, mats) {
   let material = 0, missing = [];
   readMoves_().filter(m => m.workOrder === o.id && m.status !== 'REJECTED').forEach(m => {
     const c = m.unitCost !== null ? m.unitCost : (mats[m.materialCode] || {}).unitCost;
-    if (c === null || c === undefined) missing.push((mats[m.materialCode] || {}).name || m.materialCode); else material += m.qty * c;
+    if (m.type === 'RETURN' && m.status !== 'CONFIRMED') return;
+    if (c === null || c === undefined) missing.push((mats[m.materialCode] || {}).name || m.materialCode); else material += (m.type === 'RETURN' ? -1 : 1) * m.qty * c;
   });
   const rate = o.rate !== null ? o.rate : rateOn_(o.karigarId, o.item, o.date);
   material = round2_(material);
@@ -3059,13 +3169,17 @@ function readBills_() {
 }
 
 /**
- * Per material: opening + purchased − issued to karigars (issues waiting for confirmation count as issued).
- * The opening stock is what was in the store at the moment it was saved, so only bills and issues ENTERED after
- * that count (a material without an opening stock starts with its first bill). tracked = the store is kept for it.
+ * Per material: opening + purchased − issued to karigars − cut in the Cutting Room (issues waiting for confirmation
+ * count as issued). The opening stock is what was in the store at the moment it was saved, so only bills, issues and
+ * cuttings ENTERED after that count (a material without an opening stock starts with its first bill). tracked = the
+ * store is kept for it.
+ * Cutting: a cutting on the table or completed takes its fabric (the actual cut, else the calculation) out of the store;
+ * planned or removed ones do not. A job then gets cut pieces, so the CR material issued with it is taken from the store
+ * only for what its cut pieces do not cover (Cut Used × per piece).
  */
 function storeStockMap_() {
   const open = readOpening_(), m = {}, start = {};
-  const get = c => m[c] = m[c] || { opening: 0, purchased: 0, issued: 0, tracked: false };
+  const get = c => m[c] = m[c] || { opening: 0, purchased: 0, issued: 0, cut: 0, tracked: false };
   Object.keys(open).forEach(c => { get(c).opening = open[c].qty; m[c].tracked = true; start[c] = open[c].at; });
   const bills = readBills_();
   bills.forEach(b => b.lines.forEach(l => { const c = String(l.material).toUpperCase(); if (!(c in start) || b.at < start[c]) { if (!open[c]) start[c] = start[c] && start[c] < b.at ? start[c] : b.at; } }));
@@ -3073,12 +3187,29 @@ function storeStockMap_() {
     const c = String(l.material).toUpperCase();
     if (b.at >= start[c]) { const x = get(c); x.purchased += Number(l.units) || 0; x.tracked = true; }
   }));
+  const net = {}; // work order | CR material → net issued (issues − returns) entered after the store started
+  const cr = {}; readMaterials_().forEach(x => { if (x.tags.indexOf('CR') >= 0) cr[x.code] = true; });
   readMoves_().forEach(mv => {
     if (mv.status === 'REJECTED' || !(mv.materialCode in start) || mv.enteredAt < start[mv.materialCode]) return;
-    const x = get(mv.materialCode);
-    if (mv.type === 'RETURN') { if (mv.status === 'CONFIRMED') x.issued -= mv.qty; } else x.issued += mv.qty;
+    const q = mv.type === 'RETURN' ? (mv.status === 'CONFIRMED' ? -mv.qty : 0) : mv.qty;
+    if (mv.workOrder && cr[mv.materialCode]) { const k = mv.workOrder + '|' + mv.materialCode; net[k] = (net[k] || 0) + q; return; }
+    get(mv.materialCode).issued += q;
   });
-  Object.keys(m).forEach(c => { const x = m[c]; x.inStore = round3_(x.opening + x.purchased - x.issued); });
+  if (Object.keys(net).length) {
+    const orders = orderMap_(), bom = bomMap_();
+    Object.keys(net).forEach(k => {
+      const wo = k.split('|')[0], code = k.split('|').slice(1).join('|'), o = orders[wo];
+      const per = o ? ((bom[o.item] || []).filter(x => x.material === code)[0] || {}).qty || 0 : 0;
+      const covered = o ? (o.cutUsed || 0) * per : 0;
+      get(code).issued += Math.max(0, net[k] - covered);
+    });
+  }
+  readCuttings_().filter(c => c.status === 'TODO' || c.status === 'DONE').forEach(c => cutActual_(c).forEach(x => {
+    const code = String(x.code || '').toUpperCase();
+    if (!(code in start) || String(c.at) < start[code]) return;
+    get(code).cut += x.actual !== null && x.actual !== undefined ? x.actual : Number(x.qty) || 0;
+  }));
+  Object.keys(m).forEach(c => { const x = m[c]; x.issued = round3_(x.issued); x.cut = round3_(x.cut); x.inStore = round3_(x.opening + x.purchased - x.issued - x.cut); });
   return m;
 }
 
@@ -3123,7 +3254,7 @@ function storeView(token) {
 function storeRow_(m, st, open) {
     const x = st[m.code] || { opening: 0, purchased: 0, issued: 0, inStore: 0, tracked: false };
     return { code: m.code, name: m.name, unit: m.unit, active: m.active, unitCost: m.unitCost, reorder: m.reorder,
-      opening: round3_(x.opening), openingDate: (open[m.code] || {}).date || '', purchased: round3_(x.purchased), issued: round3_(x.issued),
+      opening: round3_(x.opening), openingDate: (open[m.code] || {}).date || '', purchased: round3_(x.purchased), issued: round3_(x.issued), cut: round3_(x.cut || 0),
       inStore: x.inStore, tracked: x.tracked, value: m.unitCost === null ? null : round2_(x.inStore * m.unitCost),
       low: x.tracked && m.reorder > 0 && x.inStore < m.reorder, negative: x.tracked && x.inStore < -0.0005,
       purchaseType: m.purchaseType, purchaseUnit: m.purchaseUnit, perPurchase: m.perPurchase, price: m.price,
@@ -3778,7 +3909,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders'].forEach(k => { delete MEMO[k]; });
+  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 
