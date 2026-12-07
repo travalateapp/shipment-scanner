@@ -98,7 +98,7 @@ function doGet(e) {
 /** Functions the hosted page (GitHub Pages) may call through doPost. */
 const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
-  updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock,
+  updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan,
@@ -2799,6 +2799,79 @@ function addWarehouseBlock(token, data) {
       out.ros = Object.keys(todo).length;
       if (out.ros) out.warnings = out.warnings.concat(writeBatchesToTab_(tab, todo));
     }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * The warehouse blocks of the newest month tab, in the order of the New Plan's warehouse chips: each warehouse's
+ * blocks together, TBI first, then TBO, then TBG. order = warehouse names, first to last; warehouses not in it keep
+ * their order after those that are. Rows are moved with Sheets' own row move, so formulas, formats, notes and
+ * references from other tabs follow them; the RO Log points at columns, not rows, so it needs no change.
+ * A block is its title row down to the row before the next title (its empty rows under it go along).
+ */
+function orderWarehouseBlocks(token, order) {
+  auth_(token, 'Planner');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const tab = monthTabs_()[0];
+    if (!tab) throw new Error('There is no month tab yet.');
+    const sh = tab.sheet, out = { tab: tab.name, moved: 0, warnings: [] };
+    const last = sh.getLastRow(), a = sh.getRange(1, 1, Math.max(1, last), 1).getValues().map(r => r[0]);
+    const cur = [];
+    a.forEach((x, i) => {
+      const m = (typeof x === 'string' ? x.trim() : '').match(BLOCK_RE);
+      if (m) cur.push({ wh: m[1].trim(), group: m[2], start: i + 1 });
+    });
+    if (cur.length < 2) { out.order = blockWarehouses_(sh); return out; }
+    cur.forEach((b, i) => { b.size = (i + 1 < cur.length ? cur[i + 1].start : last + 1) - b.start; });
+    // The last block ends at its last filled row in column A, so anything under it stays at the bottom.
+    const lb = cur[cur.length - 1];
+    let end = lb.start;
+    for (let r = lb.start; r <= last; r++) if (a[r - 1] !== '' && a[r - 1] !== null) end = r;
+    lb.size = end - lb.start + 1;
+
+    // Wanted order: the chips' warehouses, then the rest as they are now; per warehouse TBI, TBO, TBG.
+    const rank = {};
+    (order || []).forEach((w, i) => { const k = whNorm_(w); if (rank[k] === undefined) rank[k] = i; });
+    const firstAt = {};
+    cur.forEach((b, i) => { const k = whNorm_(b.wh); if (firstAt[k] === undefined) firstAt[k] = i; });
+    const whRank = b => { const k = whNorm_(b.wh); return rank[k] !== undefined ? rank[k] : 1e6 + firstAt[k]; };
+    const want = cur.map((b, i) => ({ b: b, i: i })).sort((x, y) =>
+      whRank(x.b) - whRank(y.b) || GROUPS.indexOf(x.b.group) - GROUPS.indexOf(y.b.group) || x.i - y.i).map(x => x.b);
+    if (want.every((b, i) => b === cur[i])) { out.order = blockWarehouses_(sh); return out; }
+
+    // The last block moves up: it takes an empty row along, so it doesn't touch the block under it.
+    if (want[want.length - 1] !== lb) { sh.insertRowAfter(lb.start + lb.size - 1); lb.size++; }
+    const base = cur[0].start;
+    const rowOf = j => cur.slice(0, j).reduce((s, b) => s + b.size, base);
+    for (let i = 0; i < want.length; i++) {
+      if (cur[i] === want[i]) continue;
+      const j = cur.indexOf(want[i]);
+      let k = 1; // blocks already in the wanted order move together (a whole warehouse is one move)
+      while (i + k < want.length && j + k < cur.length && cur[j + k] === want[i + k]) k++;
+      const from = rowOf(j), size = cur.slice(j, j + k).reduce((s, b) => s + b.size, 0);
+      sh.moveRows(sh.getRange(from, 1, size, 1), rowOf(i));
+      cur.splice(i, 0, ...cur.splice(j, k));
+      out.moved++;
+      i += k - 1;
+    }
+    SpreadsheetApp.flush();
+    delete TABV_[sh.getName()];
+    // The daily inventory updater's "Undo Last Upload" puts a column back row by row: after rows moved it would
+    // put formulas into another warehouse's rows, so it is switched off until the next upload.
+    try {
+      const dp = PropertiesService.getDocumentProperties(), raw = dp.getProperty('BLINKIT_UNDO_META');
+      const um = raw ? JSON.parse(raw) : null;
+      if (um && um.mainSheetName === sh.getName()) {
+        dp.deleteProperty('BLINKIT_UNDO_META');
+        out.warnings.push('"Undo Last Upload" of the inventory is not available until the next upload (rows moved).');
+      }
+    } catch (e) { /* the order is saved either way */ }
+    out.order = blockWarehouses_(sh);
     return out;
   } finally {
     lock.releaseLock();

@@ -727,8 +727,19 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   try { S.lineSort = JSON.parse(load('bp_line_sort') || 'null'); } catch (e) { S.lineSort = null; }
   // Warehouse order set by dragging the New Plan chips (kept on this device); the blocks below follow it.
   try { S.whOrder = JSON.parse(load('bp_wh_order') || 'null'); } catch (e) { S.whOrder = null; }
+  // Planners and Admins: the chips follow the month tab's block order, and dragging a chip moves the blocks there
+  // (orderWarehouseBlocks). Viewers keep a device-only order. S.whPending = an order being saved right now.
+  var WH_TAB = { src: null, keys: [] };
+  function whTabOrder() {
+    var w = (S.boot && S.boot.warehouses) || [];
+    if (WH_TAB.src !== w) WH_TAB = { src: w, keys: w.map(function (x) { return PlanCore.whNorm(x); }) };
+    return WH_TAB.keys;
+  }
+  function whSharedOrder() { return !!(S.boot && can('Planner')); }
   function whCmp(a, b) {
-    var o = S.whOrder || [], ia = o.indexOf(a), ib = o.indexOf(b);
+    var o = S.whPending || (whSharedOrder() ? null : S.whOrder), ia, ib;
+    if (o) { ia = o.indexOf(a); ib = o.indexOf(b); }
+    else { o = whTabOrder(); ia = o.indexOf(PlanCore.whNorm(a)); ib = o.indexOf(PlanCore.whNorm(b)); }
     if (ia < 0 && ib < 0) return a < b ? -1 : a > b ? 1 : 0;
     if (ia < 0) return 1; if (ib < 0) return -1;
     return ia - ib;
@@ -1031,7 +1042,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    * clicked twice meanwhile. (Background saves such as the Dashboard copy of the plan do not.)
    */
   var SAVES = { login: 'Logging in…', changePin: 1, createROs: 1, updateROLine: 1, updateBatch: 1, importPdfRO: 1, saveSettings: 1, saveSkus: 1,
-    saveUser: 1, resetUserPin: 1, startMonth: 1, syncMonthTabs: 'Syncing month tabs…', compactMonthTabs: 'Tidying the month tabs…', addWarehouseBlock: 'Adding the warehouse to the month tab…', saveTiLink: 1, saveShipLink: 'Checking the Shipment Manager…', saveSmApi: 'Checking the Shipment Manager…', syncShipments: 0, setDispatchDates: 1, groupsFromMonthTab: 'Reading the month tab…' };
+    saveUser: 1, resetUserPin: 1, startMonth: 1, syncMonthTabs: 'Syncing month tabs…', compactMonthTabs: 'Tidying the month tabs…', orderWarehouseBlocks: 'Moving the warehouse blocks in the month tab…', addWarehouseBlock: 'Adding the warehouse to the month tab…', saveTiLink: 1, saveShipLink: 'Checking the Shipment Manager…', saveSmApi: 'Checking the Shipment Manager…', syncShipments: 0, setDispatchDates: 1, groupsFromMonthTab: 'Reading the month tab…' };
   var busyN = 0;
   function busy(on, text) {
     busyN = Math.max(0, busyN + (on ? 1 : -1));
@@ -1752,6 +1763,20 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    * Warehouse chips can be dragged into a new order (mouse: press and move; touch: hold a moment, then move). The
    * order is kept on this device (bp_wh_order) and the warehouse blocks below, and the Create ROs list, follow it.
    */
+  /** The month tab's warehouse blocks follow the chips: each warehouse's TBI, TBO, TBG blocks, in the chips' order. */
+  function saveWhOrder(order) {
+    var rest = ((S.boot && S.boot.warehouses) || []).filter(function (w) {
+      return !order.some(function (o) { return PlanCore.whNorm(o) === PlanCore.whNorm(w); }); });
+    S.whPending = order.concat(rest); S.whOrderMsg = null; renderPlanOut();
+    api('orderWarehouseBlocks', S.token, S.whPending).then(function (r) {
+      S.boot.warehouses = r.order; S.whPending = null;
+      S.whOrderMsg = { cls: 'ok', text: r.moved ? r.tab + ': the warehouse blocks now follow this order (TBI, TBO, TBG each).' + (r.warnings.length ? ' ' + r.warnings.join(' ') : '') : r.tab + ' already has this order.' };
+      renderPlanOut();
+    }, function (e) {
+      S.whPending = null; S.whOrderMsg = { cls: 'bad', text: 'The month tab order was not changed: ' + e.message };
+      renderPlanOut();
+    });
+  }
   function wireChipDrag(box) {
     if (!box) return;
     var st = null;
@@ -1767,6 +1792,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       chip.classList.remove('dragging'); box.classList.remove('dragmode');
       S.chipDragged = true; setTimeout(function () { S.chipDragged = false; }, 400);
       var order = Array.prototype.map.call(box.querySelectorAll('.chip[data-wh]'), function (c) { return c.getAttribute('data-wh'); }).filter(Boolean);
+      if (whSharedOrder()) { saveWhOrder(order); return; }
       var old = (S.whOrder || []).filter(function (w) { return order.indexOf(w) < 0; }); // warehouses not in this plan keep their place after
       S.whOrder = order.concat(old);
       store('bp_wh_order', JSON.stringify(S.whOrder));
@@ -1835,7 +1861,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       '<div class="chips" id="whChips"><span class="chip' + (S.filter.whs.length ? '' : ' on') + '" data-wh="" title="All warehouses">All' + chipB({ units: c.units, sug: c.sug === c.units && c.units > 0 }) + '</span>' +
       whs.map(function (w) { return '<span class="chip' + (S.filter.whs.indexOf(w) >= 0 ? ' on' : '') + '" title="Click to add or remove this warehouse" data-wh="' + esc(w) + '">' + esc(w.replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + chipB(c.byWh[w]) + '</span>'; }).join('') +
       '</div>' + (S.filter.whs.length ? '<div class="small muted" style="margin-top:4px">Showing ' + S.filter.whs.length + ' warehouse' + (S.filter.whs.length > 1 ? 's' : '') + ' · <span id="whPickU">' +
-        fmt(S.filter.whs.reduce(function (a, w) { return a + (c.byWh[w] ? c.byWh[w].units : 0); }, 0)) + '</span> units — click more to add, click a ticked one to remove, <b>All</b> to clear. Drag a chip to change the warehouse order.' + (S.whOrder ? ' <a href="#" id="whOrderReset">↺ A–Z</a>' : '') + '</div>' : '<div class="small muted" style="margin-top:4px">Click warehouses to pick one or more. Drag a chip to move that warehouse up or down the list below' + (S.whOrder ? ' · <a href="#" id="whOrderReset">↺ A–Z order</a>' : '') + '.</div>') +
+        fmt(S.filter.whs.reduce(function (a, w) { return a + (c.byWh[w] ? c.byWh[w].units : 0); }, 0)) + '</span> units — click more to add, click a ticked one to remove, <b>All</b> to clear. Drag a chip to change the warehouse order' + (whSharedOrder() ? ' — the month tab\'s blocks move with it' : '') + '.' + (S.whOrder && !whSharedOrder() ? ' <a href="#" id="whOrderReset">↺ Sheet order</a>' : '') + '</div>' : '<div class="small muted" style="margin-top:4px">Click warehouses to pick one or more. Drag a chip to move that warehouse up or down the list below' + (whSharedOrder() ? ' and in the month tab' : '') + (S.whOrder && !whSharedOrder() ? ' · <a href="#" id="whOrderReset">↺ Sheet order</a>' : '') + '.</div>') +
+      (S.whOrderMsg ? '<div class="msg ' + S.whOrderMsg.cls + '" style="margin-top:6px">' + esc(S.whOrderMsg.text) + '</div>' : '') +
       '<div class="row" style="margin-top:10px">' +
       '<div><label class="f">Group</label><select id="fGroup"><option value="">' + esc(groupList().join(' + ')) + '</option>' + groupList().map(function (g) { return '<option value="' + g + '"' + (S.filter.group === g ? ' selected' : '') + '>' + esc(groupName(g)) + '</option>'; }).join('') + '<option value="?"' + (S.filter.group === '?' ? ' selected' : '') + '>No group set</option></select></div>' +
       '<div><label class="f">Show</label><select id="fOnly"><option value="0">All items</option><option value="1"' + (S.filter.only && !S.filter.startersOnly ? ' selected' : '') + '>Lines to send (+ locked)</option>' +
