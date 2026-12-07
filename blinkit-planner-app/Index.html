@@ -809,6 +809,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var v = $('sMonth') && $('sMonth').value, nm = v ? new Date(v + '-01T12:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : 'the month', old = (S.boot.months || [])[0] || 'the newest tab';
       return 'Start ' + nm + ' now?\n\nIf its tab does not exist yet, it is made as an exact copy of ' + old + ' (ROs, formulas, everything). ' + old + ' is then frozen — its formulas become values — and its ROs continue in the new tab.';
     }, 'Start the month'],
+    ['#wbAdd', function () {
+      var wh = $('wbWh').value.trim(), g = [].slice.call(document.querySelectorAll('.wbG')).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+      return 'Add "' + wh + '" to ' + ((S.boot.months || [])[0] || 'the month tab') + '?\n\nIts ' + g.join(' / ') + ' blocks are copied from ' + $('wbFrom').value + ' (items, formats, formulas) to the bottom of the tab. The name must be exactly as in Blinkit\'s files, or its stock formulas find nothing.';
+    }, 'Add warehouse'],
     ['#sTidy', function () { return 'Tidy the month tabs now?\n\nROs move left into empty columns and empty added columns are deleted.'; }, 'Tidy now'],
     ['#sSync', function () { return 'Sync the month tabs now?\n\nOpen ROs missing from their month tab are written, RO headings updated, and RO cells that do not match the RO Log (emptied or changed in the sheet) are put back.'; }, 'Sync'],
     ['#shSync', function () { return 'Sync now?'; }, 'Sync'],
@@ -991,6 +995,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var v = SKU_C.m[Number(item)]; return v ? v : '';
   }
   // Always TBI, TBO, TBG first (the server's object can arrive in any key order), then any others.
+  /** Warehouses of the plan that have no block in the newest month tab: their ROs would go into the RO Log only. */
+  function noBlockHtml(whs) {
+    var have = (S.boot.warehouses || []).map(PlanCore.whNorm), tab = (S.boot.months || [])[0];
+    if (!tab || !have.length) return '';
+    var miss = whs.filter(function (w) { return have.indexOf(PlanCore.whNorm(w)) < 0; });
+    if (!miss.length) return '';
+    return '<div class="msg warn"><b>' + esc(miss.join(', ')) + '</b> ' + (miss.length > 1 ? 'have' : 'has') + ' no block in the month tab ' + esc(tab) +
+      ', so ' + (miss.length > 1 ? 'their' : 'its') + ' ROs are saved in the RO Log only. ' +
+      (S.boot.user.role === 'Admin' ? 'Add ' + (miss.length > 1 ? 'them' : 'it') + ' in <b>Settings → Month tabs → Add a new warehouse</b>.' : 'Ask an Admin to add ' + (miss.length > 1 ? 'them' : 'it') + ' in Settings → Month tabs.') + '</div>';
+  }
   function groupList() {
     var order = ['TBI', 'TBO', 'TBG'], g = S.boot && S.boot.groups ? Object.keys(S.boot.groups) : [];
     return order.concat(g.filter(function (x) { return order.indexOf(x) < 0; }).sort());
@@ -1017,7 +1031,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    * clicked twice meanwhile. (Background saves such as the Dashboard copy of the plan do not.)
    */
   var SAVES = { login: 'Logging in…', changePin: 1, createROs: 1, updateROLine: 1, updateBatch: 1, importPdfRO: 1, saveSettings: 1, saveSkus: 1,
-    saveUser: 1, resetUserPin: 1, startMonth: 1, syncMonthTabs: 'Syncing month tabs…', compactMonthTabs: 'Tidying the month tabs…', saveTiLink: 1, saveShipLink: 'Checking the Shipment Manager…', saveSmApi: 'Checking the Shipment Manager…', syncShipments: 0, setDispatchDates: 1, groupsFromMonthTab: 'Reading the month tab…' };
+    saveUser: 1, resetUserPin: 1, startMonth: 1, syncMonthTabs: 'Syncing month tabs…', compactMonthTabs: 'Tidying the month tabs…', addWarehouseBlock: 'Adding the warehouse to the month tab…', saveTiLink: 1, saveShipLink: 'Checking the Shipment Manager…', saveSmApi: 'Checking the Shipment Manager…', syncShipments: 0, setDispatchDates: 1, groupsFromMonthTab: 'Reading the month tab…' };
   var busyN = 0;
   function busy(on, text) {
     busyN = Math.max(0, busyN + (on ? 1 : -1));
@@ -1833,6 +1847,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       (S.filter.startersOnly ? '<div class="msg info">Showing only the <b>new-listing starter</b> lines: SKUs not live yet at that warehouse that sell 1+ a day elsewhere.' +
         (S.starters ? '' : ' <b>New-listing starters is set to No</b>, so their Send is 0 — set it to Yes above to add the starter quantities.') + '</div>' : '') +
       tiInfoHtml() + // (the stock-date and RO Log counting notes are no longer shown, on request)
+      noBlockHtml(whs) +
       (noGroup.length ? '<div class="msg warn">' + noGroup.length + ' line(s) have no ' + groupList().join('/') + ' group, so they cannot be logged: ' + esc(noGroup.slice(0, 6).map(function (r) { return skuText(r.sku, r.item); }).join(', ')) + (noGroup.length > 6 ? '…' : '') + '. An admin sets it in Settings → SKUs.</div>' : '') +
       (locked.length ? '<details class="msg warn" id="lockedBox"' + (S.lockedOpen ? ' open' : '') + '><summary style="cursor:pointer"><b>Needed but locked on Blinkit (' + locked.length + ')</b> <span class="small">— click to ' + (S.lockedOpen ? 'hide' : 'show') + '</span></summary><div style="margin-top:6px">' + esc(locked.map(function (r) { return r.wh.replace(/ - Feeder( Warehouse)?| Feeder$/, '') + ' – ' + skuText(r.sku, r.item) + ' (' + r.note.match(/needed (\d+)/)[1] + ')'; }).join('; ')) + '</div></details>' : '') +
       '</div><div class="card" style="padding:0 0 4px" id="lines"></div>';
@@ -6009,7 +6024,14 @@ function getRoInvoiceStyles_() {
       '<div class="row" style="margin-top:10px"><div><label class="f">Month</label><input type="month" id="sMonth" value="' + nextMonth + '"></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="sStartM">Start new month</button></div>' +
       '<div style="flex:0 0 auto"><button class="btn" id="sSync">Sync month tabs</button></div>' +
-      '<div style="flex:0 0 auto"><button class="btn" id="sTidy" title="Puts the ROs of each warehouse block in RO-date order (earliest left), deletes added RO columns (from I on) that are empty everywhere and fixes #ERROR! item rows. Also runs by itself once a day at 10 AM.">Tidy month tabs now</button></div></div><div id="mOut2"></div></div>' +
+      '<div style="flex:0 0 auto"><button class="btn" id="sTidy" title="Puts the ROs of each warehouse block in RO-date order (earliest left), deletes added RO columns (from I on) that are empty everywhere and fixes #ERROR! item rows. Also runs by itself once a day at 10 AM.">Tidy month tabs now</button></div></div><div id="mOut2"></div>' +
+      '<h3 style="margin-top:14px">Add a new warehouse</h3><div class="small muted">When Blinkit opens a new warehouse, it needs its own blocks in ' + esc((S.boot.months || [])[0] || 'the month tab') + ' before its ROs can be written there. ' +
+      'This copies the blocks of a warehouse you choose to the bottom of the tab (items, formats, formulas), names them <i>new warehouse</i>-TBI / -TBO / -TBG, points their stock formulas at the new warehouse, and empties the RO and day columns. ' +
+      'ROs already made for it (RO Log only) are then written in. Next month\'s tab copies the new blocks by itself.</div>' +
+      '<div class="row" style="margin-top:8px"><div style="flex:2 1 240px"><label class="f">New warehouse — exactly as in Blinkit\'s files</label><input type="text" id="wbWh" list="wbWhList" autocomplete="off" placeholder="e.g. Farukhnagar F3 - Feeder"><datalist id="wbWhList"></datalist></div>' +
+      '<div style="flex:1 1 180px"><label class="f">Copy items &amp; formulas from</label><select id="wbFrom">' + (S.boot.warehouses || []).map(function (w) { return '<option>' + esc(w) + '</option>'; }).join('') + '</select></div>' +
+      '<div style="flex:0 0 auto"><label class="f">Groups</label><div style="padding-top:8px">' + ['TBI', 'TBO', 'TBG'].map(function (g) { return '<label class="small" style="margin-right:10px"><input type="checkbox" class="wbG" value="' + g + '" checked> ' + g + '</label>'; }).join('') + '</div></div>' +
+      '<div style="flex:0 0 auto"><button class="btn p" id="wbAdd">Add warehouse</button></div></div><div id="wbOut"></div></div>' +
       '<div class="card"><h2>SKUs</h2><div class="small muted">Group decides the ' + esc(groupList().join(' / ')) + ' block an item goes into. New items from Blinkit are added here automatically with no group.</div>' +
       '<div class="row" style="margin:8px 0"><div style="flex:0 0 auto"><button class="btn" id="kFromTab">Take groups &amp; tiers from the month tab</button></div><div class="small muted" style="align-self:center">Reads each item\'s block (group) and tier from the newest month tab, and lists SKUs that are in two groups of the same warehouse. Shows the changes before saving.</div></div><div id="kTabOut"></div>' +
       '<div class="row" style="margin:8px 0"><div><input type="text" id="kQ" placeholder="Search"></div><div style="flex:0 0 auto"><label class="small"><input type="checkbox" id="kNo"> only items with no group</label></div></div>' +
@@ -6099,6 +6121,27 @@ function getRoInvoiceStyles_() {
         var ks = Object.keys(r || {});
         $('mOut2').innerHTML = msgs([ks.length ? ks.map(function (k) { return k + ': ' + r[k].moved + ' RO column(s) moved left, ' + r[k].deleted + ' empty column(s) deleted' + (r[k].rowsFixed ? ', ' + r[k].rowsFixed + ' item row(s) with #ERROR! fixed' : ''); }).join(' · ') + '.' : 'The month tabs are already tidy.'], 'ok');
       }, function (e) { $('mOut2').innerHTML = msgs([e.message], 'bad'); });
+    };
+    (function () {
+      // Suggestions: warehouses in the Inventory / plan that have no block yet.
+      var have = (S.boot.warehouses || []).map(PlanCore.whNorm), seen = {}, list = [];
+      ((S.inv && S.inv.rows) || []).map(function (r) { return r.whName; }).concat((S.plan || []).map(function (r) { return r.wh; })).forEach(function (w) {
+        w = String(w || '').trim(); var k = PlanCore.whNorm(w);
+        if (w && !seen[k] && have.indexOf(k) < 0) { seen[k] = 1; list.push(w); }
+      });
+      $('wbWhList').innerHTML = list.sort().map(function (w) { return '<option value="' + esc(w) + '">'; }).join('');
+      if (list.length === 1) $('wbWh').value = list[0];
+    })();
+    $('wbAdd').onclick = function () {
+      var b = this, groups = [].slice.call(document.querySelectorAll('.wbG')).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      api('addWarehouseBlock', S.token, { wh: $('wbWh').value.trim(), from: $('wbFrom').value, groups: groups }).then(function (r) {
+        b.disabled = false; b.textContent = 'Add warehouse';
+        var ok = r.added.length ? ['Added to ' + r.tab + ': ' + r.added.map(function (a) { return a.group + ' (row ' + a.row + ', ' + a.items + ' items)'; }).join(', ') + '.' +
+          (r.ros ? ' Wrote ' + r.ros + ' RO(s) of this warehouse that were in the RO Log only.' : '')] : [];
+        $('wbOut').innerHTML = msgs(ok, 'ok') + msgs(r.skipped.map(function (x) { return 'Not added — ' + x + '.'; }).concat(r.warnings), 'warn');
+        if (r.added.length) refreshBoot();
+      }, function (e) { b.disabled = false; b.textContent = 'Add warehouse'; $('wbOut').innerHTML = msgs([e.message], 'bad'); });
     };
     $('sSync').onclick = function () {
       api('syncMonthTabs', S.token).then(function (r) { $('mOut2').innerHTML = msgs([(r.ros ? 'Wrote ' + r.ros + ' RO(s) into their month tab.' : 'Everything is already in its month tab.') + (r.headings ? ' Updated ' + r.headings + ' RO heading(s).' : '') +

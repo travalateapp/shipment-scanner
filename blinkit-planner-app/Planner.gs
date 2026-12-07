@@ -98,7 +98,7 @@ function doGet(e) {
 /** Functions the hosted page (GitHub Pages) may call through doPost. */
 const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
-  updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs,
+  updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan,
@@ -2716,6 +2716,90 @@ function syncMonthTabs(token) {
     let fixed = [];
     try { fixed = repairRoCells_(all); } catch (e) { warnings.push('Checking the RO cells failed: ' + e.message); }
     return { ros: n, headings: heads, warnings: warnings, fixed: fixed };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * A new Blinkit warehouse (e.g. "Farukhnagar F3 - Feeder") gets its own blocks in the newest month tab, so its ROs are
+ * written there instead of the RO Log only. data = { wh: the warehouse's name exactly as in Blinkit's files,
+ * from: an existing warehouse whose blocks are copied, groups: ['TBI', 'TBO', 'TBG'] }.
+ * Each group's block of `from` is copied to the bottom of the tab (title, headings, item rows, formats, formulas), then:
+ * the title becomes "<wh>-<group>", the warehouse name inside the formulas ("<from>"&A12 → "<wh>"&A12) is swapped so
+ * the stock lookups read the new warehouse, the RO columns are emptied, and the day columns start over (earlier days 0,
+ * today's formula kept, later days empty), the same as a new item row. Open ROs of the warehouse that are in the RO
+ * Log only are written in afterwards.
+ */
+function addWarehouseBlock(token, data) {
+  auth_(token, 'Admin');
+  data = data || {};
+  const wh = String(data.wh || '').replace(/\s+/g, ' ').trim(), from = String(data.from || '').trim();
+  const groups = GROUPS.filter(g => (data.groups || []).map(x => String(x).toUpperCase()).indexOf(g) >= 0);
+  if (!wh) throw new Error('Type the new warehouse\'s name, exactly as in Blinkit\'s files.');
+  if (/["]/.test(wh) || BLOCK_RE.test(wh)) throw new Error('"' + wh + '" cannot be a warehouse name (no quotes, and no -TBI / -TBO / -TBG at the end).');
+  if (!from) throw new Error('Choose a warehouse to copy the blocks from.');
+  if (!groups.length) throw new Error('Tick at least one group.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const tab = monthTabs_()[0];
+    if (!tab) throw new Error('There is no month tab yet.');
+    const sh = tab.sheet, out = { tab: tab.name, added: [], skipped: [], warnings: [], ros: 0 };
+    groups.forEach(g => {
+      delete TABV_[sh.getName()];
+      const v = tabValues_(sh);
+      if (findBlock_(v, wh, g)) { out.skipped.push(g + ': already in ' + tab.name); return; }
+      const src = findBlock_(v, from, g);
+      if (!src || src.firstItem < 0) { out.skipped.push(g + ': ' + from + ' has no ' + g + ' block with items to copy'); return; }
+      const n = src.lastItem - src.start + 1, w = sh.getLastColumn();
+      const dest = sh.getLastRow() + 2; // one empty row between blocks
+      if (dest + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), dest + n - 1 - sh.getMaxRows());
+      const L0 = dayLayout_(sh, src.firstItem + 1); // the day columns and today's column, from the first item row
+      sh.getRange(src.start + 1, 1, n, w).copyTo(sh.getRange(dest, 1, n, w));
+      const rg = sh.getRange(dest, 1, n, w), vals = rg.getValues(), forms = rg.getFormulas();
+      // The warehouse name as the stock formulas spell it: VLOOKUP(("Faridabad - Feeder"&A4), …).
+      let lit = '';
+      forms.some(r => r.some(f => { const m = String(f).match(/"([^"]+)"\s*&\s*\$?A\$?\d+/); if (m) lit = m[1]; return !!m; }));
+      const swap = f => lit ? f.split('"' + lit + '"').join('"' + wh + '"') : f;
+      const next = vals.map((row, i) => {
+        const isItem = typeof row[0] === 'number' && row[0] > 1000;
+        return row.map((x, ci) => {
+          const c = ci + 1, f = forms[i][ci];
+          if (c === 1) return i === 0 ? wh + '-' + g : (f ? swap(f) : x);
+          if (c === 2) return f ? swap(f) : x;
+          if (c >= FIRST_RO_COL && c <= L0.roEnd) return '';                          // RO columns: empty
+          const day = L0.anyDay ? L0.isDay(c) : (c > L0.roEnd && c < L0.current);
+          if (day && L0.current && c < L0.current) return isItem ? 0 : '';           // earlier days: start over
+          if (day && c > L0.current) return '';                                       // later days: empty
+          if (f) return swap(f);                                                      // formulas: kept, warehouse swapped
+          if (c === L0.current) return isItem ? 0 : '';
+          return isItem ? '' : x;                                                     // item rows: no copied numbers; headings stay
+        });
+      });
+      rg.setValues(next);
+      const ro = sh.getRange(dest, FIRST_RO_COL, n, L0.roEnd - FIRST_RO_COL + 1);
+      ro.clearNote();
+      SpreadsheetApp.flush();
+      const items = vals.filter(r => typeof r[0] === 'number' && r[0] > 1000).length;
+      out.added.push({ group: g, row: dest, items: items });
+      if (!lit) out.warnings.push(g + ': no warehouse name was found in the copied formulas — check columns I onwards of row ' + (dest + 1) + '.');
+    });
+    delete TABV_[sh.getName()];
+    if (out.added.length) {
+      // ROs of this warehouse saved while it had no block: written in now.
+      const todo = {}, k = whNorm_(wh);
+      readLog_().forEach(r => {
+        if (OPEN_STATUSES.indexOf(r.status) < 0 || !(r.roDate instanceof Date) || r.logOnly || r.refs.length) return;
+        if (whNorm_(r.wh) !== k) return;
+        const t = writeTabFor_(r.roDate);
+        if (!t || t.name !== tab.name) return;
+        (todo[r.batch] = todo[r.batch] || []).push(r);
+      });
+      out.ros = Object.keys(todo).length;
+      if (out.ros) out.warnings = out.warnings.concat(writeBatchesToTab_(tab, todo));
+    }
+    return out;
   } finally {
     lock.releaseLock();
   }
