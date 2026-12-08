@@ -92,7 +92,8 @@ HEADERS[SHEET.PROD_ORDERS] = ['ID', 'SKU', 'Vendor', 'Order Date', 'Qty', 'Statu
 HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At'];
 // Machines (M1, M2 …): a work order on a machine has its ID in 'Machine'. 'Off Machine' = when 'Complete job' (count 1)
 // freed the machine; the work order is then marked completed at its final count, even with fewer pieces.
-HEADERS[SHEET.MACHINES] = ['ID', 'Name', 'Active', 'Added By', 'At'];
+// Karigar = the karigar fixed to the machine (with his team of helpers, Karigars & rates) while he is active.
+HEADERS[SHEET.MACHINES] = ['ID', 'Name', 'Active', 'Added By', 'At', 'Karigar'];
 HEADERS[SHEET.MOVES] = ['ID', 'Date', 'Type', 'Karigar ID', 'Material Code', 'Qty', 'Note', 'Entered By', 'Entered At',
   'Status', 'Confirmed By', 'Confirmed At', 'Work Order', 'Unit Cost'];
 HEADERS[SHEET.BATCHES] = ['ID', 'Karigar ID', 'Status', 'Created At', 'Claim', 'Count 1 By', 'Count 1 At', 'Count 1', 'Photo',
@@ -176,7 +177,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -499,8 +500,11 @@ function countQueue(token) {
   // Count only what each karigar is making now: the items of their open work orders.
   const making = {};
   ordersWithProgress_().filter(o => o.open).forEach(o => { (making[o.karigarId] = making[o.karigarId] || []).indexOf(o.item) < 0 && making[o.karigarId].push(o.item); });
-  list.forEach(b => { b.noOrder = !(making[b.karigarId] || []).length; });
-  return { list: list, karigars: readKarigars_().filter(k => k.active && (making[k.id] || []).length).map(k => ({ id: k.id, name: k.name })),
+  // Pieces still with a karigar from finished jobs (balance) of a product he is not making now: a "balance" line.
+  const bal = {};
+  readKarigars_().filter(k => k.active).forEach(k => { const b = balanceLines_(k.id, making[k.id]); if (b.length) { bal[k.id] = b; (wos[k.id] = wos[k.id] || []).push.apply(wos[k.id], b); } });
+  list.forEach(b => { b.noOrder = !(making[b.karigarId] || []).length && !(bal[b.karigarId] || []).length; });
+  return { list: list, karigars: readKarigars_().filter(k => k.active && ((making[k.id] || []).length || (bal[k.id] || []).length)).map(k => ({ id: k.id, name: k.name })),
     items: activeItems_(), making: making, wos: wos, canCount: can_(u, 'count'), me: u.id, count2: getSettings_().count2 };
 }
 
@@ -532,7 +536,7 @@ function startBatch(token, karigarId) {
   const u = authStaff_(token, 'count');
   const k = readKarigars_().filter(x => x.id === String(karigarId || '').toUpperCase() && x.active)[0];
   if (!k) throw new Error('Choose the karigar.');
-  if (!ordersWithProgress_().some(o => o.open && o.karigarId === k.id)) throw new Error(k.name + ' has no running work order. Add a work order first.');
+  if (!ordersWithProgress_().some(o => o.open && o.karigarId === k.id) && !balancesOf_(k.id).length) throw new Error(k.name + ' has no running work order. Add a work order first.');
   const waiting = readBatches_().filter(b => b.karigarId === k.id && b.status === 'COUNT1')[0];
   if (waiting) return { id: waiting.id, existing: true }; // one batch at a time: count 1 of the one already waiting
   const id = withLock_(() => {
@@ -1080,7 +1084,33 @@ function materialBalance(token) {
 
 function readMachines_() {
   return memo_('machines', () => rows_(SHEET.MACHINES).map((r, i) => ({ row: i + 2, id: String(r[0]).trim().toUpperCase(),
-    name: String(r[1] || '').trim() || String(r[0]).trim(), active: String(r[2]).trim().toUpperCase() !== 'NO' })).filter(m => m.id));
+    name: String(r[1] || '').trim() || String(r[0]).trim(), active: String(r[2]).trim().toUpperCase() !== 'NO', fixedId: String(r[5] || '').trim().toUpperCase() })).filter(m => m.id));
+}
+
+/** The karigar fixed to a machine ('' = none, or he is not active any more) and the machine a karigar is fixed to. */
+function fixedMap_() {
+  return memo_('fixedmap', () => {
+    const act = {}, byM = {}, byK = {};
+    readKarigars_().forEach(k => { if (k.active) act[k.id] = true; });
+    readMachines_().filter(m => m.active && m.fixedId && act[m.fixedId]).forEach(m => { byM[m.id] = m.fixedId; byK[m.fixedId] = m.id; });
+    return { byMachine: byM, byKarigar: byK };
+  });
+}
+/** Fixes a karigar (with his helpers) to a machine, or frees it (karigarId ''). A karigar is fixed to one machine only. */
+function setMachineKarigar(token, machineId, karigarId) {
+  const u = authStaff_(token, 'machinesetup|masters');
+  const m = readMachines_().filter(x => x.id === String(machineId || '').toUpperCase() && x.active)[0];
+  if (!m) throw new Error('Machine not found.');
+  const kid = String(karigarId || '').toUpperCase();
+  const k = kid ? readKarigars_().filter(x => x.id === kid && x.active)[0] : null;
+  if (kid && !k) throw new Error('Choose the karigar.');
+  const sh = sheet_(SHEET.MACHINES);
+  if (String(sh.getRange(1, 6).getValues()[0][0] || '') === '') sh.getRange(1, 6).setValue('Karigar').setFontWeight('bold').setBackground('#e8eefc');
+  if (k) readMachines_().filter(x => x.id !== m.id && x.fixedId === k.id).forEach(x => sh.getRange(x.row, 6).setValue('')); // moved from another machine
+  sh.getRange(m.row, 6).setValue(kid);
+  forget_('machines');
+  log_(u, 'MACHINE_KARIGAR', m.id, m.name + ': ' + (k ? 'fixed to ' + k.id + ' ' + k.name : 'not fixed') + (m.fixedId && m.fixedId !== kid ? ' (was ' + m.fixedId + ')' : ''));
+  return machineView(token);
 }
 
 function machineNames_() {
@@ -1331,9 +1361,13 @@ function startOrder_(u, id, issueIn) {
 function machineView(token) {
   const u = authStaff_(token, 'machines');
   ensureMachines_(u);
-  const st = machineState_(), on = {};
+  const st = machineState_(), on = {}, fx = fixedMap_(), mn = machineNames_();
   st.forEach(m => { if (m.job) on[m.job.karigarId] = m.name; });
-  return { list: st.filter(m => m.active), karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away })),
+  const making = {};
+  ordersWithProgress_().filter(o => o.open).forEach(o => { (making[o.karigarId] = making[o.karigarId] || []).indexOf(o.item) < 0 && making[o.karigarId].push(o.item); });
+  return { list: st.filter(m => m.active).map(m => Object.assign({}, m, { fixedId: fx.byMachine[m.id] || '' })),
+    karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away, team: k.team,
+      fixed: fx.byKarigar[k.id] ? mn[fx.byKarigar[k.id]] || fx.byKarigar[k.id] : '', fixedId: fx.byKarigar[k.id] || '', balances: balanceLines_(k.id, making[k.id]) })),
     items: activeItems_(), nextAt: getSettings_().nextAt, canSetup: can_(u, 'machinesetup'), canCount: can_(u, 'count'), canRate: can_(u, 'masters'),
     me: u.id, today: todayStr_(), count2: getSettings_().count2,
     bom: (() => { const b = bomMap_(), mats = materialMap_(), out = {}; Object.keys(b).forEach(i => { out[i] = b[i].map(x => ({ code: x.material,
@@ -1349,6 +1383,9 @@ function saveNextOrder(token, id, data) {
   if (!o || o.status !== 'NEXT') throw new Error('This job has already started or was removed.');
   const k = readKarigars_().filter(x => x.id === String(data.karigarId || '').toUpperCase() && x.active)[0];
   if (!k) throw new Error('Choose the karigar.');
+  const fx = fixedMap_();
+  if (o.machine && fx.byMachine[o.machine] && fx.byMachine[o.machine] !== k.id) throw new Error((machineNames_()[o.machine] || o.machine) + ' is fixed to ' + (karigarNames_()[fx.byMachine[o.machine]] || '') + '.');
+  if (fx.byKarigar[k.id] && o.machine && fx.byKarigar[k.id] !== o.machine) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fx.byKarigar[k.id]] || '') + '.');
   if (!itemMap_()[data.item]) throw new Error('Choose the item.');
   const q = Number(data.qty);
   if (!(q > 0) || q % 1) throw new Error('Enter the quantity.');
@@ -1681,6 +1718,15 @@ function poAppPdf(token, poNumber) {
   return { fileName: r.fileName, pdfBase64: r.pdfBase64 };
 }
 
+/** Asked by the page after Material Room / Stock & bills are shown (never slows them): changed = the screen is redrawn. */
+function poAppSync(token) {
+  authStaff_(token, 'store|cutting|machines|reports');
+  const before = JSON.stringify(readPOrders_().map(o => [o.id, o.qty, o.units, o.rate]));
+  syncPoApp_(false);
+  forget_('porders');
+  return { changed: JSON.stringify(readPOrders_().map(o => [o.id, o.qty, o.units, o.rate])) !== before };
+}
+
 /**
  * POs changed in the PO App change their orders here: quantity (in the order's unit) and rate, per material (the PO
  * line with the material's name). At most every 10 minutes (force = now), also from the hourly sync.
@@ -1720,7 +1766,6 @@ function syncPoApp_(force) {
  */
 function materialRoom(token) {
   const u = authStaff_(token, 'cutting|reports|machines|store');
-  syncPoApp_(false);
   const st = storeStockMap_(), prog = ordersWithProgress_(), bom = bomMap_(), alloc = {}, res = {}, open = {};
   prog.filter(o => o.open).forEach(o => orderMaterial_(o).forEach(x => {
     const per = o.qty ? x.need / o.qty : 0;
@@ -2151,6 +2196,7 @@ function setProduct(token, sku, data) {
   if (ex.row) sh.getRange(ex.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
   forget_('products');
   log_(u, 'PRODUCT', sku, (source ? 'source ' + source : '') + (mm !== '' ? ', ' + mm + ' man minutes per piece' : ''));
+  if (data.quick) return { sku: sku, source: source, manMinutes: mm === '' ? null : mm }; // saved in the background: no new view
   return projectionView(token);
 }
 
@@ -2193,6 +2239,82 @@ function setProjectionDays(token, days) {
   setSetting_('Projection Days', days);
   log_(u, 'SETTING', 'Projection Days', String(days));
   return projectionView(token);
+}
+
+/* ------------------------------------------------------------------ */
+/* Karigar ledger: pieces given, handed over, and the balance           */
+/* ------------------------------------------------------------------ */
+// Pieces given = the quantity of every started job; handed over = every counted piece (good + rejected) of those jobs.
+// A job finished with fewer pieces leaves a BALANCE with the karigar (that product, and its material). It is settled by
+// pieces above a later job of the same product (counted on that job), or by a "balance" line in a count against the
+// old job when the karigar is making another product now.
+
+function pieceLedger_() {
+  return memo_('pledger', () => {
+    const lines = readLines_(), handedWo = {}, handedItem = {}, items = itemMap_();
+    lines.forEach(l => {
+      const h = (l.good || 0) + (l.rejected || 0);
+      if (l.workOrder) handedWo[l.workOrder] = (handedWo[l.workOrder] || 0) + h;
+      else { const k = l.karigarId + '|' + l.item; handedItem[k] = (handedItem[k] || 0) + h; }
+    });
+    const by = {}, row = (kid, item) => (by[kid + '|' + item] = by[kid + '|' + item] || { karigarId: kid, item: item, type: (items[item] || {}).type || '',
+      given: 0, handed: handedItem[kid + '|' + item] || 0, toMake: 0, balance: 0, jobs: [] });
+    readOrders_().filter(o => ['OPEN', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
+      const r = row(o.karigarId, o.item), h = handedWo[o.id] || 0, open = o.status === 'OPEN' && h < o.qty;
+      r.given += o.qty; r.handed += h;
+      if (open) r.toMake += o.qty - h;
+      r.jobs.push({ id: o.id, date: o.date, qty: o.qty, handed: h, open: open, short: !open && h < o.qty ? o.qty - h : 0, extra: h > o.qty ? h - o.qty : 0 });
+    });
+    Object.keys(by).forEach(k => { const r = by[k]; r.balance = r.given - r.handed - r.toMake; });
+    return by;
+  });
+}
+
+/** Balance per karigar: [{ item, balance }] where pieces are still with the karigar (balance > 0). */
+function balancesOf_(kid) {
+  const L = pieceLedger_();
+  return Object.keys(L).map(k => L[k]).filter(r => r.karigarId === kid && r.balance > 0);
+}
+
+/** Count lines for an old balance: the newest finished job of each product with a balance that the karigar is not making now. */
+function balanceLines_(kid, making) {
+  return balancesOf_(kid).filter(r => (making || []).indexOf(r.item) < 0).map(r => {
+    const j = r.jobs.filter(x => !x.open && x.short > 0).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)))[0] || r.jobs[r.jobs.length - 1];
+    return { id: j.id, item: r.item, qty: j.qty, received: j.handed, remaining: r.balance, date: j.date, inBatch: '', balance: true };
+  });
+}
+
+/** The ledger of one karigar (or all): per product given / handed / making now / balance, the material with them, and the history. */
+function karigarLedger(token, karigarId) {
+  const u = authStaff_(token, 'reports|masters|count|machines');
+  const kar = readKarigars_().filter(k => k.active || !karigarId || k.id === karigarId), names = karigarNames_();
+  const L = pieceLedger_(), lines = readLines_(), orders = orderMap_();
+  const sel = String(karigarId || '').toUpperCase();
+  const summary = Object.keys(L).map(k => L[k]).filter(r => !sel || r.karigarId === sel).map(r => ({ karigarId: r.karigarId, karigar: names[r.karigarId] || r.karigarId,
+    item: r.item, type: r.type, given: r.given, handed: r.handed, toMake: r.toMake, balance: r.balance }))
+    .sort((a, b) => (b.balance > 0) - (a.balance > 0) || a.karigar.localeCompare(b.karigar) || a.item.localeCompare(b.item));
+  let history = [];
+  if (sel) {
+    const ev = [];
+    readOrders_().filter(o => o.karigarId === sel && ['OPEN', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
+      ev.push({ date: o.date, t: o.at || o.date, kind: 'GIVEN', item: o.item, wo: o.id, qty: o.qty, text: 'Given: job ' + o.id + (o.machine ? ' on ' + o.machine : '') });
+    });
+    const bt = {}; readBatches_().forEach(b => { bt[b.id] = b.count2At || b.count1At || b.finalDate; });
+    const doneAt = {}; // the count that completed a job: anything counted on it after that is a balance given back
+    lines.filter(l => l.karigarId === sel).map(l => Object.assign({}, l, { t: bt[l.batchId] || l.finalDate })).sort((a, b) => String(a.t).localeCompare(String(b.t))).forEach(l => {
+      const o = l.workOrder ? orders[l.workOrder] : null, t = l.t;
+      const late = o && o.status !== 'OPEN' && doneAt[o.id] && t > doneAt[o.id];
+      if (o && o.status !== 'OPEN' && !doneAt[o.id]) doneAt[o.id] = t;
+      ev.push({ date: l.finalDate, t: t, kind: 'HANDED', item: l.item, wo: l.workOrder, qty: -((l.good || 0) + (l.rejected || 0)), batch: l.batchId,
+        text: (late ? 'Balance given back' : 'Handed over') + ' (' + l.batchId + (l.workOrder ? ', ' + l.workOrder : '') + ')' + (l.rejected ? ': ' + l.good + ' good + ' + l.rejected + ' rejected' : '') });
+    });
+    const run = {};
+    ev.sort((a, b) => String(a.t).localeCompare(String(b.t)) || (a.kind === 'GIVEN' ? -1 : 1));
+    history = ev.map(e => { run[e.item] = (run[e.item] || 0) + e.qty; return Object.assign(e, { withKarigar: run[e.item] }); }).reverse();
+  }
+  const mats = materialBalances_().filter(b => (!sel || b.karigarId === sel) && Math.abs(b.balance) > 0.0005)
+    .map(b => ({ karigarId: b.karigarId, karigar: b.karigar, material: b.materialName, unit: b.unit, balance: b.balance, toIssue: b.toIssue, flag: b.flag }));
+  return { karigars: kar.filter(k => k.active).map(k => ({ id: k.id, name: k.name })), karigarId: sel, summary: summary, history: history.slice(0, 300), materials: mats };
 }
 
 /* ------------------------------------------------------------------ */
@@ -2308,6 +2430,9 @@ function saveOrders(token, data) {
     const st = machineState_().filter(m => m.id === machine)[0];
     if (!st || !st.active) throw new Error('Machine not found.');
     if (lines.length > 1) throw new Error('One item per machine job.');
+    const fx = fixedMap_(), fixedK = fx.byMachine[machine], fixedM = fx.byKarigar[k.id];
+    if (fixedK && fixedK !== k.id) throw new Error(st.name + ' is fixed to ' + (karigarNames_()[fixedK] || fixedK) + '.');
+    if (fixedM && fixedM !== machine) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fixedM] || fixedM) + '.');
     if (data.next) {
       if (st.next) throw new Error(st.name + ' already has a next job (' + st.next.id + '). Change that one.');
     } else {
@@ -2706,8 +2831,9 @@ function advanceDeduction_(a, period, remaining) {
 function karigarList(token) {
   const u = authStaff_(token, 'masters|reports|advances|approve');
   const s = getSettings_();
+  const fxm = fixedMap_().byKarigar, mn = machineNames_();
   const list = readKarigars_().map(k => ({ id: k.id, name: k.name, phone: k.phone, active: k.active, joined: k.joined, note: k.note, away: k.away,
-    team: k.team, manHours: manHours_(k.team, s) }));
+    team: k.team, manHours: manHours_(k.team, s), machine: fxm[k.id] ? mn[fxm[k.id]] || fxm[k.id] : '' }));
   return { list: list, canEdit: can_(u, 'masters'), shiftHours: s.shiftHours, workDays: s.workDays,
     totalManHours: round2_(list.filter(k => k.active).reduce((n, k) => n + k.manHours, 0)) };
 }
@@ -3177,7 +3303,8 @@ function readBills_() {
  * planned or removed ones do not. A job then gets cut pieces, so the CR material issued with it is taken from the store
  * only for what its cut pieces do not cover (Cut Used × per piece).
  */
-function storeStockMap_() {
+function storeStockMap_() { return memo_('storemap', storeStockCalc_); }
+function storeStockCalc_() {
   const open = readOpening_(), m = {}, start = {};
   const get = c => m[c] = m[c] || { opening: 0, purchased: 0, issued: 0, cut: 0, tracked: false };
   Object.keys(open).forEach(c => { get(c).opening = open[c].qty; m[c].tracked = true; start[c] = open[c].at; });
@@ -3229,7 +3356,6 @@ function lowStockAlerts_(before) {
 
 function storeView(token) {
   const u = authStaff_(token, 'store|reports|masters');
-  syncPoApp_(false);
   const st = storeStockMap_(), open = readOpening_();
   const list = readMaterials_().map(m => storeRow_(m, st, open));
   const month = todayStr_().slice(0, 7);
@@ -3771,7 +3897,7 @@ function readOrders_() {
     status: (x => (['CLOSED', 'DONE', 'NEXT', 'CANCELLED'].indexOf(x) >= 0 ? x : 'OPEN'))(String(r[5]).trim().toUpperCase()), note: String(r[6] || ''), by: String(r[7] || ''),
     rate: r[9] === '' || r[9] === null || !isFinite(Number(r[9])) ? null : Number(r[9]), rateSource: String(r[10] || '').trim().toUpperCase(), closedOn: toDateStr_(r[11]),
     machine: String(r[12] || '').trim().toUpperCase(), target: toDateStr_(r[13]), offMachine: String(r[14] || '').trim(),
-    cutUsed: Number(r[15]) || 0 })).filter(o => o.id));
+    cutUsed: Number(r[15]) || 0, at: String(r[8] || '') })).filter(o => o.id));
 }
 
 function readMoves_() {
@@ -3909,7 +4035,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs'].forEach(k => { delete MEMO[k]; });
+  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 
