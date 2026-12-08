@@ -101,8 +101,11 @@ on screen shows two chips:
 - **🧾 DN**: the debit notes raised for the PO, with each note's lines and a **📥 DN PDF** download. Blinkit notes
   also show how many days of the 5-day dispute window are left.
 
-A bar above the list shows the totals and how old the portal data is; ⚠️ means older than 30 hours. **End GRN & DN
-check** turns it off; logging out ends it too.
+While the check is on, a block below the date filter shows the totals and how old the portal data is (⚠️ means
+older than 30 hours). It holds:
+- **⚠️ GRN & DN issues (n):** a chip that shows only shipments whose PO is short at GRN or has a debit note. It works
+  together with the date, platform, warehouse and PO filters; n counts what it would show under them.
+- **End GRN & DN check:** turns the check off and clears the chip. Logging out ends it too.
 - **Who sees it:** admins, and anyone with the **GRN & DN Check** module ticked (under Shipments in Admin →
   Employees). The server checks the EMPLOYEES sheet on every call.
 - **Where the figures come from:** the QC Issues Tracker sheet (`QC_TRACKER_SS_ID` in `Code.gs`), written by the

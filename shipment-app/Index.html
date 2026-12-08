@@ -6459,7 +6459,9 @@ function clearShipmentsSearchFilters_() {
   renderShipmentsList();
 }
 
-function getFilteredShipmentIndices_() {
+/** ignoreGrnDnIssues: leave out the GRN & DN "issues only" chip (used to count how many it would show). */
+function getFilteredShipmentIndices_(ignoreGrnDnIssues) {
+  const issuesOnly = !ignoreGrnDnIssues && grnDnSession_.active && grnDnSession_.issuesOnly;
   const platformFilter = (document.getElementById('shipmentsPlatformFilter')?.value || '').toLowerCase();
   const cityFilter = (document.getElementById('shipmentsCityFilter')?.value || '').trim().toLowerCase();
   const poFilter = (document.getElementById('shipmentsPoFilter')?.value || '').trim().toLowerCase();
@@ -6471,6 +6473,8 @@ function getFilteredShipmentIndices_() {
     // from Sheets as a JS number rather than a string  -  alphanumeric
     // ones (Zepto's "P4842419" etc) are already strings either way.
     if (poFilter && !((s.poNumber || '').toString().toLowerCase().includes(poFilter))) return;
+    // GRN & DN chip: only shipments whose PO is short at GRN or has a debit note.
+    if (issuesOnly && !grnDnHasIssue_(s)) return;
     indices.push(i);
   });
   return indices;
@@ -6502,7 +6506,10 @@ function renderShipmentsList() {
         : filteredIndices.length + ' of ' + savedShipments.length + ' shipments match';
     }
     if (!filteredIndices.length) {
-      el.innerHTML = '<div style="color:#64748b;font-size:13px;text-align:center;padding:30px">No shipments match this filter.</div>';
+      el.innerHTML = '<div style="color:#64748b;font-size:13px;text-align:center;padding:30px">' +
+        (grnDnSession_.active && grnDnSession_.issuesOnly
+          ? (grnDnSession_.loading ? 'Loading GRN &amp; DN details…' : 'No shipments with GRN or DN issues match these filters.')
+          : 'No shipments match this filter.') + '</div>';
       if (pagEl) pagEl.style.display = 'none';
       return;
     }
@@ -8966,10 +8973,24 @@ function labelPrintButtonsHtml_(skuEsc, netPacked, platform) {
 // sheet, refreshed by the daily portal scrape — see GRN & DN CHECK in
 // Code.gs. The check ends with "End GRN & DN check" or on logout.
 // ---------------------------------------------------------------
-const grnDnSession_ = { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '' };
+const grnDnSession_ = { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false };
 
 function grnDnKey_(platform, po) { return String(platform || '').trim().toLowerCase() + '|' + String(po || '').trim(); }
 function grnDnEligible_(s) { return !!(s && !s.isDummy && s.poNumber && isPoDrivenPlatform_(s.platform)); }
+/** True when the shipment's PO is short at GRN or has a debit note (needs its data loaded). */
+function grnDnHasIssue_(s) {
+  if (!grnDnEligible_(s)) return false;
+  const d = grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
+  return !!(d && ((d.grn && d.totals.shipped - d.totals.grn > 0) || d.dns.length > 0));
+}
+
+/** The "GRN & DN issues" chip: works on top of the date, platform, warehouse and PO filters. */
+function toggleGrnDnIssuesFilter_() {
+  if (!grnDnSession_.active) return;
+  grnDnSession_.issuesOnly = !grnDnSession_.issuesOnly;
+  shipmentsPage_ = 0;
+  renderShipmentsList();
+}
 function grnDnInr_(n) { return '₹' + (Math.round(Number(n) || 0)).toLocaleString('en-IN'); }
 function grnDnWhen_(t) { // "yyyy-mm-dd HH:mm" -> "dd-mm-yyyy HH:mm"
   if (!t) return '';
@@ -8985,7 +9006,7 @@ function toggleGrnDnSession_() {
 }
 
 function endGrnDnSession_() {
-  Object.assign(grnDnSession_, { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '' });
+  Object.assign(grnDnSession_, { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false });
   closeGrnDnPopup_();
   syncGrnDnSessionUi_();
 }
@@ -9038,22 +9059,18 @@ function loadGrnDnForShipments_() {
   syncGrnDnSessionUi_();
 }
 
-/** The Shipments tab's button and the check's status bar. */
+/** The Shipments tab's start button and, while a check is on, the GRN & DN block below the date filter:
+ *  status line, the "GRN & DN issues" filter chip and the End button. */
 function syncGrnDnSessionUi_() {
   const btn = document.getElementById('grnDnSessionBtn');
   const bar = document.getElementById('grnDnSessionBar');
   const allowed = hasModule_('SHIPMENT_GRN_DN');
-  if (!allowed && grnDnSession_.active) Object.assign(grnDnSession_, { active: false, pos: {}, requested: {}, loading: 0, error: '' });
+  if (!allowed && grnDnSession_.active) Object.assign(grnDnSession_, { active: false, pos: {}, requested: {}, loading: 0, error: '', issuesOnly: false });
   const on = grnDnSession_.active;
-  if (btn) {
-    btn.style.display = allowed ? '' : 'none';
-    btn.innerHTML = on ? '⏹ End GRN &amp; DN check' : '🔍 Check GRN &amp; DN';
-    btn.style.background = on ? '#fff' : '#4c1d95';
-    btn.style.color = on ? '#4c1d95' : '#fff';
-  }
+  if (btn) btn.style.display = allowed && !on ? '' : 'none'; // while on, End sits in the block below
   if (!bar) return;
   if (!on) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
-  bar.style.display = 'flex';
+  bar.style.display = 'block';
   const keys = {};
   savedShipments.forEach(s => { if (grnDnEligible_(s)) keys[grnDnKey_(s.platform, s.poNumber)] = true; });
   const loaded = Object.keys(keys).map(k => grnDnSession_.pos[k]).filter(Boolean);
@@ -9067,13 +9084,28 @@ function syncGrnDnSessionUi_() {
     const old = !(hrs < 30);
     return `<span style="${old ? 'color:#b45309;font-weight:700' : ''}" title="${old ? 'Older than 30 hours: the daily portal scrape may not have run' : ''}">${escHtmlShort_(p.charAt(0).toUpperCase() + p.slice(1))} ${escHtmlShort_(grnDnWhen_(t))}${old ? ' ⚠️' : ''}</span>`;
   }).join(' · ');
+  // How many shipments the issues chip shows, under the other filters as they are set now.
+  const issueCount = getFilteredShipmentIndices_(true).filter(i => grnDnHasIssue_(savedShipments[i])).length;
+  const chipOn = grnDnSession_.issuesOnly;
+  const chip = `<button type="button" class="btn btn-sm" onclick="toggleGrnDnIssuesFilter_()" aria-pressed="${chipOn}"
+      title="${chipOn ? 'Showing only shipments short at GRN or with a debit note. Click to show all again.' : 'Show only shipments short at GRN or with a debit note. Works with the date, platform, warehouse and PO filters.'}"
+      style="border-radius:999px;padding:4px 14px;font-weight:700;${chipOn ? 'background:#b91c1c;border:1.5px solid #b91c1c;color:#fff' : 'background:#fff;border:1.5px solid #fca5a5;color:#991b1b'}">${chipOn ? '✓ ' : ''}⚠️ GRN &amp; DN issues (${issueCount}${grnDnSession_.loading ? '…' : ''})</button>`;
+  const row = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap';
   bar.innerHTML =
-    `<b>🔍 GRN &amp; DN check on</b>` +
-    `<span>Started ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''} by ${escHtmlShort_(currentUser ? currentUser.name : '')}</span>` +
-    (grnDnSession_.loading ? '<span><span class="spinner"></span> Loading from the portal data…</span>' : '') +
-    (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' ' + grnDnInr_(dnTotal) : ''}</b></span>` : '') +
-    (fresh ? `<span style="margin-left:auto">Portal data from: ${fresh}</span>` : '') +
-    (grnDnSession_.error ? `<span style="color:#b91c1c;font-weight:700;flex-basis:100%">⚠️ ${escHtmlShort_(grnDnSession_.error)} <button class="btn btn-secondary btn-sm" onclick="retryGrnDnSession_()">Retry</button></span>` : '');
+    `<div style="${row}">` +
+      `<b>🔍 GRN &amp; DN check on</b>` +
+      `<span>Started ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''} by ${escHtmlShort_(currentUser ? currentUser.name : '')}</span>` +
+      (grnDnSession_.loading ? '<span><span class="spinner"></span> Loading from the portal data…</span>' : '') +
+      (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' ' + grnDnInr_(dnTotal) : ''}</b></span>` : '') +
+      (fresh ? `<span style="margin-left:auto">Portal data from: ${fresh}</span>` : '') +
+    `</div>` +
+    `<div style="${row};margin-top:10px;padding-top:10px;border-top:1px solid #ddd6fe">` +
+      `<label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Show</label>` +
+      chip +
+      (chipOn ? `<span style="color:#475569">Only shipments short at GRN or with a debit note</span>` : '') +
+      `<button type="button" class="btn btn-sm" style="margin-left:auto;background:#fff;border:1.5px solid #4c1d95;color:#4c1d95;font-weight:700" onclick="toggleGrnDnSession_()">⏹ End GRN &amp; DN check</button>` +
+    `</div>` +
+    (grnDnSession_.error ? `<div style="color:#b91c1c;font-weight:700;margin-top:8px">⚠️ ${escHtmlShort_(grnDnSession_.error)} <button class="btn btn-secondary btn-sm" onclick="retryGrnDnSession_()">Retry</button></div>` : '');
 }
 
 /** The 📦 GRN and 🧾 DN chips under a shipment's details (only while a check is on). */
