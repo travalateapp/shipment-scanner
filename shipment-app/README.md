@@ -91,6 +91,31 @@ Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipmen
 All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
 warning in the upload preview and after saving), instead of dropping it silently.
 
+## 🔍 GRN & DN check (admins and selected employees)
+**🔍 Check GRN & DN** on the Shipments tab starts a check. While it is on, every Blinkit, Zepto and Swiggy shipment
+on screen shows two chips:
+- **📦 GRN**: received vs shipped for the PO (red when the platform received less). Click it for a table laid out
+  like the Balance card: Item Code | SKU | PO Qty | Shipped | GRN Qty | Short at GRN.
+  - **Shipped:** what was packed in all of the PO's shipments, minus Adjustments.
+  - **Missing lines:** a line the portal does not list as short was received in full (✓).
+- **🧾 DN**: the debit notes raised for the PO, with each note's lines and a **📥 DN PDF** download. Blinkit notes
+  also show how many days of the 5-day dispute window are left.
+
+A bar above the list shows the totals and how old the portal data is; ⚠️ means older than 30 hours. **End GRN & DN
+check** turns it off; logging out ends it too.
+- **Who sees it:** admins, and anyone with the **GRN & DN Check** module ticked (under Shipments in Admin →
+  Employees). The server checks the EMPLOYEES sheet on every call.
+- **Where the figures come from:** the QC Issues Tracker sheet (`QC_TRACKER_SS_ID` in `Code.gs`), written by the
+  daily portal scrape: `PORTAL_GRN`, `PORTAL_GRN_LINES`, `PORTAL_DN_LINES`, and `PORTAL_DN` rows that have a RefPO.
+  Nothing is written back to that sheet.
+- **DN PDFs:** the scrape records each Blinkit note's PDF link in `PORTAL_DN_LINES` → `PdfUrl`. The Shipment Manager
+  copies the PDF into its own `DN_PDFS` tab (base64 in 45,000-character cells, like `PO_POD`), so it can still be
+  downloaded after the portal link expires. No Drive access is needed. The copy runs:
+  - when the scrape opens `…/exec?archiveDnPdfs=1`;
+  - every hour, from a trigger (`archiveQcDnPdfs`) that the first check installs;
+  - on a download, if the PDF is not copied yet.
+- Zepto and Swiggy debit notes have no PDF or item lines in the scrape, so they show without them.
+
 ## Android app
 `shipment-android/` wraps this page as a phone app (teal app bar, bottom navigation). Inside the app the page's
 `google.script.run` calls go to `doPost` → `pageApiCall_` instead; only the functions in `PAGE_API_` (the ones the

@@ -39,6 +39,7 @@ const ALL_MODULES = [
   { id: "RO_EWAYBILL",          label: "E-way Bill / DP" },   // secondary — nested under Shipments
   { id: "RO_EDIT",              label: "Edit RO" },           // secondary — nested under Shipments
   { id: "SHIPMENT_DELETE",      label: "Delete Shipment" },   // secondary — nested under Shipments
+  { id: "SHIPMENT_GRN_DN",      label: "GRN & DN Check" },    // secondary — nested under Shipments (see GRN & DN CHECK below)
   { id: "WAREHOUSES",           label: "Warehouses" },
   { id: "EXTENDED_SESSION_TIMEOUT", label: "Extended Logout Timing (Admin-style)" },
   { id: "SKU_LABEL_PRINT",      label: "SKU Labels (Print)" }
@@ -57,6 +58,11 @@ const INVENTORY_SHARED_SECRET = "XXXX";
 
 // ── WEB APP ENTRY POINT ──────────────────────────────────────
 function doGet(e) {
+  // The daily QC portal scrape opens ?archiveDnPdfs=1 right after it writes new debit
+  // notes, so their PDFs are copied while the portal's download links still work.
+  if (e && e.parameter && e.parameter.archiveDnPdfs === "1") {
+    return ContentService.createTextOutput(JSON.stringify(archiveQcDnPdfs())).setMimeType(ContentService.MimeType.JSON);
+  }
   const page = e.parameter.page || "login";
   const template = HtmlService.createTemplateFromFile("Index");
   template.page = page;
@@ -2633,7 +2639,8 @@ const PAGE_API_ = {
   addBlinkitWarehouse, addEmployee, addSkuRow, addUpc, adjustShipmentQuantities, cancelDummyPo,
   createDummyRoInvoice, createRoInvoice, deleteEmployee, deleteShipmentRecord, deleteSkuRow,
   generateSkuLabelTspl, getAiSuggestedBoxLayout, getBlinkitShortLines, getBlinkitWarehouses,
-  getCancelledInvoiceNumbers, getDashboardStats, getDummyRoEligibility, getEmployeeSession, getEmployees,
+  getCancelledInvoiceNumbers, getDashboardStats, getDnPdf, getDummyRoEligibility, getEmployeeSession, getEmployees,
+  getGrnDnForShipments,
   getInventorySkuListFromInventory, getInventoryStockForSkus, getInventoryStockSnapshot, getOpenBlinkitPos,
   getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodStatusMap,
   getQzCertificate, getRoEligibility, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
@@ -6473,3 +6480,385 @@ function signQzRequest(valueToSign) {
 // other. The printer choice is saved client-side in localStorage instead
 // (see initQzTrayForLabels_ in ShipmentManagerIndex.html) — genuinely
 // per-browser/per-PC, and persists across logins on that same PC.
+
+// ════════════════════════════════════════════════════════════════
+//  GRN & DN CHECK  (module SHIPMENT_GRN_DN — admins, plus employees
+//  who have it ticked)
+//
+//  The Shipments tab's "🔍 Check GRN & DN" button starts a check: every
+//  Blinkit / Zepto / Swiggy shipment on screen gets a 📦 GRN chip and a
+//  🧾 DN chip. The figures come from the QC Issues Tracker sheet, which
+//  the daily portal scrape (a scheduled Claude run in Chrome) refreshes:
+//    PORTAL_GRN        one row per GRN (every GRN of the last 60 days)
+//    PORTAL_GRN_LINES  item lines, but only those where GRN < ordered:
+//                      a line that is not listed was received in full
+//    PORTAL_DN_LINES   lines of each debit / discrepancy note (Blinkit),
+//                      column PdfUrl = the portal's PDF link
+//    PORTAL_DN         debit notes (Zepto / Swiggy); counted against a
+//                      PO only when RefPO is filled in
+//  Nothing here writes to that sheet.
+//
+//  DN PDFs are copied into this sheet's DN_PDFS tab (base64 in 45,000-
+//  character pieces, like PO_POD keeps its photos in cells) so they
+//  can still be downloaded after the portal link stops working. The copy
+//  runs: when the scrape opens ?archiveDnPdfs=1, every hour from a
+//  trigger that the first check installs, and on a download if the PDF
+//  is not copied yet.
+// ════════════════════════════════════════════════════════════════
+const QC_TRACKER_SS_ID = "1l-4a9P8SPDyaididSso_u6Jvey6KCeiqFMp2oF68oig";
+const SHEET_DN_PDFS = "DN_PDFS"; // PLATFORM | REF_NO | DN_NO | SAVED_AT | SOURCE | BYTES | CHUNKS | DATA_1 …
+const DN_PDF_DATA_COL_ = 8;
+const DN_PDF_CHUNK_ = 45000;
+const DN_PDF_MAX_BYTES_ = 1500000;
+
+function qcKey_(platform, ref) {
+  return String(platform || "").trim().toLowerCase() + "|" + String(ref || "").trim();
+}
+
+/** A QC tab as objects keyed by its header row ([] if the tab is missing). */
+function qcReadTab_(ss, name) {
+  const sh = ss.getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const vals = sh.getDataRange().getValues();
+  const hdr = vals[0].map(h => String(h || "").trim());
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i].join("") === "") continue;
+    const o = {};
+    hdr.forEach((h, j) => { if (h) o[h] = vals[i][j]; });
+    out.push(o);
+  }
+  return out;
+}
+
+/** Dates in the QC sheet come as Date cells, sheet serial numbers or text. */
+function qcDateText_(v, withTime) {
+  if (v === "" || v === null || v === undefined) return "";
+  const fmt = withTime ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd";
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), fmt);
+  if (typeof v === "number" && v > 30000 && v < 80000) {
+    // A serial number is the sheet's own wall-clock time: read it back as UTC.
+    return Utilities.formatDate(new Date(Math.round((v - 25569) * 86400000)), "UTC", fmt);
+  }
+  return String(v).trim();
+}
+
+function qcNum_(v) {
+  if (typeof v === "number") return v;
+  const n = parseFloat(String(v || "").replace(/[₹,\s]/g, ""));
+  return isNaN(n) ? 0 : n;
+}
+
+/** The scrape writes the PDF link URL-encoded (its page script cannot return ? & =). */
+function qcPdfUrl_(v) {
+  let s = String(v || "").trim();
+  if (/^https?%3A/i.test(s)) { try { s = decodeURIComponent(s); } catch (e) { return ""; } }
+  return /^https:\/\//i.test(s) ? s : "";
+}
+
+function ensureDnPdfSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_DN_PDFS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_DN_PDFS);
+    sh.appendRow(["PLATFORM", "REF_NO", "DN_NO", "SAVED_AT", "SOURCE", "BYTES", "CHUNKS", "DATA"]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** "platform|DN_NO" → sheet row number, for every DN PDF already copied. */
+function dnPdfIndex_() {
+  const sh = ensureDnPdfSheet_();
+  const n = sh.getLastRow() - 1;
+  const map = {};
+  if (n < 1) return map;
+  sh.getRange(2, 1, n, 3).getValues().forEach((r, i) => {
+    if (r[2]) map[qcKey_(r[0], r[2])] = i + 2;
+  });
+  return map;
+}
+
+/** Downloads one DN PDF and keeps it in DN_PDFS. Returns {success, message}. */
+function saveDnPdfFromUrl_(platform, refNo, dnNo, url) {
+  let resp;
+  try { resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true }); }
+  catch (e) { return { success: false, message: "Could not reach the portal's PDF link: " + e.message }; }
+  if (resp.getResponseCode() !== 200) {
+    return { success: false, message: "The portal's PDF link answered " + resp.getResponseCode() + " (it has probably expired; the next scrape brings a fresh one)." };
+  }
+  const bytes = resp.getBlob().getBytes();
+  if (bytes.length < 5 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "%PDF") {
+    return { success: false, message: "The portal's link did not return a PDF." };
+  }
+  if (bytes.length > DN_PDF_MAX_BYTES_) return { success: false, message: "The DN PDF is too large to keep (" + bytes.length + " bytes)." };
+  const b64 = Utilities.base64Encode(bytes);
+  const chunks = [];
+  for (let i = 0; i < b64.length; i += DN_PDF_CHUNK_) chunks.push(b64.slice(i, i + DN_PDF_CHUNK_));
+  const sh = ensureDnPdfSheet_();
+  const row = [String(platform).toLowerCase(), String(refNo || ""), String(dnNo), new Date(),
+    url.split("?")[0], bytes.length, chunks.length].concat(chunks);
+  const existing = dnPdfIndex_()[qcKey_(platform, dnNo)];
+  const rowNo = existing || sh.getLastRow() + 1;
+  if (existing) sh.getRange(existing, 1, 1, Math.max(sh.getLastColumn(), row.length)).clearContent();
+  sh.getRange(rowNo, 1, 1, row.length).setValues([row]);
+  return { success: true };
+}
+
+/** Copies every DN PDF the QC sheet links to that is not in DN_PDFS yet.
+ *  Run by the hourly trigger, by ?archiveDnPdfs=1 and by the check itself.
+ *  Only links from the QC sheet are ever fetched. */
+function archiveQcDnPdfs() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { success: true, saved: 0, failed: 0, message: "Another copy is already running." };
+  const started = Date.now();
+  let saved = 0, failed = 0;
+  const errors = [];
+  try {
+    const have = dnPdfIndex_();
+    const todo = {};
+    qcReadTab_(SpreadsheetApp.openById(QC_TRACKER_SS_ID), "PORTAL_DN_LINES").forEach(l => {
+      const url = qcPdfUrl_(l.PdfUrl);
+      const dn = String(l.DNNo || "").trim();
+      const k = qcKey_(l.Platform, dn);
+      if (url && dn && !have[k] && !todo[k]) todo[k] = { platform: l.Platform, refNo: l.RefNo, dnNo: dn, url: url };
+    });
+    for (const k of Object.keys(todo)) {
+      if (Date.now() - started > 240000) break; // stay well inside the 6-minute limit
+      const t = todo[k];
+      const r = saveDnPdfFromUrl_(t.platform, t.refNo, t.dnNo, t.url);
+      if (r.success) saved++; else { failed++; errors.push(t.dnNo + ": " + r.message); }
+    }
+    return { success: true, saved, failed, errors: errors.slice(0, 10) };
+  } catch (e) {
+    return { success: false, saved, failed, message: e.message };
+  } finally { lock.releaseLock(); }
+}
+
+/** Installs the hourly archiveQcDnPdfs trigger once (runs as the web app's owner). */
+function ensureDnPdfArchiveTrigger_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty("DN_PDF_TRIGGER") === "1") return;
+    const has = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === "archiveQcDnPdfs");
+    if (!has) ScriptApp.newTrigger("archiveQcDnPdfs").timeBased().everyHours(1).create();
+    props.setProperty("DN_PDF_TRIGGER", "1");
+  } catch (e) { /* the check still works; PDFs are then copied on download */ }
+}
+
+/** getSkuData() as an array (it returns an object when SKU_MASTER is missing). */
+function skuRowsList_() {
+  const s = getSkuData();
+  return Array.isArray(s) ? s : [];
+}
+
+/** Shipped per platform Item Code for each wanted PO, over every (not deleted)
+ *  shipment of that PO: packed in its boxes minus its Adjustments. */
+function shippedByPoItem_(want) {
+  const sh = ensureShipmentsSheet_();
+  const n = sh.getLastRow() - 1;
+  const out = {};
+  if (n < 1) return out;
+  const skuRows = skuRowsList_();
+  const itemOf = {};
+  Object.keys(PO_PLATFORM_CONFIG).forEach(p => {
+    const f = PO_PLATFORM_CONFIG[p].itemIdField, m = itemOf[p] = {};
+    skuRows.forEach(s => { if (s.sku && s[f]) m[String(s.sku).trim().toUpperCase()] = String(s[f]).trim(); });
+  });
+  sh.getRange(2, 1, n, SHIP_COLS.ADJUSTMENTS_JSON).getValues().forEach(r => {
+    if (r[SHIP_COLS.DELETED - 1] === true || r[SHIP_COLS.DELETED - 1] === "TRUE") return;
+    const p = String(r[SHIP_COLS.PLATFORM - 1] || "").trim().toLowerCase();
+    const k = qcKey_(p, r[SHIP_COLS.PO_NUMBER - 1]);
+    if (!want[k]) return;
+    const o = out[k] || (out[k] = { byItem: {}, shipments: 0 });
+    o.shipments++;
+    const map = itemOf[p] || {};
+    let boxes = [];
+    try { boxes = JSON.parse(r[SHIP_COLS.BOXES_JSON - 1] || "[]"); } catch (e) { boxes = []; }
+    const packed = sumPackedBySkuFromBoxes_(boxes);
+    Object.keys(packed).forEach(sku => {
+      const ic = map[String(sku).trim().toUpperCase()];
+      if (ic) o.byItem[ic] = (o.byItem[ic] || 0) + packed[sku];
+    });
+    parseShipmentAdjustments_(r[SHIP_COLS.ADJUSTMENTS_JSON - 1]).forEach(a => {
+      const ic = String(a.itemCode || "").trim() || map[String(a.sku || "").trim().toUpperCase()];
+      if (ic) o.byItem[ic] = (o.byItem[ic] || 0) - (parseInt(a.qty, 10) || 0);
+    });
+  });
+  return out;
+}
+
+/** The check: GRN and DN details for a list of POs.
+ *  poKeys: [{platform, poNumber}]. Returns a JSON string (see getPoLineItems
+ *  for why): {success, pos: {"platform|PO": {...}}, scrapedAt: {platform: "yyyy-MM-dd HH:mm"}}. */
+function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const want = {};
+    (poKeys || []).slice(0, 500).forEach(k => {
+      const p = String((k && k.platform) || "").trim().toLowerCase();
+      const po = String((k && k.poNumber) || "").trim();
+      if (po && poPlatformConfig_(p)) want[qcKey_(p, po)] = { platform: p, poNumber: po };
+    });
+    const keys = Object.keys(want);
+    if (!keys.length) return JSON.stringify({ success: true, pos: {}, scrapedAt: {} });
+    ensureDnPdfArchiveTrigger_();
+
+    const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
+    const scrapedAt = {};
+    const grnHdr = {}, grnLines = {}, dnLines = {}, dnHeads = {};
+    qcReadTab_(qc, "PORTAL_GRN").forEach(g => {
+      const p = String(g.Platform || "").trim().toLowerCase();
+      const at = qcDateText_(g.ScrapedAt, true);
+      if (at > (scrapedAt[p] || "")) scrapedAt[p] = at;
+      const k = qcKey_(p, g.RefNo);
+      if (!want[k]) return;
+      const prev = grnHdr[k];
+      const row = {
+        orderedQty: qcNum_(g.OrderedQty), receivedQty: qcNum_(g.ReceivedQty),
+        grnDate: qcDateText_(g.GRNDate), status: String(g.PortalStatus || ""),
+        invoice: String(g.Invoice || ""), location: String(g.Location || "")
+      };
+      // A PO with more than one GRN: add them up, keep the latest date.
+      grnHdr[k] = prev ? Object.assign(prev, {
+        orderedQty: Math.max(prev.orderedQty, row.orderedQty), receivedQty: prev.receivedQty + row.receivedQty,
+        grnDate: row.grnDate > prev.grnDate ? row.grnDate : prev.grnDate
+      }) : row;
+    });
+    qcReadTab_(qc, "PORTAL_GRN_LINES").forEach(l => {
+      const k = qcKey_(l.Platform, l.RefNo);
+      if (want[k]) (grnLines[k] = grnLines[k] || []).push(l);
+    });
+    qcReadTab_(qc, "PORTAL_DN_LINES").forEach(l => {
+      const k = qcKey_(l.Platform, l.RefNo);
+      if (want[k]) (dnLines[k] = dnLines[k] || []).push(l);
+    });
+    qcReadTab_(qc, "PORTAL_DN").forEach(d => {
+      const k = qcKey_(d.Platform, d.RefPO);
+      if (String(d.RefPO || "").trim() && want[k]) (dnHeads[k] = dnHeads[k] || []).push(d);
+    });
+
+    // PO lines (PO Qty) from this app's own PO sheets, one read per platform.
+    const poLines = {};
+    const platforms = {};
+    keys.forEach(k => { platforms[want[k].platform] = true; });
+    Object.keys(platforms).forEach(p => {
+      const data = ensurePoSheet_(p).getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        const r = data[i];
+        if (String(r[PO_COLS.STATUS - 1] || "").trim().toUpperCase() === "CANCELLED") continue;
+        const k = qcKey_(p, r[PO_COLS.PO_NUMBER - 1]);
+        if (!want[k]) continue;
+        (poLines[k] = poLines[k] || []).push({
+          itemCode: String(r[PO_COLS.ITEM_CODE - 1] || "").trim(),
+          upc: String(r[PO_COLS.UPC - 1] || "").trim(),
+          description: String(r[PO_COLS.DESCRIPTION - 1] || "").trim(),
+          poQty: parseInt(r[PO_COLS.PO_QTY - 1], 10) || 0
+        });
+      }
+    });
+    const shipped = shippedByPoItem_(want);
+
+    // SKU names: by platform Item Code and by platform barcode.
+    const skuByCode = {};
+    skuRowsList_().forEach(s => {
+      if (!s.sku) return;
+      ["blinkitItemId", "zeptoItemId", "swiggyItemId", "blinkit", "zepto", "swiggy"].forEach(f => {
+        if (s[f]) skuByCode[String(s[f]).trim()] = s.sku;
+      });
+    });
+    const pdfs = dnPdfIndex_();
+
+    const pos = {};
+    keys.forEach(k => {
+      const w = want[k], hdr = grnHdr[k] || null;
+      const sh = shipped[k] || { byItem: {}, shipments: 0 };
+      const lines = (poLines[k] || []).map(pl => ({
+        itemCode: pl.itemCode, upc: pl.upc, poQty: pl.poQty,
+        sku: skuByCode[pl.itemCode] || skuByCode[pl.upc] || pl.description || "",
+        shipped: Math.max(0, sh.byItem[pl.itemCode] || 0),
+        grn: hdr ? pl.poQty : null, listed: false
+      }));
+      const byItem = {}, byUpc = {};
+      lines.forEach(l => { if (l.itemCode) byItem[l.itemCode] = l; if (l.upc) byUpc[l.upc] = l; });
+      const extra = [];
+      (grnLines[k] || []).forEach(g => {
+        const ic = String(g.ItemCode || "").trim(), upc = String(g.UPC || "").trim();
+        const line = (ic && byItem[ic]) || (upc && byUpc[upc]) || (upc && byItem[upc]);
+        if (line) {
+          line.grn = (line.listed ? line.grn : 0) + qcNum_(g.GRNQty);
+          line.listed = true;
+        } else {
+          extra.push({ itemCode: ic || upc, upc: upc, sku: skuByCode[ic] || skuByCode[upc] || "",
+            poQty: qcNum_(g.OrderedQty), shipped: 0, grn: qcNum_(g.GRNQty), listed: true });
+        }
+      });
+      const allLines = lines.concat(extra);
+      const totals = { poQty: 0, shipped: 0, grn: 0 };
+      allLines.forEach(l => { totals.poQty += l.poQty; totals.shipped += l.shipped; totals.grn += (l.grn || 0); });
+      if (hdr && !(grnLines[k] || []).length && hdr.receivedQty < hdr.orderedQty) {
+        // Short on the portal but the scrape has no item lines for it yet: use the portal total.
+        totals.grn = hdr.receivedQty;
+        totals.linesMissing = true;
+      }
+
+      const dnMap = {};
+      (dnLines[k] || []).forEach(l => {
+        const no = String(l.DNNo || "").trim();
+        if (!no) return;
+        const d = dnMap[no] || (dnMap[no] = {
+          dnNo: no, date: qcDateText_(l.DNDate), total: qcNum_(l.DNTotal), lines: [],
+          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none"
+        });
+        if (d.pdf === "none" && qcPdfUrl_(l.PdfUrl)) d.pdf = "link";
+        const upc = String(l.UPC || "").trim();
+        d.lines.push({ upc: upc, sku: skuByCode[upc] || (byUpc[upc] && byUpc[upc].sku) || (byItem[upc] && byItem[upc].sku) || "",
+          qty: qcNum_(l.Qty), amount: qcNum_(l.Amount), reason: String(l.Reason || ""), remark: String(l.Remark || "") });
+      });
+      (dnHeads[k] || []).forEach(d => {
+        const no = String(d.DNNo || "").trim();
+        if (!no || dnMap[no]) return;
+        dnMap[no] = { dnNo: no, date: qcDateText_(d.DNDate), total: qcNum_(d.Amount), lines: [],
+          classification: String(d.Classification || ""), note: String(d.Note || ""),
+          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none" };
+      });
+      const dns = Object.keys(dnMap).map(n => dnMap[n]).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+      pos[k] = { platform: w.platform, poNumber: w.poNumber, grn: hdr, lines: allLines, totals: totals,
+        shipments: sh.shipments, dns: dns, dnTotal: dns.reduce((s, d) => s + d.total, 0) };
+    });
+    return JSON.stringify({ success: true, pos: pos, scrapedAt: scrapedAt });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+/** One DN's PDF as base64 (JSON string): {success, fileName, base64} or {success:false, message}. */
+function getDnPdf(requesterName, requesterRole, platform, dnNo) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const p = String(platform || "").trim().toLowerCase();
+    const no = String(dnNo || "").trim();
+    if (!no) return JSON.stringify({ success: false, message: "No DN number given." });
+    let rowNo = dnPdfIndex_()[qcKey_(p, no)];
+    if (!rowNo) {
+      const line = qcReadTab_(SpreadsheetApp.openById(QC_TRACKER_SS_ID), "PORTAL_DN_LINES")
+        .find(l => String(l.Platform || "").trim().toLowerCase() === p && String(l.DNNo || "").trim() === no && qcPdfUrl_(l.PdfUrl));
+      if (!line) return JSON.stringify({ success: false, message: "No PDF has been captured for DN " + no + " yet. The daily portal scrape saves it." });
+      const r = saveDnPdfFromUrl_(p, line.RefNo, no, qcPdfUrl_(line.PdfUrl));
+      if (!r.success) return JSON.stringify(r);
+      rowNo = dnPdfIndex_()[qcKey_(p, no)];
+    }
+    const sh = ensureDnPdfSheet_();
+    const chunks = parseInt(sh.getRange(rowNo, 7).getValue(), 10) || 0;
+    if (!chunks) return JSON.stringify({ success: false, message: "The saved PDF for DN " + no + " is empty." });
+    const base64 = sh.getRange(rowNo, DN_PDF_DATA_COL_, 1, chunks).getValues()[0].join("");
+    return JSON.stringify({ success: true, fileName: "DN " + no.replace(/[\\/:*?"<>|]/g, "-") + ".pdf", base64: base64 });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
