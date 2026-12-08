@@ -63,6 +63,18 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   Material Room (🏷 under the name); the same group in another case joins the first spelling. The Material Room has
   group filters (All · each group · No group) and **Opening stock** under each material (staff with "store").
 - **Store & bills is now called Stock & bills** (menu and heading).
+- **📒 Karigar ledger** (menu; also "Ledger" in Karigars & rates): per karigar and product the pieces **given** (jobs),
+  **handed over** (counts, good + rejected), **making now** and the **balance** still with the karigar, the material with
+  him, and the history with a running "with karigar". A job finished with fewer pieces leaves a balance (pieces and their
+  material). It is settled by: pieces above a later job of the **same product** (counted on that job), or, when he is
+  making **another product** now, a **BALANCE** line in the count (Count goods, or + Add work order in the machine's
+  count) counted against the old job. A karigar with only a balance can still get a new batch.
+- **📌 Fixed karigar on a machine** (machine window → Fixed karigar, staff with machinesetup or masters; sheet Machines
+  column **Karigar**): every job and next job on that machine goes to him and his helpers (team), and he cannot be put on
+  another machine; fixing him to another machine moves him. It ends when he is made inactive.
+- **Speed:** the store figures are worked out once per request; the PO App sync no longer slows the Material Room and
+  Stock & bills (the page asks for it after showing them and redraws only when a PO changed); a Projections source change
+  (Jaipur / other vendor) shows at once and saves in the background.
 - **Fabric cut leaves the store:** a cutting **on the table** or **completed** (Cutting Room) takes its fabric out of the
   store: the actual cut when entered, else the calculation; Planned and removed cuttings do not (Stock & bills column
   **Cut**). A job then gets cut pieces, so its CR material is taken from the store only for the pieces its cutting does

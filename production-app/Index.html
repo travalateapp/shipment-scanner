@@ -186,7 +186,7 @@ function apiUrl() {
  * Speed: answers fetched in the background (prefetch) are kept for 2 minutes and used once, so opening a screen
  * shows it at once; any save forgets them. A tiny request every 4 minutes keeps the server ready (no cold start).
  */
-var READ_FN = /^(getHome|myAdvances|myWork|myPayslip|adminDashboard|countQueue|batchList|orderList|machineView|cuttingView|materialRoom|projectionView|moveList|materialBalance|payroll|advances|karigarList|itemList|materialList|storeView|alertList|staffList|publicInfo|changeLog|batchDetail|batchPhoto|inventorySkus|rateList|payslip)$/;
+var READ_FN = /^(getHome|myAdvances|myWork|myPayslip|adminDashboard|countQueue|batchList|orderList|machineView|cuttingView|materialRoom|projectionView|karigarLedger|moveList|materialBalance|payroll|advances|karigarList|itemList|materialList|storeView|alertList|staffList|publicInfo|changeLog|batchDetail|batchPhoto|inventorySkus|rateList|payslip)$/;
 var RC = {}, WR = { gen: 0, busy: 0 }; // answers asked for while a save was running are never kept
 function rcKey(fn, args) { return fn + '|' + JSON.stringify(args.slice(1)); }
 /*
@@ -225,7 +225,7 @@ function prefetch(fn) {
   p.catch(function () { if (RC[k] && RC[k].p === p) delete RC[k]; });
   return p;
 }
-var PF_VIEWS = { dash: ['adminDashboard'], count: ['countQueue'], batches: ['batchList', '', ''], orders: ['orderList'], machines: ['machineView'], cutting: ['cuttingView'], cutstock: ['materialRoom'], proj: ['projectionView'], material: ['moveList'],
+var PF_VIEWS = { dash: ['adminDashboard'], count: ['countQueue'], batches: ['batchList', '', ''], orders: ['orderList'], machines: ['machineView'], cutting: ['cuttingView'], cutstock: ['materialRoom'], proj: ['projectionView'], ledger: ['karigarLedger', ''], material: ['moveList'],
   balance: ['materialBalance'], payroll: ['payroll', ''], advances: ['advances'], karigars: ['karigarList'], items: ['itemList'], materials: ['materialList'],
   store: ['storeView'], staff: ['staffList'], home: ['getHome'], work: ['myWork', ''], slip: ['myPayslip', ''], myadv: ['myAdvances'] };
 /* After a save: load the screens again in the background (4 s later, at most once a minute). */
@@ -368,6 +368,7 @@ function menu() {
   if (can('approve') || can('reports')) m.push(['payroll', '💰', 'Payroll']);
   if (can('advances') || can('approve')) m.push(['advances', '🤝', 'Advances']);
   if (can('masters') || can('reports')) m.push(['karigars', '👷', 'Karigars & rates']);
+  if (can('reports') || can('masters') || can('count') || can('machines')) m.push(['ledger', '📒', 'Karigar ledger']);
   if (can('masters') || can('reports')) m.push(['items', '🏷️', 'Items & rates']);
   if (can('masters') || can('reports')) m.push(['materials', '🧶', 'Materials']);
   if (can('store') || can('reports') || can('masters')) m.push(['store', '🏬', 'Stock & bills']);
@@ -750,7 +751,7 @@ function countForm(id, which) {
       '<div id="camBox"><button class="btn sec block" style="margin-top:0" onclick="camStart(\'environment\')">📷 Open camera</button></div><img id="cPhoto" class="photo" style="display:none">' :
       '<div class="msg warn">📱 The photo is taken with a mobile phone camera only. Open this batch in the app on a mobile phone to save count 1.</div>') : '') +
     (which === 1 && !isMobile() ? '' : '<button class="btn block ok" onclick="saveCountNow(\'' + id + '\',' + which + ',this)">Save count ' + which + '</button>')));
-  if (!none) (pre.length ? pre : [wos.length === 1 ? wos[0].id : '']).forEach(function (w) { addCountLine(w); }); // only one work order: already chosen
+  if (!none) (pre.length ? pre : [wos.filter(function (o) { return !o.balance; }).length === 1 ? wos.filter(function (o) { return !o.balance; })[0].id : wos.length === 1 ? wos[0].id : '']).forEach(function (w) { addCountLine(w); }); // only one work order: already chosen
 }
 function isMobile() {
   if (window.AttendanceApp) return true;
@@ -761,7 +762,8 @@ function addCountLine(item) {
   var div = document.createElement('div'); div.className = 'ln';
   if (S.data.countWos) { // a work order per line: given / received / still to make; more than given is marked extra
     div.innerHTML = '<select onchange="countHint(this)"><option value="">Choose the work order…</option>' + S.data.countWos.map(function (o) {
-      return '<option value="' + esc(o.id) + '"' + (o.id === item ? ' selected' : '') + '>' + esc(o.item) + ' × ' + o.qty + ' · to make ' + o.remaining + ' · received ' + o.received + ' (' + esc(o.id) + ')</option>';
+      return '<option value="' + esc(o.id) + '"' + (o.id === item ? ' selected' : '') + '>' + (o.balance ? 'BALANCE · ' + esc(o.item) + ' · ' + o.remaining + ' still with the karigar (' + esc(o.id) + ')'
+        : esc(o.item) + ' × ' + o.qty + ' · to make ' + o.remaining + ' · received ' + o.received + ' (' + esc(o.id) + ')') + '</option>';
     }).join('') + '</select><input type="number" inputmode="numeric" placeholder="0" oninput="countHint(this)"><input type="number" inputmode="numeric" placeholder="0"><button class="x" onclick="this.parentNode.remove()">×</button><div class="muted ch" style="grid-column:1/-1;margin-top:-4px"></div>';
     $('cLines').appendChild(div); countHint(div.children[0]); return;
   }
@@ -772,6 +774,7 @@ function countHint(el) {
   var ln = el.closest('.ln'), h = ln.querySelector('.ch'); if (!h) return;
   var o = (S.data.countWos || []).filter(function (x) { return x.id === ln.children[0].value; })[0], g = Number(ln.children[1].value) || 0;
   // count 2 is blind: only the work order, never count 1's numbers
+  if (o && o.balance) { h.innerHTML = '<b>Balance</b> of finished job ' + esc(o.id) + ': ' + o.remaining + ' pieces of ' + esc(o.item) + ' still with the karigar' + (g > o.remaining ? ' · <b style="color:var(--warn)">' + (g - o.remaining) + ' more than the balance</b>' : ''); return; }
   h.innerHTML = !o ? '' : esc(o.item) + ' · given ' + o.qty + ' · received so far ' + o.received + ' · still to make ' + o.remaining +
     (g > o.remaining ? ' · <b style="color:var(--warn)">' + (g - o.remaining) + ' more than still to make: saved and marked as extra (given ' + o.qty + ', received ' + (o.received + g) + ')</b>' : '');
 }
@@ -887,6 +890,48 @@ function saveCorrection(btn) {
   apiBg(btn, 'correctBatch', S.token, S.data.batch.id, { lines: lines, reason: val('corrWhy') }).then(function () { var id = S.data.batch.id, quiet = BG.quiet; toast('Corrected'); closeModal(); go(S.view, S.arg); if (!quiet) showBatch(id); }).catch(function (e) { fail(e, btn); });
 }
 
+/* ---------- karigar ledger ---------- */
+// Pieces given (jobs) − handed over (counts, good + rejected) − still being made = the balance with the karigar, per
+// product, with the material still with him and the history (running "with karigar").
+VIEWS.ledger = function (kid) {
+  kid = kid || '';
+  load('karigarLedger', S.token, kid).then(function (r) {
+    S.data.lg = r;
+    var bal = r.summary.filter(function (x) { return x.balance > 0; });
+    var sumTable = function (rows) {
+      return '<div class="scroll"><table class="tbl"><tr>' + (kid ? '' : '<th>Karigar</th>') + '<th>Product</th><th class="r">Given</th><th class="r">Handed over</th><th class="r">Making now</th><th class="r">Balance with karigar</th></tr>' + rows.map(function (x) {
+        return '<tr>' + (kid ? '' : '<td><a class="lnk" onclick="go(\'ledger\',\'' + esc(x.karigarId) + '\')">' + esc(x.karigar) + '</a></td>') + '<td><b>' + esc(x.item) + '</b></td><td class="r">' + x.given + '</td><td class="r">' + x.handed + '</td><td class="r">' + (x.toMake || '<span class="muted">–</span>') + '</td>' +
+          '<td class="r">' + (x.balance > 0 ? '<b class="neg">' + x.balance + ' pcs</b>' : x.balance < 0 ? '<span class="pill info">' + (-x.balance) + ' extra handed</span>' : x.toMake ? '<span class="muted">– (making)</span>' : '<span class="pill ok">settled</span>') + '</td></tr>';
+      }).join('') + '</table></div>';
+    };
+    render('<h1 class="page">📒 Karigar ledger <small>pieces given, handed over and the balance with each karigar</small></h1>' +
+      '<div class="card"><div class="row"><select onchange="go(\'ledger\',this.value)"><option value="">All karigars (balances)</option>' + r.karigars.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === kid ? ' selected' : '') + '>' + esc(k.name) + ' (' + esc(k.id) + ')</option>'; }).join('') + '</select></div>' +
+      '<div class="muted" style="margin-top:6px">A job finished with fewer pieces leaves a balance with the karigar. It is settled by pieces above a later job of the same product, or by a <b>Balance</b> line in Count goods when he is making another product now.</div></div>' +
+      (kid ? '<div class="card"><h2>Pieces</h2>' + (r.summary.length ? sumTable(r.summary) : '<div class="muted">No jobs yet.</div>') + '</div>' +
+        '<div class="card"><h2>Material with the karigar</h2>' + (r.materials.length ? '<div class="scroll"><table class="tbl"><tr><th>Material</th><th class="r">With karigar</th><th></th></tr>' + r.materials.map(function (m) {
+          return '<tr><td>' + esc(m.material) + '</td><td class="r ' + (m.balance < 0 ? 'neg' : '') + '"><b>' + num(m.balance) + '</b> ' + esc(m.unit) + '</td><td class="muted" style="font-size:12.5px">' + esc(m.flag || '') + '</td></tr>';
+        }).join('') + '</table></div>' : '<div class="muted">No material with this karigar.</div>') + '</div>' +
+        '<div class="card"><h2>History</h2>' + (r.history.length ? '<div class="scroll"><table class="tbl"><tr><th>Date</th><th>Product</th><th></th><th class="r">Pieces</th><th class="r">With karigar</th></tr>' + r.history.map(function (e) {
+          return '<tr><td style="white-space:nowrap">' + d(e.date) + '</td><td>' + esc(e.item) + '</td><td>' + esc(e.text) + '</td><td class="r">' + (e.qty > 0 ? '+' + e.qty : e.qty < 0 ? '<b>' + e.qty + '</b>' : '') + '</td><td class="r"><b>' + e.withKarigar + '</b></td></tr>';
+        }).join('') + '</table></div>' : '<div class="muted">Nothing yet.</div>') + '</div>'
+      : '<div class="card"><h2>Balances with karigars <span class="pill ' + (bal.length ? 'warn' : 'ok') + '">' + bal.length + '</span></h2>' + (bal.length ? sumTable(bal) : '<div class="muted">No balance: every finished job got all its pieces.</div>') + '</div>'));
+  }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
+};
+/* ---------- fixed karigar on a machine (with his helpers) ---------- */
+function machFixed(m) { return m.fixedId ? (S.data.mv.karigars.filter(function (k) { return k.id === m.fixedId; })[0] || null) : null; }
+function teamText(k) { var h = k && k.team ? k.team.helpers.length : 0; return h ? ' + ' + h + ' helper' + (h > 1 ? 's' : '') : ''; }
+function machFix(id) {
+  var m = machOf(id), r = S.data.mv;
+  modal('Fixed karigar · ' + m.name, '<div class="muted">Every job on ' + esc(m.name) + ' goes to this karigar and his helpers (team in Karigars & rates), and he works only on this machine, while he is active.</div>' +
+    '<label class="f">Karigar</label><select id="mfK"><option value="">Not fixed</option>' + r.karigars.map(function (k) {
+      return '<option value="' + esc(k.id) + '"' + (k.id === m.fixedId ? ' selected' : '') + '>' + esc(k.name) + teamText(k) + (k.fixedId && k.fixedId !== m.id ? ' (fixed to ' + esc(k.fixed) + ': moves here)' : '') + '</option>';
+    }).join('') + '</select><button class="btn block" onclick="machFixSave(\'' + m.id + '\',this)">Save</button>');
+  modalBack(function () { machWin(id); });
+}
+function machFixSave(id, btn) {
+  busy(btn, true);
+  api('setMachineKarigar', S.token, id, val('mfK')).then(function (r) { toast(val('mfK') ? 'Karigar fixed' : 'Not fixed any more'); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
 /* ---------- machine dashboard ---------- */
 // A machine runs one job (work order) at a time; one karigar per machine. 'Complete job' = count 1 of the job (the
 // machine is free at once); the job is marked completed at its final count. The next job is a 'Next' work order.
@@ -911,6 +956,8 @@ VIEWS.machines = function (f) {
         var st = mState(m), j = m.job || m.pending[0];
         var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
         var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
+        var fk = machFixed(m);
+        if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
         if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + '</div>';
         var pct = Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty)));
         var ms = m.job && m.job.matShort && m.job.matShort.length;
@@ -951,7 +998,9 @@ function machAway(id, away, back) {
 }
 function machOf(id) { return (S.data.mv.list || []).filter(function (m) { return m.id === id; })[0]; }
 function machKarOpts(m, sel, forStart) {
-  return '<option value="">Karigar…</option>' + S.data.mv.karigars.map(function (k) {
+  var fk = machFixed(m);
+  if (fk) return '<option value="' + esc(fk.id) + '" selected>' + esc(fk.name) + teamText(fk) + ' (fixed)</option>';
+  return '<option value="">Karigar…</option>' + S.data.mv.karigars.filter(function (k) { return !k.fixedId || k.fixedId === m.id; }).map(function (k) {
     var busy = k.on && k.on !== m.name;
     return '<option value="' + esc(k.id) + '"' + (k.id === sel ? ' selected' : '') + '>' + esc(k.name) + (busy ? ' (on ' + esc(k.on) + ')' : '') + '</option>';
   }).join('');
@@ -1007,7 +1056,9 @@ function machWin(id) {
       '<div class="muted" style="margin-top:6px">Saved as a <b>Next</b> work order (Work orders → Next). It starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of the job before; its material is given to the karigar then.</div>' +
       '<button class="btn block" onclick="machNext(\'' + m.id + '\',0,this)">💾 Save next job</button>';
   }
-  if (r.canSetup) h += '<div class="muted" style="margin-top:14px;text-align:right"><a class="lnk" onclick="machRename(\'' + m.id + '\')">Rename ' + esc(m.name) + '</a>' +
+  var fkw = machFixed(m);
+  h += '<div class="muted" style="margin-top:14px">📌 Fixed karigar: ' + (fkw ? '<b>' + esc(fkw.name) + '</b>' + teamText(fkw) : 'none') + (r.canSetup ? ' <a class="lnk" onclick="machFix(\'' + m.id + '\')">' + (fkw ? 'change' : 'fix one') + '</a>' : '') + '</div>';
+  if (r.canSetup) h += '<div class="muted" style="margin-top:8px;text-align:right"><a class="lnk" onclick="machRename(\'' + m.id + '\')">Rename ' + esc(m.name) + '</a>' +
     (!j && !m.pending.length && !m.next ? ' · <a class="lnk" onclick="machRemove(\'' + m.id + '\')">Remove machine</a>' : '') + '</div>';
   modal(m.name + (j ? ' · ' + j.karigar : ''), h);
   var sh = document.querySelector('#modal .sheet'); if (sh) sh.classList.add('wide');
@@ -1203,7 +1254,8 @@ function machComplete(wo, karigarId, remaining, part) {
   if (!j) return toast('Job not found: refresh the screen.');
   var tmp = 'NEW-' + karigarId;
   S.data.cq = S.data.cq || {}; S.data.cq.wos = S.data.cq.wos || {};
-  S.data.cq.wos[karigarId] = [{ id: wo, item: j.item, qty: j.qty, received: j.received, remaining: j.remaining, inBatch: '' }];
+  var kb = (S.data.mv.karigars || []).filter(function (k) { return k.id === karigarId; })[0] || {};
+  S.data.cq.wos[karigarId] = [{ id: wo, item: j.item, qty: j.qty, received: j.received, remaining: j.remaining, inBatch: '' }].concat(kb.balances || []);
   S.data.cq.list = (S.data.cq.list || []).filter(function (x) { return x.id !== tmp; }).concat([{ id: tmp, karigarId: karigarId, karigar: j.karigar, claim: [], status: 'COUNT1', items: [] }]);
   var p = S.data.batchP = api('startBatch', S.token, karigarId).then(function (b) { return b.id; });
   p.catch(function (e) { if (S.data.batchP === p && $('modal')) { toast(e.message); } });
@@ -1312,9 +1364,16 @@ function mrHistory(list) {
       '<td class="r' + (o.doneHow === 'MANUAL' ? ' neg' : '') + '">' + num(o.received) + ' ' + esc(o.unit) + '</td><td>' + res + '<div class="muted">' + d(o.doneOn) + (o.closedByName ? ' · ' + esc(o.closedByName) : '') + '</div></td><td class="muted">' + (o.bills || []).map(esc).join(', ') + '</td></tr>';
   }).join('') + '</table></div>' : '<div class="muted">No completed orders yet.</div>') + '</details>';
 }
+function poSyncAfter(view, arg) {
+  if (PO_SYNC.busy || Date.now() - PO_SYNC.at < 600000) return;
+  PO_SYNC.busy = true;
+  api('poAppSync', S.token).then(function (x) { PO_SYNC.busy = false; PO_SYNC.at = Date.now(); if (x.changed && S.view === view && !$('modal')) go(view, arg); }, function () { PO_SYNC.busy = false; PO_SYNC.at = Date.now(); });
+}
+var PO_SYNC = { at: 0, busy: false };
 VIEWS.cutstock = function () {
   load('materialRoom', S.token).then(function (r) {
     S.data.mr = r;
+    if (r.poApp) setTimeout(function () { poSyncAfter('cutstock'); }, 300);
     if (S.data.mrG && S.data.mrG !== '—' && r.groups.indexOf(S.data.mrG) < 0) S.data.mrG = '';
     var all = r.cr.concat(r.other), gtab = function (k, label, n) { return '<a class="' + ((S.data.mrG || '') === k ? 'on' : '') + '" onclick="S.data.mrG=\'' + esc(k) + '\';go(\'cutstock\')">' + esc(label) + ' (' + n + ')</a>'; };
     var gtabs = '<div class="tabs" style="margin:0 0 10px">' + gtab('', 'All', all.length) + r.groups.map(function (g) { return gtab(g, g, all.filter(function (x) { return x.group === g; }).length); }).join('') +
@@ -1498,9 +1557,12 @@ function pjTable(list, r) {
 }
 function pjItem(sku) { return S.data.pj.list.filter(function (x) { return x.sku === sku; })[0]; }
 function pjReload(r) { preload('projectionView', r); closeModal(); go('proj', S.arg); }
+/* Source changed: shown at once (the page is drawn again from what it has), saved in the background. */
 function pjSource(sku, sel) {
-  sel.disabled = true;
-  api('setProduct', S.token, sku, { source: sel.value }).then(function (r) { toast(sku + ': ' + (sel.value === 'JAIPUR' ? 'Jaipur Factory' : 'other vendor')); pjReload(r); }).catch(function (e) { toast(e.message); go('proj', S.arg); });
+  var x = pjItem(sku), was = x.source, v = sel.value;
+  x.source = v; preload('projectionView', S.data.pj); go('proj', S.arg);
+  api('setProduct', S.token, sku, { source: v, quick: true }).then(function () { toast(sku + ': ' + (v === 'JAIPUR' ? 'Jaipur Factory' : 'other vendor') + ' ✓'); })
+    .catch(function (e) { x.source = was; toast(e.message); preload('projectionView', S.data.pj); go('proj', S.arg); });
 }
 function pjMap(i, btn) {
   var x = S.data.pj.unmapped[i], v = val('pjm' + i).trim();
@@ -2078,7 +2140,7 @@ VIEWS.karigars = function () {
           '<td class="r" style="white-space:nowrap"><b>' + num(k.manHours) + '</b> h</td><td>' + d(k.joined) + '</td><td>' + (k.active ? '<span class="pill ok">active</span>' : '<span class="pill">inactive</span>') +
           (k.active ? (k.away ? ' <span class="pill warn">gone home ' + d(k.away) + '</span>' : ' <span class="pill info">present</span>') +
             (r.canEdit || can('machines') ? ' <a class="lnk" style="font-size:12.5px;white-space:nowrap" onclick="machAway(\'' + k.id + '\',' + (k.away ? 'false' : 'true') + ',1)">' + (k.away ? 'mark present' : 'gone home') + '</a>' : '') : '') + '</td>' +
-          '<td style="white-space:nowrap"><button class="btn sm" onclick="rates(\'' + k.id + '\')">Rates</button> ' + (r.canEdit ? '<button class="btn sec sm" onclick="editKarigar(\'' + k.id + '\')">Edit</button>' : '') + '</td></tr>';
+          '<td style="white-space:nowrap">' + (k.machine ? '<span class="pill info">📌 ' + esc(k.machine) + '</span> ' : '') + '<button class="btn sm" onclick="rates(\'' + k.id + '\')">Rates</button> <button class="btn sec sm" onclick="go(\'ledger\',\'' + k.id + '\')">Ledger</button> ' + (r.canEdit ? '<button class="btn sec sm" onclick="editKarigar(\'' + k.id + '\')">Edit</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
@@ -2894,6 +2956,7 @@ VIEWS.store = function (tab) {
   tab = tab || 'stock';
   load('storeView', S.token).then(function (r) {
     S.data.st = r;
+    if (r.poApp) setTimeout(function () { poSyncAfter('store', tab); }, 300);
     var low = r.list.filter(function (x) { return x.low || x.negative; }).length;
     render('<h1 class="page">🏬 Stock & bills <small>opening stock + purchase bills − issued to karigars</small></h1>' +
       '<div class="tabs"><a class="' + (tab === 'stock' ? 'on' : '') + '" onclick="go(\'store\',\'stock\')">Stock</a><a class="' + (tab === 'bills' ? 'on' : '') + '" onclick="go(\'store\',\'bills\')">Purchase bills</a>' +
