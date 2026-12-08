@@ -92,8 +92,8 @@ All three PO parsers name any item code they saw on the PDF but could not read a
 warning in the upload preview and after saving), instead of dropping it silently.
 
 ## 🔍 GRN & DN check (admins and selected employees)
-**🔍 Check GRN & DN** on the Shipments tab starts a check. While it is on, every Blinkit, Zepto and Swiggy shipment
-on screen shows two chips:
+For admins and selected employees the check is always on: no button to start or end it. On the Shipments tab every
+Blinkit, Zepto and Swiggy shipment shows two chips:
 - **📦 GRN**: received vs shipped for the PO (red when the platform received less). Click it for a table laid out
   like the Balance card: Item Code | SKU | PO Qty | Shipped | GRN Qty | Short at GRN.
   - **Shipped:** what was packed in all of the PO's shipments, minus Adjustments.
@@ -101,11 +101,12 @@ on screen shows two chips:
 - **🧾 DN**: the debit notes raised for the PO, with each note's lines and a **📥 DN PDF** download. Blinkit notes
   also show how many days of the 5-day dispute window are left.
 
-While the check is on, a block below the date filter shows the totals and how old the portal data is (⚠️ means
-older than 30 hours). It holds:
+A block below the date filter shows the totals and how old the portal data is (⚠️ means older than 30 hours). The
+data loads by itself the first time the Shipments tab is shown, then stays for the rest of the login: changing a filter
+does not reload it. The block holds:
 - **⚠️ GRN & DN issues (n):** a chip that shows only shipments whose PO is short at GRN or has a debit note. It works
   together with the date, platform, warehouse and PO filters; n counts what it would show under them.
-- **End GRN & DN check:** turns the check off and clears the chip. Logging out ends it too.
+- **↻ Refresh:** loads the portal data again, e.g. right after the portal scrape has run. Logging out clears it.
 - **Who sees it:** admins, and anyone with the **GRN & DN Check** module ticked (under Shipments in Admin →
   Employees). The server checks the EMPLOYEES sheet on every call.
 - **Where the figures come from:** the QC Issues Tracker sheet (`QC_TRACKER_SS_ID` in `Code.gs`), written by the

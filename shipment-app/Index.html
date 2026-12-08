@@ -998,9 +998,8 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           <button class="btn btn-outline btn-sm" onclick="clearShipmentsDateFilter()">Show All Dates</button>
           <span id="shipmentsRangeHint" style="font-size:12px;color:#0f3460;font-weight:600"></span>
           <span id="shipmentsLoadingHint" style="font-size:12px;color:#64748b;margin-left:auto"></span>
-          <!-- GRN & DN check: admins + employees with SHIPMENT_GRN_DN (shown by renderShipmentsList) -->
-          <button id="grnDnSessionBtn" class="btn btn-sm" style="display:none;background:#4c1d95;border-color:#4c1d95;color:#fff" onclick="toggleGrnDnSession_()" title="Show each shipment's GRN and debit notes from the portals">🔍 Check GRN &amp; DN</button>
         </div>
+        <!-- GRN & DN block: admins + employees with SHIPMENT_GRN_DN, always on (filled by syncGrnDnSessionUi_) -->
         <div id="grnDnSessionBar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:10px;font-size:12px;color:#4c1d95"></div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px">
           <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Platform</label>
@@ -6510,6 +6509,8 @@ function renderShipmentsList() {
         (grnDnSession_.active && grnDnSession_.issuesOnly
           ? (grnDnSession_.loading ? 'Loading GRN &amp; DN details…' : 'No shipments with GRN or DN issues match these filters.')
           : 'No shipments match this filter.') + '</div>';
+      // With the issues chip on, nothing shows until the data is in: still ask for it.
+      if (grnDnSession_.active) loadGrnDnForShipments_();
       if (pagEl) pagEl.style.display = 'none';
       return;
     }
@@ -8965,13 +8966,14 @@ function labelPrintButtonsHtml_(skuEsc, netPacked, platform) {
 
 // ---------------------------------------------------------------
 // GRN & DN CHECK (module SHIPMENT_GRN_DN: admins, plus employees who
-// have it ticked). "🔍 Check GRN & DN" on the Shipments tab starts a
-// check: every Blinkit / Zepto / Swiggy shipment on screen gets a
-// 📦 GRN chip (what was shipped vs what the platform's GRN says, laid
-// out like the Balance card) and a 🧾 DN chip (debit notes raised for
-// that PO, each with its PDF). Figures come from the QC Issues Tracker
-// sheet, refreshed by the daily portal scrape — see GRN & DN CHECK in
-// Code.gs. The check ends with "End GRN & DN check" or on logout.
+// have it ticked). Always on for them: on the Shipments tab every
+// Blinkit / Zepto / Swiggy shipment on screen gets a 📦 GRN chip (what
+// was shipped vs what the platform's GRN says, laid out like the
+// Balance card) and a 🧾 DN chip (debit notes raised for that PO, each
+// with its PDF). Figures come from the QC Issues Tracker sheet,
+// refreshed by the daily portal scrape — see GRN & DN CHECK in Code.gs.
+// They load once per login and stay; "↻ Refresh" reloads them (e.g.
+// right after a scrape). Cleared only on logout.
 // ---------------------------------------------------------------
 const grnDnSession_ = { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false };
 
@@ -8997,11 +8999,10 @@ function grnDnWhen_(t) { // "yyyy-mm-dd HH:mm" -> "dd-mm-yyyy HH:mm"
   return (formatDDMMYYYY_(String(t).slice(0, 10)) || String(t).slice(0, 10)) + (String(t).length > 10 ? ' ' + String(t).slice(11, 16) : '');
 }
 
-function toggleGrnDnSession_() {
-  if (!hasModule_('SHIPMENT_GRN_DN')) { alert('You do not have access to the GRN & DN check.'); return; }
-  if (grnDnSession_.active) { endGrnDnSession_(); renderShipmentsList(); return; }
-  grnDnSession_.active = true;
-  grnDnSession_.startedAt = new Date();
+/** ↻ Refresh: reload every on-screen PO from the portal data (keeps the issues chip as it is). */
+function refreshGrnDn_() {
+  if (!grnDnSession_.active) return;
+  Object.assign(grnDnSession_, { startedAt: new Date(), pos: {}, scrapedAt: {}, requested: {}, error: '' });
   renderShipmentsList(); // chips show "…" and loading starts from the end of renderShipmentsList
 }
 
@@ -9062,12 +9063,12 @@ function loadGrnDnForShipments_() {
 /** The Shipments tab's start button and, while a check is on, the GRN & DN block below the date filter:
  *  status line, the "GRN & DN issues" filter chip and the End button. */
 function syncGrnDnSessionUi_() {
-  const btn = document.getElementById('grnDnSessionBtn');
   const bar = document.getElementById('grnDnSessionBar');
   const allowed = hasModule_('SHIPMENT_GRN_DN');
   if (!allowed && grnDnSession_.active) Object.assign(grnDnSession_, { active: false, pos: {}, requested: {}, loading: 0, error: '', issuesOnly: false });
+  // Always on for anyone allowed: the data loads by itself and stays until logout.
+  if (allowed && !grnDnSession_.active) Object.assign(grnDnSession_, { active: true, startedAt: new Date() });
   const on = grnDnSession_.active;
-  if (btn) btn.style.display = allowed && !on ? '' : 'none'; // while on, End sits in the block below
   if (!bar) return;
   if (!on) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
   bar.style.display = 'block';
@@ -9093,8 +9094,8 @@ function syncGrnDnSessionUi_() {
   const row = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap';
   bar.innerHTML =
     `<div style="${row}">` +
-      `<b>🔍 GRN &amp; DN check on</b>` +
-      `<span>Started ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''} by ${escHtmlShort_(currentUser ? currentUser.name : '')}</span>` +
+      `<b>🔍 GRN &amp; DN</b>` +
+      `<span>Loaded ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</span>` +
       (grnDnSession_.loading ? '<span><span class="spinner"></span> Loading from the portal data…</span>' : '') +
       (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' ' + grnDnInr_(dnTotal) : ''}</b></span>` : '') +
       (fresh ? `<span style="margin-left:auto">Portal data from: ${fresh}</span>` : '') +
@@ -9103,7 +9104,7 @@ function syncGrnDnSessionUi_() {
       `<label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Show</label>` +
       chip +
       (chipOn ? `<span style="color:#475569">Only shipments short at GRN or with a debit note</span>` : '') +
-      `<button type="button" class="btn btn-sm" style="margin-left:auto;background:#fff;border:1.5px solid #4c1d95;color:#4c1d95;font-weight:700" onclick="toggleGrnDnSession_()">⏹ End GRN &amp; DN check</button>` +
+      `<button type="button" class="btn btn-sm" style="margin-left:auto;background:#fff;border:1.5px solid #4c1d95;color:#4c1d95;font-weight:700" onclick="refreshGrnDn_()" ${grnDnSession_.loading ? 'disabled' : ''} title="Load the latest portal data again, e.g. right after the portal scrape has run">↻ Refresh</button>` +
     `</div>` +
     (grnDnSession_.error ? `<div style="color:#b91c1c;font-weight:700;margin-top:8px">⚠️ ${escHtmlShort_(grnDnSession_.error)} <button class="btn btn-secondary btn-sm" onclick="retryGrnDnSession_()">Retry</button></div>` : '');
 }
