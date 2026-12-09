@@ -1848,6 +1848,7 @@ const MODULE_DEFS = [
   { id: 'RO_EDIT',              label: 'Edit RO',                parent: 'SHIPMENTS_VIEW' },
   { id: 'SHIPMENT_DELETE',      label: 'Delete Shipment',        parent: 'SHIPMENTS_VIEW' },
   { id: 'SHIPMENT_GRN_DN',      label: 'GRN & DN Check',         parent: 'SHIPMENTS_VIEW' },
+  { id: 'DN_TALLY_ENTRY',       label: 'DN Tally Entry',         parent: 'SHIPMENTS_VIEW' },
   { id: 'WAREHOUSES',           label: 'Warehouses' },
   { id: 'INVENTORY_LIVE_SNAPSHOT', label: 'Inventory Snapshot (Live)' },
   { id: 'EXTENDED_SESSION_TIMEOUT', label: 'Extended Logout Timing (Admin-style)' },
@@ -9322,6 +9323,9 @@ function dnCardHtml_(d, dn, i) {
         <span style="font-size:12px;color:#475569">${escHtmlShort_(formatDDMMYYYY_(dn.date) || dn.date)}</span>
         <b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>
         ${window_}
+        ${dnTallyEntry_(dn)
+          ? '<span style="background:#dcfce7;color:#166534;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">✓ In Tally</span>'
+          : '<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">Not in Tally yet</span>'}
         <span style="margin-left:auto">${pdfBtn}</span>
       </div>${lines}${dnFollowUpHtml_(d, dn, i)}</div>`;
 }
@@ -9398,7 +9402,7 @@ function dnFollowUpHtml_(d, dn, i) {
     : '<b style="color:#b45309">⚠️ Nobody has acknowledged this debit note yet</b>';
   const ackBtn = iAcked ? '' :
     `<button class="btn btn-sm" style="background:#166534;color:#fff" ${data} data-t="ACK" onclick="addDnNote_(this)">✅ I've seen this DN</button>`;
-  const entries = notes.filter(n => n.type !== 'ACK').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
+  const entries = notes.filter(n => n.type === 'NOTE' || n.type === 'TRACKING').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
       ${n.type === 'TRACKING' ? '🚚 <b>Return tracking:</b> ' : '📝 '}${escHtmlShort_(n.text)}
       <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</span></div>`).join('');
   return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
@@ -9412,6 +9416,33 @@ function dnFollowUpHtml_(d, dn, i) {
         <input type="text" class="dn-note-text" maxlength="500" placeholder="Note, or courier and tracking number for material coming back" style="flex:1;min-width:200px">
         <button class="btn btn-primary btn-sm" ${data} onclick="addDnNote_(this)">Add</button>
       </div>
+      ${dnTallyHtml_(dn, data)}
+    </div>`;
+}
+
+/** The latest Tally entry on a DN ({text, by, at}), or null. */
+function dnTallyEntry_(dn) {
+  const t = (Array.isArray(dn.notes) ? dn.notes : []).filter(n => n.type === 'TALLY');
+  return t.length ? t[t.length - 1] : null;
+}
+
+/** Finance: the debit note number this DN was entered under in Tally. Everyone sees it; only
+ *  DN_TALLY_ENTRY (the finance person) can enter or correct it. */
+function dnTallyHtml_(dn, data) {
+  const e = dnTallyEntry_(dn);
+  const can = hasModule_('DN_TALLY_ENTRY');
+  const shown = e
+    ? `<span>📒 <b>Entered in Tally</b> as DN no. <b>${escHtmlShort_(e.text)}</b> <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(e.by)} · ${escHtmlShort_(grnDnWhen_(e.at))}</span></span>`
+    : '<span style="color:#b45309;font-weight:700">📒 Not entered in Tally yet</span>';
+  const form = can ? `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <input type="hidden" class="dn-note-type" value="TALLY">
+        <input type="text" class="dn-note-text" maxlength="60" placeholder="Tally debit note number" style="flex:1;min-width:160px">
+        <button class="btn btn-sm" style="background:#166534;color:#fff" ${data} onclick="addDnNote_(this)">${e ? 'Change' : 'Save'}</button>
+      </div>` : '';
+  return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #fecaca">
+      <div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Finance</div>
+      ${shown}${form}
     </div>`;
 }
 
@@ -9424,7 +9455,7 @@ function addDnNote_(btn) {
     const box = btn.parentElement;
     type = box.querySelector('.dn-note-type').value;
     text = box.querySelector('.dn-note-text').value.trim();
-    if (!text) { alert('Type a note or the tracking details first.'); return; }
+    if (!text) { alert(type === 'TALLY' ? 'Type the Tally debit note number first.' : 'Type a note or the tracking details first.'); return; }
   }
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';

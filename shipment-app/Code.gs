@@ -40,6 +40,7 @@ const ALL_MODULES = [
   { id: "RO_EDIT",              label: "Edit RO" },           // secondary — nested under Shipments
   { id: "SHIPMENT_DELETE",      label: "Delete Shipment" },   // secondary — nested under Shipments
   { id: "SHIPMENT_GRN_DN",      label: "GRN & DN Check" },    // secondary — nested under Shipments (see GRN & DN CHECK below)
+  { id: "DN_TALLY_ENTRY",       label: "DN Tally Entry" },    // secondary — nested under Shipments: enters a DN's Tally number
   { id: "WAREHOUSES",           label: "Warehouses" },
   { id: "EXTENDED_SESSION_TIMEOUT", label: "Extended Logout Timing (Admin-style)" },
   { id: "SKU_LABEL_PRINT",      label: "SKU Labels (Print)" }
@@ -6860,10 +6861,14 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
 // ── DN follow-up: acknowledgements, notes and return tracking ──
 // Kept in this sheet's DN_NOTES tab, one row per entry, never edited or
 // deleted from the app: PLATFORM | DN_NO | PO_NUMBER | TYPE | TEXT | BY | AT.
-// TYPE is ACK (the person has seen the DN), NOTE or TRACKING (material
-// coming back to us: courier, tracking number, dispatch details).
+// TYPE is ACK (the person has seen the DN), NOTE, TRACKING (material
+// coming back to us: courier, tracking number, dispatch details) or TALLY
+// (the debit note number it was entered under in Tally; the latest one
+// counts, so a wrong number is fixed by entering it again). Only people
+// with the DN_TALLY_ENTRY module (the finance person) can add TALLY.
 const SHEET_DN_NOTES = "DN_NOTES";
-const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING"];
+const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING", "TALLY"];
+const DN_TALLY_MAX_LEN_ = 60;
 const DN_NOTE_MAX_LEN_ = 500;
 
 function ensureDnNotesSheet_() {
@@ -6906,6 +6911,10 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
     let txt = String(text || "").trim().slice(0, DN_NOTE_MAX_LEN_);
     if (!poPlatformConfig_(p) || !no) return JSON.stringify({ success: false, message: "Unknown debit note." });
     if (DN_NOTE_TYPES_.indexOf(t) < 0) return JSON.stringify({ success: false, message: "Unknown entry type." });
+    if (t === "TALLY" && !employeeHasModule_(requesterName, requesterRole, "DN_TALLY_ENTRY")) {
+      return JSON.stringify({ success: false, message: "Only the finance team can enter the Tally number." });
+    }
+    if (t === "TALLY") txt = txt.slice(0, DN_TALLY_MAX_LEN_);
     if (t !== "ACK" && !txt) return JSON.stringify({ success: false, message: "Type something first." });
     if (t === "ACK") txt = "";
     if (/^[=+\-@]/.test(txt)) txt = "'" + txt; // keep the sheet from reading it as a formula
