@@ -9373,7 +9373,7 @@ function dnFollowUpHtml_(d, dn, i) {
     `<button class="btn btn-sm" style="background:#166534;color:#fff" ${data} data-t="ACK" onclick="addDnNote_(this)">✅ I've seen this DN</button>`;
   const entries = notes.filter(n => n.type === 'NOTE' || n.type === 'TRACKING').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
       ${n.type === 'TRACKING' ? '🚚 <b>Return tracking:</b> ' : '📝 '}${escHtmlShort_(n.text)}
-      <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</span></div>`).join('');
+      <div style="color:#64748b;font-size:11px;margin-top:1px">Written by ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</div></div>`).join('');
   return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${ackLine}</span><span style="margin-left:auto">${ackBtn}</span></div>
       ${entries ? `<div style="margin-top:6px">${entries}</div>` : ''}
@@ -9401,7 +9401,8 @@ function dnTallyHtml_(dn, data) {
   const e = dnTallyEntry_(dn);
   const can = hasModule_('DN_TALLY_ENTRY');
   const shown = e
-    ? `<span>📒 <b>Entered in Tally</b> as DN no. <b>${escHtmlShort_(e.text)}</b> <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(e.by)} · ${escHtmlShort_(grnDnWhen_(e.at))}</span></span>`
+    ? `<div>📒 <b>Entered in Tally</b> as DN no. <b>${escHtmlShort_(e.text)}</b>
+        <div style="color:#64748b;font-size:11px;margin-top:1px">Written by ${escHtmlShort_(e.by)} · ${escHtmlShort_(grnDnWhen_(e.at))}</div></div>`
     : '<span style="color:#b45309;font-weight:700">📒 Not entered in Tally yet</span>';
   const form = can ? `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
