@@ -1015,6 +1015,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">PO / DN Number</label>
           <input type="text" id="shipmentsPoFilter" placeholder="PO or DN number, e.g. P4842419" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
           <button class="btn btn-outline btn-sm" onclick="clearShipmentsSearchFilters_()">Clear</button>
+          <button class="btn btn-secondary btn-sm" id="podCheckListBtn" style="display:none" onclick="openPodCheckList_()">🔍 Check PODs</button>
           <span id="shipmentsFilterCountHint" style="font-size:12px;color:#64748b;margin-left:auto"></span>
         </div>
         <div id="shipmentsListEl">
@@ -1483,7 +1484,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 <div id="podUploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10500;align-items:center;justify-content:center" onclick="if(event.target===this)closePodUploadModal_()">
   <div style="background:#fff;border-radius:14px;width:min(420px,92vw);max-height:88vh;overflow-y:auto;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.4)">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-      <div style="font-weight:700;font-size:16px">📤 Upload POD</div>
+      <div style="font-weight:700;font-size:16px" id="podUploadTitle">📤 Upload POD</div>
       <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="closePodUploadModal_()">✕</button>
     </div>
     <div id="podUploadError" style="display:none;background:#fee2e2;color:#b91c1c;padding:8px 12px;border-radius:7px;font-size:12.5px;margin-bottom:12px"></div>
@@ -1496,8 +1497,11 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
       <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:6px">Proof of Delivery photo</label>
       <input type="file" id="podFileInput" accept="image/*" capture="environment" onchange="onPodFileSelected_()">
     </div>
+    <!-- What this PO should show, then the wrong-file checks (filled by renderPodCheckPanel_) -->
+    <div id="podExpectBox" style="display:none;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#334155;margin-bottom:10px"></div>
     <img id="podPreviewImg" style="display:none;max-width:100%;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:10px">
-    <div id="podCompressHint" style="font-size:11.5px;color:#64748b;margin-bottom:14px"></div>
+    <div id="podCompressHint" style="font-size:11.5px;color:#64748b;margin-bottom:8px"></div>
+    <div id="podCheckPanel" style="margin-bottom:14px"></div>
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button class="btn btn-secondary" onclick="closePodUploadModal_()">Cancel</button>
       <button class="btn btn-success" id="podSaveBtn" disabled onclick="savePod_()">✅ Save POD</button>
@@ -1513,6 +1517,26 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     </div>
     <img id="podViewImg" style="width:100%;border-radius:8px;display:block">
     <div id="podViewMeta" style="font-size:11.5px;color:#64748b;margin-top:8px"></div>
+    <div id="podViewCheckNote" style="display:none;font-size:12px;margin-top:8px;padding:8px 10px;border-radius:8px"></div>
+    <div id="podViewActions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button class="btn btn-secondary btn-sm" id="podViewCheckBtn" onclick="checkViewedPod_()">🔍 Check numbers</button>
+      <button class="btn btn-secondary btn-sm" onclick="replaceViewedPod_()">📤 Replace POD</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🔍 Check PODs: read-only list of recent PODs with the number check, and POs that share the very same photo file -->
+<div id="podCheckListModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10400;align-items:center;justify-content:center" onclick="if(event.target===this)closePodCheckList_()">
+  <div style="background:#fff;border-radius:14px;width:min(760px,95vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+    <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="font-weight:700;font-size:15px">🔍 Check PODs</div>
+      <select id="podCheckDays" style="width:auto" onchange="loadPodCheckList_()">
+        <option value="2">Last 2 days</option><option value="3" selected>Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option>
+      </select>
+      <span id="podCheckListHint" style="font-size:12px;color:#64748b"></span>
+      <button class="btn btn-secondary btn-sm" style="padding:2px 8px;margin-left:auto" onclick="closePodCheckList_()">✕</button>
+    </div>
+    <div id="podCheckListBody" style="padding:12px 18px;overflow-y:auto;flex:1;font-size:12.5px"></div>
   </div>
 </div>
 
@@ -6493,6 +6517,8 @@ let shipmentsPage_ = 0;
 const SHIPMENTS_PAGE_SIZE = 10;
 
 function renderShipmentsList() {
+  const podListBtn = document.getElementById('podCheckListBtn');
+  if (podListBtn) podListBtn.style.display = hasModule_('SHIPMENT_POD') ? '' : 'none';
   const el = document.getElementById('shipmentsListEl');
   const pagEl = document.getElementById('shipmentsPagination');
   const countHint = document.getElementById('shipmentsFilterCountHint');
@@ -8042,25 +8068,102 @@ let podUploadCtx_ = null; // {platform, poNumber} while the Upload POD modal is 
 let podCompressedDataUrl_ = ''; // the compressed image ready to send, set by onPodFileSelected_
 
 // -- POD (PROOF OF DELIVERY) UPLOAD / VIEW ----------------------
-function openPodUploadModal_(platform, poNumber) {
-  podUploadCtx_ = { platform, poNumber };
+// Wrong-file checks (server: POD CHECKS in Code.gs). As soon as a photo is picked, checkPod reads the PO and
+// invoice numbers on it, looks for the very same file on another PO, and compares the photo's date with the
+// packing date. A number mismatch or an old photo needs the "I've looked at it" tick before Save; the same file
+// on another PO is only a warning, with a tick to move it here.
+// A photo the reader can't read is not called the wrong file: they're asked to retake it, and after two unreadable
+// photos they can save it marked "Unclear, needs review", which Check PODs lists for someone to look at.
+let podCheck_ = { seq: 0, running: false, result: null, fileHash: '', error: '' };
+let podUnclearTries_ = 0;
+function podIsUnreadable_() { const r = podCheck_.result; return !!(r && r.ai && r.ai.status === 'unreadable'); }
+
+function openPodUploadModal_(platform, poNumber, isReplace) {
+  podUploadCtx_ = { platform, poNumber, isReplace: !!isReplace };
   podCompressedDataUrl_ = '';
+  podCheck_ = { seq: podCheck_.seq + 1, running: false, result: null, fileHash: '', error: '' };
+  podUnclearTries_ = 0;
+  document.getElementById('podUploadTitle').textContent = (isReplace ? '📤 Replace POD' : '📤 Upload POD') + '  -  PO ' + poNumber;
   document.getElementById('podFileInput').value = '';
   document.getElementById('podDispatchDate').value = '';
   document.getElementById('podPreviewImg').style.display = 'none';
   document.getElementById('podCompressHint').textContent = '';
   document.getElementById('podUploadError').style.display = 'none';
+  renderPodExpectBox_();
+  renderPodCheckPanel_();
   const saveBtn = document.getElementById('podSaveBtn');
   saveBtn.disabled = true;
   saveBtn.textContent = '✅ Save POD';
   document.getElementById('podUploadModal').style.display = 'flex';
 }
-/** Save POD is enabled only once BOTH the Dispatch Date is entered and the photo is ready. */
-function updatePodSaveBtn_() {
-  document.getElementById('podSaveBtn').disabled = !(podCompressedDataUrl_ && document.getElementById('podDispatchDate').value);
+/** What the photo should show, from this PO's shipments already on the page (the check adds the server's list). */
+function renderPodExpectBox_() {
+  const box = document.getElementById('podExpectBox');
+  if (!podUploadCtx_) { box.style.display = 'none'; return; }
+  const ctx = podCheck_.result && podCheck_.result.context;
+  const mine = savedShipments.filter(sh => String(sh.platform || '').toLowerCase() === podUploadCtx_.platform && String(sh.poNumber || '').trim() === podUploadCtx_.poNumber);
+  const invoices = ctx ? ctx.invoices : mine.map(sh => sh.invoiceNumber).filter((v, i, a) => v && a.indexOf(v) === i);
+  const cities = ctx ? ctx.cities : mine.map(sh => sh.city).filter((v, i, a) => v && a.indexOf(v) === i);
+  const plat = podUploadCtx_.platform.charAt(0).toUpperCase() + podUploadCtx_.platform.slice(1);
+  box.innerHTML = '<div style="font-weight:700;margin-bottom:3px">The photo must show</div>' +
+    '<div>' + escHtmlShort_(plat) + ' PO <b>' + escHtmlShort_(podUploadCtx_.poNumber) + '</b></div>' +
+    (invoices.length ? '<div>Invoice <b>' + invoices.map(escHtmlShort_).join(', ') + '</b></div>' : '') +
+    (cities.length ? '<div style="color:#64748b">' + cities.map(escHtmlShort_).join(', ') + '</div>' : '');
+  box.style.display = 'block';
 }
-function closePodUploadModal_() {
-  document.getElementById('podUploadModal').style.display = 'none';
+/** Save POD is enabled only once the Dispatch Date is entered, the photo is ready, the check has finished,
+ *  and, if the check flagged the photo, the "I've looked at it" box is ticked. */
+function updatePodSaveBtn_() {
+  const ready = podCompressedDataUrl_ && document.getElementById('podDispatchDate').value && !podCheck_.running;
+  const ov = document.getElementById('podOverride');
+  const level = podCheckLevel_();
+  document.getElementById('podSaveBtn').disabled = !(ready && level !== 'retake' && (level !== 'block' || (ov && ov.checked)));
+}
+/** block if the numbers or the photo date say wrong file; warn if the check couldn't tell; ok otherwise. */
+function podCheckLevel_() {
+  const r = podCheck_.result;
+  if (!r) return podCheck_.error ? 'warn' : '';
+  if (podIsUnreadable_() && podUnclearTries_ < 2) return 'retake';
+  if ((r.ai && r.ai.level === 'block') || (r.photoDate && r.photoDate.level === 'block')) return 'block';
+  if ((r.ai && r.ai.level === 'warn') || (r.duplicates && r.duplicates.length)) return 'warn';
+  return 'ok';
+}
+function podCheckNote_() {
+  const r = podCheck_.result;
+  if (!r) return podCheck_.error ? 'Check did not run: ' + podCheck_.error : '';
+  return [r.ai && r.ai.summary, r.photoDate && r.photoDate.summary].filter(Boolean).join(' ');
+}
+function renderPodCheckPanel_() {
+  const el = document.getElementById('podCheckPanel');
+  if (!el) return;
+  if (!podCompressedDataUrl_) { el.innerHTML = ''; return; }
+  const line = (tone, text) => {
+    const c = { ok: ['#dcfce7', '#166534'], warn: ['#fef9c3', '#854d0e'], block: ['#fee2e2', '#991b1b'] }[tone];
+    const icon = { ok: '✅', warn: '⚠️', block: '❌' }[tone];
+    return `<div style="background:${c[0]};color:${c[1]};padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:6px">${icon} ${escHtmlShort_(text)}</div>`;
+  };
+  if (podCheck_.running) { el.innerHTML = '<div style="font-size:12.5px;color:#475569">🔍 Checking the photo against this PO…</div>'; return; }
+  if (podCheck_.error) { el.innerHTML = line('warn', 'The check could not run (' + podCheck_.error + '). Look at the photo yourself before saving.'); return; }
+  const r = podCheck_.result;
+  if (!r) { el.innerHTML = ''; return; }
+  let html = '';
+  if (podIsUnreadable_()) {
+    html += podUnclearTries_ < 2
+      ? line('block', "Couldn't read this POD. Please retake a clearer photo with the PO or invoice number in view, then pick it again.")
+      : line('warn', "Still couldn't read this POD. You can save it anyway: it will be marked \"Unclear, needs review\" with your name, so someone can check it.");
+  } else if (r.ai) html += line(r.ai.level, r.ai.summary);
+  if (r.photoDate) html += line('block', r.photoDate.summary);
+  (r.duplicates || []).forEach((d, i) => {
+    const plat = d.platform.charAt(0).toUpperCase() + d.platform.slice(1);
+    html += line('warn', 'This same photo is already the POD for ' + plat + ' PO ' + d.poNumber + ' (uploaded by ' + (d.uploadedBy || '?') + ' on ' + (formatDDMMYYYY_(d.uploadDate) || '?') + ').') +
+      `<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin:0 0 8px 4px;cursor:pointer"><input type="checkbox" class="podMoveFrom" data-i="${i}" style="width:auto;margin-top:2px">` +
+      `<span>Move it here: take it off ${escHtmlShort_(plat)} PO ${escHtmlShort_(d.poNumber)}, which then needs its own POD.</span></label>`;
+  });
+  if (podCheckLevel_() === 'block') {
+    html += `<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;font-weight:600;margin:4px 0 0 4px;cursor:pointer"><input type="checkbox" id="podOverride" style="width:auto;margin-top:2px" onchange="updatePodSaveBtn_()">` +
+      `<span>I've looked at the photo and it is the right POD for PO ${escHtmlShort_(podUploadCtx_.poNumber)}. Save it anyway (this is noted with my name).</span></label>`;
+  }
+  el.innerHTML = html;
 }
 
 /** Resizes+compresses an image file client-side via <canvas>, stepping
@@ -8070,8 +8173,9 @@ function closePodUploadModal_() {
  *  sheet (instead of DriveApp) keeps this feature dependency-free, the
  *  same reasoning as the "no DriveApp needed" PDF-parsing approach
  *  elsewhere in this app. Resolves with the final data URL, or rejects
- *  if even the smallest/lowest-quality pass can't fit. */
-function compressImageFile_(file, maxChars) {
+ *  if even the smallest/lowest-quality pass can't fit. opts (optional):
+ *  {maxDims, qualitySteps}, used for the sharper copy the POD check reads. */
+function compressImageFile_(file, maxChars, opts) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read the file'));
@@ -8079,8 +8183,8 @@ function compressImageFile_(file, maxChars) {
       const img = new Image();
       img.onerror = () => reject(new Error('Not a readable image'));
       img.onload = () => {
-        const maxDims = [1400, 1000, 700, 500, 350];
-        const qualitySteps = [0.7, 0.5, 0.35, 0.2, 0.1];
+        const maxDims = (opts && opts.maxDims) || [1400, 1000, 700, 500, 350];
+        const qualitySteps = (opts && opts.qualitySteps) || [0.7, 0.5, 0.35, 0.2, 0.1];
         for (const maxDim of maxDims) {
           const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
           const w = Math.max(1, Math.round(img.width * scale));
@@ -8100,6 +8204,15 @@ function compressImageFile_(file, maxChars) {
     reader.readAsDataURL(file);
   });
 }
+/** SHA-256 of the original file, so the same gallery file is caught even if it compresses differently. '' if the page can't. */
+function podFileSha256_(file) {
+  try {
+    if (!(window.crypto && crypto.subtle && file.arrayBuffer)) return Promise.resolve('');
+    return file.arrayBuffer().then(buf => crypto.subtle.digest('SHA-256', buf))
+      .then(h => Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join(''))
+      .catch(() => '');
+  } catch (e) { return Promise.resolve(''); }
+}
 
 function onPodFileSelected_() {
   const input = document.getElementById('podFileInput');
@@ -8109,16 +8222,21 @@ function onPodFileSelected_() {
   const saveBtn = document.getElementById('podSaveBtn');
   errEl.style.display = 'none';
   saveBtn.disabled = true;
+  podCompressedDataUrl_ = '';
+  const seq = ++podCheck_.seq;
+  podCheck_ = { seq, running: false, result: null, fileHash: '', error: '' };
+  renderPodCheckPanel_();
   if (!file) return;
   hint.textContent = 'Compressing image…';
   compressImageFile_(file, 45000)
     .then(dataUrl => {
+      if (seq !== podCheck_.seq) return;
       podCompressedDataUrl_ = dataUrl;
       const img = document.getElementById('podPreviewImg');
       img.src = dataUrl;
       img.style.display = 'block';
       hint.textContent = 'Ready  -  ' + Math.round(dataUrl.length / 1024) + ' KB';
-      updatePodSaveBtn_();
+      runPodCheck_(file, dataUrl, seq);
     })
     .catch(err => {
       podCompressedDataUrl_ = '';
@@ -8127,6 +8245,40 @@ function onPodFileSelected_() {
       errEl.style.display = 'block';
     });
 }
+function runPodCheck_(file, dataUrl, seq) {
+  podCheck_.running = true;
+  renderPodCheckPanel_();
+  updatePodSaveBtn_();
+  const sharp = compressImageFile_(file, 1200000, { maxDims: [2000, 1600, 1200], qualitySteps: [0.8, 0.6, 0.45] }).catch(() => '');
+  Promise.all([sharp, podFileSha256_(file)]).then(([checkImageDataUrl, fileHash]) => {
+    if (seq !== podCheck_.seq) return;
+    podCheck_.fileHash = fileHash;
+    const done = (res, error) => {
+      if (seq !== podCheck_.seq) return;
+      podCheck_.running = false;
+      if (res && res.success) {
+        podCheck_.result = res;
+        if (podIsUnreadable_()) podUnclearTries_++;
+      }
+      else podCheck_.error = error || (res && res.message) || 'no answer';
+      renderPodExpectBox_();
+      renderPodCheckPanel_();
+      updatePodSaveBtn_();
+    };
+    google.script.run
+      .withSuccessHandler(res => done(res))
+      .withFailureHandler(err => done(null, err.message))
+      .checkPod({
+        requesterName: currentUser ? currentUser.name : '',
+        platform: podUploadCtx_.platform,
+        poNumber: podUploadCtx_.poNumber,
+        imageDataUrl: dataUrl,
+        checkImageDataUrl: checkImageDataUrl,
+        fileHash: fileHash,
+        photoTakenMs: file.lastModified || 0
+      });
+  });
+}
 
 function savePod_() {
   if (!podUploadCtx_ || !podCompressedDataUrl_) return;
@@ -8134,6 +8286,12 @@ function savePod_() {
   const errEl = document.getElementById('podUploadError');
   const dispatchDate = document.getElementById('podDispatchDate').value;
   if (!dispatchDate) { errEl.textContent = 'Enter the Dispatch Date first.'; errEl.style.display = 'block'; return; }
+  const level = podCheckLevel_();
+  const ov = document.getElementById('podOverride');
+  const dups = (podCheck_.result && podCheck_.result.duplicates) || [];
+  const moveFrom = Array.from(document.querySelectorAll('#podCheckPanel .podMoveFrom'))
+    .filter(cb => cb.checked).map(cb => dups[+cb.dataset.i]).filter(Boolean)
+    .map(d => ({ platform: d.platform, poNumber: d.poNumber }));
   errEl.style.display = 'none';
   btn.disabled = true; btn.textContent = 'Saving…';
   google.script.run
@@ -8145,10 +8303,12 @@ function savePod_() {
         return;
       }
       podStatusMap_[poCacheKey_(podUploadCtx_.platform, podUploadCtx_.poNumber)] = true;
+      (res.movedFrom || []).forEach(m => { delete podStatusMap_[poCacheKey_(m.platform, m.poNumber)]; });
       const setIds = (res.shipmentIds || []).map(String);
       savedShipments.forEach(sh => { if (setIds.indexOf(String(sh.id)) !== -1) sh.dispatchDate = res.dispatchDate; });
       closePodUploadModal_();
-      showSuccessToast_('POD saved · Dispatched ' + formatDDMMYYYY_(res.dispatchDate));
+      const movedTxt = (res.movedFrom || []).length ? ' · Taken off PO ' + res.movedFrom.map(m => m.poNumber).join(', ') : '';
+      showSuccessToast_('POD saved · Dispatched ' + formatDDMMYYYY_(res.dispatchDate) + movedTxt);
       renderShipmentsList();
     })
     .withFailureHandler(err => {
@@ -8161,17 +8321,29 @@ function savePod_() {
       poNumber: podUploadCtx_.poNumber,
       imageDataUrl: podCompressedDataUrl_,
       dispatchDate: dispatchDate,
-      uploadedBy: currentUser ? currentUser.name : ''
+      uploadedBy: currentUser ? currentUser.name : '',
+      fileHash: podCheck_.fileHash,
+      checkLevel: level,
+      checkNote: podCheckNote_(),
+      override: !!(ov && ov.checked),
+      unclear: podIsUnreadable_() && podUnclearTries_ >= 2,
+      moveFrom: moveFrom
     });
 }
 
+let podViewCtx_ = null; // {platform, poNumber} while View POD is open
 function openPodViewModal_(platform, poNumber) {
+  podViewCtx_ = { platform, poNumber };
   const titleEl = document.getElementById('podViewTitle');
   const imgEl = document.getElementById('podViewImg');
   const metaEl = document.getElementById('podViewMeta');
+  const noteEl = document.getElementById('podViewCheckNote');
   titleEl.textContent = '📦 POD  -  PO ' + poNumber;
   imgEl.src = '';
   metaEl.textContent = 'Loading…';
+  noteEl.style.display = 'none';
+  document.getElementById('podViewActions').style.display = hasModule_('SHIPMENT_POD') ? 'flex' : 'none';
+  document.getElementById('podViewCheckBtn').disabled = false;
   document.getElementById('podViewModal').style.display = 'flex';
   google.script.run
     .withSuccessHandler(raw => {
@@ -8179,12 +8351,135 @@ function openPodViewModal_(platform, poNumber) {
       if (!res.exists) { metaEl.textContent = 'No POD found for this PO.'; return; }
       imgEl.src = res.imageDataUrl;
       metaEl.textContent = 'Uploaded by ' + (res.uploadedBy || ' - ') + ' on ' + (formatDDMMYYYY_(res.uploadDate) || ' - ');
+      if (res.checkNote) showPodViewNote_(/^(Saved after a warning|Unclear, needs review)/.test(res.checkNote) ? 'warn' : 'info', res.checkNote);
     })
     .withFailureHandler(err => { metaEl.textContent = 'Could not load POD: ' + err.message; })
     .getPod(platform, poNumber);
 }
+function showPodViewNote_(tone, text) {
+  const el = document.getElementById('podViewCheckNote');
+  const c = { ok: ['#dcfce7', '#166534'], warn: ['#fef9c3', '#854d0e'], block: ['#fee2e2', '#991b1b'], info: ['#f1f5f9', '#334155'] }[tone] || ['#f1f5f9', '#334155'];
+  el.style.background = c[0]; el.style.color = c[1];
+  el.textContent = text;
+  el.style.display = 'block';
+}
+function checkViewedPod_() {
+  if (!podViewCtx_) return;
+  const btn = document.getElementById('podViewCheckBtn');
+  btn.disabled = true;
+  showPodViewNote_('info', '🔍 Checking the numbers on this POD…');
+  const ctx = podViewCtx_;
+  google.script.run
+    .withSuccessHandler(res => {
+      btn.disabled = false;
+      if (podViewCtx_ !== ctx) return;
+      if (!res || !res.success) { showPodViewNote_('warn', (res && res.message) || 'Could not check this POD.'); return; }
+      showPodViewNote_(res.ai.level, ({ ok: '✅ ', warn: '⚠️ ', block: '❌ ' }[res.ai.level] || '') + res.ai.summary);
+    })
+    .withFailureHandler(err => { btn.disabled = false; showPodViewNote_('warn', 'Could not check this POD: ' + err.message); })
+    .checkSavedPod(currentUser ? currentUser.name : '', ctx.platform, ctx.poNumber);
+}
+function replaceViewedPod_() {
+  if (!podViewCtx_) return;
+  const ctx = podViewCtx_;
+  closePodViewModal_();
+  openPodUploadModal_(ctx.platform, ctx.poNumber, true);
+}
 function closePodViewModal_() {
   document.getElementById('podViewModal').style.display = 'none';
+  podViewCtx_ = null;
+}
+
+// -- 🔍 CHECK PODs (read only) -----------------------------------
+// Lists the PODs saved in the last few days and runs the number check on each, one at a time (the reader has a
+// per-minute limit), plus every group of POs that share the very same photo file. Nothing is changed from here;
+// fixing a wrong one is View POD → Replace POD, or Upload POD on the right PO with "Move it here".
+let podCheckList_ = { seq: 0, data: null, results: {} };
+function openPodCheckList_() {
+  document.getElementById('podCheckListModal').style.display = 'flex';
+  loadPodCheckList_();
+}
+function closePodCheckList_() {
+  document.getElementById('podCheckListModal').style.display = 'none';
+  podCheckList_.seq++; // stops the running checks
+}
+function loadPodCheckList_() {
+  const seq = ++podCheckList_.seq;
+  podCheckList_.data = null; podCheckList_.results = {};
+  document.getElementById('podCheckListBody').innerHTML = '<div style="color:#64748b;padding:20px;text-align:center">Loading…</div>';
+  document.getElementById('podCheckListHint').textContent = '';
+  google.script.run
+    .withSuccessHandler(res => {
+      if (seq !== podCheckList_.seq) return;
+      if (!res || !res.success) { document.getElementById('podCheckListBody').innerHTML = '<div style="color:#b91c1c">' + escHtmlShort_((res && res.message) || 'Could not load PODs.') + '</div>'; return; }
+      podCheckList_.data = res;
+      renderPodCheckList_();
+      runPodCheckListItem_(seq, 0, 0);
+    })
+    .withFailureHandler(err => {
+      if (seq === podCheckList_.seq) document.getElementById('podCheckListBody').innerHTML = '<div style="color:#b91c1c">' + escHtmlShort_(err.message) + '</div>';
+    })
+    .getPodCheckList(currentUser ? currentUser.name : '', +document.getElementById('podCheckDays').value);
+}
+function runPodCheckListItem_(seq, i, tries) {
+  const d = podCheckList_.data;
+  if (seq !== podCheckList_.seq || !d || i >= d.recent.length) { if (seq === podCheckList_.seq) renderPodCheckList_(); return; }
+  const r = d.recent[i];
+  const key = r.platform + '::' + r.poNumber;
+  const next = () => runPodCheckListItem_(seq, i + 1, 0);
+  google.script.run
+    .withSuccessHandler(res => {
+      if (seq !== podCheckList_.seq) return;
+      // The reader's per-minute limit: wait and try once more before marking it as not checked.
+      if (res && res.success && res.ai.status === 'unavailable' && tries < 1) { setTimeout(() => runPodCheckListItem_(seq, i, tries + 1), 15000); return; }
+      podCheckList_.results[key] = res && res.success ? res.ai : { level: 'warn', summary: (res && res.message) || 'Not checked.' };
+      renderPodCheckList_(); next();
+    })
+    .withFailureHandler(err => {
+      if (seq !== podCheckList_.seq) return;
+      podCheckList_.results[key] = { level: 'warn', summary: 'Not checked: ' + err.message };
+      renderPodCheckList_(); next();
+    })
+    .checkSavedPod(currentUser ? currentUser.name : '', r.platform, r.poNumber);
+}
+function renderPodCheckList_() {
+  const d = podCheckList_.data;
+  const body = document.getElementById('podCheckListBody');
+  if (!d) return;
+  const plat = p => p.charAt(0).toUpperCase() + p.slice(1);
+  const done = d.recent.filter(r => podCheckList_.results[r.platform + '::' + r.poNumber]).length;
+  const wrong = d.recent.filter(r => (podCheckList_.results[r.platform + '::' + r.poNumber] || {}).level === 'block').length;
+  document.getElementById('podCheckListHint').textContent = done < d.recent.length
+    ? 'Checking ' + (done + 1) + ' of ' + d.recent.length + '…'
+    : d.recent.length + ' checked · ' + wrong + ' look wrong';
+  const viewBtn = r => `<button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="openPodViewModal_('${escAttr_(r.platform)}','${escAttr_(String(r.poNumber).replace(/'/g, "\\'"))}')">View</button>`;
+  let html = '<div style="font-weight:700;margin-bottom:6px">PODs saved since ' + escHtmlShort_(formatDDMMYYYY_(d.since)) + '</div>';
+  if (!d.recent.length) html += '<div style="color:#64748b;margin-bottom:12px">None.</div>';
+  else {
+    const order = { block: 0, warn: 1, ok: 2 };
+    const rows = d.recent.slice().sort((a, b) => {
+      const ra = podCheckList_.results[a.platform + '::' + a.poNumber], rb = podCheckList_.results[b.platform + '::' + b.poNumber];
+      return (ra ? order[ra.level] : 3) - (rb ? order[rb.level] : 3);
+    });
+    html += '<table style="width:100%;border-collapse:collapse;margin-bottom:14px">' + rows.map(r => {
+      const res = podCheckList_.results[r.platform + '::' + r.poNumber];
+      const icon = !res ? '⏳' : ({ ok: '✅', warn: '⚠️', block: '❌' }[res.level] || '⚠️');
+      const color = !res ? '#64748b' : ({ ok: '#166534', warn: '#854d0e', block: '#991b1b' }[res.level] || '#854d0e');
+      return `<tr style="border-top:1px solid #e2e8f0;vertical-align:top">
+        <td style="padding:6px 4px;white-space:nowrap">${escHtmlShort_(formatDDMMYYYY_(r.uploadDate))}<div style="color:#64748b">${escHtmlShort_(r.uploadedBy || '')}</div></td>
+        <td style="padding:6px 4px;white-space:nowrap">${escHtmlShort_(plat(r.platform))}<div><b>${escHtmlShort_(r.poNumber)}</b></div></td>
+        <td style="padding:6px 4px;color:${color}">${icon} ${escHtmlShort_(res ? res.summary : 'Waiting…')}${r.checkNote && /^Saved after a warning|^Unclear, needs review|Moved from/.test(r.checkNote) ? '<div style="color:#64748b;margin-top:2px">' + escHtmlShort_(r.checkNote) + '</div>' : ''}</td>
+        <td style="padding:6px 4px;text-align:right">${viewBtn(r)}</td></tr>`;
+    }).join('') + '</table>';
+  }
+  html += '<div style="font-weight:700;margin-bottom:6px">Marked unclear, needs review (all dates)</div>';
+  if (!(d.unclear || []).length) html += '<div style="color:#64748b;margin-bottom:12px">None.</div>';
+  else html += '<div style="margin-bottom:12px">' + d.unclear.map(r => `<div style="display:flex;gap:8px;align-items:center;border:1.5px solid #fde68a;background:#fffbeb;border-radius:8px;padding:6px 10px;margin-bottom:6px"><span style="flex:1">${escHtmlShort_(plat(r.platform))} PO <b>${escHtmlShort_(r.poNumber)}</b> · ${escHtmlShort_(r.uploadedBy || '?')} on ${escHtmlShort_(formatDDMMYYYY_(r.uploadDate))}</span>${viewBtn(r)}</div>`).join('') + '</div>';
+  html += '<div style="font-weight:700;margin-bottom:6px">Same photo file on more than one PO (all dates)</div>';
+  if (!d.sameFile.length) html += '<div style="color:#64748b">None.</div>';
+  else html += d.sameFile.map(g => '<div style="border:1.5px solid #fde68a;background:#fffbeb;border-radius:8px;padding:6px 10px;margin-bottom:6px">' +
+    g.map(r => `<div style="display:flex;gap:8px;align-items:center;padding:2px 0"><span style="flex:1">${escHtmlShort_(plat(r.platform))} PO <b>${escHtmlShort_(r.poNumber)}</b> · ${escHtmlShort_(r.uploadedBy || '?')} on ${escHtmlShort_(formatDDMMYYYY_(r.uploadDate))}</span>${viewBtn(r)}</div>`).join('') + '</div>').join('');
+  body.innerHTML = html;
 }
 
 let poUploadPlatform_ = 'blinkit'; // set by openPoUploadModal()  -  drives which parse/upload RPC the rest of the flow calls
