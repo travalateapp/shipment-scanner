@@ -747,29 +747,6 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
   </div>
   <div id="globalSuccessToast"></div>
 
-  <!-- AI ASSISTANT ("Help")  -  floating button visible on every tab,
-       opens a small chat panel backed by the Gemini API (see
-       aiAssistantAsk in the .gs). Grounded in this spreadsheet's own
-       live data via function calling (Shipment/PO/Invoice lookups)  -  Gemini decides what to look up,
-       the server runs the real function against the sheet, and Gemini
-       reasons over the actual result rather than guessing. History is
-       session-only (kept in aiHelpHistory_, a plain JS variable) -
-       cleared on a real reload, never written to the sheet. Requires a
-       GEMINI_API_KEY in this project's Script Properties (free, from
-       aistudio.google.com); aiAssistantAsk returns a clear setup message
-       instead of failing silently if that's missing. -->
-  <button type="button" id="aiHelpToggleBtn" title="Ask about stock or shipments" onclick="toggleAiHelpPanel_()">💬 Help</button>
-  <div id="aiHelpPanel" class="hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #e2e8f0">
-      <div style="font-weight:700;font-size:14px;color:#1a1a2e">💬 Help  -  Ask about Stock or Shipments</div>
-      <button type="button" class="btn btn-outline btn-sm" title="Close" aria-label="Close" onclick="toggleAiHelpPanel_()" style="padding:2px 9px;line-height:1;font-size:16px">&times;</button>
-    </div>
-    <div id="aiHelpHistory" class="ai-help-history"><div class="ai-help-empty">Ask me about stock levels, Ship-1/2/3, warehouse appointments, or a shipment's PO/invoice status  -  e.g. "How much stock is left for &lt;SKU&gt; in &lt;warehouse&gt;?"</div></div>
-    <div style="display:flex;gap:8px;padding:10px;border-top:1px solid #e2e8f0">
-      <textarea id="aiHelpInput" rows="2" placeholder="Ask a question…" style="flex:1;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-size:12.5px;font-family:inherit;resize:none;background:#fafafa;color:#1a202c" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiHelpMessage_();}"></textarea>
-      <button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0" title="Send" onclick="sendAiHelpMessage_()">➤</button>
-    </div>
-  </div>
   <!-- Reusable styled confirmation modal  -  see showConfirmModal_() in the
        script. Used where a native confirm()'s generic "OK/Cancel" isn't
        specific enough (e.g. Delete actions want a "Delete" button, not
@@ -2155,7 +2132,6 @@ const ESCAPE_CLOSABLE_MODALS_ = [
   { id: 'podUploadModal',           close: () => closePodUploadModal_() },
   { id: 'podViewModal',             close: () => closePodViewModal_() },
   { id: 'adjustmentModal',          close: () => closeAdjustmentModal_() },
-  { id: 'aiHelpPanel',              close: () => toggleAiHelpPanel_() },
   { id: 'suggestBoxesModal',        close: () => closeSuggestBoxesModal_() },
   { id: 'labelCustomQtyModal',      close: () => closeLabelCustomQtyModal_() },
   { id: 'topbarStockPopup',         close: () => closeTopbarStockPopup_() },
@@ -10636,7 +10612,7 @@ document.addEventListener('click', function (e) {
      Only inside the Android app (html.in-app, set at the top of this file). The page's own
      top bar and side menu are hidden there; these drive the same showTab() / functions. -->
 <style>
-html.in-app .topbar,html.in-app #sideMenu,html.in-app #sideMenuOverlay,html.in-app #aiHelpToggleBtn{display:none!important}
+html.in-app .topbar,html.in-app #sideMenu,html.in-app #sideMenuOverlay{display:none!important}
 html.in-app #mainWrap{display:block;min-height:0}
 html.in-app #mainContent{margin:0!important;padding:12px 12px 100px!important}
 html.in-app body.app-in{padding-top:56px}
