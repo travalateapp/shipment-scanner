@@ -1012,8 +1012,8 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           </select>
           <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Warehouse / City</label>
           <input type="text" id="shipmentsCityFilter" placeholder="Search warehouse or city…" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
-          <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">PO Number</label>
-          <input type="text" id="shipmentsPoFilter" placeholder="e.g. P4842419 or 49990010044810" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
+          <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">PO / DN Number</label>
+          <input type="text" id="shipmentsPoFilter" placeholder="PO or DN number, e.g. P4842419" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
           <button class="btn btn-outline btn-sm" onclick="clearShipmentsSearchFilters_()">Clear</button>
           <span id="shipmentsFilterCountHint" style="font-size:12px;color:#64748b;margin-left:auto"></span>
         </div>
@@ -6471,12 +6471,21 @@ function getFilteredShipmentIndices_(ignoreGrnDnIssues) {
     // .toString() first since a purely-numeric PO Number can come back
     // from Sheets as a JS number rather than a string  -  alphanumeric
     // ones (Zepto's "P4842419" etc) are already strings either way.
-    if (poFilter && !((s.poNumber || '').toString().toLowerCase().includes(poFilter))) return;
+    // The same box also finds a debit note: a shipment matches when its PO has a DN whose
+    // number contains the search (needs the GRN & DN data, so only for people who have it).
+    if (poFilter && !((s.poNumber || '').toString().toLowerCase().includes(poFilter)) && !shipmentDnMatches_(s, poFilter)) return;
     // GRN & DN chip: only shipments whose PO is short at GRN or has a debit note.
     if (issuesOnly && !grnDnHasIssue_(s)) return;
     indices.push(i);
   });
   return indices;
+}
+
+/** True when the shipment's PO has a debit note whose DN number contains q (lowercase). */
+function shipmentDnMatches_(s, q) {
+  if (!grnDnSession_.active || !grnDnEligible_(s)) return false;
+  const d = grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
+  return !!(d && d.dns.some(dn => String(dn.dnNo || '').toLowerCase().includes(q)));
 }
 
 let shipmentsPage_ = 0;
@@ -6505,12 +6514,13 @@ function renderShipmentsList() {
         : filteredIndices.length + ' of ' + savedShipments.length + ' shipments match';
     }
     if (!filteredIndices.length) {
+      // Ask for any GRN & DN data still missing first, so the message below can say it is loading.
+      if (grnDnSession_.active) loadGrnDnForShipments_();
       el.innerHTML = '<div style="color:#64748b;font-size:13px;text-align:center;padding:30px">' +
         (grnDnSession_.active && grnDnSession_.issuesOnly
           ? (grnDnSession_.loading ? 'Loading GRN &amp; DN details…' : 'No shipments with GRN or DN issues match these filters.')
-          : 'No shipments match this filter.') + '</div>';
-      // With the issues chip on, nothing shows until the data is in: still ask for it.
-      if (grnDnSession_.active) loadGrnDnForShipments_();
+          : (grnDnSession_.loading && (document.getElementById('shipmentsPoFilter')?.value || '').trim()
+            ? 'Loading debit notes to search DN numbers…' : 'No shipments match this filter.')) + '</div>';
       if (pagEl) pagEl.style.display = 'none';
       return;
     }
@@ -9258,10 +9268,66 @@ function openDnPopup_(i) {
         <b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>
         ${window_}
         <span style="margin-left:auto">${pdfBtn}</span>
-      </div>${lines}</div>`;
+      </div>${lines}${dnFollowUpHtml_(d, dn, i)}</div>`;
   }).join('');
   grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
+}
+
+/** Under each DN: who has acknowledged it, the notes and return tracking added so far, and a box to add more. */
+function dnFollowUpHtml_(d, dn, i) {
+  const notes = Array.isArray(dn.notes) ? dn.notes : [];
+  const me = String((currentUser && currentUser.name) || '').trim().toLowerCase();
+  const acks = notes.filter(n => n.type === 'ACK');
+  const iAcked = acks.some(n => String(n.by).trim().toLowerCase() === me);
+  const data = `data-i="${i}" data-p="${escAttr_(d.platform)}" data-po="${escAttr_(d.poNumber)}" data-dn="${escAttr_(dn.dnNo)}"`;
+  const ackLine = acks.length
+    ? '✅ Acknowledged by ' + acks.map(n => `<b>${escHtmlShort_(n.by)}</b> <span style="color:#64748b">${escHtmlShort_(grnDnWhen_(n.at))}</span>`).join(', ')
+    : '<b style="color:#b45309">⚠️ Nobody has acknowledged this debit note yet</b>';
+  const ackBtn = iAcked ? '' :
+    `<button class="btn btn-sm" style="background:#166534;color:#fff" ${data} data-t="ACK" onclick="addDnNote_(this)">✅ I've seen this DN</button>`;
+  const entries = notes.filter(n => n.type !== 'ACK').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
+      ${n.type === 'TRACKING' ? '🚚 <b>Return tracking:</b> ' : '📝 '}${escHtmlShort_(n.text)}
+      <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</span></div>`).join('');
+  return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${ackLine}</span><span style="margin-left:auto">${ackBtn}</span></div>
+      ${entries ? `<div style="margin-top:6px">${entries}</div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <select class="dn-note-type" style="width:auto">
+          <option value="NOTE">📝 Note</option>
+          <option value="TRACKING">🚚 Return tracking</option>
+        </select>
+        <input type="text" class="dn-note-text" maxlength="500" placeholder="Note, or courier and tracking number for material coming back" style="flex:1;min-width:200px">
+        <button class="btn btn-primary btn-sm" ${data} onclick="addDnNote_(this)">Add</button>
+      </div>
+    </div>`;
+}
+
+/** Saves an acknowledgement (button has data-t="ACK") or the typed note / tracking, then redraws the popup. */
+function addDnNote_(btn) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  let type = btn.getAttribute('data-t') || '', text = '';
+  if (type !== 'ACK') {
+    const box = btn.parentElement;
+    type = box.querySelector('.dn-note-type').value;
+    text = box.querySelector('.dn-note-text').value.trim();
+    if (!text) { alert('Type a note or the tracking details first.'); return; }
+  }
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  const done = () => { btn.disabled = false; btn.innerHTML = label; };
+  google.script.run
+    .withSuccessHandler(raw => {
+      const r = parseRoResponse_(raw);
+      if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
+      const d = grnDnSession_.pos[grnDnKey_(platform, po)];
+      const dn = d && d.dns.find(x => String(x.dnNo) === String(dnNo));
+      if (dn) dn.notes = r.notes || [];
+      openDnPopup_(i);
+    })
+    .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err)); })
+    .addDnNote(currentUser.name, currentUser.role, platform, po, dnNo, type, text);
 }
 
 function downloadDnPdf_(btn) {
