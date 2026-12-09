@@ -118,10 +118,10 @@ does not reload it. The block holds:
   - when the scrape opens `…/exec?archiveDnPdfs=1`;
   - every hour, from a trigger (`archiveQcDnPdfs`) that the first check installs;
   - on a download, if the PDF is not copied yet.
-- **Zepto and Swiggy PDFs:** the scrape does not capture them yet, so their DNs show **📤 Upload PDF**: download the
-  PDF from the portal and upload it, and it is kept in `DN_PDFS` for everyone (source "Uploaded by <name>"). If the
-  scrape later writes a `PdfUrl` column in `PORTAL_DN`, those links are copied the same way as Blinkit's.
-  Zepto and Swiggy notes still have no item lines.
+- **Zepto and Swiggy PDFs:** the scrape writes an open-only link in `PORTAL_DN` → `PdfLink` (a Google Drive file for
+  Zepto, the Swiggy vendor portal for Swiggy, which needs a sign-in there). Those DNs show **📄 Open PDF**, which
+  opens the link in a new tab; the app never downloads or copies these. A DN with neither link shows **No PDF yet**.
+  Zepto and Swiggy item lines come from `PORTAL_DN_LINES` like Blinkit's (Swiggy's use the DN number as `RefNo`).
 - **🧾 DNs without a PO (n):** a chip in the block for debit notes the portal gives with no PO number (every Swiggy
   DN today), which cannot show on a shipment. It opens them grouped by platform, with the same PDF and follow-up as
   any DN. Zepto "Open ledger adjustment" rows are left out (payment entries, not DNs). The PO / DN box also finds
