@@ -69,6 +69,16 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   material). It is settled by: pieces above a later job of the **same product** (counted on that job), or, when he is
   making **another product** now, a **BALANCE** line in the count (Count goods, or + Add work order in the machine's
   count) counted against the old job. A karigar with only a balance can still get a new batch.
+- **✔ Complete short** (machine window, staff with "machines"): the karigar gave back fewer pieces (199 of 200) and the rest
+  will not come now. With a reason, the job is marked **completed** at what was received (Work orders "1 fewer"), the machine
+  is free and the next job starts. No count, photo or material check. The missing pieces stay with the karigar as a
+  **balance** in the Karigar ledger, with their material (settled as above). Note and Change log keep the reason.
+- **⏸ Put on hold / wait list** (machine window, staff with "machines"): the karigar has to switch to another product (a
+  machine restriction …). With a reason, the job leaves the machine (status **HOLD**, Closed On = on hold since) and keeps
+  its quantity, rate and material; what is still to make stays **in production** (Inventory, Projections, material with
+  the karigar), not a balance. The machine is free for the other product (or its next job starts). **Work orders → On
+  hold** lists the wait list; **▶ Resume** puts the job back on the **same machine with the same karigar**, when that
+  machine has no running job. Machine cards show "⏸ On hold".
 - **📌 Fixed karigar on a machine** (machine window → Fixed karigar, staff with machinesetup or masters; sheet Machines
   column **Karigar**): every job and next job on that machine goes to him and his helpers (team), and he cannot be put on
   another machine; fixing him to another machine moves him. It ends when he is made inactive.
