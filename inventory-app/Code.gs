@@ -223,7 +223,7 @@ function getInventorySnapshot() {
     const monthLabel = MONTHS_LONG[now.getMonth()] + " - " + now.getFullYear();
 
     if (lastRow < 2 || lastCol < 2) {
-      return { success: true, monthLabel, dates: [], rows: [] };
+      return { success: true, monthLabel, dates: [], rows: [], inProduction: getInProductionMap_() };
     }
 
     const range  = srSh.getRange(1, 1, lastRow, lastCol);
@@ -256,7 +256,7 @@ function getInventorySnapshot() {
       rows.push({ sku, values: rowValues, notes: rowNotes });
     }
 
-    return { success: true, monthLabel, dates, rows };
+    return { success: true, monthLabel, dates, rows, inProduction: getInProductionMap_() };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -3435,6 +3435,8 @@ function doPost(e) {
     } else if (body.action === "getStock") {
       const stock = getCurrentStock(body.sku);
       result = { success: true, stock: stock === null ? null : stock };
+    } else if (body.action === "setInProduction") {
+      result = setInProduction(body.items || {});
     } else if (body.action === "getStockSnapshot") {
       result = getCurrentStockSnapshot();
     } else {
@@ -3449,3 +3451,53 @@ function doPost(e) {
 }
 
 // ════════════════════════════════════════════════════════════════
+
+// ============================================================
+//  PRODUCTION APP LINK (in-production numbers only)
+//  The Karigar Production App sends { action: "setInProduction", items: { SKU: qty } }
+//  every few minutes: how many pieces of each SKU karigars are still making.
+//  Kept in the hidden In_Production tab; the snapshot shows it small and grey in
+//  today's cell. ("productionIn", which would add counted batches as stock, is NOT
+//  turned on here: staff still enter karigar stock by hand.)
+// ============================================================
+
+const PRODUCTION_LINK = {
+  IN_PRODUCTION: "In_Production",
+};
+
+function getOrCreateProductionSheet_(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
+    sh.setFrozenRows(1);
+    sh.hideSheet();
+  }
+  return sh;
+}
+
+/** Replaces the "in production" list: { SKU: qty }. */
+function setInProduction(itemsQtyMap) {
+  const sh = getOrCreateProductionSheet_(PRODUCTION_LINK.IN_PRODUCTION, ["SKU", "IN_PRODUCTION", "UPDATED_TS"]);
+  const last = sh.getLastRow();
+  if (last >= 2) sh.getRange(2, 1, last - 1, 3).setValues(Array.from({ length: last - 1 }, () => ["", "", ""]));
+  const ts = new Date();
+  const rows = Object.keys(itemsQtyMap || {}).filter(k => Number(itemsQtyMap[k]) > 0).map(k => [k, Number(itemsQtyMap[k]), ts]);
+  if (rows.length) sh.getRange(2, 1, rows.length, 3).setValues(rows);
+  return { success: true, count: rows.length };
+}
+
+/** { "TR-1323-BLACK": 50, ... } (UPPERCASE keys) for the snapshot. */
+function getInProductionMap_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PRODUCTION_LINK.IN_PRODUCTION);
+  const map = {};
+  if (!sh || sh.getLastRow() < 2) return map;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => {
+    const k = String(r[0] || "").trim().toUpperCase();
+    const q = Number(r[1]) || 0;
+    if (k && q > 0) map[k] = q;
+  });
+  return map;
+}
