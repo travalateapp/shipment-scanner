@@ -8074,14 +8074,14 @@ let podCompressedDataUrl_ = ''; // the compressed image ready to send, set by on
 // on another PO is only a warning, with a tick to move it here.
 // A photo the reader can't read is not called the wrong file: they're asked to retake it, and after two unreadable
 // photos they can save it marked "Unclear, needs review", which Check PODs lists for someone to look at.
-let podCheck_ = { seq: 0, running: false, result: null, fileHash: '', error: '' };
+let podCheck_ = { seq: 0, running: false, result: null, fileHash: '', error: '', ms: 0 };
 let podUnclearTries_ = 0;
 function podIsUnreadable_() { const r = podCheck_.result; return !!(r && r.ai && r.ai.status === 'unreadable'); }
 
 function openPodUploadModal_(platform, poNumber, isReplace) {
   podUploadCtx_ = { platform, poNumber, isReplace: !!isReplace };
   podCompressedDataUrl_ = '';
-  podCheck_ = { seq: podCheck_.seq + 1, running: false, result: null, fileHash: '', error: '' };
+  podCheck_ = { seq: podCheck_.seq + 1, running: false, result: null, fileHash: '', error: '', ms: 0 };
   podUnclearTries_ = 0;
   document.getElementById('podUploadTitle').textContent = (isReplace ? '📤 Replace POD' : '📤 Upload POD') + '  -  PO ' + poNumber;
   document.getElementById('podFileInput').value = '';
@@ -8095,6 +8095,11 @@ function openPodUploadModal_(platform, poNumber, isReplace) {
   saveBtn.disabled = true;
   saveBtn.textContent = '✅ Save POD';
   document.getElementById('podUploadModal').style.display = 'flex';
+}
+function closePodUploadModal_() {
+  document.getElementById('podUploadModal').style.display = 'none';
+  podCheck_.seq++; // a check still running for this window is ignored when it comes back
+  podCheck_.running = false;
 }
 /** What the photo should show, from this PO's shipments already on the page (the check adds the server's list). */
 function renderPodExpectBox_() {
@@ -8224,7 +8229,7 @@ function onPodFileSelected_() {
   saveBtn.disabled = true;
   podCompressedDataUrl_ = '';
   const seq = ++podCheck_.seq;
-  podCheck_ = { seq, running: false, result: null, fileHash: '', error: '' };
+  podCheck_ = { seq, running: false, result: null, fileHash: '', error: '', ms: 0 };
   renderPodCheckPanel_();
   if (!file) return;
   hint.textContent = 'Compressing image…';
@@ -8246,16 +8251,18 @@ function onPodFileSelected_() {
     });
 }
 function runPodCheck_(file, dataUrl, seq) {
+  const t0 = Date.now();
   podCheck_.running = true;
   renderPodCheckPanel_();
   updatePodSaveBtn_();
-  const sharp = compressImageFile_(file, 1200000, { maxDims: [2000, 1600, 1200], qualitySteps: [0.8, 0.6, 0.45] }).catch(() => '');
+  const sharp = compressImageFile_(file, 600000, { maxDims: [1600, 1400, 1200], qualitySteps: [0.7, 0.55, 0.45] }).catch(() => '');
   Promise.all([sharp, podFileSha256_(file)]).then(([checkImageDataUrl, fileHash]) => {
     if (seq !== podCheck_.seq) return;
     podCheck_.fileHash = fileHash;
     const done = (res, error) => {
       if (seq !== podCheck_.seq) return;
       podCheck_.running = false;
+      podCheck_.ms = Date.now() - t0;
       if (res && res.success) {
         podCheck_.result = res;
         if (podIsUnreadable_()) podUnclearTries_++;
@@ -8323,6 +8330,7 @@ function savePod_() {
       dispatchDate: dispatchDate,
       uploadedBy: currentUser ? currentUser.name : '',
       fileHash: podCheck_.fileHash,
+      checkMs: podCheck_.ms,
       checkLevel: level,
       checkNote: podCheckNote_(),
       override: !!(ov && ov.checked),

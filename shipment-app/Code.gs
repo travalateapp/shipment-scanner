@@ -5162,8 +5162,15 @@ function ensurePodSheet_() {
   return sheet;
 }
 
+/** PLATFORM and PO_NUMBER of every PO_POD row (header included), without the photo column. Each photo is up to
+ *  45,000 characters, so reading the whole sheet moved megabytes for a lookup that needs two short columns. */
+function podKeyRows_(sheet) {
+  const last = sheet.getLastRow();
+  return last < 1 ? [] : sheet.getRange(1, POD_COLS.PLATFORM, last, 2).getValues();
+}
+
 function findPodRow_(sheet, platform, poNumber) {
-  const data = sheet.getDataRange().getValues();
+  const data = podKeyRows_(sheet);
   const plat = (platform||"").toString().toLowerCase().trim();
   for (let i=1;i<data.length;i++) {
     if ((data[i][POD_COLS.PLATFORM-1]||"").toString().toLowerCase().trim()===plat &&
@@ -5184,7 +5191,7 @@ function findPodRow_(sheet, platform, poNumber) {
  *  single read regardless of how many POs need checking. */
 function getPodPoNumberSet_(platform) {
   const podSheet = ensurePodSheet_();
-  const data = podSheet.getDataRange().getValues();
+  const data = podKeyRows_(podSheet);
   const plat = (platform||"").toString().toLowerCase().trim();
   const set = new Set();
   for (let i=1;i<data.length;i++) {
@@ -5233,6 +5240,7 @@ function isPoFullyFulfilled_(platform, poNumber) {
  *  full "data:image/jpeg;base64,...." string produced client-side after
  *  canvas compression (see compressImageFile_ in the frontend). */
 function uploadPod(params) {
+  const started = Date.now();
   try {
     const platform = (params.platform||"").toString().toLowerCase().trim();
     const poNumber = (params.poNumber||"").toString().trim();
@@ -5258,7 +5266,7 @@ function uploadPod(params) {
     const now = new Date();
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
-    let replaced = null, moved = [];
+    let replaced = null, moved = [], logRow = null;
     try {
       const podSheet = ensurePodSheet_();
       ensurePodExtraHeaders_(podSheet);
@@ -5290,11 +5298,16 @@ function uploadPod(params) {
         podSheet.getRange(rowIdx,1,1,rowValues.length).setValues([rowValues]);
       }
       else podSheet.appendRow(rowValues);
-      podLog_(replaced ? "REPLACED" : (moved.length ? "MOVED_IN" : "UPLOADED"), platform, poNumber, uploadedBy,
+      logRow = podLog_(replaced ? "REPLACED" : (moved.length ? "MOVED_IN" : "UPLOADED"), platform, poNumber, uploadedBy,
         (replaced ? "Replaced the POD uploaded by " + (replaced.uploadedBy || "?") + " on " + (replaced.uploadDate || "?") + ". " : "") + note);
     } finally { lock.releaseLock(); }
     invalidateOpenPosCache_(platform);
     const shipmentIds = setDispatchDateForPo_(platform, poNumber, dispatchDate);
+    // How long the photo check (measured on the phone) and this save took, so slow uploads can be traced.
+    if (logRow) {
+      const checkMs = Number(params.checkMs) > 0 ? Number(params.checkMs) : 0;
+      try { logRow.sheet.getRange(logRow.row, 7).setValue((checkMs ? "Check " + (checkMs / 1000).toFixed(1) + " s, " : "") + "save " + ((Date.now() - started) / 1000).toFixed(1) + " s"); } catch (e) {}
+    }
     return {success:true, dispatchDate, shipmentIds, movedFrom: moved.map(r => ({platform: r.platform, poNumber: r.poNumber}))};
   } catch(err) { return {success:false,message:err.message}; }
 }
@@ -5347,7 +5360,7 @@ function getPod(platform, poNumber) {
  *  render "View POD" vs "Upload POD" per row without a per-row RPC. */
 function getPodStatusMap_impl_(platform) {
   const podSheet = ensurePodSheet_();
-  const data = podSheet.getDataRange().getValues();
+  const data = podKeyRows_(podSheet);
   const plat = (platform||"").toString().toLowerCase().trim();
   const map = {};
   for (let i=1;i<data.length;i++) {
@@ -5391,6 +5404,8 @@ function podLog_(action, platform, poNumber, by, detail) {
   }
   const safe = v => { const t = String(v == null ? "" : v); return /^[=+\-@]/.test(t) ? "'" + t : t; };
   sheet.appendRow([new Date(), action, platform, poNumber, safe(by), safe(String(detail || "").slice(0, 1000))]);
+  if (String(sheet.getRange(1, 7).getValue() || "") !== "TIME_TAKEN") sheet.getRange(1, 7).setValue("TIME_TAKEN");
+  return { sheet: sheet, row: sheet.getLastRow() };
 }
 
 function podSha256_(text) {
@@ -5398,23 +5413,49 @@ function podSha256_(text) {
     .map(b => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
 }
 
-/** Every saved POD row, with its image hash (worked out here for older rows that have none stored). Read only. */
-function readPodRows_(podSheet) {
-  const data = podSheet.getDataRange().getValues();
+/** Every saved POD row, with its image hash. Reads every column except the photo. Rows saved before the checks
+ *  existed have no IMG_HASH yet: their photos are read and hashed once, and with fillHashes the hashes are
+ *  written to IMG_HASH (only into cells still empty, under the lock) so later reads skip the photos. */
+function readPodRows_(podSheet, fillHashes) {
+  const last = podSheet.getLastRow();
+  if (last < 2) return [];
+  const n = last - 1;
+  const keys = podSheet.getRange(2, POD_COLS.PLATFORM, n, 2).getValues();
+  const rest = podSheet.getRange(2, POD_COLS.MIME_TYPE, n, POD_COLS.IMG_HASH - POD_COLS.MIME_TYPE + 1).getValues();
+  const col = c => c - POD_COLS.MIME_TYPE;
+  const missing = [];
+  rest.forEach((r, i) => { if (!String(r[col(POD_COLS.IMG_HASH)] || "")) missing.push(i); });
+  const computed = {};
+  if (missing.length) {
+    const imgs = podSheet.getRange(2, POD_COLS.IMAGE_DATA, n, 1).getValues();
+    missing.forEach(i => { const img = String(imgs[i][0] || ""); computed[i] = img ? podSha256_(img) : ""; });
+    if (fillHashes) {
+      const lock = LockService.getScriptLock();
+      if (lock.tryLock(5000)) {
+        try {
+          const range = podSheet.getRange(2, POD_COLS.IMG_HASH, n, 1);
+          const fresh = range.getValues();
+          let changed = false;
+          missing.forEach(i => { if (!String(fresh[i][0] || "") && computed[i]) { fresh[i][0] = computed[i]; changed = true; } });
+          if (changed) range.setValues(fresh);
+        } finally { lock.releaseLock(); }
+      }
+    }
+  }
   const out = [];
-  for (let i = 1; i < data.length; i++) {
-    const r = data[i];
-    const img = String(r[POD_COLS.IMAGE_DATA-1] || "");
-    if (!img) continue;
+  for (let i = 0; i < n; i++) {
+    const r = rest[i];
+    const imgHash = String(r[col(POD_COLS.IMG_HASH)] || "") || computed[i] || "";
+    if (!imgHash) continue; // no photo in this row
     out.push({
-      row: i + 1,
-      platform: String(r[POD_COLS.PLATFORM-1] || "").toLowerCase().trim(),
-      poNumber: String(r[POD_COLS.PO_NUMBER-1] || "").trim(),
-      uploadedBy: String(r[POD_COLS.UPLOADED_BY-1] || ""),
-      uploadDate: toDateString_(r[POD_COLS.UPLOAD_DATE-1]),
-      checkNote: String(r[POD_COLS.CHECK_NOTE-1] || ""),
-      fileHash: String(r[POD_COLS.FILE_HASH-1] || ""),
-      imgHash: String(r[POD_COLS.IMG_HASH-1] || "") || podSha256_(img)
+      row: i + 2,
+      platform: String(keys[i][0] || "").toLowerCase().trim(),
+      poNumber: String(keys[i][1] || "").trim(),
+      uploadedBy: String(r[col(POD_COLS.UPLOADED_BY)] || ""),
+      uploadDate: toDateString_(r[col(POD_COLS.UPLOAD_DATE)]),
+      checkNote: String(r[col(POD_COLS.CHECK_NOTE)] || ""),
+      fileHash: String(r[col(POD_COLS.FILE_HASH)] || ""),
+      imgHash: imgHash
     });
   }
   return out;
@@ -5526,7 +5567,7 @@ function checkPod(params) {
     const ctx = podShipmentContext_(platform, poNumber);
     const imgHash = podSha256_(imageDataUrl);
     const fileHash = /^[0-9a-f]{64}$/.test(String(params.fileHash || "")) ? String(params.fileHash) : "";
-    const duplicates = readPodRows_(ensurePodSheet_())
+    const duplicates = readPodRows_(ensurePodSheet_(), true)
       .filter(r => !(r.platform === platform && r.poNumber === poNumber) && (r.imgHash === imgHash || (fileHash && r.fileHash === fileHash)))
       .map(r => ({ platform: r.platform, poNumber: r.poNumber, uploadedBy: r.uploadedBy, uploadDate: r.uploadDate }));
     const checkImg = /^data:image\//.test(String(params.checkImageDataUrl || "")) && String(params.checkImageDataUrl).length < 4000000
