@@ -1012,8 +1012,8 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           </select>
           <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Warehouse / City</label>
           <input type="text" id="shipmentsCityFilter" placeholder="Search warehouse or city…" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
-          <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">PO Number</label>
-          <input type="text" id="shipmentsPoFilter" placeholder="e.g. P4842419 or 49990010044810" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
+          <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">PO / DN Number</label>
+          <input type="text" id="shipmentsPoFilter" placeholder="PO or DN number, e.g. P4842419" style="width:auto;min-width:200px" oninput="onShipmentsSearchFilterChange_()">
           <button class="btn btn-outline btn-sm" onclick="clearShipmentsSearchFilters_()">Clear</button>
           <span id="shipmentsFilterCountHint" style="font-size:12px;color:#64748b;margin-left:auto"></span>
         </div>
@@ -6471,12 +6471,21 @@ function getFilteredShipmentIndices_(ignoreGrnDnIssues) {
     // .toString() first since a purely-numeric PO Number can come back
     // from Sheets as a JS number rather than a string  -  alphanumeric
     // ones (Zepto's "P4842419" etc) are already strings either way.
-    if (poFilter && !((s.poNumber || '').toString().toLowerCase().includes(poFilter))) return;
+    // The same box also finds a debit note: a shipment matches when its PO has a DN whose
+    // number contains the search (needs the GRN & DN data, so only for people who have it).
+    if (poFilter && !((s.poNumber || '').toString().toLowerCase().includes(poFilter)) && !shipmentDnMatches_(s, poFilter)) return;
     // GRN & DN chip: only shipments whose PO is short at GRN or has a debit note.
     if (issuesOnly && !grnDnHasIssue_(s)) return;
     indices.push(i);
   });
   return indices;
+}
+
+/** True when the shipment's PO has a debit note whose DN number contains q (lowercase). */
+function shipmentDnMatches_(s, q) {
+  if (!grnDnSession_.active || !grnDnEligible_(s)) return false;
+  const d = grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
+  return !!(d && d.dns.some(dn => String(dn.dnNo || '').toLowerCase().includes(q)));
 }
 
 let shipmentsPage_ = 0;
@@ -6505,12 +6514,13 @@ function renderShipmentsList() {
         : filteredIndices.length + ' of ' + savedShipments.length + ' shipments match';
     }
     if (!filteredIndices.length) {
+      // Ask for any GRN & DN data still missing first, so the message below can say it is loading.
+      if (grnDnSession_.active) loadGrnDnForShipments_();
       el.innerHTML = '<div style="color:#64748b;font-size:13px;text-align:center;padding:30px">' +
         (grnDnSession_.active && grnDnSession_.issuesOnly
           ? (grnDnSession_.loading ? 'Loading GRN &amp; DN details…' : 'No shipments with GRN or DN issues match these filters.')
-          : 'No shipments match this filter.') + '</div>';
-      // With the issues chip on, nothing shows until the data is in: still ask for it.
-      if (grnDnSession_.active) loadGrnDnForShipments_();
+          : (grnDnSession_.loading && (document.getElementById('shipmentsPoFilter')?.value || '').trim()
+            ? 'Loading debit notes to search DN numbers…' : 'No shipments match this filter.')) + '</div>';
       if (pagEl) pagEl.style.display = 'none';
       return;
     }
