@@ -9297,10 +9297,13 @@ function dnCardHtml_(d, dn, i) {
         ? `<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">Dispute window: ${left === 0 ? 'last day today' : left + ' day(s) left'}</span>`
         : `<span style="color:#64748b;font-size:11px">Dispute window closed</span>`;
     }
-    // Zepto and Swiggy: the portal scrape does not capture their PDFs, so whoever downloads one from the portal uploads it here.
-    const pdfBtn = dn.pdf === 'none'
-      ? `<button class="btn btn-secondary btn-sm" data-i="${i}" data-p="${escAttr_(d.platform)}" data-po="${escAttr_(d.poNumber)}" data-dn="${escAttr_(dn.dnNo)}" onclick="uploadDnPdf_(this)"
-          title="The portal scrape has not captured this DN's PDF. Download it from the ${escAttr_(d.platform)} portal and upload it here, so everyone can open it.">📤 Upload PDF</button>`
+    // A PdfLink from the scraper (a Drive file for Zepto, the Swiggy vendor portal for Swiggy) opens as it is;
+    // otherwise a PDF this app keeps (or can copy from PdfUrl) downloads.
+    const pdfBtn = dn.pdfLink
+      ? `<a class="btn btn-primary btn-sm" href="${escAttr_(dn.pdfLink)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none"
+          title="${String(d.platform).toLowerCase() === 'swiggy' ? 'Opens on the Swiggy vendor portal. Sign in there if it asks.' : 'Opens the PDF in a new tab.'}">📄 Open PDF</a>`
+      : dn.pdf === 'none'
+      ? `<button class="btn btn-secondary btn-sm" disabled title="The daily portal scrape has not captured this DN's PDF">No PDF yet</button>`
       : `<button class="btn btn-primary btn-sm" data-p="${escAttr_(d.platform)}" data-dn="${escAttr_(dn.dnNo)}" onclick="downloadDnPdf_(this)">📥 DN PDF</button>`;
     const lines = dn.lines.length ? `
       <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
@@ -9354,40 +9357,6 @@ function sessionDn_(i, platform, po, dnNo) {
 }
 function redrawDnPopup_(i) {
   if (i < 0) openUnlinkedDnPopup_(grnDnSession_.unlinkedQuery || ''); else openDnPopup_(i);
-}
-
-/** 📤 Upload PDF: picks a PDF downloaded from the portal and keeps it for this DN. */
-function uploadDnPdf_(btn) {
-  const i = parseInt(btn.getAttribute('data-i'), 10);
-  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'application/pdf,.pdf';
-  input.onchange = () => {
-    const file = input.files && input.files[0];
-    if (!file) return;
-    if (file.size > 1500000) { alert('That PDF is too large (over 1.5 MB).'); return; }
-    const label = btn.innerHTML;
-    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Uploading…';
-    const done = () => { btn.disabled = false; btn.innerHTML = label; };
-    const rd = new FileReader();
-    rd.onerror = () => { done(); alert('Could not read the file.'); };
-    rd.onload = () => {
-      const base64 = String(rd.result || '').replace(/^data:[^,]*,/, '');
-      google.script.run
-        .withSuccessHandler(raw => {
-          const r = parseRoResponse_(raw);
-          if (!r || !r.success) { done(); alert((r && r.message) || 'Could not upload the PDF.'); return; }
-          const dn = sessionDn_(i, platform, po, dnNo);
-          if (dn) dn.pdf = 'saved';
-          redrawDnPopup_(i);
-        })
-        .withFailureHandler(err => { done(); alert('Could not upload the PDF: ' + (err && err.message ? err.message : err)); })
-        .uploadDnPdf(currentUser.name, currentUser.role, platform, dnNo, base64);
-    };
-    rd.readAsDataURL(file);
-  };
-  input.click();
 }
 
 /** Under each DN: who has acknowledged it, the notes and return tracking added so far, and a box to add more. */

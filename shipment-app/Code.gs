@@ -2651,7 +2651,7 @@ const PAGE_API_ = {
   setInvoiceNumberAndSyncRo, setRoFieldsForSku, setShipmentDispatchDate, signQzRequest, submitShipment,
   syncRoInvoiceNumber, toggleEmployeeStatus, updateBlinkitWarehouse, updateEmployee, updateOwnProfile,
   updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
-  uploadDnPdf, uploadPod, uploadSwiggyPo, uploadZeptoPo,
+  uploadPod, uploadSwiggyPo, uploadZeptoPo,
 };
 
 function pageApiCall_(body) {
@@ -6557,6 +6557,14 @@ function qcPdfUrl_(v) {
   return /^https:\/\//i.test(s) ? s : "";
 }
 
+/** The scraper's PdfLink column in PORTAL_DN: a link to open the PDF (a Drive file for Zepto,
+ *  the Swiggy vendor portal for Swiggy). It is only shown as a link, never downloaded here.
+ *  Only a plain https link is kept. */
+function qcPdfLink_(v) {
+  const s = String(v || "").trim();
+  return /^https:\/\/[^\s"'<>`]+$/i.test(s) ? s : "";
+}
+
 function ensureDnPdfSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(SHEET_DN_PDFS);
@@ -6841,10 +6849,20 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
       });
       (dnHeads[k] || []).forEach(d => {
         const no = String(d.DNNo || "").trim();
-        if (!no || dnMap[no]) return;
+        if (!no) return;
+        const have = dnMap[no];
+        if (have) {
+          // Item lines already made this DN: add what only the PORTAL_DN row has.
+          if (!have.classification) have.classification = String(d.Classification || "");
+          if (!have.note) have.note = String(d.Note || "");
+          if (!have.pdfLink) have.pdfLink = qcPdfLink_(d.PdfLink);
+          if (have.pdf === "none" && qcPdfUrl_(d.PdfUrl)) have.pdf = "link";
+          return;
+        }
         dnMap[no] = { dnNo: no, date: qcDateText_(d.DNDate), total: qcNum_(d.Amount), lines: [],
           classification: String(d.Classification || ""), note: String(d.Note || ""),
           pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : qcPdfUrl_(d.PdfUrl) ? "link" : "none",
+          pdfLink: qcPdfLink_(d.PdfLink),
           notes: dnNotes[qcKey_(w.platform, no)] || [] };
       });
       const dns = Object.keys(dnMap).map(n => dnMap[n]).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -6950,7 +6968,7 @@ function getDnPdf(requesterName, requesterRole, platform, dnNo) {
     if (!rowNo) {
       const line = qcDnPdfSources_(SpreadsheetApp.openById(QC_TRACKER_SS_ID))
         .find(l => String(l.platform || "").trim().toLowerCase() === p && l.dnNo === no);
-      if (!line) return JSON.stringify({ success: false, message: "No PDF has been captured for DN " + no + " yet. Upload it from the portal with 📤 Upload PDF." });
+      if (!line) return JSON.stringify({ success: false, message: "No PDF has been captured for DN " + no + " yet." });
       const r = saveDnPdfFromUrl_(p, line.refNo, no, line.url);
       if (!r.success) return JSON.stringify(r);
       rowNo = dnPdfIndex_()[qcKey_(p, no)];
@@ -6960,42 +6978,6 @@ function getDnPdf(requesterName, requesterRole, platform, dnNo) {
     if (!chunks) return JSON.stringify({ success: false, message: "The saved PDF for DN " + no + " is empty." });
     const base64 = sh.getRange(rowNo, DN_PDF_DATA_COL_, 1, chunks).getValues()[0].join("");
     return JSON.stringify({ success: true, fileName: "DN " + no.replace(/[\\/:*?"<>|]/g, "-") + ".pdf", base64: base64 });
-  } catch (e) {
-    return JSON.stringify({ success: false, message: e.message });
-  }
-}
-
-/** 📤 Upload PDF: keeps a DN PDF someone downloaded from the portal themselves (Zepto and
- *  Swiggy, whose PDFs the scrape does not capture). Only for a DN that is in the QC sheet.
- *  Returns a JSON string: {success} or {success:false, message}. */
-function uploadDnPdf(requesterName, requesterRole, platform, dnNo, base64) {
-  try {
-    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
-      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
-    }
-    const p = String(platform || "").trim().toLowerCase();
-    const no = String(dnNo || "").trim();
-    if (!poPlatformConfig_(p) || !no) return JSON.stringify({ success: false, message: "Unknown debit note." });
-    const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
-    const same = r => String(r.Platform || "").trim().toLowerCase() === p && String(r.DNNo || "").trim() === no;
-    const head = qcReadTab_(qc, "PORTAL_DN").find(same);
-    const line = head ? null : qcReadTab_(qc, "PORTAL_DN_LINES").find(same);
-    if (!head && !line) return JSON.stringify({ success: false, message: "DN " + no + " is not in the portal data." });
-    let bytes;
-    try { bytes = Utilities.base64Decode(String(base64 || "")); }
-    catch (e) { return JSON.stringify({ success: false, message: "Could not read the file." }); }
-    if (bytes.length < 5 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "%PDF") {
-      return JSON.stringify({ success: false, message: "That file is not a PDF." });
-    }
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      const r = storeDnPdfBytes_(p, head ? head.RefPO : line.RefNo, no, bytes,
-        "Uploaded by " + String(requesterName || "").trim());
-      return JSON.stringify(r);
-    } finally {
-      lock.releaseLock();
-    }
   } catch (e) {
     return JSON.stringify({ success: false, message: e.message });
   }
@@ -7012,9 +6994,27 @@ function getUnlinkedDns(requesterName, requesterRole) {
     }
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
+    const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
+    // Item lines, by platform and DN number (Swiggy's use the DN number as their reference).
+    const skuByCode = {};
+    skuRowsList_().forEach(s => {
+      if (!s.sku) return;
+      ["blinkitItemId", "zeptoItemId", "swiggyItemId", "blinkit", "zepto", "swiggy"].forEach(f => {
+        if (s[f]) skuByCode[String(s[f]).trim()] = s.sku;
+      });
+    });
+    const linesByDn = {};
+    qcReadTab_(qc, "PORTAL_DN_LINES").forEach(l => {
+      const no = String(l.DNNo || "").trim();
+      if (!no) return;
+      const upc = String(l.UPC || "").trim();
+      (linesByDn[qcKey_(l.Platform, no)] = linesByDn[qcKey_(l.Platform, no)] || []).push({
+        upc: upc, sku: skuByCode[upc] || "", qty: qcNum_(l.Qty), amount: qcNum_(l.Amount),
+        reason: String(l.Reason || ""), remark: String(l.Remark || ""), pdfUrl: qcPdfUrl_(l.PdfUrl) });
+    });
     const seen = {};
     const dns = [];
-    qcReadTab_(SpreadsheetApp.openById(QC_TRACKER_SS_ID), "PORTAL_DN").forEach(d => {
+    qcReadTab_(qc, "PORTAL_DN").forEach(d => {
       const p = String(d.Platform || "").trim().toLowerCase();
       const no = String(d.DNNo || "").trim();
       if (!no || !poPlatformConfig_(p) || String(d.RefPO || "").trim()) return;
@@ -7022,10 +7022,13 @@ function getUnlinkedDns(requesterName, requesterRole) {
       const k = qcKey_(p, no);
       if (seen[k]) return;
       seen[k] = true;
+      const lines = linesByDn[k] || [];
       dns.push({ platform: p, poNumber: "", dnNo: no, date: qcDateText_(d.DNDate), total: qcNum_(d.Amount),
-        balance: qcNum_(d.Balance), lines: [],
+        balance: qcNum_(d.Balance),
+        lines: lines.map(l => ({ upc: l.upc, sku: l.sku, qty: l.qty, amount: l.amount, reason: l.reason, remark: l.remark })),
         classification: String(d.Classification || ""), note: String(d.Note || ""),
-        pdf: pdfs[k] ? "saved" : qcPdfUrl_(d.PdfUrl) ? "link" : "none",
+        pdf: pdfs[k] ? "saved" : (qcPdfUrl_(d.PdfUrl) || lines.some(l => l.pdfUrl)) ? "link" : "none",
+        pdfLink: qcPdfLink_(d.PdfLink),
         notes: dnNotes[k] || [] });
     });
     dns.sort((a, b) => a.platform.localeCompare(b.platform) || String(b.date).localeCompare(String(a.date)));
