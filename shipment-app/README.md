@@ -118,11 +118,23 @@ does not reload it. The block holds:
   - when the scrape opens `…/exec?archiveDnPdfs=1`;
   - every hour, from a trigger (`archiveQcDnPdfs`) that the first check installs;
   - on a download, if the PDF is not copied yet.
-- Zepto and Swiggy debit notes have no PDF or item lines in the scrape, so they show without them.
+- **Zepto and Swiggy PDFs:** the scrape does not capture them yet, so their DNs show **📤 Upload PDF**: download the
+  PDF from the portal and upload it, and it is kept in `DN_PDFS` for everyone (source "Uploaded by <name>"). If the
+  scrape later writes a `PdfUrl` column in `PORTAL_DN`, those links are copied the same way as Blinkit's.
+  Zepto and Swiggy notes still have no item lines.
+- **🧾 DNs without a PO (n):** a chip in the block for debit notes the portal gives with no PO number (every Swiggy
+  DN today), which cannot show on a shipment. It opens them grouped by platform, with the same PDF and follow-up as
+  any DN. Zepto "Open ledger adjustment" rows are left out (payment entries, not DNs). The PO / DN box also finds
+  them by DN number and shows a **Show** link.
 - **Follow-up on each DN** (in the 🧾 DN popup): **✅ I've seen this DN** records who acknowledged it, and a box adds
   a **📝 Note** or **🚚 Return tracking** (courier, tracking number for material coming back). Each entry shows who
   added it and when. Kept in this sheet's `DN_NOTES` tab (PLATFORM | DN_NO | PO_NUMBER | TYPE | TEXT | BY | AT), one
   row per entry; the app never edits or deletes them (fix a mistake in the sheet itself).
+- **Finance: Tally number** (just below the notes in each DN): the finance person types the debit note number the DN
+  was entered under in Tally, and everyone then sees "Entered in Tally as DN no. …" with who and when; each DN card
+  also shows **✓ In Tally** or **Not in Tally yet**. Only employees with the **DN Tally Entry** module (under
+  Shipments in Admin → Employees, together with GRN & DN Check) can enter it; a wrong number is fixed with **Change**
+  (the latest counts). Kept in `DN_NOTES` as TYPE `TALLY`.
 - **Search by DN number:** the Shipments tab's **PO / DN Number** box also finds a shipment by any part of a DN number
   on its PO (once the GRN & DN data has loaded).
 
