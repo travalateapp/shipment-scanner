@@ -2643,7 +2643,8 @@ const PAGE_API_ = {
   getCancelledInvoiceNumbers, getDashboardStats, getDnPdf, getDummyRoEligibility, getEmployeeSession, getEmployees,
   getGrnDnForShipments, getUnlinkedDns,
   getInventorySkuListFromInventory, getInventoryStockForSkus, getInventoryStockSnapshot, getOpenBlinkitPos,
-  getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodStatusMap,
+  getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodCheckList, getPodStatusMap,
+  checkPod, checkSavedPod,
   getQzCertificate, getRoEligibility, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
   getSkuMasterFull, getSwiggyPoFulfillmentMap, getSwiggyPoLineItems, getZeptoPoFulfillmentMap,
   getZeptoPoLineItems, loginEmployee, parsePoPdfBytes, parseSwiggyPoPdfBytes, parseZeptoPoPdfBytes,
@@ -5148,7 +5149,8 @@ function getSwiggyPoFulfillmentMap() {
 //  complexity entirely for a single small photo per PO.
 // ════════════════════════════════════════════════════════════════
 const SHEET_PO_POD = "PO_POD";
-const POD_COLS = { PLATFORM:1, PO_NUMBER:2, IMAGE_DATA:3, MIME_TYPE:4, UPLOADED_BY:5, UPLOAD_DATE:6 };
+const POD_COLS = { PLATFORM:1, PO_NUMBER:2, IMAGE_DATA:3, MIME_TYPE:4, UPLOADED_BY:5, UPLOAD_DATE:6,
+                   CHECK_NOTE:7, FILE_HASH:8, IMG_HASH:9 }; // 7-9: wrong-file checks (see POD CHECKS below); older rows leave them empty
 
 function ensurePodSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -5243,14 +5245,57 @@ function uploadPod(params) {
     const mimeMatch = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
     if (!mimeMatch) return {success:false,message:"No valid image received."};
     if (imageDataUrl.length > 48000) return {success:false,message:"Image too large even after compression — please retake with less detail."};
-    const podSheet = ensurePodSheet_();
-    const rowValues = [platform, poNumber, imageDataUrl, mimeMatch[1], (params.uploadedBy||"").toString().trim(), toDateString_(new Date())];
-    const rowIdx = findPodRow_(podSheet, platform, poNumber);
-    if (rowIdx > 0) podSheet.getRange(rowIdx,1,1,rowValues.length).setValues([rowValues]);
-    else podSheet.appendRow(rowValues);
+    const uploadedBy = (params.uploadedBy||"").toString().trim();
+    // Wrong-file checks (see POD CHECKS below). A photo the check flagged can only be saved with the "I've looked at
+    // it" tick (params.override). A photo that is already another PO's POD is only a warning; ticking "move it
+    // here" (params.moveFrom) takes it off those POs, and only if it really is the same file.
+    const checkLevel = (params.checkLevel||"").toString();
+    if (checkLevel === "block" && params.override !== true) return {success:false,message:"This photo doesn't look like this PO's POD. Look at it, then tick the box to save it anyway."};
+    const imgHash = podSha256_(imageDataUrl);
+    const fileHash = /^[0-9a-f]{64}$/.test(String(params.fileHash||"")) ? String(params.fileHash) : "";
+    const moveFrom = Array.isArray(params.moveFrom) ? params.moveFrom : [];
+    if (moveFrom.length && !employeeHasModule_(uploadedBy, "", "SHIPMENT_POD")) return {success:false,message:"You do not have access to move a POD."};
+    const now = new Date();
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    let replaced = null, moved = [];
+    try {
+      const podSheet = ensurePodSheet_();
+      ensurePodExtraHeaders_(podSheet);
+      if (moveFrom.length) {
+        const rows = readPodRows_(podSheet);
+        const want = {};
+        moveFrom.forEach(m => { want[String(m.platform||"").toLowerCase().trim() + "::" + String(m.poNumber||"").trim()] = true; });
+        const toDelete = rows.filter(r => want[r.platform + "::" + r.poNumber] && !(r.platform === platform && r.poNumber === poNumber) &&
+          (r.imgHash === imgHash || (fileHash && r.fileHash === fileHash)));
+        if (toDelete.length !== Object.keys(want).length) return {success:false,message:"That POD has changed since the check. Close this window and pick the photo again."};
+        toDelete.sort((a, b) => b.row - a.row).forEach(r => {
+          podSheet.deleteRow(r.row);
+          moved.push(r);
+          invalidateOpenPosCache_(r.platform);
+          podLog_("MOVED_OUT", r.platform, r.poNumber, uploadedBy,
+            "Moved to " + platform + " PO " + poNumber + ". It was uploaded by " + (r.uploadedBy || "?") + " on " + (r.uploadDate || "?") + ".");
+        });
+      }
+      let note = String(params.checkNote || "").slice(0, 400);
+      if (checkLevel === "block") note = "Saved after a warning by " + uploadedBy + ": " + note;
+      // Two photos in a row the reader couldn't read: saved anyway, marked for someone to look at (Check PODs lists these).
+      if (params.unclear === true) note = "Unclear, needs review. Uploaded by " + uploadedBy + " on " + toDateString_(now) + " after the photo couldn't be read twice." + (note ? " " + note : "");
+      if (moved.length) note += (note ? " " : "") + "Moved from " + moved.map(r => r.platform + " PO " + r.poNumber + " (uploaded by " + (r.uploadedBy || "?") + " on " + (r.uploadDate || "?") + ")").join(", ") + " by " + uploadedBy + " on " + toDateString_(now) + ".";
+      const rowValues = [platform, poNumber, imageDataUrl, mimeMatch[1], uploadedBy, toDateString_(now), note, fileHash, imgHash];
+      const rowIdx = findPodRow_(podSheet, platform, poNumber);
+      if (rowIdx > 0) {
+        const old = podSheet.getRange(rowIdx, 1, 1, 6).getValues()[0];
+        replaced = { uploadedBy: old[POD_COLS.UPLOADED_BY-1], uploadDate: toDateString_(old[POD_COLS.UPLOAD_DATE-1]) };
+        podSheet.getRange(rowIdx,1,1,rowValues.length).setValues([rowValues]);
+      }
+      else podSheet.appendRow(rowValues);
+      podLog_(replaced ? "REPLACED" : (moved.length ? "MOVED_IN" : "UPLOADED"), platform, poNumber, uploadedBy,
+        (replaced ? "Replaced the POD uploaded by " + (replaced.uploadedBy || "?") + " on " + (replaced.uploadDate || "?") + ". " : "") + note);
+    } finally { lock.releaseLock(); }
     invalidateOpenPosCache_(platform);
     const shipmentIds = setDispatchDateForPo_(platform, poNumber, dispatchDate);
-    return {success:true, dispatchDate, shipmentIds};
+    return {success:true, dispatchDate, shipmentIds, movedFrom: moved.map(r => ({platform: r.platform, poNumber: r.poNumber}))};
   } catch(err) { return {success:false,message:err.message}; }
 }
 
@@ -5281,13 +5326,14 @@ function getPod_impl_(platform, poNumber) {
   const podSheet = ensurePodSheet_();
   const rowIdx = findPodRow_(podSheet, platform, (poNumber||"").toString().trim());
   if (rowIdx<0) return {exists:false};
-  const row = podSheet.getRange(rowIdx,1,1,6).getValues()[0];
+  const row = podSheet.getRange(rowIdx,1,1,POD_COLS.CHECK_NOTE).getValues()[0];
   return {
     exists:true,
     imageDataUrl: row[POD_COLS.IMAGE_DATA-1],
     mimeType: row[POD_COLS.MIME_TYPE-1],
     uploadedBy: row[POD_COLS.UPLOADED_BY-1],
-    uploadDate: toDateString_(row[POD_COLS.UPLOAD_DATE-1])
+    uploadDate: toDateString_(row[POD_COLS.UPLOAD_DATE-1]),
+    checkNote: String(row[POD_COLS.CHECK_NOTE-1] || "")
   };
 }
 /** Public wrapper — JSON.stringify's for the same reason as
@@ -5313,6 +5359,232 @@ function getPodStatusMap_impl_(platform) {
 }
 function getPodStatusMap(platform) {
   return JSON.stringify(getPodStatusMap_impl_(platform));
+}
+
+// ════════════════════════════════════════════════════════════════
+//  POD CHECKS — catch a wrong photo before it is saved
+//  1. Number check: Gemini reads the PO and invoice numbers printed on
+//     the photo (our POD is the signed Tax Invoice, whose "Dispatch Doc
+//     No." is the platform PO) and they are compared, exactly, with the
+//     PO and the invoice numbers of that PO's shipments. No fuzzy match:
+//     neighbouring POs and invoices differ by one digit (…57334/…57335,
+//     SI/…/960 vs /980), so "nearly the same" is exactly the mistake.
+//  2. Same-file check: SHA-256 of the stored image (and of the original
+//     file, when the page can hash it) against every saved POD. Only a
+//     warning, with an option to move the POD from the other PO.
+//  3. Photo date: a photo dated before the PO was packed is flagged.
+//  Nothing here writes, except uploadPod (above) when the user saves.
+// ════════════════════════════════════════════════════════════════
+const SHEET_POD_LOG = "POD_LOG";
+
+function ensurePodExtraHeaders_(sheet) {
+  if (String(sheet.getRange(1, POD_COLS.IMG_HASH).getValue() || "") === "IMG_HASH") return;
+  sheet.getRange(1, POD_COLS.CHECK_NOTE, 1, 3).setValues([["CHECK_NOTE", "FILE_HASH", "IMG_HASH"]]);
+}
+
+function podLog_(action, platform, poNumber, by, detail) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_POD_LOG);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_POD_LOG);
+    sheet.appendRow(["TIMESTAMP", "ACTION", "PLATFORM", "PO_NUMBER", "BY", "DETAIL"]);
+  }
+  const safe = v => { const t = String(v == null ? "" : v); return /^[=+\-@]/.test(t) ? "'" + t : t; };
+  sheet.appendRow([new Date(), action, platform, poNumber, safe(by), safe(String(detail || "").slice(0, 1000))]);
+}
+
+function podSha256_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text || ""), Utilities.Charset.UTF_8)
+    .map(b => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
+}
+
+/** Every saved POD row, with its image hash (worked out here for older rows that have none stored). Read only. */
+function readPodRows_(podSheet) {
+  const data = podSheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < data.length; i++) {
+    const r = data[i];
+    const img = String(r[POD_COLS.IMAGE_DATA-1] || "");
+    if (!img) continue;
+    out.push({
+      row: i + 1,
+      platform: String(r[POD_COLS.PLATFORM-1] || "").toLowerCase().trim(),
+      poNumber: String(r[POD_COLS.PO_NUMBER-1] || "").trim(),
+      uploadedBy: String(r[POD_COLS.UPLOADED_BY-1] || ""),
+      uploadDate: toDateString_(r[POD_COLS.UPLOAD_DATE-1]),
+      checkNote: String(r[POD_COLS.CHECK_NOTE-1] || ""),
+      fileHash: String(r[POD_COLS.FILE_HASH-1] || ""),
+      imgHash: String(r[POD_COLS.IMG_HASH-1] || "") || podSha256_(img)
+    });
+  }
+  return out;
+}
+
+function podNorm_(v) { return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+
+/** This PO's shipments (invoice numbers, warehouse, boxes, first packed time) plus an index of every other
+ *  shipment's PO and invoice number, so a photo of another PO's invoice can be named. */
+function podShipmentContext_(platform, poNumber) {
+  const sheet = ensureShipmentsSheet_();
+  const n = sheet.getLastRow() - 1;
+  const ctx = { invoices: [], cities: [], boxes: 0, shipments: 0, firstPackedMs: 0, firstPacked: "", others: {} };
+  if (n < 1) return ctx;
+  const data = sheet.getRange(2, 1, n, SHIP_COLS.DELETED).getValues();
+  const seenInv = {}, seenCity = {};
+  data.forEach(r => {
+    if (r[SHIP_COLS.DELETED-1] === true || r[SHIP_COLS.DELETED-1] === "TRUE") return;
+    const plat = String(r[SHIP_COLS.PLATFORM-1] || "").toLowerCase().trim();
+    const po = String(r[SHIP_COLS.PO_NUMBER-1] || "").trim();
+    const inv = String(r[SHIP_COLS.INVOICE_NUMBER-1] || "").trim();
+    if (plat === platform && po === poNumber) {
+      ctx.shipments++;
+      if (inv && !seenInv[inv]) { seenInv[inv] = 1; ctx.invoices.push(inv); }
+      const city = String(r[SHIP_COLS.CITY-1] || "").trim();
+      if (city && !seenCity[city]) { seenCity[city] = 1; ctx.cities.push(city); }
+      try { ctx.boxes += (JSON.parse(r[SHIP_COLS.BOXES_JSON-1] || "[]") || []).length; } catch (e) {}
+      const ts = r[SHIP_COLS.TIMESTAMP-1] instanceof Date ? r[SHIP_COLS.TIMESTAMP-1].getTime() : new Date(r[SHIP_COLS.TIMESTAMP-1]).getTime();
+      if (ts && !isNaN(ts) && (!ctx.firstPackedMs || ts < ctx.firstPackedMs)) ctx.firstPackedMs = ts;
+      return;
+    }
+    if (!po) return;
+    const who = { platform: plat, poNumber: po, invoice: inv };
+    if (podNorm_(po).length >= 6) ctx.others[podNorm_(po)] = who;
+    if (podNorm_(inv).length >= 6) ctx.others[podNorm_(inv)] = who;
+  });
+  if (ctx.firstPackedMs) ctx.firstPacked = Utilities.formatDate(new Date(ctx.firstPackedMs), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm");
+  return ctx;
+}
+
+/** Asks Gemini to copy out the numbers printed on a POD photo. Returns callGeminiStructured_'s {ok, data|reason}. */
+function readPodImageWithGemini_(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!m) return { ok: false, reason: "no_image" };
+  const prompt = "You read photos that warehouse staff upload as proof of delivery (POD). The POD is normally a signed " +
+    "copy of Sethi Industries' Tax Invoice to Blinkit, Zepto or Swiggy. Copy out, exactly as printed and character for " +
+    "character, the Invoice No. (looks like SI/2026-27/123) and the platform purchase order number, which is printed as " +
+    "'Dispatch Doc No.' or 'Buyer's Order No.' (Blinkit: 13 or 14 digits; Zepto: P and 7 digits; Swiggy: letters, PO, " +
+    "digits, like MBLPO475408). Put any other order, PO or reference numbers you can read in otherNumbers. Never guess a " +
+    "character you cannot read clearly: leave that number out. Ignore handwritten phone and vehicle numbers.";
+  const schema = {
+    type: "object",
+    properties: {
+      isDeliveryDocument: { type: "boolean", description: "true if this is an invoice, delivery challan, GRN or receiving slip" },
+      legible: { type: "boolean" },
+      poNumbers: { type: "array", items: { type: "string" } },
+      invoiceNumbers: { type: "array", items: { type: "string" } },
+      otherNumbers: { type: "array", items: { type: "string" } }
+    },
+    required: ["isDeliveryDocument", "legible", "poNumbers", "invoiceNumbers", "otherNumbers"]
+  };
+  return callGeminiStructured_(prompt, { task: "Read this POD photo." }, schema, [{ inlineData: { mimeType: m[1], data: m[2] } }]);
+}
+
+/** Turns Gemini's read into one verdict: level ok / warn / block, with a sentence for the page. */
+function evaluatePodRead_(read, ctx, platform, poNumber) {
+  const ours = "PO " + poNumber + (ctx.invoices.length ? " / invoice " + ctx.invoices.join(", ") : "");
+  if (!read || !read.ok) {
+    const why = read && read.reason === "not_configured" ? "the automatic reader isn't set up" : "the automatic reader didn't answer";
+    return { status: "unavailable", level: "warn", summary: "Couldn't check the numbers on the photo (" + why + "). Check it shows " + ours + ".", found: [] };
+  }
+  const d = read.data || {};
+  const list = [].concat(d.poNumbers || [], d.invoiceNumbers || [], d.otherNumbers || []).map(v => String(v || "").trim()).filter(Boolean);
+  const found = list.filter((v, i) => list.indexOf(v) === i).slice(0, 12);
+  const want = [poNumber].concat(ctx.invoices).map(podNorm_).filter(v => v.length >= 4);
+  const hits = found.filter(f => { const nf = podNorm_(f); return want.some(w => nf === w || (w.length >= 6 && nf.indexOf(w) >= 0)); });
+  if (hits.length) return { status: "match", level: "ok", summary: "Photo shows " + hits.join(", ") + ", which matches this PO.", found: found };
+  const otherHits = [];
+  found.forEach(f => { const o = ctx.others[podNorm_(f)]; if (o && !otherHits.some(x => x.poNumber === o.poNumber && x.platform === o.platform)) otherHits.push(o); });
+  if (otherHits.length) {
+    const o = otherHits[0];
+    return { status: "other_po", level: "block", found: found, other: otherHits.slice(0, 3),
+      summary: "This looks like the POD for " + o.platform.charAt(0).toUpperCase() + o.platform.slice(1) + " PO " + o.poNumber +
+        (o.invoice ? " (invoice " + o.invoice + ")" : "") + ", not " + ours + ". The photo shows " + found.join(", ") + "." };
+  }
+  if (found.length) return { status: "mismatch", level: "block", found: found,
+    summary: "The photo shows " + found.join(", ") + ", not this PO's numbers (" + ours + ")." };
+  // A blurry photo is not a wrong file: ask for a clearer one rather than calling it the wrong document.
+  if (d.legible === false) return { status: "unreadable", level: "warn", found: found,
+    summary: "Couldn't read this POD. Please retake a clearer photo with the PO or invoice number in view." };
+  if (d.isDeliveryDocument === false) return { status: "not_document", level: "block", found: found,
+    summary: "This doesn't look like an invoice or delivery document. Check the photo is the signed invoice for " + ours + "." };
+  return { status: "unreadable", level: "warn", found: found,
+    summary: "Couldn't read this POD. Please retake a clearer photo with the PO or invoice number in view." };
+}
+
+/** Upload POD calls this as soon as a photo is picked. Read only. params: {requesterName, platform, poNumber,
+ *  imageDataUrl (the small copy that gets saved), checkImageDataUrl (a sharper copy just for reading),
+ *  fileHash (SHA-256 of the original file, if the page could work it out), photoTakenMs (the file's date)}. */
+function checkPod(params) {
+  try {
+    params = params || {};
+    const platform = String(params.platform || "").toLowerCase().trim();
+    const poNumber = String(params.poNumber || "").trim();
+    if (!poPlatformConfig_(platform) || !poNumber) return { success: false, message: "Unknown PO." };
+    if (!employeeHasModule_(params.requesterName, "", "SHIPMENT_POD")) return { success: false, message: "You do not have access to Upload POD." };
+    const imageDataUrl = String(params.imageDataUrl || "");
+    if (!/^data:image\//.test(imageDataUrl)) return { success: false, message: "No valid image received." };
+    const ctx = podShipmentContext_(platform, poNumber);
+    const imgHash = podSha256_(imageDataUrl);
+    const fileHash = /^[0-9a-f]{64}$/.test(String(params.fileHash || "")) ? String(params.fileHash) : "";
+    const duplicates = readPodRows_(ensurePodSheet_())
+      .filter(r => !(r.platform === platform && r.poNumber === poNumber) && (r.imgHash === imgHash || (fileHash && r.fileHash === fileHash)))
+      .map(r => ({ platform: r.platform, poNumber: r.poNumber, uploadedBy: r.uploadedBy, uploadDate: r.uploadDate }));
+    const checkImg = /^data:image\//.test(String(params.checkImageDataUrl || "")) && String(params.checkImageDataUrl).length < 4000000
+      ? String(params.checkImageDataUrl) : imageDataUrl;
+    const ai = evaluatePodRead_(readPodImageWithGemini_(checkImg), ctx, platform, poNumber);
+    let photoDate = null;
+    const taken = Number(params.photoTakenMs || 0);
+    // 12 hours of slack for clock and time zone differences; a date before 2020 means the phone gave no real date.
+    if (taken > Date.UTC(2020, 0, 1) && ctx.firstPackedMs && taken < ctx.firstPackedMs - 12 * 3600000) {
+      const tz = Session.getScriptTimeZone();
+      photoDate = { level: "block", summary: "The photo is dated " + Utilities.formatDate(new Date(taken), tz, "dd-MM-yyyy") +
+        ", before this PO was packed on " + Utilities.formatDate(new Date(ctx.firstPackedMs), tz, "dd-MM-yyyy") + ". It may be an old photo." };
+    }
+    return {
+      success: true,
+      context: { invoices: ctx.invoices, cities: ctx.cities, boxes: ctx.boxes, shipments: ctx.shipments, firstPacked: ctx.firstPacked },
+      ai: { status: ai.status, level: ai.level, summary: ai.summary, found: ai.found || [] },
+      duplicates: duplicates,
+      photoDate: photoDate
+    };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+/** Runs the number check on a POD that is already saved (View POD, and the Check PODs list). Read only. */
+function checkSavedPod(requesterName, platform, poNumber) {
+  try {
+    platform = String(platform || "").toLowerCase().trim();
+    poNumber = String(poNumber || "").trim();
+    if (!employeeHasModule_(requesterName, "", "SHIPMENT_POD")) return { success: false, message: "You do not have access to Upload POD." };
+    const pod = getPod_impl_(platform, poNumber);
+    if (!pod.exists) return { success: false, message: "No POD saved for this PO." };
+    const ctx = podShipmentContext_(platform, poNumber);
+    const ai = evaluatePodRead_(readPodImageWithGemini_(pod.imageDataUrl), ctx, platform, poNumber);
+    return { success: true, ai: { status: ai.status, level: ai.level, summary: ai.summary, found: ai.found || [] },
+      context: { invoices: ctx.invoices, cities: ctx.cities } };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+/** Check PODs list: the PODs saved in the last `days` days, and every group of POs that share the very same
+ *  photo file (all dates, newest first). Read only: nothing is written or moved. */
+function getPodCheckList(requesterName, days) {
+  try {
+    if (!employeeHasModule_(requesterName, "", "SHIPMENT_POD")) return { success: false, message: "You do not have access to Upload POD." };
+    const d = Math.max(1, Math.min(31, Number(days) || 3));
+    const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - (d - 1));
+    const since = toDateString_(cutoff);
+    const rows = readPodRows_(ensurePodSheet_());
+    const recent = rows.filter(r => r.uploadDate >= since).reverse()
+      .map(r => ({ platform: r.platform, poNumber: r.poNumber, uploadedBy: r.uploadedBy, uploadDate: r.uploadDate, checkNote: r.checkNote }));
+    const byHash = {};
+    rows.forEach(r => { (byHash[r.imgHash] = byHash[r.imgHash] || []).push(r); });
+    const sameFile = Object.keys(byHash).map(h => byHash[h]).filter(g => g.length > 1)
+      .map(g => g.map(r => ({ platform: r.platform, poNumber: r.poNumber, uploadedBy: r.uploadedBy, uploadDate: r.uploadDate })));
+    sameFile.sort((a, b) => String(b.map(r => r.uploadDate).sort().pop()).localeCompare(String(a.map(r => r.uploadDate).sort().pop())));
+    const unclear = rows.filter(r => /^Unclear, needs review/.test(r.checkNote || "")).reverse()
+      .map(r => ({ platform: r.platform, poNumber: r.poNumber, uploadedBy: r.uploadedBy, uploadDate: r.uploadDate, checkNote: r.checkNote }));
+    return { success: true, since: since, recent: recent, sameFile: sameFile, unclear: unclear };
+  } catch (err) { return { success: false, message: err.message }; }
 }
 
 // ── Median helper — more robust to one-off outlier box sizes than a
@@ -5605,12 +5877,12 @@ function boxSuggestionSchema_() {
  *  conversational function-calling loop since this always wants exactly
  *  one JSON object back, no tool use, no multi-turn history. Same
  *  retry-once-on-429 behavior as aiAssistantAsk. */
-function callGeminiStructured_(systemPrompt, userPayload, schema) {
+function callGeminiStructured_(systemPrompt, userPayload, schema, extraParts) {
   const apiKey = geminiApiKey_();
   if (!apiKey) return { ok:false, reason:"not_configured" };
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_API_MODEL_ + ":generateContent";
   const body = {
-    contents: [{ role:"user", parts:[{ text: JSON.stringify(userPayload) }] }],
+    contents: [{ role:"user", parts:[{ text: JSON.stringify(userPayload) }].concat(extraParts || []) }], // extraParts: e.g. an inlineData image (POD check)
     systemInstruction: { parts:[{ text: systemPrompt }] },
     generationConfig: { responseMimeType: "application/json", responseSchema: schema }
   };
