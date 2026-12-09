@@ -8985,7 +8985,8 @@ function labelPrintButtonsHtml_(skuEsc, netPacked, platform) {
 // They load once per login and stay; "↻ Refresh" reloads them (e.g.
 // right after a scrape). Cleared only on logout.
 // ---------------------------------------------------------------
-const grnDnSession_ = { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false };
+const grnDnSession_ = { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false,
+  unlinked: null, unlinkedLoading: false }; // unlinked: DNs the portal gives with no PO (every Swiggy DN)
 
 function grnDnKey_(platform, po) { return String(platform || '').trim().toLowerCase() + '|' + String(po || '').trim(); }
 function grnDnEligible_(s) { return !!(s && !s.isDummy && s.poNumber && isPoDrivenPlatform_(s.platform)); }
@@ -9012,12 +9013,12 @@ function grnDnWhen_(t) { // "yyyy-mm-dd HH:mm" -> "dd-mm-yyyy HH:mm"
 /** ↻ Refresh: reload every on-screen PO from the portal data (keeps the issues chip as it is). */
 function refreshGrnDn_() {
   if (!grnDnSession_.active) return;
-  Object.assign(grnDnSession_, { startedAt: new Date(), pos: {}, scrapedAt: {}, requested: {}, error: '' });
+  Object.assign(grnDnSession_, { startedAt: new Date(), pos: {}, scrapedAt: {}, requested: {}, error: '', unlinked: null });
   renderShipmentsList(); // chips show "…" and loading starts from the end of renderShipmentsList
 }
 
 function endGrnDnSession_() {
-  Object.assign(grnDnSession_, { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false });
+  Object.assign(grnDnSession_, { active: false, startedAt: null, pos: {}, scrapedAt: {}, requested: {}, loading: 0, error: '', issuesOnly: false, unlinked: null });
   closeGrnDnPopup_();
   syncGrnDnSessionUi_();
 }
@@ -9031,6 +9032,7 @@ function retryGrnDnSession_() {
 /** Asks the server for every on-screen PO that has not been asked for yet in this check. */
 function loadGrnDnForShipments_() {
   if (!grnDnSession_.active || !currentUser) return;
+  loadUnlinkedDns_();
   const keys = [], seen = {};
   savedShipments.forEach(s => {
     if (!grnDnEligible_(s)) return;
@@ -9070,12 +9072,41 @@ function loadGrnDnForShipments_() {
   syncGrnDnSessionUi_();
 }
 
+/** Debit notes with no PO (every Swiggy DN: Swiggy's portal gives none). Loaded once per check. */
+function loadUnlinkedDns_() {
+  if (!grnDnSession_.active || !currentUser || grnDnSession_.unlinked || grnDnSession_.unlinkedLoading) return;
+  grnDnSession_.unlinkedLoading = true;
+  google.script.run
+    .withSuccessHandler(raw => {
+      grnDnSession_.unlinkedLoading = false;
+      if (!grnDnSession_.active) return;
+      const r = parseRoResponse_(raw);
+      if (r && r.success) grnDnSession_.unlinked = r.dns || [];
+      else grnDnSession_.error = (r && r.message) || 'Could not load the debit notes without a PO.';
+      renderShipmentsList();
+    })
+    .withFailureHandler(err => {
+      grnDnSession_.unlinkedLoading = false;
+      if (!grnDnSession_.active) return;
+      grnDnSession_.error = 'Could not load the debit notes without a PO: ' + (err && err.message ? err.message : err);
+      renderShipmentsList();
+    })
+    .getUnlinkedDns(currentUser.name, currentUser.role);
+}
+
+/** Unlinked DNs whose number contains q (lowercase), under the platform filter. */
+function unlinkedDnMatches_(q) {
+  const pf = (document.getElementById('shipmentsPlatformFilter')?.value || '').toLowerCase();
+  return (grnDnSession_.unlinked || []).filter(dn => (!pf || dn.platform === pf) &&
+    (!q || String(dn.dnNo || '').toLowerCase().includes(q)));
+}
+
 /** The Shipments tab's start button and, while a check is on, the GRN & DN block below the date filter:
  *  status line, the "GRN & DN issues" filter chip and the End button. */
 function syncGrnDnSessionUi_() {
   const bar = document.getElementById('grnDnSessionBar');
   const allowed = hasModule_('SHIPMENT_GRN_DN');
-  if (!allowed && grnDnSession_.active) Object.assign(grnDnSession_, { active: false, pos: {}, requested: {}, loading: 0, error: '', issuesOnly: false });
+  if (!allowed && grnDnSession_.active) Object.assign(grnDnSession_, { active: false, pos: {}, requested: {}, loading: 0, error: '', issuesOnly: false, unlinked: null });
   // Always on for anyone allowed: the data loads by itself and stays until logout.
   if (allowed && !grnDnSession_.active) Object.assign(grnDnSession_, { active: true, startedAt: new Date() });
   const on = grnDnSession_.active;
@@ -9102,6 +9133,20 @@ function syncGrnDnSessionUi_() {
       title="${chipOn ? 'Showing only shipments short at GRN or with a debit note. Click to show all again.' : 'Show only shipments short at GRN or with a debit note. Works with the date, platform, warehouse and PO filters.'}"
       style="border-radius:999px;padding:4px 14px;font-weight:700;${chipOn ? 'background:#b91c1c;border:1.5px solid #b91c1c;color:#fff' : 'background:#fff;border:1.5px solid #fca5a5;color:#991b1b'}">${chipOn ? '✓ ' : ''}⚠️ GRN &amp; DN issues (${issueCount}${grnDnSession_.loading ? '…' : ''})</button>`;
   const row = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+  // Debit notes with no PO: their own chip, since they cannot sit on a shipment.
+  const unl = grnDnSession_.unlinked ? unlinkedDnMatches_('') : null;
+  const unlChip = unl === null
+    ? (grnDnSession_.unlinkedLoading ? '<span style="color:#64748b">🧾 DNs without a PO …</span>' : '')
+    : `<button type="button" class="btn btn-sm" onclick="openUnlinkedDnPopup_('')"
+        title="Debit notes the portal gives with no PO number (every Swiggy DN), so they cannot show on a shipment. Click to see them, acknowledge them and add the PDF."
+        style="border-radius:999px;padding:4px 14px;font-weight:700;${unl.length ? 'background:#fff;border:1.5px solid #fca5a5;color:#991b1b' : 'background:#fff;border:1.5px solid #cbd5e1;color:#475569'}">🧾 DNs without a PO (${unl.length}${unl.length ? ' · ' + grnDnInr_(unl.reduce((n, d) => n + (d.total || 0), 0)) : ''})</button>`;
+  // The PO / DN box also finds these.
+  const q = (document.getElementById('shipmentsPoFilter')?.value || '').trim().toLowerCase();
+  const qHits = q && unl ? unlinkedDnMatches_(q) : [];
+  const qLine = qHits.length
+    ? `<div style="${row};margin-top:8px;color:#991b1b;font-weight:700">🔎 ${qHits.length} debit note(s) without a PO match “${escHtmlShort_(q)}”: ${qHits.slice(0, 5).map(d => escHtmlShort_(d.dnNo)).join(', ')}${qHits.length > 5 ? '…' : ''}
+        <button type="button" class="btn btn-sm" style="background:#b91c1c;color:#fff" data-q="${escAttr_(q)}" onclick="openUnlinkedDnPopup_(this.getAttribute('data-q'))">Show</button></div>`
+    : '';
   bar.innerHTML =
     `<div style="${row}">` +
       `<b>🔍 GRN &amp; DN</b>` +
@@ -9114,8 +9159,9 @@ function syncGrnDnSessionUi_() {
       `<label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Show</label>` +
       chip +
       (chipOn ? `<span style="color:#475569">Only shipments short at GRN or with a debit note</span>` : '') +
+      unlChip +
       `<button type="button" class="btn btn-sm" style="margin-left:auto;background:#fff;border:1.5px solid #4c1d95;color:#4c1d95;font-weight:700" onclick="refreshGrnDn_()" ${grnDnSession_.loading ? 'disabled' : ''} title="Load the latest portal data again, e.g. right after the portal scrape has run">↻ Refresh</button>` +
-    `</div>` +
+    `</div>` + qLine +
     (grnDnSession_.error ? `<div style="color:#b91c1c;font-weight:700;margin-top:8px">⚠️ ${escHtmlShort_(grnDnSession_.error)} <button class="btn btn-secondary btn-sm" onclick="retryGrnDnSession_()">Retry</button></div>` : '');
 }
 
@@ -9232,8 +9278,15 @@ function openDnPopup_(i) {
   const s = savedShipments[i];
   const d = s && grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
   if (!d) return;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const body = d.dns.map(dn => {
+  const body = d.dns.map(dn => dnCardHtml_(d, dn, i)).join('');
+  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
+    'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
+}
+
+/** One debit note: number, date, amount, PDF, lines and follow-up. d = {platform, poNumber};
+ *  i = the shipment's index, or -1 for a DN without a PO (the unlinked list). */
+function dnCardHtml_(d, dn, i) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
     // Blinkit takes disputes for 5 days after the discrepancy note.
     let window_ = '';
     if (d.platform === 'blinkit' && /^\d{4}-\d{2}-\d{2}/.test(dn.date)) {
@@ -9243,8 +9296,10 @@ function openDnPopup_(i) {
         ? `<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">Dispute window: ${left === 0 ? 'last day today' : left + ' day(s) left'}</span>`
         : `<span style="color:#64748b;font-size:11px">Dispute window closed</span>`;
     }
+    // Zepto and Swiggy: the portal scrape does not capture their PDFs, so whoever downloads one from the portal uploads it here.
     const pdfBtn = dn.pdf === 'none'
-      ? `<button class="btn btn-secondary btn-sm" disabled title="The daily portal scrape has not captured this DN's PDF">No PDF yet</button>`
+      ? `<button class="btn btn-secondary btn-sm" data-i="${i}" data-p="${escAttr_(d.platform)}" data-po="${escAttr_(d.poNumber)}" data-dn="${escAttr_(dn.dnNo)}" onclick="uploadDnPdf_(this)"
+          title="The portal scrape has not captured this DN's PDF. Download it from the ${escAttr_(d.platform)} portal and upload it here, so everyone can open it.">📤 Upload PDF</button>`
       : `<button class="btn btn-primary btn-sm" data-p="${escAttr_(d.platform)}" data-dn="${escAttr_(dn.dnNo)}" onclick="downloadDnPdf_(this)">📥 DN PDF</button>`;
     const lines = dn.lines.length ? `
       <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
@@ -9269,9 +9324,66 @@ function openDnPopup_(i) {
         ${window_}
         <span style="margin-left:auto">${pdfBtn}</span>
       </div>${lines}${dnFollowUpHtml_(d, dn, i)}</div>`;
+}
+
+/** 🧾 DNs without a PO: every debit note the portal gives with no PO, grouped by platform. q filters by DN number. */
+function openUnlinkedDnPopup_(q) {
+  grnDnSession_.unlinkedQuery = String(q || '');
+  const list = unlinkedDnMatches_(grnDnSession_.unlinkedQuery.toLowerCase());
+  const total = list.reduce((n, d) => n + (d.total || 0), 0);
+  let lastP = '';
+  const body = list.map(dn => {
+    const head = dn.platform !== lastP
+      ? `<div style="font-weight:800;font-size:13px;color:#4c1d95;margin:${lastP ? '14px' : '0'} 0 8px">${escHtmlShort_(dn.platform.charAt(0).toUpperCase() + dn.platform.slice(1))}</div>` : '';
+    lastP = dn.platform;
+    return head + dnCardHtml_({ platform: dn.platform, poNumber: '' }, dn, -1);
   }).join('');
-  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
-    'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
+  const intro = `<div style="font-size:12px;color:#475569;margin-bottom:10px">The portal gives these debit notes with no PO number, so they cannot show on a shipment.${grnDnSession_.unlinkedQuery ? ' Showing the ones whose number contains “' + escHtmlShort_(grnDnSession_.unlinkedQuery) + '”. <a href="#" onclick="openUnlinkedDnPopup_(\'\');return false">Show all</a>' : ''}</div>`;
+  grnDnPopupOpen_('🧾 Debit notes without a PO  -  ' + list.length + ' · ' + grnDnInr_(total),
+    'linear-gradient(135deg,#991b1b,#b91c1c)', intro + (body || '<div style="color:#64748b;font-size:12px">No debit notes without a PO.</div>'));
+}
+
+/** The DN object in the session that a button points at (on a PO, or in the unlinked list). */
+function sessionDn_(i, platform, po, dnNo) {
+  const list = i < 0 ? (grnDnSession_.unlinked || []) : ((grnDnSession_.pos[grnDnKey_(platform, po)] || {}).dns || []);
+  return list.find(x => x.platform === undefined ? String(x.dnNo) === String(dnNo) : (x.platform === platform && String(x.dnNo) === String(dnNo)));
+}
+function redrawDnPopup_(i) {
+  if (i < 0) openUnlinkedDnPopup_(grnDnSession_.unlinkedQuery || ''); else openDnPopup_(i);
+}
+
+/** 📤 Upload PDF: picks a PDF downloaded from the portal and keeps it for this DN. */
+function uploadDnPdf_(btn) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/pdf,.pdf';
+  input.onchange = () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 1500000) { alert('That PDF is too large (over 1.5 MB).'); return; }
+    const label = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Uploading…';
+    const done = () => { btn.disabled = false; btn.innerHTML = label; };
+    const rd = new FileReader();
+    rd.onerror = () => { done(); alert('Could not read the file.'); };
+    rd.onload = () => {
+      const base64 = String(rd.result || '').replace(/^data:[^,]*,/, '');
+      google.script.run
+        .withSuccessHandler(raw => {
+          const r = parseRoResponse_(raw);
+          if (!r || !r.success) { done(); alert((r && r.message) || 'Could not upload the PDF.'); return; }
+          const dn = sessionDn_(i, platform, po, dnNo);
+          if (dn) dn.pdf = 'saved';
+          redrawDnPopup_(i);
+        })
+        .withFailureHandler(err => { done(); alert('Could not upload the PDF: ' + (err && err.message ? err.message : err)); })
+        .uploadDnPdf(currentUser.name, currentUser.role, platform, dnNo, base64);
+    };
+    rd.readAsDataURL(file);
+  };
+  input.click();
 }
 
 /** Under each DN: who has acknowledged it, the notes and return tracking added so far, and a box to add more. */
@@ -9321,10 +9433,9 @@ function addDnNote_(btn) {
     .withSuccessHandler(raw => {
       const r = parseRoResponse_(raw);
       if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
-      const d = grnDnSession_.pos[grnDnKey_(platform, po)];
-      const dn = d && d.dns.find(x => String(x.dnNo) === String(dnNo));
+      const dn = sessionDn_(i, platform, po, dnNo);
       if (dn) dn.notes = r.notes || [];
-      openDnPopup_(i);
+      redrawDnPopup_(i);
     })
     .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err)); })
     .addDnNote(currentUser.name, currentUser.role, platform, po, dnNo, type, text);
