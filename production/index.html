@@ -1950,7 +1950,7 @@ function machEndHtml(m, j) {
   var sh = j.qty - j.received;
   return '<h2 style="margin-top:14px">Can\'t finish this job now?</h2>' +
     '<div class="mstep"><div class="n">✔</div><div class="grow"><b>Complete short</b> <span class="muted">(fewer pieces came back)</span><div class="muted">Ends the job at ' + j.received + ' of ' + j.qty +
-    '; the ' + sh + ' missing stay with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
+    '; the ' + sh + ' missing piece' + (sh === 1 ? ' stays' : 's stay') + ' with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
     '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\')">Complete short</button></div>' +
     '<div class="mstep"><div class="n">⏸</div><div class="grow"><b>Put on hold</b> <span class="muted">(switch to another product)</span><div class="muted">The job goes on the wait list with its material; resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + '.</div></div>' +
     '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\')">Put on hold</button></div>';
