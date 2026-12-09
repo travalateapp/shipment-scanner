@@ -178,6 +178,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
+  completeShort, holdJob, resumeJob,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -912,7 +913,7 @@ function sendInProduction_() {
 function inProductionList_() {
   const items = itemMap_(), names = karigarNames_(), mn = machineNames_();
   const by = {}, parts = {};
-  ordersWithProgress_().filter(o => o.open && o.remaining > 0 && (items[o.item] || {}).type === 'SKU').forEach(o => {
+  ordersWithProgress_().filter(o => o.live && (items[o.item] || {}).type === 'SKU').forEach(o => {
     by[o.item] = (by[o.item] || 0) + o.remaining;
     (parts[o.item] = parts[o.item] || []).push({ wo: o.id, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '', qty: o.remaining, late: o.late });
   });
@@ -1050,7 +1051,7 @@ function materialBalances_() {
       (bom[l.item] || []).forEach(x => { get(l.karigarId, x.material).used += (l.good + l.rejected) * x.qty; });
     });
     const openBy = {};
-    ordersWithProgress_().filter(o => o.open && o.remaining > 0).forEach(o => {
+    ordersWithProgress_().filter(o => o.live).forEach(o => {
       openBy[o.karigarId] = true;
       (bom[o.item] || []).forEach(x => { get(o.karigarId, x.material).needed += o.remaining * x.qty; });
     });
@@ -1149,7 +1150,8 @@ function machineState_() {
       const mine = prog.filter(o => o.machine === m.id);
       const jobs = mine.filter(o => o.open && !o.offMachine), next = mine.filter(o => o.next)[0];
       return { id: m.id, name: m.name, active: m.active, job: jobs[0] ? view(jobs[0]) : null, also: jobs.slice(1).map(o => o.id),
-        pending: mine.filter(o => o.open && o.offMachine).map(view), next: next ? view(next) : null };
+        pending: mine.filter(o => o.open && o.offMachine).map(view), next: next ? view(next) : null,
+        hold: mine.filter(o => o.hold).map(o => Object.assign(view(o), { heldOn: o.heldOn, note: o.note })) };
     });
   });
 }
@@ -1266,6 +1268,87 @@ function requestQtyChange(token, wo, newQty, reason) {
     return id;
   });
   log_(u, 'QTY_REQUEST', id, wo + ' ' + o.item + ': ' + o.qty + ' → ' + n + ' | ' + reason);
+  return machineView(token);
+}
+
+/* ------------------------------------------------------------------ */
+/* Complete short and the wait list (jobs on hold)                     */
+/* ------------------------------------------------------------------ */
+// Complete short: the karigar gave back fewer pieces (199 of 200) and the rest will not come now. The job is marked
+// completed (DONE, like a final count with fewer pieces), the machine is free and the next job starts. The missing
+// pieces stay with the karigar as a balance (Karigar ledger), with their material. No count, photo or material check.
+// Put on hold: the karigar has to switch to another product (a machine restriction …). The job leaves the machine
+// (status HOLD) and keeps its quantity, rate and the material given; what is still to make stays "in production".
+// It resumes later on the same machine with the same karigar (Resume, when that machine has no running job).
+
+/** A running machine job that can be completed short or put on hold now (else an error that says why). */
+function runningMachineJob_(id) {
+  const o = ordersWithProgress_().filter(x => x.id === String(id || '').toUpperCase())[0];
+  if (!o || o.status !== 'OPEN' || !o.machine || o.offMachine) throw new Error('Only a job running on a machine can be changed here.');
+  const w = readBatches_().filter(b => b.status === 'COUNT2' && b.count1.some(l => l.wo === o.id))[0];
+  if (w) throw new Error(o.id + ' is in count ' + w.id + ', waiting for count 2: finish or remove that count first.');
+  if (readQtyReqs_().some(x => x.wo === o.id && x.status === 'PENDING')) throw new Error(o.id + ' has a quantity change waiting for approval: decide it first.');
+  return o;
+}
+
+function addOrderNote_(o, text) {
+  sheet_(SHEET.ORDERS).getRange(o.row, 7).setValue(String((o.note ? o.note + ' | ' : '') + text).slice(0, 500));
+}
+
+function completeShort(token, id, reason) {
+  const u = authStaff_(token, 'machines');
+  reason = String(reason || '').trim();
+  if (reason.length < 3) throw new Error('Write the reason.');
+  const o = withLock_(() => {
+    const o = runningMachineJob_(id), short = o.qty - o.received, sh = sheet_(SHEET.ORDERS);
+    sh.getRange(o.row, 6).setValue('DONE');
+    sh.getRange(o.row, 12).setValue("'" + todayStr_());
+    sh.getRange(o.row, 15).setValue("'" + nowStr_());
+    addOrderNote_(o, 'Completed short ' + todayStr_() + ': ' + o.received + ' of ' + o.qty + ' received, ' + short + ' short (' + reason.slice(0, 150) + ')');
+    forget_('orders');
+    log_(u, 'JOB_COMPLETE_SHORT', o.id, o.item + ': ' + o.received + ' of ' + o.qty + ' received, ' + short + ' short stay with ' + o.karigarId + ' as a balance; ' + o.machine + ' is free | ' + reason);
+    return o;
+  });
+  machineAdvance_(u);
+  pushInProduction_();
+  return machineView(token);
+}
+
+function holdJob(token, id, reason) {
+  const u = authStaff_(token, 'machines');
+  reason = String(reason || '').trim();
+  if (reason.length < 3) throw new Error('Write the reason.');
+  withLock_(() => {
+    const o = runningMachineJob_(id), sh = sheet_(SHEET.ORDERS);
+    sh.getRange(o.row, 6).setValue('HOLD');
+    sh.getRange(o.row, 12).setValue("'" + todayStr_()); // on hold since
+    addOrderNote_(o, 'On hold ' + todayStr_() + ' at ' + o.received + ' of ' + o.qty + ' (' + reason.slice(0, 150) + ')');
+    forget_('orders');
+    log_(u, 'JOB_HOLD', o.id, o.item + ': on hold at ' + o.received + ' of ' + o.qty + ', ' + o.remaining + ' still to make; ' + o.machine + ' is free | ' + reason);
+  });
+  machineAdvance_(u);
+  return machineView(token);
+}
+
+function resumeJob(token, id) {
+  const u = authStaff_(token, 'machines');
+  withLock_(() => {
+    const o = readOrders_().filter(x => x.id === String(id || '').toUpperCase())[0];
+    if (!o || o.status !== 'HOLD') throw new Error('This job is not on hold.');
+    const m = machineState_().filter(x => x.id === o.machine)[0];
+    if (!m || !m.active) throw new Error((o.machine || 'Its machine') + ' is not in use any more.');
+    if (m.job) throw new Error(m.name + ' is running ' + m.job.id + ' (' + m.job.item + '): complete it or put it on hold first.');
+    const k = readKarigars_().filter(x => x.id === o.karigarId)[0];
+    if (!k || !k.active) throw new Error((k ? k.name : o.karigarId) + ' is not active.');
+    const on = karigarMachine_(o.karigarId);
+    if (on && on !== o.machine) throw new Error(k.name + ' is working on ' + (machineNames_()[on] || on) + ' now.');
+    const sh = sheet_(SHEET.ORDERS);
+    sh.getRange(o.row, 6).setValue('OPEN');
+    sh.getRange(o.row, 12).setValue('');
+    addOrderNote_(o, 'Resumed ' + todayStr_());
+    forget_('orders');
+    log_(u, 'JOB_RESUME', o.id, o.item + ' back on ' + o.machine + ' with ' + o.karigarId);
+  });
   return machineView(token);
 }
 
@@ -1767,7 +1850,7 @@ function syncPoApp_(force) {
 function materialRoom(token) {
   const u = authStaff_(token, 'cutting|reports|machines|store');
   const st = storeStockMap_(), prog = ordersWithProgress_(), bom = bomMap_(), alloc = {}, res = {}, open = {};
-  prog.filter(o => o.open).forEach(o => orderMaterial_(o).forEach(x => {
+  prog.filter(o => o.live).forEach(o => orderMaterial_(o).forEach(x => {
     const per = o.qty ? x.need / o.qty : 0;
     alloc[x.code] = (alloc[x.code] || 0) + Math.max(0, Math.min(x.given, per * o.remaining));
   }));
@@ -2076,7 +2159,7 @@ function factoryLoad_() {
   const s = getSettings_(), prods = readProducts_();
   const teamF = readKarigars_().filter(k => k.active).reduce((n, k) => n + (k.team.main || 0) + k.team.helpers.reduce((a, h) => a + h, 0), 0);
   let load = 0; const missing = {};
-  ordersWithProgress_().filter(o => o.open || o.next).forEach(o => {
+  ordersWithProgress_().filter(o => o.live || o.next).forEach(o => {
     const p = prods[o.item.toUpperCase()], mm = p && p.manMinutes;
     const pcs = o.next ? o.qty : o.remaining;
     if (mm) load += pcs * mm / 60; else if (pcs) missing[o.item] = (missing[o.item] || 0) + pcs;
@@ -2112,7 +2195,7 @@ function projectionView(token) {
   // Stock, in production (running jobs still to make), Next jobs and vendor orders on the way.
   const fg = finishedStock_(), inProd = {}, next = {}, onOrder = {}, orders = {};
   ordersWithProgress_().forEach(o => {
-    if (o.open) inProd[o.item] = (inProd[o.item] || 0) + o.remaining;
+    if (o.live) inProd[o.item] = (inProd[o.item] || 0) + o.remaining;
     if (o.next) (next[o.item] = next[o.item] || []).push({ id: o.id, qty: o.qty, machine: o.machine ? names[o.machine] || o.machine : '', target: o.target });
   });
   readProdOrders_().filter(o => o.status === 'OPEN').forEach(o => { onOrder[o.sku] = (onOrder[o.sku] || 0) + o.qty; (orders[o.sku] = orders[o.sku] || []).push(o); });
@@ -2259,8 +2342,8 @@ function pieceLedger_() {
     });
     const by = {}, row = (kid, item) => (by[kid + '|' + item] = by[kid + '|' + item] || { karigarId: kid, item: item, type: (items[item] || {}).type || '',
       given: 0, handed: handedItem[kid + '|' + item] || 0, toMake: 0, balance: 0, jobs: [] });
-    readOrders_().filter(o => ['OPEN', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
-      const r = row(o.karigarId, o.item), h = handedWo[o.id] || 0, open = o.status === 'OPEN' && h < o.qty;
+    readOrders_().filter(o => ['OPEN', 'HOLD', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
+      const r = row(o.karigarId, o.item), h = handedWo[o.id] || 0, open = (o.status === 'OPEN' || o.status === 'HOLD') && h < o.qty;
       r.given += o.qty; r.handed += h;
       if (open) r.toMake += o.qty - h;
       r.jobs.push({ id: o.id, date: o.date, qty: o.qty, handed: h, open: open, short: !open && h < o.qty ? o.qty - h : 0, extra: h > o.qty ? h - o.qty : 0 });
@@ -2296,15 +2379,16 @@ function karigarLedger(token, karigarId) {
   let history = [];
   if (sel) {
     const ev = [];
-    readOrders_().filter(o => o.karigarId === sel && ['OPEN', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
+    readOrders_().filter(o => o.karigarId === sel && ['OPEN', 'HOLD', 'DONE', 'CLOSED'].indexOf(o.status) >= 0).forEach(o => {
       ev.push({ date: o.date, t: o.at || o.date, kind: 'GIVEN', item: o.item, wo: o.id, qty: o.qty, text: 'Given: job ' + o.id + (o.machine ? ' on ' + o.machine : '') });
     });
     const bt = {}; readBatches_().forEach(b => { bt[b.id] = b.count2At || b.count1At || b.finalDate; });
     const doneAt = {}; // the count that completed a job: anything counted on it after that is a balance given back
     lines.filter(l => l.karigarId === sel).map(l => Object.assign({}, l, { t: bt[l.batchId] || l.finalDate })).sort((a, b) => String(a.t).localeCompare(String(b.t))).forEach(l => {
       const o = l.workOrder ? orders[l.workOrder] : null, t = l.t;
-      const late = o && o.status !== 'OPEN' && doneAt[o.id] && t > doneAt[o.id];
-      if (o && o.status !== 'OPEN' && !doneAt[o.id]) doneAt[o.id] = t;
+      const fin = o && o.status !== 'OPEN' && o.status !== 'HOLD';
+      const late = fin && doneAt[o.id] && t > doneAt[o.id];
+      if (fin && !doneAt[o.id]) doneAt[o.id] = t;
       ev.push({ date: l.finalDate, t: t, kind: 'HANDED', item: l.item, wo: l.workOrder, qty: -((l.good || 0) + (l.rejected || 0)), batch: l.batchId,
         text: (late ? 'Balance given back' : 'Handed over') + ' (' + l.batchId + (l.workOrder ? ', ' + l.workOrder : '') + ')' + (l.rejected ? ': ' + l.good + ' good + ' + l.rejected + ' rejected' : '') });
     });
@@ -2334,11 +2418,14 @@ function ordersWithProgress_() {
       const received = got[o.id] || 0;
       const completed = o.status === 'DONE'; // marked completed (a machine job's final count), even with fewer pieces
       const remaining = completed ? 0 : Math.max(0, o.qty - received);
-      const next = o.status === 'NEXT', cancelled = o.status === 'CANCELLED';
+      const next = o.status === 'NEXT', cancelled = o.status === 'CANCELLED', hold = o.status === 'HOLD';
       const open = o.status === 'OPEN' && remaining > 0, done = received >= o.qty || completed;
+      // On hold (wait list): off its machine for now, still to make and still "in production"; resumes on the same machine.
+      const live = (open || hold) && remaining > 0;
       // Finished on: the day of the count that completed it (done), else the day it was closed.
-      const completedOn = open || next || cancelled ? '' : String(done ? (last[o.id] || o.closedOn || o.date) : (o.closedOn || last[o.id] || o.date)).slice(0, 10);
-      return Object.assign({}, o, { received: received, remaining: remaining, open: open, next: next, cancelled: cancelled,
+      const completedOn = open || next || cancelled || hold ? '' : String(done ? ((completed && o.closedOn) || last[o.id] || o.closedOn || o.date) : (o.closedOn || last[o.id] || o.date)).slice(0, 10);
+      return Object.assign({}, o, { received: received, remaining: remaining, open: open, next: next, cancelled: cancelled, hold: hold, live: live,
+        heldOn: hold ? o.closedOn : '',
         done: done && !next && !cancelled, extra: Math.max(0, received - o.qty), completedOn: completedOn,
         short: completed && received < o.qty ? o.qty - received : 0, late: !!(open && o.target && o.target < today) });
     });
@@ -2367,9 +2454,9 @@ function orderList(token, show) {
   const u = authStaff_(token, 'orders|reports|issue');
   const names = karigarNames_(), items = itemMap_(), bom = bomMap_(), mats = materialMap_();
   show = show === true ? 'ALL' : String(show || '').toUpperCase();
-  if (['ALL', 'DONE', 'NEXT'].indexOf(show) < 0) show = 'OPEN';
+  if (['ALL', 'DONE', 'NEXT', 'HOLD'].indexOf(show) < 0) show = 'OPEN';
   const mnames = machineNames_();
-  let rows = ordersWithProgress_().filter(o => !o.cancelled && (show === 'ALL' || (show === 'DONE' ? !o.open && !o.next : show === 'NEXT' ? o.next : o.open))).reverse();
+  let rows = ordersWithProgress_().filter(o => !o.cancelled && (show === 'ALL' || (show === 'DONE' ? !o.open && !o.next && !o.hold : show === 'NEXT' ? o.next : show === 'HOLD' ? o.hold : o.open))).reverse();
   if (show === 'DONE') rows = rows.sort((a, b) => String(b.completedOn).localeCompare(String(a.completedOn)));
   const list = rows.map(o => Object.assign({}, o, {
     karigar: names[o.karigarId] || o.karigarId, itemName: (items[o.item] || {}).name || '', type: (items[o.item] || {}).type || '',
@@ -3894,7 +3981,7 @@ function orderMap_() {
 function readOrders_() {
   return memo_('orders', () => rows_(SHEET.ORDERS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]),
     karigarId: String(r[2]).trim().toUpperCase(), item: String(r[3]).trim(), qty: Number(r[4]) || 0,
-    status: (x => (['CLOSED', 'DONE', 'NEXT', 'CANCELLED'].indexOf(x) >= 0 ? x : 'OPEN'))(String(r[5]).trim().toUpperCase()), note: String(r[6] || ''), by: String(r[7] || ''),
+    status: (x => (['CLOSED', 'DONE', 'NEXT', 'CANCELLED', 'HOLD'].indexOf(x) >= 0 ? x : 'OPEN'))(String(r[5]).trim().toUpperCase()), note: String(r[6] || ''), by: String(r[7] || ''),
     rate: r[9] === '' || r[9] === null || !isFinite(Number(r[9])) ? null : Number(r[9]), rateSource: String(r[10] || '').trim().toUpperCase(), closedOn: toDateStr_(r[11]),
     machine: String(r[12] || '').trim().toUpperCase(), target: toDateStr_(r[13]), offMachine: String(r[14] || '').trim(),
     cutUsed: Number(r[15]) || 0, at: String(r[8] || '') })).filter(o => o.id));

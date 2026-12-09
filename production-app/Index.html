@@ -956,9 +956,10 @@ VIEWS.machines = function (f) {
         var st = mState(m), j = m.job || m.pending[0];
         var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
         var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
+        var hl = m.hold && m.hold.length ? '<div class="ms" style="color:#7c3aed;margin-top:4px">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item) + ' (' + p.remaining + ' to make)'; }).join(', ') + '</div>' : '';
         var fk = machFixed(m);
         if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
-        if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + '</div>';
+        if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + hl + '</div>';
         var pct = Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty)));
         var ms = m.job && m.job.matShort && m.job.matShort.length;
         return '<div class="mc' + (ms ? ' mshort' : st === 'c2' ? ' c2b' : st === 'late' ? ' lateb' : '') + '" onclick="machWin(\'' + m.id + '\')">' + head +
@@ -967,7 +968,7 @@ VIEWS.machines = function (f) {
             '<div class="mbar"><i style="width:' + pct + '%"></i></div>' : '') +
           (m.job && m.job.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
           (ms ? '<div class="mshortl">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
-          m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + '</div>';
+          m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + hl + '</div>';
       }).join('') || '<div class="muted">No machine here.</div>') + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
@@ -1025,6 +1026,7 @@ function machWin(id) {
       machCountBtn(j.id, j.karigarId, j.remaining, c2On() ? '' : 'Count & complete') + '</div>' +
       (c2On() ? '<div class="mstep"><div class="n">2</div><div class="grow"><b>Count 2</b> <span class="muted">(another person, blind)</span><div class="muted">The final count: pay and inventory are updated and the job is marked completed, even if fewer pieces came. ' +
       (r.nextAt === 'COUNT1' ? 'The next job starts at count 1.' : 'Then the next job starts by itself; with no next job the machine is idle and the karigar is free.') + '</div></div></div>' : '');
+    h += machEndHtml(m, j);
   }
   m.pending.forEach(function (p) {
     var can2 = r.canCount && p.batch && p.count1By !== r.me;
@@ -1033,6 +1035,7 @@ function machWin(id) {
       (p.batch ? (can2 ? '<button class="btn sm" onclick="machCount2(\'' + p.batch + '\')">Count 2</button>' : r.canCount ? '<span class="muted">You did count 1</span>' : '') :
         machCountBtn(p.id, p.karigarId, p.remaining, 'Count 1 again')) + '</div>';
   });
+  h += machHoldHtml(m, j);
   if (!j && !m.next) {
     h += '<div id="mwForm"><h2 style="margin-top:' + (h ? 16 : 0) + 'px">Start a job on ' + esc(m.name) + '</h2>' +
       '<div class="row"><div><label class="f">Karigar</label><select id="mwK">' + machKarOpts(m, '', true) + '</select></div><div><label class="f">Item</label><select id="mwI">' + itemOpts(r.items, '') + '</select></div></div>' +
@@ -1867,19 +1870,21 @@ function cutStatus(id, st, date, btn) {
 /* ---------- work orders ---------- */
 // Filter: '' = Current (open, the default), 'all' (or 1 from older links), 'done' = Last completed, 'next' = coming later.
 VIEWS.orders = function (f) {
-  f = f === 1 || f === '1' ? 'all' : (f === 'all' || f === 'done' || f === 'next' ? f : '');
+  f = f === 1 || f === '1' ? 'all' : (f === 'all' || f === 'done' || f === 'next' || f === 'hold' ? f : '');
   (f ? api('orderList', S.token, f.toUpperCase()) : load('orderList', S.token)).then(function (r) {
     S.data.ol = r;
     var tab = function (k, label) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'orders\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + '</a>'; };
-    var filters = '<div class="tabs" style="margin:0 0 10px">' + tab('all', 'All') + tab('', 'Current') + tab('done', 'Last completed') + tab('next', 'Next') + '</div>';
-    var empty = { '': 'No running work orders.', all: 'No work orders.', done: 'No completed work orders yet.', next: 'No next jobs. Plan one on the Machine Dashboard (tap a machine → Next job).' }[f];
+    var filters = '<div class="tabs" style="margin:0 0 10px">' + tab('all', 'All') + tab('', 'Current') + tab('done', 'Last completed') + tab('next', 'Next') + tab('hold', '⏸ On hold') + '</div>';
+    var empty = { '': 'No running work orders.', all: 'No work orders.', done: 'No completed work orders yet.', next: 'No next jobs. Plan one on the Machine Dashboard (tap a machine → Next job).', hold: 'No jobs on hold. Put a running job on hold in its machine window (⏸ Put on hold).' }[f];
     render('<h1 class="page">🧵 Work orders (lots) <small>what each karigar is making, and at what rate</small></h1>' +
       '<div class="muted" style="margin:-4px 0 10px">New work orders are started on a machine in the ' + (can('machines') ? '<a class="lnk" onclick="go(\'machines\')">Machine Dashboard</a>' : 'Machine Dashboard') + ' (tap an idle machine), with the special rate there.</div>' +
       '<div class="card scroll">' + filters + (f === 'next' ? woNextTable(r, empty) : '<table class="tbl"><tr><th>Product · lot</th><th>Karigar</th><th class="r">Rate</th><th class="r">Ordered</th><th class="r">Received</th><th class="r">To make</th><th>Material for the lot</th><th class="r">Karigar rate × Qty</th><th></th></tr>' +
       (r.list.map(function (o) {
         var rate = o.rate !== null ? money(o.rate) + '<div>' + srcPill(o.rateSource) + '</div>' : (o.rateNow !== null ? money(o.rateNow) : '<span class="pill warn">No rate</span>');
         var btns = (o.open && r.canRate ? '<button class="btn sm" onclick="lotRate(\'' + o.id + '\')">Rate</button> ' : '') +
-          (o.open ? (r.canEdit ? '<button class="btn sec sm" onclick="woStatus(\'' + o.id + '\',\'CLOSED\',this)">Close</button>' : '<span class="pill info">Open</span>') : (o.done ? '<span class="pill ok">Done</span>' : '<span class="pill">Closed</span>' + (r.canEdit ? ' <button class="btn sec sm" onclick="woStatus(\'' + o.id + '\',\'OPEN\',this)">Reopen</button>' : '')) +
+          (o.hold ? '<span class="pill" style="background:#ede9fe;color:#6d28d9">⏸ On hold</span><div class="muted" style="font-size:12.5px;margin-top:4px">since ' + d(o.heldOn) + '</div>' +
+            (r.canMachines ? '<button class="btn sm" style="margin-top:4px" onclick="woResume(\'' + o.id + '\',this)">▶ Resume on ' + esc(o.machineName || 'its machine') + '</button>' : '') :
+          o.open ? (r.canEdit ? '<button class="btn sec sm" onclick="woStatus(\'' + o.id + '\',\'CLOSED\',this)">Close</button>' : '<span class="pill info">Open</span>') : (o.done ? '<span class="pill ok">Done</span>' : '<span class="pill">Closed</span>' + (r.canEdit ? ' <button class="btn sec sm" onclick="woStatus(\'' + o.id + '\',\'OPEN\',this)">Reopen</button>' : '')) +
             (o.completedOn ? '<div class="muted" style="font-size:12.5px;margin-top:4px">' + (o.done ? 'Completed ' : 'Closed ') + d(o.completedOn) + '</div>' : ''));
         var due = o.target ? '<div class="' + (o.late ? '' : 'muted') + '" style="font-size:12.5px;white-space:nowrap' + (o.late ? ';color:var(--err);font-weight:700' : '') + '">due ' + d(o.target) + (o.late ? ' · late' : '') + '</div>' : '';
         if (r.canEdit && o.open) due += '<a class="lnk" style="font-size:12px;white-space:nowrap" onclick="machTarget(\'' + o.id + '\',\'' + (o.target || '') + '\')">' + (o.target ? 'change' : '+ target') + '</a>';
@@ -1937,6 +1942,71 @@ function lotRate(id) {
     '<div class="muted">Without the tick, the next lot gets the standard rate again. Pieces of this lot in a pay period that is already approved keep their approved amount.</div>' +
     '<label class="f">Reason</label><input id="lrN"><button class="btn block" id="lrB">Save</button>');
   $('lrB').onclick = function () { busy(this, true); apiBg($('lrB'), 'setOrderRate', S.token, id, val('lrR'), $('lrF').checked, val('lrN')).then(function () { closeModal(); toast('Rate saved'); go('orders', S.arg); }).catch(function (e) { fail(e, $('lrB')); }); };
+}
+/* Complete short / Put on hold (machine window) and the wait list (jobs on hold, resumed on the same machine). */
+function machEndHtml(m, j) {
+  if (j.batch) return '<div class="muted" style="margin-top:12px">Complete short / Put on hold: after count 2 of ' + esc(j.batch) + '.</div>';
+  if (j.qtyReq) return '';
+  var sh = j.qty - j.received;
+  return '<h2 style="margin-top:14px">Can\'t finish this job now?</h2>' +
+    '<div class="mstep"><div class="n">✔</div><div class="grow"><b>Complete short</b> <span class="muted">(fewer pieces came back)</span><div class="muted">Ends the job at ' + j.received + ' of ' + j.qty +
+    '; the ' + sh + ' missing piece' + (sh === 1 ? ' stays' : 's stay') + ' with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
+    '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\')">Complete short</button></div>' +
+    '<div class="mstep"><div class="n">⏸</div><div class="grow"><b>Put on hold</b> <span class="muted">(switch to another product)</span><div class="muted">The job goes on the wait list with its material; resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + '.</div></div>' +
+    '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\')">Put on hold</button></div>';
+}
+function machHoldHtml(m, j) {
+  if (!m.hold || !m.hold.length) return '';
+  return '<h2 style="margin-top:16px">⏸ On hold on ' + esc(m.name) + ' (wait list)</h2>' + m.hold.map(function (p) {
+    return '<div class="mstep"><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
+      '<div class="muted">' + p.received + ' received · <b>' + p.remaining + ' still to make</b> · on hold since ' + d(p.heldOn) + '</div></div>' +
+      (j ? '<span class="muted" style="max-width:150px;text-align:right">Resume when ' + esc(m.name) + ' is free</span>' : '<button class="btn sm" onclick="machResume(\'' + p.id + '\',this)">▶ Resume</button>') + '</div>';
+  }).join('');
+}
+function machEndKv(j) {
+  return '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> · ' + esc(j.id) + '</div><div>Karigar</div><div>' + esc(j.karigar) + '</div>' +
+    '<div>Given</div><div>' + j.qty + ' pieces</div><div>Received</div><div>' + j.received + '</div></div>';
+}
+function machShort(id) {
+  var m = machOf(id), j = m.job, sh = j.qty - j.received;
+  modal('Complete short · ' + j.id, machEndKv(j) +
+    '<div class="msg warn" style="margin-top:10px"><b>' + sh + ' piece' + (sh === 1 ? '' : 's') + ' short</b>' + (j.received ? '' : ': nothing received yet, so all ' + sh + ' stay with the karigar') + '</div>' +
+    '<label class="f">Reason</label><input id="msR" placeholder="e.g. 1 piece damaged, he will bring it later">' +
+    '<div class="muted" style="margin-top:8px">The job is marked <b>completed</b> with ' + j.received + ' of ' + j.qty + '. The missing piece' + (sh === 1 ? '' : 's') + ' stay' + (sh === 1 ? 's' : '') + ' with ' + esc(j.karigar) +
+    ' as a <b>balance</b> in the Karigar ledger, with the material. He settles it by bringing extra pieces on a later job of the same product, or with a Balance line in a count. ' +
+    esc(m.name) + ' is free: ' + (m.next ? 'the next job (' + esc(m.next.item) + ' × ' + m.next.qty + ') starts.' : 'start the next job.') + '</div>' +
+    '<button class="btn block" onclick="machShortSave(\'' + id + '\',this)">✔ Complete with ' + sh + ' short</button>');
+  modalBack(function () { machWin(id); });
+}
+function machShortSave(id, btn) {
+  var j = machOf(id).job, sh = j.qty - j.received, why = val('msR').trim();
+  if (why.length < 3) return toast('Write the reason.');
+  busy(btn, true);
+  api('completeShort', S.token, j.id, why).then(function (r) { toast(j.id + ' completed, ' + sh + ' short: a balance with ' + j.karigar); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
+function machHold(id) {
+  var m = machOf(id), j = m.job;
+  modal('Put on hold · ' + j.id, machEndKv(j) +
+    '<label class="f">Reason</label><input id="mhR" placeholder="e.g. machine needed for another product / fabric not available">' +
+    '<div class="muted" style="margin-top:8px">' + esc(j.id) + ' leaves ' + esc(m.name) + ' and goes on the <b>wait list</b> (Work orders → On hold). It keeps its quantity, rate and the material given; the <b>' + j.remaining +
+    ' still to make</b> stay in production. ' + esc(m.name) + ' is free now: start the other product' + (m.next ? ' (or the next job, ' + esc(m.next.item) + ' × ' + m.next.qty + ', starts)' : '') +
+    '. Resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + ', when ' + esc(m.name) + ' has no running job.</div>' +
+    '<button class="btn block" onclick="machHoldSave(\'' + id + '\',this)">⏸ Put on hold</button>');
+  modalBack(function () { machWin(id); });
+}
+function machHoldSave(id, btn) {
+  var j = machOf(id).job, why = val('mhR').trim();
+  if (why.length < 3) return toast('Write the reason.');
+  busy(btn, true);
+  api('holdJob', S.token, j.id, why).then(function (r) { toast(j.id + ' is on hold: ' + machOf(id).name + ' is free'); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
+function machResume(wo, btn) {
+  busy(btn, true);
+  api('resumeJob', S.token, wo).then(function (r) { toast(wo + ' is running again'); machReload(r); }).catch(function (e) { fail(e, btn); });
+}
+function woResume(wo, btn) {
+  busy(btn, true);
+  api('resumeJob', S.token, wo).then(function () { toast(wo + ' is running again'); go('orders', 'hold'); }).catch(function (e) { fail(e, btn); });
 }
 function woStatus(id, st, btn) { if (st === 'CLOSED' && !confirm('Close this work order? What is not made yet is no longer "in production".')) return; busy(btn, true); api('setOrderStatus', S.token, id, st).then(function () { go('orders', S.arg); }).catch(function (e) { fail(e, btn); }); }
 
