@@ -119,6 +119,12 @@ does not reload it. The block holds:
   - every hour, from a trigger (`archiveQcDnPdfs`) that the first check installs;
   - on a download, if the PDF is not copied yet.
 - Zepto and Swiggy debit notes have no PDF or item lines in the scrape, so they show without them.
+- **Follow-up on each DN** (in the 🧾 DN popup): **✅ I've seen this DN** records who acknowledged it, and a box adds
+  a **📝 Note** or **🚚 Return tracking** (courier, tracking number for material coming back). Each entry shows who
+  added it and when. Kept in this sheet's `DN_NOTES` tab (PLATFORM | DN_NO | PO_NUMBER | TYPE | TEXT | BY | AT), one
+  row per entry; the app never edits or deletes them (fix a mistake in the sheet itself).
+- **Search by DN number:** the Shipments tab's **PO / DN Number** box also finds a shipment by any part of a DN number
+  on its PO (once the GRN & DN data has loaded).
 
 ## Android app
 `shipment-android/` wraps this page as a phone app (teal app bar, bottom navigation). Inside the app the page's

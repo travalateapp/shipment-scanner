@@ -9268,10 +9268,66 @@ function openDnPopup_(i) {
         <b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>
         ${window_}
         <span style="margin-left:auto">${pdfBtn}</span>
-      </div>${lines}</div>`;
+      </div>${lines}${dnFollowUpHtml_(d, dn, i)}</div>`;
   }).join('');
   grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
+}
+
+/** Under each DN: who has acknowledged it, the notes and return tracking added so far, and a box to add more. */
+function dnFollowUpHtml_(d, dn, i) {
+  const notes = Array.isArray(dn.notes) ? dn.notes : [];
+  const me = String((currentUser && currentUser.name) || '').trim().toLowerCase();
+  const acks = notes.filter(n => n.type === 'ACK');
+  const iAcked = acks.some(n => String(n.by).trim().toLowerCase() === me);
+  const data = `data-i="${i}" data-p="${escAttr_(d.platform)}" data-po="${escAttr_(d.poNumber)}" data-dn="${escAttr_(dn.dnNo)}"`;
+  const ackLine = acks.length
+    ? '✅ Acknowledged by ' + acks.map(n => `<b>${escHtmlShort_(n.by)}</b> <span style="color:#64748b">${escHtmlShort_(grnDnWhen_(n.at))}</span>`).join(', ')
+    : '<b style="color:#b45309">⚠️ Nobody has acknowledged this debit note yet</b>';
+  const ackBtn = iAcked ? '' :
+    `<button class="btn btn-sm" style="background:#166534;color:#fff" ${data} data-t="ACK" onclick="addDnNote_(this)">✅ I've seen this DN</button>`;
+  const entries = notes.filter(n => n.type !== 'ACK').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
+      ${n.type === 'TRACKING' ? '🚚 <b>Return tracking:</b> ' : '📝 '}${escHtmlShort_(n.text)}
+      <span style="color:#64748b;font-size:11px">· ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</span></div>`).join('');
+  return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${ackLine}</span><span style="margin-left:auto">${ackBtn}</span></div>
+      ${entries ? `<div style="margin-top:6px">${entries}</div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <select class="dn-note-type" style="width:auto">
+          <option value="NOTE">📝 Note</option>
+          <option value="TRACKING">🚚 Return tracking</option>
+        </select>
+        <input type="text" class="dn-note-text" maxlength="500" placeholder="Note, or courier and tracking number for material coming back" style="flex:1;min-width:200px">
+        <button class="btn btn-primary btn-sm" ${data} onclick="addDnNote_(this)">Add</button>
+      </div>
+    </div>`;
+}
+
+/** Saves an acknowledgement (button has data-t="ACK") or the typed note / tracking, then redraws the popup. */
+function addDnNote_(btn) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  let type = btn.getAttribute('data-t') || '', text = '';
+  if (type !== 'ACK') {
+    const box = btn.parentElement;
+    type = box.querySelector('.dn-note-type').value;
+    text = box.querySelector('.dn-note-text').value.trim();
+    if (!text) { alert('Type a note or the tracking details first.'); return; }
+  }
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  const done = () => { btn.disabled = false; btn.innerHTML = label; };
+  google.script.run
+    .withSuccessHandler(raw => {
+      const r = parseRoResponse_(raw);
+      if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
+      const d = grnDnSession_.pos[grnDnKey_(platform, po)];
+      const dn = d && d.dns.find(x => String(x.dnNo) === String(dnNo));
+      if (dn) dn.notes = r.notes || [];
+      openDnPopup_(i);
+    })
+    .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err)); })
+    .addDnNote(currentUser.name, currentUser.role, platform, po, dnNo, type, text);
 }
 
 function downloadDnPdf_(btn) {

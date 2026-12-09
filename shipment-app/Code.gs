@@ -2636,7 +2636,7 @@ function plannerDummyRoFromPost_(e) {
 //  answer from the cache instead of saving a shipment twice.
 // ─────────────────────────────────────────────────────────────
 const PAGE_API_ = {
-  addBlinkitWarehouse, addEmployee, addSkuRow, addUpc, adjustShipmentQuantities, cancelDummyPo,
+  addBlinkitWarehouse, addDnNote, addEmployee, addSkuRow, addUpc, adjustShipmentQuantities, cancelDummyPo,
   createDummyRoInvoice, createRoInvoice, deleteEmployee, deleteShipmentRecord, deleteSkuRow,
   generateSkuLabelTspl, getAiSuggestedBoxLayout, getBlinkitShortLines, getBlinkitWarehouses,
   getCancelledInvoiceNumbers, getDashboardStats, getDnPdf, getDummyRoEligibility, getEmployeeSession, getEmployees,
@@ -6770,6 +6770,7 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
       });
     });
     const pdfs = dnPdfIndex_();
+    const dnNotes = dnNotesIndex_();
 
     const pos = {};
     keys.forEach(k => {
@@ -6810,7 +6811,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         if (!no) return;
         const d = dnMap[no] || (dnMap[no] = {
           dnNo: no, date: qcDateText_(l.DNDate), total: qcNum_(l.DNTotal), lines: [],
-          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none"
+          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none",
+          notes: dnNotes[qcKey_(w.platform, no)] || []
         });
         if (d.pdf === "none" && qcPdfUrl_(l.PdfUrl)) d.pdf = "link";
         const upc = String(l.UPC || "").trim();
@@ -6822,7 +6824,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         if (!no || dnMap[no]) return;
         dnMap[no] = { dnNo: no, date: qcDateText_(d.DNDate), total: qcNum_(d.Amount), lines: [],
           classification: String(d.Classification || ""), note: String(d.Note || ""),
-          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none" };
+          pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none",
+          notes: dnNotes[qcKey_(w.platform, no)] || [] };
       });
       const dns = Object.keys(dnMap).map(n => dnMap[n]).sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
@@ -6830,6 +6833,77 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         shipments: sh.shipments, dns: dns, dnTotal: dns.reduce((s, d) => s + d.total, 0) };
     });
     return JSON.stringify({ success: true, pos: pos, scrapedAt: scrapedAt });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+// ── DN follow-up: acknowledgements, notes and return tracking ──
+// Kept in this sheet's DN_NOTES tab, one row per entry, never edited or
+// deleted from the app: PLATFORM | DN_NO | PO_NUMBER | TYPE | TEXT | BY | AT.
+// TYPE is ACK (the person has seen the DN), NOTE or TRACKING (material
+// coming back to us: courier, tracking number, dispatch details).
+const SHEET_DN_NOTES = "DN_NOTES";
+const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING"];
+const DN_NOTE_MAX_LEN_ = 500;
+
+function ensureDnNotesSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_DN_NOTES);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_DN_NOTES);
+    sh.appendRow(["PLATFORM", "DN_NO", "PO_NUMBER", "TYPE", "TEXT", "BY", "AT"]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** "platform|DN_NO" → [{type, text, by, at}] oldest first, for every DN that has entries. */
+function dnNotesIndex_() {
+  const sh = ensureDnNotesSheet_();
+  const n = sh.getLastRow() - 1;
+  const map = {};
+  if (n < 1) return map;
+  sh.getRange(2, 1, n, 7).getValues().forEach(r => {
+    if (!r[1]) return;
+    const k = qcKey_(r[0], r[1]);
+    (map[k] = map[k] || []).push({ type: String(r[3] || "").trim().toUpperCase(), text: String(r[4] || ""),
+      by: String(r[5] || ""), at: qcDateText_(r[6], true) });
+  });
+  return map;
+}
+
+/** Adds an acknowledgement, a note or a return tracking entry to one DN.
+ *  Returns a JSON string: {success, notes: [...this DN's entries]} or {success:false, message}. */
+function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type, text) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const p = String(platform || "").trim().toLowerCase();
+    const no = String(dnNo || "").trim();
+    const t = String(type || "").trim().toUpperCase();
+    const by = String(requesterName || "").trim();
+    let txt = String(text || "").trim().slice(0, DN_NOTE_MAX_LEN_);
+    if (!poPlatformConfig_(p) || !no) return JSON.stringify({ success: false, message: "Unknown debit note." });
+    if (DN_NOTE_TYPES_.indexOf(t) < 0) return JSON.stringify({ success: false, message: "Unknown entry type." });
+    if (t !== "ACK" && !txt) return JSON.stringify({ success: false, message: "Type something first." });
+    if (t === "ACK") txt = "";
+    if (/^[=+\-@]/.test(txt)) txt = "'" + txt; // keep the sheet from reading it as a formula
+
+    const key = qcKey_(p, no);
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      const already = (dnNotesIndex_()[key] || [])
+        .some(e => e.type === "ACK" && e.by.toLowerCase() === by.toLowerCase());
+      if (!(t === "ACK" && already)) {
+        ensureDnNotesSheet_().appendRow([p, no, String(poNumber || "").trim(), t, txt, by, new Date()]);
+      }
+    } finally {
+      lock.releaseLock();
+    }
+    return JSON.stringify({ success: true, notes: dnNotesIndex_()[key] || [] });
   } catch (e) {
     return JSON.stringify({ success: false, message: e.message });
   }
