@@ -354,7 +354,7 @@ public class MainActivity extends Activity {
 
     /** Opens WhatsApp (or WhatsApp Business) with the photo and the message as its caption; without either, the
      *  phone's share sheet. The photo is kept only in the app's cache folder, replaced by the next share. */
-    private void shareImage(byte[] data, String name, String mime, String text) {
+    private void shareToWhatsApp(byte[] data, String name, String mime, String text) {
         try {
             File dir = ShareProvider.dir(this);
             if (!dir.exists()) dir.mkdirs();
@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
             final byte[] data = Base64.decode(base64, Base64.DEFAULT);
             final String safe = name.replaceAll("[^\\w.-]", "_");
             final String type = (mime == null || !mime.startsWith("image/")) ? "image/jpeg" : mime;
-            runOnUiThread(() -> shareImage(data, safe, type, text == null ? "" : text));
+            runOnUiThread(() -> shareToWhatsApp(data, safe, type, text == null ? "" : text));
         }
 
         @JavascriptInterface
