@@ -84,6 +84,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfd5fb;border-color:v
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl th{text-align:left;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding:8px 8px;border-bottom:2px solid var(--line);white-space:nowrap;background:#fafbfd}
 .tbl td{padding:9px 8px;border-bottom:1px solid #f0f2f6;vertical-align:top}
+.tbl.pjt{font-size:13px}.tbl.pjt th{padding:7px 5px;font-size:11px}.tbl.pjt td{padding:5px;vertical-align:middle}.tbl.pjt select{padding:4px 5px;font-size:13px}
 .tbl tr.click{cursor:pointer}.tbl tr.click:hover td{background:#f7faff}
 .tbl .r{text-align:right;white-space:nowrap}
 .tbl tfoot td{font-weight:800;border-top:2px solid var(--line)}
@@ -1504,7 +1505,7 @@ VIEWS.proj = function (f) {
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.list.length) + tab('reorder', 'To reorder', r.list.filter(has.reorder).length) + tab('jaipur', 'Jaipur Factory', r.list.filter(has.jaipur).length) + tab('vendor', 'Other vendors', r.list.filter(has.vendor).length) + '</div>' +
       (list.length ? pjTable(list, r) : '<div class="muted">No products yet: the shipment planner has not sent its projection.</div>') +
       '<div class="muted" style="margin-top:6px">Needed = what the shipment planner will ship in the next 30 days (Projections → To ship · All · Month: Blinkit, Swiggy, Zepto and manual plans) + Blinkit ROs made but not shipped yet (still in our stock). ' +
-      'Suggested = Needed − (stock + in production + next jobs + on order). A day = the planner\'s per day; Cover = (stock + in production + next jobs + on order) ÷ a day.</div></div>');
+      'Suggested = Needed − (stock + in production + next jobs + on order). A day = the planner\'s per day; Cover = (stock + in production + next jobs + on order) ÷ a day. Under Needed: B Blinkit · S Swiggy · Z Zepto · M manual plans · RO Blinkit ROs not shipped.</div></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* The shipment planner: where the projections come from (its last saved To ship · All · Month). */
@@ -1528,14 +1529,14 @@ function pjLinkSave(btn) {
   api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Shipment planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function pjTable(list, r) {
-  var src = function (x) {
+  var src = function (x, desk) {
     if (!r.canEdit) return x.source === 'JAIPUR' ? 'Jaipur Factory' : 'Other vendor';
-    return '<select onchange="pjSource(\'' + q(x.sku) + '\',this)" style="width:auto;margin:0"><option value="JAIPUR"' + (x.source === 'JAIPUR' ? ' selected' : '') + (x.jaipur ? '' : ' disabled') + '>Jaipur Factory</option><option value="VENDOR"' + (x.source === 'VENDOR' ? ' selected' : '') + '>Other vendor</option></select>' +
-      (x.jaipur ? '' : '<div class="muted" style="font-size:11.5px">not made in Jaipur</div>');
+    return '<select onchange="pjSource(\'' + q(x.sku) + '\',this)" style="width:auto;margin:0"' + (desk && !x.jaipur ? ' title="not made in Jaipur"' : '') + '><option value="JAIPUR"' + (x.source === 'JAIPUR' ? ' selected' : '') + (x.jaipur ? '' : ' disabled') + '>' + (desk ? 'Jaipur' : 'Jaipur Factory') + '</option><option value="VENDOR"' + (x.source === 'VENDOR' ? ' selected' : '') + '>' + (desk ? 'Vendor' : 'Other vendor') + '</option></select>' +
+      (x.jaipur || desk ? '' : '<div class="muted" style="font-size:11.5px">not made in Jaipur</div>');
   };
-  var act = function (x) {
+  var act = function (x, desk) {
     if (!r.canEdit) return '';
-    return x.source === 'JAIPUR' ? (r.canPlan ? '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')">Plan in Jaipur</button>' : '') : '<button class="btn sm" onclick="pjOrder(\'' + q(x.sku) + '\')">Order</button>';
+    return x.source === 'JAIPUR' ? (r.canPlan ? '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')"' + (desk ? ' title="Plan in Jaipur">Plan' : '>Plan in Jaipur') + '</button>' : '') : '<button class="btn sm" onclick="pjOrder(\'' + q(x.sku) + '\')">Order</button>';
   };
   var pipe = function (x) {
     return x.nextJobs.map(function (j) { return '<div class="muted" style="font-size:12px">next ' + esc(j.id) + (j.machine ? ' ' + esc(j.machine) : '') + ' × ' + j.qty + (j.target ? ' · by ' + d(j.target) : '') + '</div>'; }).join('') +
@@ -1549,18 +1550,18 @@ function pjTable(list, r) {
       '<div>On order</div><div>' + x.onOrder + '</div><div>Cover</div><div>' + cov(x) + '</div></div>' + pipe(x) +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:6px">' + src(x) + act(x) + '</div></div>';
   }).join('') + '</div>';
-  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>Product</th>' +
-    '<th class="r">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next jobs</th><th class="r">On order</th><th class="r">Cover</th><th class="r">Suggested</th><th>Source · order</th></tr>' + list.map(function (x) {
-      return '<tr><td style="white-space:nowrap"><b>' + esc(x.sku) + '</b>' + pipe(x) + '</td>' +
-        '<td class="r"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11.5px;white-space:nowrap">' + pjSplit(x, r) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + (x.next || '<span class="muted">–</span>') + '</td>' +
+  return phone + '<div class="only-desk scroll"><table class="tbl pjt"><tr><th>Product</th>' +
+    '<th class="r" title="B Blinkit · S Swiggy · Z Zepto · M Manual plans · RO Blinkit ROs not shipped">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next</th><th class="r">Ordered</th><th class="r">Cover</th><th class="r">Suggest</th><th>Source</th></tr>' + list.map(function (x) {
+      return '<tr><td style="max-width:190px;overflow-wrap:anywhere"><b>' + esc(x.sku) + '</b>' + pipe(x) + '</td>' +
+        '<td class="r" title="' + esc(pjSplit(x, r)) + '"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11px;white-space:nowrap">' + pjSplit(x, r, true) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + (x.next || '<span class="muted">–</span>') + '</td>' +
         '<td class="r">' + (x.onOrder || '<span class="muted">–</span>') + '</td><td class="r">' + cov(x) + '</td><td class="r">' + (x.suggest ? '<b style="color:var(--warn)">' + x.suggest + '</b>' : '<span class="muted">0</span>') + '</td>' +
-        '<td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">' + src(x) + act(x) + '</div></td></tr>';
+        '<td><div style="display:flex;gap:6px;align-items:center;white-space:nowrap">' + src(x, true) + act(x, true) + '</div></td></tr>';
     }).join('') + '</table></div>';
 }
-/* Needed, split: each platform's To ship and Blinkit ROs not shipped yet. */
-function pjSplit(x, r) {
-  return r.channels.filter(function (c) { return x.sales[c]; }).map(function (c) { return c + ' ' + num(x.sales[c]); })
-    .concat(x.blPlanned ? ['Blinkit ROs not shipped ' + num(x.blPlanned)] : []).join(' · ');
+/* Needed, split: each platform's To ship and Blinkit ROs not shipped yet (short: B, S, Z, M and RO, for the table). */
+function pjSplit(x, r, short) {
+  return r.channels.filter(function (c) { return x.sales[c]; }).map(function (c) { return (short ? c.charAt(0) : c) + ' ' + num(x.sales[c]); })
+    .concat(x.blPlanned ? [(short ? 'RO ' : 'Blinkit ROs not shipped ') + num(x.blPlanned)] : []).join(' · ');
 }
 function pjItem(sku) { return S.data.pj.list.filter(function (x) { return x.sku === sku; })[0]; }
 function pjReload(r) { preload('projectionView', r); closeModal(); go('proj', S.arg); }
