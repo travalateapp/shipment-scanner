@@ -9710,7 +9710,6 @@ function dnReturnsHtml_(dn, data) {
           : '<span style="color:#166534;font-weight:700">✓ Added to Travalate Inventory</span>';
         return `<div style="padding:4px 0;border-top:1px dashed #a7f3d0">
           <b>Receipt ${n + 1}:</b> ${r.lines.map(l => escHtmlShort_(l.sku) + ' × <b>' + l.qty + '</b>').join(', ')}
-          ${r.note ? `<div>📝 ${escHtmlShort_(r.note)}</div>` : ''}
           <div style="color:#64748b;font-size:11px;margin-top:1px">Received by ${escHtmlShort_(r.by)} · ${escHtmlShort_(grnDnWhen_(r.at))}</div>
           <div style="font-size:11px;margin-top:1px">${st}</div></div>`;
       }).join('')}</div>`
@@ -9723,10 +9722,9 @@ function dnReturnsHtml_(dn, data) {
     </div>`;
   const form = `
       <div class="dn-ret-form" style="display:none;margin-top:6px;padding:8px;background:#f0fdf4;border-radius:8px">
-        <div style="font-size:11px;color:#475569">How many of each SKU came back in this receipt (leave blank if none):</div>
+        <div style="font-size:11px;color:#475569">How many of each SKU came back in this receipt (leave blank if none). Your name, the date and time, the DN and the PO are recorded by themselves.</div>
         <div class="dn-ret-rows">${order.filter(s => keyOf(s) in onDn).map(s => inputRow(s, onDn[keyOf(s)] - (got[keyOf(s)] || 0))).join('')}${inputRow('', null)}</div>
         <button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="addDnReturnRow_(this)">＋ Another SKU</button>
-        <input type="text" class="dn-ret-note" maxlength="500" placeholder="Note (optional), e.g. 2 boxes, courier name" style="width:100%;margin-top:6px">
         <div style="display:flex;gap:6px;margin-top:6px">
           <button class="btn btn-sm" style="background:#166534;color:#fff" ${data} onclick="saveDnReturn_(this)">Save & add to inventory</button>
           <button class="btn btn-secondary btn-sm" onclick="this.closest('.dn-ret-form').style.display='none'">Cancel</button>
@@ -9819,14 +9817,13 @@ function saveDnReturn_(btn) {
   let lines;
   try { lines = dnReturnFormLines_(form); } catch (e) { alert(e.message); return; }
   if (!lines.length) { alert('Enter how many of at least one SKU came back.'); return; }
-  const note = form.querySelector('.dn-ret-note').value.trim();
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
   google.script.run
     .withSuccessHandler(raw => { const err = dnReturnSaved_(btn, i, platform, po, dnNo, raw); if (err) { done(); alert(err); } })
     .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err) + '\n\nCheck the DN before saving again, in case it was saved.'); })
-    .recordDnReturn(currentUser.name, currentUser.role, platform, po, dnNo, lines, note);
+    .recordDnReturn(currentUser.name, currentUser.role, platform, po, dnNo, lines);
 }
 function retryDnReturn_(btn) {
   const i = parseInt(btn.getAttribute('data-i'), 10);

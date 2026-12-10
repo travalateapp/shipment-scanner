@@ -132,7 +132,8 @@ does not reload it. The block holds:
   row per entry; the app never edits or deletes them (fix a mistake in the sheet itself).
 - **📦 Items received back** (in each DN, under the notes): when material on a DN comes back, **📦 Record items
   received** opens a form with the DN's SKUs (and **＋ Another SKU** for anything else): type how many came back in
-  this receipt and **Save & add to inventory**. A DN can be received in parts, any number of times; each receipt is
+  this receipt and **Save & add to inventory**. Nothing else is typed: the logged-in employee, the date and time,
+  the DN number and the PO number are recorded by themselves. A DN can be received in parts, any number of times; each receipt is
   listed with who received it and when, and a table shows On DN / Received so far / Still to come per SKU.
   - **Inventory:** each receipt is added to Travalate Inventory at once as an **Inward** entry dated today, through the
     same `adjustmentIn` action the Adjustment Block uses, with the note *Returned via debit note DN … · PO … ·
@@ -143,7 +144,7 @@ does not reload it. The block holds:
     it again.
   - **Who:** the same people as the DN notes (GRN & DN Check module).
   - **Where it is kept:** this sheet's `DN_RETURNS` tab (PLATFORM | DN_NO | PO_NUMBER | RECEIPT_ID | SKU | INVENTORY_SKU
-    | QTY | BY | AT | STATUS | NOTE), one row per SKU line; the app never edits or deletes a receipt (fix a mistake in
+    | QTY | BY | AT | STATUS), one row per SKU line; the app never edits or deletes a receipt (fix a mistake in
     the sheet and in Travalate Inventory).
 - **Finance: Tally number** (just below the notes in each DN): the finance person types the debit note number the DN
   was entered under in Tally, and everyone then sees "Entered in Tally as DN no. …" with who and when; each DN card

@@ -7094,7 +7094,8 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
 // same "adjustmentIn" action the Adjustment Block uses), with the note
 // "Returned via debit note DN … · PO …". Kept in this sheet's DN_RETURNS
 // tab, one row per SKU line:
-// PLATFORM | DN_NO | PO_NUMBER | RECEIPT_ID | SKU | INVENTORY_SKU | QTY | BY | AT | STATUS | NOTE
+// PLATFORM | DN_NO | PO_NUMBER | RECEIPT_ID | SKU | INVENTORY_SKU | QTY | BY | AT | STATUS
+// BY is the logged-in employee and AT the time of saving; staff type only the SKUs and quantities.
 // STATUS is SENDING while Inventory is being called, then IN INVENTORY, or
 // FAILED: <reason> (that line can be sent again with Retry). A receipt is
 // never edited or deleted from the app; fix a mistake in the sheet and in
@@ -7107,27 +7108,26 @@ function ensureDnReturnsSheet_() {
   let sh = ss.getSheetByName(SHEET_DN_RETURNS);
   if (!sh) {
     sh = ss.insertSheet(SHEET_DN_RETURNS);
-    sh.appendRow(["PLATFORM", "DN_NO", "PO_NUMBER", "RECEIPT_ID", "SKU", "INVENTORY_SKU", "QTY", "BY", "AT", "STATUS", "NOTE"]);
+    sh.appendRow(["PLATFORM", "DN_NO", "PO_NUMBER", "RECEIPT_ID", "SKU", "INVENTORY_SKU", "QTY", "BY", "AT", "STATUS"]);
     sh.setFrozenRows(1);
   }
   return sh;
 }
 
-/** "platform|DN_NO" → [{receiptId, by, at, note, lines: [{sku, qty, status}]}] oldest first. */
+/** "platform|DN_NO" → [{receiptId, by, at, lines: [{sku, qty, status}]}] oldest first. */
 function dnReturnsIndex_() {
   const sh = ensureDnReturnsSheet_();
   const n = sh.getLastRow() - 1;
   const map = {};
   if (n < 1) return map;
   const byReceipt = {};
-  sh.getRange(2, 1, n, 11).getValues().forEach(r => {
+  sh.getRange(2, 1, n, 10).getValues().forEach(r => {
     if (!r[1] || !r[3]) return;
     const k = qcKey_(r[0], r[1]);
     const id = String(r[3]);
     let rc = byReceipt[k + "|" + id];
     if (!rc) {
-      rc = byReceipt[k + "|" + id] = { receiptId: id, by: String(r[7] || ""), at: qcDateText_(r[8], true),
-        note: String(r[10] || ""), lines: [] };
+      rc = byReceipt[k + "|" + id] = { receiptId: id, by: String(r[7] || ""), at: qcDateText_(r[8], true), lines: [] };
       (map[k] = map[k] || []).push(rc);
     }
     rc.lines.push({ sku: String(r[4] || ""), qty: Number(r[6]) || 0, status: String(r[9] || "") });
@@ -7166,7 +7166,7 @@ function sendDnReturnRows_(platform, dnNo, poNumber, receiptId, rows, employee) 
 /** Records one receipt of items returned against a DN and adds them to Travalate Inventory.
  *  lines = [{sku, qty}] (Shipment Manager SKUs). Returns a JSON string:
  *  {success, returns: [...this DN's receipts], warning} or {success:false, message}. */
-function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, lines, note) {
+function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, lines) {
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7205,8 +7205,6 @@ function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, 
     const items = Object.keys(merged).map(k => merged[k]);
     if (!items.length) return JSON.stringify({ success: false, message: "Enter how many of at least one SKU came back." });
 
-    let txtNote = String(note || "").trim().slice(0, DN_NOTE_MAX_LEN_);
-    if (/^[=+\-@]/.test(txtNote)) txtNote = "'" + txtNote;
     const receiptId = "DNR-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd-HHmmss") + "-" + Math.floor(Math.random() * 900 + 100);
 
     // Save first (status SENDING), so a receipt is never lost even if Inventory times out.
@@ -7217,8 +7215,8 @@ function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, 
     try {
       firstRow = sh.getLastRow() + 1;
       const now = new Date();
-      sh.getRange(firstRow, 1, items.length, 11).setValues(items.map(x =>
-        [p, no, po, receiptId, x.sku, x.invSku, x.qty, by, now, "SENDING", txtNote]));
+      sh.getRange(firstRow, 1, items.length, 10).setValues(items.map(x =>
+        [p, no, po, receiptId, x.sku, x.invSku, x.qty, by, now, "SENDING"]));
     } finally {
       lock.releaseLock();
     }
@@ -7246,7 +7244,7 @@ function retryDnReturn(requesterName, requesterRole, platform, dnNo, receiptId) 
     let rows = [], po = "";
     try {
       const n = sh.getLastRow() - 1;
-      if (n > 0) sh.getRange(2, 1, n, 11).getValues().forEach((r, j) => {
+      if (n > 0) sh.getRange(2, 1, n, 10).getValues().forEach((r, j) => {
         if (String(r[0]).trim().toLowerCase() !== p || String(r[1]).trim() !== no || String(r[3]) !== id) return;
         po = String(r[2] || "");
         if (!/^FAILED/i.test(String(r[9] || ""))) return;
