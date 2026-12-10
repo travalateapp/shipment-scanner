@@ -3257,16 +3257,34 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       expiry: get(/PO Expiry Date:\s*(\d{4}-\d{2}-\d{2})/i), lines: [] };
     if (platform === 'swiggy') out.wh = get(/Pod Name:\s*(.+?)(?:\s{2,}Pod Name:|\n|$)/i);
     else out.wh = qcZeptoFc(flat);
-    var qtyHead = null, codeHead = null;
+    var qtyHead = null, codeHead = null, matHead = null, missed = [];
     pages.forEach(function (pg) {
       var lines = qcPdfLines(pg);
       pg.forEach(function (it) {
         if (!qtyHead && (platform === 'swiggy' ? /^Qty$/i : /^Quantity$/i).test(it.s)) qtyHead = it;
         if (!codeHead && platform === 'zepto' && /^SKU Code$/i.test(it.s)) codeHead = it;
+        if (!matHead && platform === 'zepto' && /^Material\s*Code$/i.test(it.s)) matHead = it;
       });
       if (!qtyHead) return;
       var qx = qtyHead.x + qtyHead.w / 2, anchors = [];
-      lines.forEach(function (l) {
+      if (platform === 'zepto') {
+        // Zepto: read by column, like the Shipment Manager. Each number under "Material Code" is a row; its quantity is
+        // the number under "Quantity" nearest to it in height. Reading by line missed rows whose Sr. sits a fraction off
+        // the material code's line (PO P6534287 row 1) and rows whose quantity equals their Sr. (PO P6534010 row 12: 12).
+        if (!matHead) return;
+        var mx = matHead.x + matHead.w / 2, top = Infinity;
+        pg.forEach(function (it) { if (/^Material\s*Code$/i.test(it.s)) top = Math.min(top, it.y); }); // this page's own heading, if any
+        pg.filter(function (it) { return /^\d{5,10}$/.test(it.s) && it.y < top && Math.abs(it.x + it.w / 2 - mx) < 25; })
+          .sort(function (a, b) { return b.y - a.y; }).forEach(function (c) {
+            var best = null;
+            pg.forEach(function (it) {
+              if (!/^\d{1,6}$/.test(it.s)) return;
+              var d = Math.abs(it.x + it.w / 2 - qx), dy = Math.abs(it.y - c.y);
+              if (d < 45 && dy <= 6 && (!best || dy < best.dy || (dy === best.dy && d < best.d))) best = { d: d, dy: dy, q: Number(it.s) };
+            });
+            if (best && best.q > 0) anchors.push({ y: c.y, code: c.s, qty: best.q }); else missed.push(c.s);
+          });
+      } else lines.forEach(function (l) {
         var m = l.text.match(platform === 'swiggy' ? /^(\d{1,3})\s+(\d{4,8})\b/ : /^(\d{1,3})\s+(\d{5,10})\b/);
         if (!m) return;
         var best = null;
@@ -3277,19 +3295,24 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         });
         if (best && best.q > 0) anchors.push({ y: l.y, no: Number(m[1]), code: m[2], qty: best.q });
       });
-      // Zepto: the SKU code (a long id) wraps over two lines in its column; joined top to bottom they come in row order.
-      var uuids = [];
+      // Zepto: the SKU code (a long id) wraps over two lines in its column, just above and below its row's line; each
+      // row takes the pieces next to it (pairing them by order shifted every row after a missed one onto the next SKU).
+      var uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
       if (platform === 'zepto' && codeHead) {
-        var cx = codeHead.x, txt = pg.filter(function (it) { return it.x > cx - 30 && it.x < cx + 40 && it.y < codeHead.y && /^[0-9a-f-]+$/i.test(it.s); })
-          .sort(function (a, b) { return b.y - a.y || a.x - b.x; }).map(function (it) { return it.s; }).join('').replace(/\s+/g, '');
-        uuids = txt.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) || [];
+        var cx = codeHead.x, frags = pg.filter(function (it) { return it.x > cx - 30 && it.x < cx + 40 && /^[0-9a-f-]+$/i.test(it.s); });
+        anchors.forEach(function (a) {
+          var txt = frags.filter(function (it) { return Math.abs(it.y - a.y) <= 8; }).sort(function (p, q) { return q.y - p.y || p.x - q.x; })
+            .map(function (it) { return it.s; }).join('');
+          a.uuid = (txt.match(uuidRe) || [''])[0];
+        });
       }
-      anchors.forEach(function (a, i) {
-        out.lines.push(platform === 'zepto' ? { code: uuids[i] || '', code2: a.code, qty: a.qty } : { code: a.code, qty: a.qty });
+      anchors.forEach(function (a) {
+        out.lines.push(platform === 'zepto' ? { code: a.uuid || '', code2: a.code, qty: a.qty } : { code: a.code, qty: a.qty });
       });
     });
     if (!out.po) throw new Error('no PO number found.');
     if (!out.lines.length) throw new Error('PO ' + out.po + ': no item lines found.');
+    if (missed.length) throw new Error('PO ' + out.po + ': no quantity found for material code ' + missed.join(', ') + ' — not written, check the PDF.');
     out.units = out.lines.reduce(function (s, l) { return s + l.qty; }, 0);
     return out;
   }
