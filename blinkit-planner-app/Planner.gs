@@ -1254,7 +1254,7 @@ function importQcPo(token, platform, po) {
     const added = [];
     po.lines.forEach(l => {
       const k = String(l.code || '').trim().toLowerCase();
-      if ((k && rowOf[k]) || (l.code2 && rowOf['e:' + String(l.code2).trim()])) return;
+      if ((l.code2 && rowOf['e:' + String(l.code2).trim()]) || (k && rowOf[k])) return; // material code first: it is read from the row's own line
       // A new row right under the last SKU row: notes / totals kept below the SKU list move down, never overwritten.
       const r = lastItemRow + 1;
       sh.insertRowsAfter(lastItemRow, 1);
@@ -1290,7 +1290,7 @@ function importQcPo(token, platform, po) {
     const itemRows = {}; Object.keys(rowOf).forEach(k => { itemRows[rowOf[k]] = 1; });
     Object.keys(itemRows).forEach(r => { q[r - 7][0] = ''; });
     po.lines.forEach(l => {
-      const r = rowOf[String(l.code || '').trim().toLowerCase()] || rowOf['e:' + String(l.code2 || '').trim()];
+      const r = (l.code2 && rowOf['e:' + String(l.code2).trim()]) || rowOf[String(l.code || '').trim().toLowerCase()]; // Zepto: material code first, SKU code only as a fallback
       if (r) q[r - 7][0] = (Number(q[r - 7][0]) || 0) + (Number(l.qty) || 0);
     });
     sh.getRange(7, col, q.length, 1).setValues(q);
