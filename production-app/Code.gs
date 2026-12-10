@@ -129,10 +129,10 @@ const DEFAULT_SETTINGS = [
   ['Next Job Starts At', 'Count 2', 'Machine Dashboard: a machine\'s next job starts at Count 2 (default) or Count 1 of the job before'],
   ['Shift Hours', 13, 'Man hours: hours in one shift'],
   ['Working Days', 26, 'Man hours: working days in a month'],
-  ['Blinkit Planner URL', '', 'Projections: the Blinkit planner web-app link (/exec); Blinkit sales then come by themselves'],
+  ['Blinkit Planner URL', '', 'Projections: the shipment planner web-app link (/exec); the projections come from it'],
   ['PO App URL', '', 'Material Room orders as POs in the PO App (its web-app /exec link)'],
   ['PO App Secret', '', 'Same as the PO App\'s Settings → API Secret. Never put it in GitHub'],
-  ['Projection Days', 30, 'Projections: stock to keep, in days of sales (the suggested quantity fills up to this)'],
+  ['Projection Days', 30, 'No longer used: the projections are the shipment planner\'s next 30 days'],
   ['Count 2', 'Paused', 'Paused = count 1 is the final count (the job is completed at count 1). On = a second, blind count. Super admins switch it in Staff & permissions'],
 ];
 
@@ -2080,44 +2080,45 @@ function setMaterialTag(token, code, tag, on) {
 /* Projections: channel sales → what to make in Jaipur / order outside */
 /* ------------------------------------------------------------------ */
 
-const CHANNELS = ['Blinkit', 'Zepto', 'Swiggy', 'Amazon', 'Flipkart'];
-const AUTO_CHANNELS = ['Blinkit']; // filled by itself (Blinkit planner), no upload
+const CHANNELS = ['Blinkit', 'Zepto', 'Swiggy', 'Amazon', 'Flipkart']; // the old sales uploads (no longer used)
+// Projections come from the shipment planner (Blinkit planner): its "To ship (new) · All · Month" per our SKU.
+const PLATFORMS = ['Blinkit', 'Swiggy', 'Zepto', 'Manual'];
+const MAP_CHANNELS = ['Planner', 'Swiggy', 'Zepto']; // SKU mapping: planner SKUs and Swiggy / Zepto codes not linked there
 
 /** SKUs compared loosely: spaces, dashes, dots and capitals do not matter (TR-2040 Black = tr2040black). */
 function skuLoose_(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
 /**
- * Blinkit's sales from the Blinkit planner (its Inventory upload: last 7 / 15 / 30 days per item, all warehouses), asked
- * with the shared secret (the same as the Inventory App's), kept 10 minutes. Rows like an upload: channel SKU = the
- * item's Travalate Inventory name, else its SKU, else its Blinkit Item ID.
+ * The shipment planner's projection (Projections → To ship (new) · All · Month, saved by the planner page when it is
+ * opened), asked with the shared secret (the same as the Inventory App's), kept 10 minutes. Rows per our SKU (its
+ * Travalate Inventory name): to ship in the next 30 days per platform and in all, Blinkit ROs made but not shipped yet,
+ * per day; a Swiggy / Zepto code not linked to our SKU in the planner comes with linked = false and its code.
  */
-function blinkitSales_() {
+function plannerProjection_() {
   const url = String(getSettings_().blinkitUrl || '').trim();
-  if (!url) return { rows: [], error: 'NOLINK', asOf: '' };
-  const hit = cGet_('bk_sales');
+  if (!url) return { rows: [], error: 'NOLINK', savedAt: 0 };
+  const hit = cGet_('pl_proj');
   if (hit) return JSON.parse(hit);
   let out;
   try {
     const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
-      payload: JSON.stringify({ action: 'productionSales', secret: getSettings_().inventorySecret }) });
-    let r; try { r = JSON.parse(res.getContentText()); } catch (e) { throw new Error('The Blinkit planner did not answer (HTTP ' + res.getResponseCode() + '). Is it updated?'); }
-    if (!r || !r.success) throw new Error((r && r.error) || 'The Blinkit planner refused the request.');
-    const to = todayStr_(), from = Utilities.formatDate(new Date(Date.now() - 29 * 864e5), tz_(), 'yyyy-MM-dd');
-    out = { asOf: r.asOf || '', error: '', rows: (r.items || []).filter(x => x.s30 > 0 || x.s7 > 0).map(x => ({ channel: 'Blinkit',
-      csku: String(x.tiSku || x.sku || x.itemId), name: x.name || '', qty: Number(x.s30) || 0, from: from, to: to, file: 'Blinkit planner', at: r.asOf || nowStr_(), by: '' })) };
-    cPut_('bk_sales', JSON.stringify(out), 600);
-  } catch (e) { out = { rows: [], error: String(e.message || e), asOf: '' }; }
+      payload: JSON.stringify({ action: 'productionProjection', secret: getSettings_().inventorySecret }) });
+    let r; try { r = JSON.parse(res.getContentText()); } catch (e) { throw new Error('The shipment planner did not answer (HTTP ' + res.getResponseCode() + '). Is it updated?'); }
+    if (!r || !r.success) throw new Error((r && r.error) || (r && r.ok === false ? 'The shipment planner is not updated yet.' : 'The shipment planner refused the request.'));
+    out = { error: '', savedAt: Number(r.savedAt) || 0, savedBy: r.savedBy || '', invAt: r.invAt || '', rows: r.rows || [] };
+    cPut_('pl_proj', JSON.stringify(out), 600);
+  } catch (e) { out = { rows: [], error: String(e.message || e), savedAt: 0 }; }
   return out;
 }
 
-/** The Blinkit planner's web-app link (/exec), checked before it is saved. */
+/** The shipment planner's web-app link (/exec), checked before it is saved. */
 function setBlinkitLink(token, url) {
   const u = authStaff_(token, 'projections');
   url = String(url || '').trim();
-  if (url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) throw new Error('Paste the Blinkit planner\'s web-app link (https://script.google.com/…/exec).');
+  if (url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) throw new Error('Paste the shipment planner\'s web-app link (https://script.google.com/…/exec).');
   setSetting_('Blinkit Planner URL', url);
-  cDel_('bk_sales');
-  if (url) { const b = blinkitSales_(); if (b.error) { setSetting_('Blinkit Planner URL', ''); cDel_('bk_sales'); throw new Error(b.error); } }
+  cDel_('pl_proj');
+  if (url) { const b = plannerProjection_(); if (b.error) { setSetting_('Blinkit Planner URL', ''); cDel_('pl_proj'); throw new Error(b.error); } }
   log_(u, 'SETTING', 'Blinkit Planner URL', url ? 'set' : 'removed');
   return projectionView(token);
 }
@@ -2179,17 +2180,20 @@ function projectionView(token) {
   invSkus.forEach(x => { const k = String(x).trim().toUpperCase(); if (k && !ourSkus[k]) ourSkus[k] = String(x).trim(); });
   const loose = {};
   Object.keys(ourSkus).forEach(k => { const l = skuLoose_(k); if (l && !loose[l]) loose[l] = ourSkus[k]; });
-  const bk = blinkitSales_();
-  // Sales of each channel's last upload, per our SKU (a channel SKU equal to one of our SKUs maps by itself).
-  const uploads = {}, by = {}, unmapped = [];
-  const row = sku => (by[sku] = by[sku] || { sku: sku, sales: {}, daily: 0 });
-  readChannelSales_().filter(x => AUTO_CHANNELS.indexOf(x.channel) < 0).concat(bk.rows).forEach(x => {
-    const up = uploads[x.channel] = uploads[x.channel] || { channel: x.channel, file: x.file, from: x.from, to: x.to, at: x.at, by: x.by ? staffName_(x.by) : '', lines: 0, qty: 0 };
-    up.lines++; up.qty += x.qty;
-    const m = map[x.channel + '|' + x.csku.toUpperCase()], sku = m ? m.sku : ourSkus[x.csku.toUpperCase()] || loose[skuLoose_(x.csku)] || '';
-    if (!sku) { unmapped.push({ channel: x.channel, csku: x.csku, name: x.name, qty: x.qty }); return; }
-    const days = x.from && x.to ? Math.max(1, Math.round((new Date(x.to) - new Date(x.from)) / 864e5) + 1) : 30;
-    const r = row(sku); r.sales[x.channel] = (r.sales[x.channel] || 0) + x.qty; r.daily += x.qty / days;
+  const pp = plannerProjection_();
+  // The planner's figures per our SKU: a planner SKU (its Travalate Inventory name) equal to one of ours maps by itself;
+  // the others, and Swiggy / Zepto codes not linked in the planner, are listed to map here.
+  const by = {}, unmapped = [];
+  const row = sku => (by[sku] = by[sku] || { sku: sku, sales: {}, toShip: 0, blPlanned: 0, daily: 0 });
+  pp.rows.forEach(x => {
+    const ch = x.linked ? 'Planner' : x.plat, csku = String(x.linked ? x.sku : x.code || '').trim();
+    if (!csku) return;
+    const m = map[ch + '|' + csku.toUpperCase()];
+    const sku = m ? m.sku : ourSkus[csku.toUpperCase()] || loose[skuLoose_(csku)] || (!x.linked && (ourSkus[String(x.sku).toUpperCase()] || loose[skuLoose_(x.sku)])) || '';
+    if (!sku) { unmapped.push({ channel: ch, csku: csku, name: x.linked ? '' : x.sku, qty: (x.toShip || 0) + (x.blPlanned || 0) }); return; }
+    const r = row(sku);
+    PLATFORMS.forEach(p => { const q = Number(x[p.toLowerCase()]) || 0; if (q) r.sales[p] = (r.sales[p] || 0) + q; });
+    r.toShip += Number(x.toShip) || 0; r.blPlanned += Number(x.blPlanned) || 0; r.daily += Number(x.rate) || 0;
   });
   const mapped = Object.keys(map).map(k => ({ channel: k.split('|')[0], csku: k.split('|').slice(1).join('|'), sku: map[k].sku })).filter(x => x.sku);
   // Stock, in production (running jobs still to make), Next jobs and vendor orders on the way.
@@ -2205,58 +2209,36 @@ function projectionView(token) {
     const r = by[sku], p = prods[sku.toUpperCase()] || {}, jaipur = !!items[sku];
     const stock = Object.prototype.hasOwnProperty.call(fg.stock, sku.toUpperCase()) ? fg.stock[sku.toUpperCase()] : null;
     const nx = (next[sku] || []).reduce((n, j) => n + j.qty, 0), pipe = (stock || 0) + (inProd[sku] || 0) + nx + (onOrder[sku] || 0);
-    const daily = round2_(r.daily);
-    return { sku: sku, name: (items[sku] || {}).name || '', sales: r.sales, total: CHANNELS.reduce((n, c) => n + (r.sales[c] || 0), 0), daily: daily,
+    const daily = round2_(r.daily), need = (r.toShip || 0) + (r.blPlanned || 0);
+    // Needed = what the planner says to ship in the next 30 days + Blinkit ROs made but not shipped yet (still in our stock).
+    return { sku: sku, name: (items[sku] || {}).name || '', sales: r.sales, toShip: r.toShip || 0, blPlanned: r.blPlanned || 0, total: need, daily: daily,
       stock: stock, inProd: inProd[sku] || 0, next: nx, nextJobs: next[sku] || [], onOrder: onOrder[sku] || 0,
       orders: (orders[sku] || []).map(o => ({ id: o.id, vendor: o.vendor, date: o.date, qty: o.qty, note: o.note })),
-      cover: daily > 0 ? Math.floor(pipe / daily) : null, suggest: daily > 0 ? Math.max(0, Math.ceil(daily * s.projDays - pipe)) : 0,
+      cover: daily > 0 ? Math.floor(pipe / daily) : null, suggest: Math.max(0, Math.ceil(need - pipe)),
       jaipur: jaipur, source: p.source === 'VENDOR' || !jaipur ? 'VENDOR' : 'JAIPUR', manMinutes: p.manMinutes || null };
   }).sort((a, b) => (b.suggest > 0) - (a.suggest > 0) || b.daily - a.daily || a.sku.localeCompare(b.sku));
   const st = machineState_().filter(m => m.active);
-  const ups = CHANNELS.map(c => Object.assign(uploads[c] || { channel: c }, AUTO_CHANNELS.indexOf(c) >= 0 ? { auto: true, autoError: bk.error, asOf: bk.asOf } : {}));
-  return { channels: CHANNELS, uploads: ups, blinkitLinked: !!s.blinkitUrl, unmapped: unmapped.sort((a, b) => b.qty - a.qty), mapped: mapped,
-    list: list, projDays: s.projDays, stockError: fg.error, stockAsOf: fg.asOf, capacity: factoryLoad_(), skus: Object.keys(ourSkus).map(k => ourSkus[k]).sort(),
-    colMaps: CHANNELS.reduce((m, c) => { m[c] = parseJson_(pGet_('salescols_' + c), null); return m; }, {}),
+  const planner = { linked: !!s.blinkitUrl, error: pp.error === 'NOLINK' ? '' : pp.error, savedAt: pp.savedAt || 0, savedBy: pp.savedBy || '',
+    invAt: pp.invAt || '', skus: pp.rows.length, pcs: pp.rows.reduce((n, x) => n + (Number(x.toShip) || 0) + (Number(x.blPlanned) || 0), 0) };
+  return { channels: PLATFORMS, planner: planner, blinkitLinked: !!s.blinkitUrl, unmapped: unmapped.sort((a, b) => b.qty - a.qty), mapped: mapped,
+    list: list, projDays: 30, stockError: fg.error, stockAsOf: fg.asOf, capacity: factoryLoad_(), skus: Object.keys(ourSkus).map(k => ourSkus[k]).sort(),
     machines: st.map(m => ({ id: m.id, name: m.name, job: m.job ? { id: m.job.id, item: m.job.item, karigarId: m.job.karigarId, karigar: m.job.karigar, remaining: m.job.remaining } : null,
       next: m.next ? m.next.id : '', idle: !m.job && !m.pending.length })),
     karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name })), suppliers: supplierList_().map(x => x.name),
     canEdit: can_(u, 'projections'), canPlan: can_(u, 'projections') && can_(u, 'machines'), today: todayStr_() };
 }
 
-/** The last 30 days' sales of one channel (replaces its earlier upload): data = { file, from, to, cols, lines: [{ sku, name, qty }] }. */
-function uploadSales(token, channel, data) {
-  const u = authStaff_(token, 'projections');
-  if (CHANNELS.indexOf(channel) < 0) throw new Error('Choose the channel.');
-  if (AUTO_CHANNELS.indexOf(channel) >= 0) throw new Error(channel + ' sales come by themselves from the ' + channel + ' planner.');
-  data = data || {};
-  const agg = {};
-  (data.lines || []).forEach(l => {
-    const k = String(l.sku || '').trim(); if (!k) return;
-    const q = Number(l.qty) || 0;
-    const x = agg[k.toUpperCase()] = agg[k.toUpperCase()] || { sku: k, name: String(l.name || '').slice(0, 120), qty: 0 };
-    x.qty += q;
-  });
-  const lines = Object.keys(agg).map(k => agg[k]);
-  if (!lines.length) throw new Error('No sales lines found in the file.');
-  const from = toDateStr_(data.from) || '', to = toDateStr_(data.to) || '';
-  const id = 'U-' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmm'), at = nowStr_(), file = String(data.file || '').slice(0, 120);
-  withLock_(() => {
-    deleteRowsWhere_(SHEET.CH_SALES, r => String(r[0]).trim() === channel);
-    const sh = sheet_(SHEET.CH_SALES);
-    const rows = lines.map(l => [channel, l.sku, l.name, round3_(l.qty), from ? "'" + from : '', to ? "'" + to : '', id, file, u.id, at]);
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
-    forget_('chsales');
-  });
-  if (data.cols) pSet_('salescols_' + channel, JSON.stringify(data.cols));
-  log_(u, 'SALES_UPLOAD', channel, file + ': ' + lines.length + ' SKUs, ' + round2_(lines.reduce((n, l) => n + l.qty, 0)) + ' pcs' + (from ? ', ' + from + ' to ' + to : ''));
-  return projectionView(token);
+/** The old sales uploads: the projections now come from the shipment planner (sheet Channel Sales is kept as it was). */
+function uploadSales(token) {
+  authStaff_(token, 'projections');
+  throw new Error('Sales uploads are no longer used: the projections come from the shipment planner.');
 }
 
 /** A channel SKU → our SKU ('' removes the mapping). */
 function mapSku(token, channel, csku, sku) {
   const u = authStaff_(token, 'projections');
   csku = String(csku || '').trim(); sku = String(sku || '').trim();
-  if (!csku || CHANNELS.indexOf(channel) < 0) throw new Error('Channel SKU not found.');
+  if (!csku || (MAP_CHANNELS.indexOf(channel) < 0 && CHANNELS.indexOf(channel) < 0)) throw new Error('Channel SKU not found.');
   const ex = readSkuMap_()[channel + '|' + csku.toUpperCase()];
   const sh = sheet_(SHEET.SKU_MAP), row = [channel, csku, sku, u.id, nowStr_()];
   if (ex) sh.getRange(ex.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);

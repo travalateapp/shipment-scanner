@@ -1466,7 +1466,7 @@ function mrAct(fn, id, msg, el) {
   api(fn, S.token, id).then(function (r) { toast(msg); preload('materialRoom', r); go('cutstock'); }).catch(function (e) { el.style.pointerEvents = ''; toast(e.message || String(e)); });
 }
 /* ---------- projections ---------- */
-// Sales of the last 30 days per channel (Zepto, Swiggy, Amazon, Flipkart: an Excel / CSV upload each), mapped to our SKUs,
+// What the shipment planner says to ship in the next 30 days (Blinkit, Swiggy, Zepto, manual plans), mapped to our SKUs,
 // against the stock (Inventory App), what is in production in Jaipur, the Next jobs and vendor orders. Each product is
 // made in the Jaipur factory (an item of this app: planned as a Next job, timed by the man hours) or ordered from a vendor.
 function pjNum(v) { return v === null || v === undefined ? '<span class="muted">–</span>' : num(v); }
@@ -1483,18 +1483,12 @@ VIEWS.proj = function (f) {
     var c = r.capacity, tab = function (k, label, n) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'proj\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + ' (' + n + ')</a>'; };
     var has = { jaipur: function (x) { return x.source === 'JAIPUR'; }, vendor: function (x) { return x.source === 'VENDOR'; }, reorder: function (x) { return x.suggest > 0; } };
     var list = f ? r.list.filter(has[f]) : r.list;
-    render('<h1 class="page">📈 Projections <small>last 30 days of sales → make in Jaipur or order from a vendor</small></h1>' +
-      (r.list.every(function (x) { return !x.total; }) ? '<div class="msg info">No sales yet: ' + (r.blinkitLinked ? '' : 'connect the Blinkit planner (Blinkit → connect) and ') + 'upload the other channels\' last 30 days. Sold 30 d, a day, cover and suggested fill in from them.</div>' : '') +
-      // uploads
-      '<div class="card"><h2>Sales <small class="muted" style="font-weight:400">Blinkit by itself; the others: Excel or CSV of the last 30 days, one per channel (a new upload replaces the last one)</small></h2><div class="pjup">' + r.uploads.map(function (u) {
-        if (u.auto) return pjAutoTile(u, r);
-        return '<div class="pjch"><b>' + esc(u.channel) + '</b>' + (u.file ? '<div class="muted" style="font-size:12.5px">' + esc(u.file) + '<br>' + (u.from ? d(u.from) + ' – ' + d(u.to) + ' · ' : '') + u.lines + ' SKUs · ' + num(u.qty) + ' pcs<br>uploaded ' + d(u.at) + (u.by ? ' · ' + esc(u.by) : '') + '</div>' : '<div class="muted" style="font-size:12.5px">Not uploaded yet</div>') +
-          (r.canEdit ? '<label class="btn sec sm" style="margin-top:6px;display:inline-block">⬆ Upload<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="pjFile(\'' + u.channel + '\',this)"></label>' : '') + '</div>';
-      }).join('') + '</div></div>' +
+    render('<h1 class="page">📈 Projections <small>what the shipment planner will ship in the next 30 days → make in Jaipur or order from a vendor</small></h1>' +
+      pjPlanner(r) +
       // mapping
-      (r.unmapped.length ? '<div class="card"><h2>SKU mapping <span class="pill warn">' + r.unmapped.length + ' not mapped</span></h2><div class="muted" style="margin-bottom:6px">Which of our SKUs is each channel product? A channel SKU that is the same as ours maps by itself.</div>' +
+      (r.unmapped.length ? '<div class="card"><h2>SKU mapping <span class="pill warn">' + r.unmapped.length + ' not mapped</span></h2><div class="muted" style="margin-bottom:6px">Which of our SKUs is each planner product? A planner SKU that is the same as ours maps by itself. (Swiggy / Zepto codes can also be linked in the planner: its Swiggy / Zepto tab → SKU mapping.)</div>' +
         '<datalist id="pjSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
-        '<div class="scroll"><table class="tbl"><tr><th>Channel</th><th>Channel SKU</th><th>Name</th><th class="r">Sold</th><th>Our SKU</th></tr>' + r.unmapped.map(function (x, i) {
+        '<div class="scroll"><table class="tbl"><tr><th>From</th><th>Planner SKU / code</th><th>Name</th><th class="r">Needed 30 d</th><th>Our SKU</th></tr>' + r.unmapped.map(function (x, i) {
           return '<tr><td>' + esc(x.channel) + '</td><td><b>' + esc(x.csku) + '</b></td><td class="muted">' + esc(x.name) + '</td><td class="r">' + num(x.qty) + '</td><td style="white-space:nowrap">' +
             (r.canEdit ? '<input id="pjm' + i + '" list="pjSkus" placeholder="our SKU" style="width:170px;display:inline-block;margin:0"> <button class="btn sm" onclick="pjMap(' + i + ',this)">Save</button>' : '') + '</td></tr>';
         }).join('') + '</table></div></div>' : '') +
@@ -1506,27 +1500,32 @@ VIEWS.proj = function (f) {
         (c.missing.length ? '<div class="msg warn" style="margin-top:6px">No man minutes per piece yet for ' + c.missing.map(function (m) { return esc(m.item) + ' (' + m.pcs + ' pcs)'; }).join(', ') + ': set them (Plan in Jaipur) so the load is right.</div>' : '') + '</div>' +
       // products
       (r.stockError ? '<div class="msg warn">Stock from the Inventory App could not be read (' + esc(r.stockError) + '): stock shows –.</div>' : '') +
-      '<div class="card"><h2>Products <small class="muted" style="font-weight:400">keep ' + r.projDays + ' days of sales' + (r.canEdit ? ' · <a class="lnk" onclick="pjDays()">change</a>' : '') + '</small></h2>' +
+      '<div class="card"><h2>Products <small class="muted" style="font-weight:400">next 30 days, from the shipment planner</small></h2>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.list.length) + tab('reorder', 'To reorder', r.list.filter(has.reorder).length) + tab('jaipur', 'Jaipur Factory', r.list.filter(has.jaipur).length) + tab('vendor', 'Other vendors', r.list.filter(has.vendor).length) + '</div>' +
-      (list.length ? pjTable(list, r) : '<div class="muted">No products yet: upload the sales of a channel.</div>') +
-      '<div class="muted" style="margin-top:6px">Cover = (stock + in production + next jobs + on order) ÷ sales a day. Suggested = what fills up to ' + r.projDays + ' days.</div></div>');
+      (list.length ? pjTable(list, r) : '<div class="muted">No products yet: the shipment planner has not sent its projection.</div>') +
+      '<div class="muted" style="margin-top:6px">Needed = what the shipment planner will ship in the next 30 days (Projections → To ship · All · Month: Blinkit, Swiggy, Zepto and manual plans) + Blinkit ROs made but not shipped yet (still in our stock). ' +
+      'Suggested = Needed − (stock + in production + next jobs + on order). A day = the planner\'s per day; Cover = (stock + in production + next jobs + on order) ÷ a day.</div></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
-/* Blinkit: no upload, its sales come from the Blinkit planner (its daily Inventory upload: last 30 days). */
-function pjAutoTile(u, r) {
-  var link = r.canEdit ? ' <a class="lnk" style="font-size:12px" onclick="pjLink()">' + (r.blinkitLinked ? 'change link' : 'connect') + '</a>' : '';
-  var body = !r.blinkitLinked ? '<div class="muted" style="font-size:12.5px">Automatic from the Blinkit planner: not connected yet.' + link + '</div>'
-    : u.autoError ? '<div style="font-size:12.5px;color:var(--err)">Could not read the Blinkit planner: ' + esc(u.autoError) + link + '</div>'
-    : '<div class="muted" style="font-size:12.5px">Automatic · Blinkit planner' + (u.asOf ? '<br>Inventory of ' + esc(u.asOf) : '') + '<br>' + (u.lines || 0) + ' SKUs · ' + num(u.qty || 0) + ' pcs in 30 days' + link + '</div>';
-  return '<div class="pjch" style="background:#f0fdf4;border-color:#bbf7d0"><b>' + esc(u.channel) + '</b> <span class="pill ok" style="font-size:10.5px">auto</span>' + body + '</div>';
+/* The shipment planner: where the projections come from (its last saved To ship · All · Month). */
+function pjPlanner(r) {
+  var p = r.planner || {}, link = r.canEdit ? ' <a class="lnk" style="font-size:12px" onclick="pjLink()">' + (p.linked ? 'change link' : 'connect') + '</a>' : '';
+  var age = p.savedAt ? (Date.now() - p.savedAt) / 36e5 : null, when = p.savedAt ? new Date(p.savedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  var body = !p.linked ? '<div class="msg warn" style="margin:0">Not connected yet: connect the shipment planner to fill the projections.' + link + '</div>'
+    : p.error ? '<div class="msg err" style="margin:0">Could not read the shipment planner: ' + esc(p.error) + link + '</div>'
+    : !p.savedAt ? '<div class="msg warn" style="margin:0">Connected, but the planner has not saved its projection yet: open the planner\'s Projections (or Dashboard) once.' + link + '</div>'
+    : '<div class="muted" style="font-size:12.5px">Projections → To ship · All · Month, saved ' + esc(when) + (p.savedBy ? ' by ' + esc(p.savedBy) : '') + (p.invAt ? ' · Blinkit inventory of ' + esc(p.invAt) : '') +
+      '<br>' + num(p.skus) + ' SKUs · ' + num(p.pcs) + ' pcs needed in 30 days' + link + '</div>' +
+      (age > 24 ? '<div class="msg warn" style="margin:6px 0 0">Saved ' + Math.floor(age / 24) + ' day(s) ago: open the planner\'s Projections or Dashboard to refresh it.</div>' : '');
+  return '<div class="card"><h2>🚚 Shipment planner <small class="muted" style="font-weight:400">the projections come from it by themselves (it saves them whenever it is opened, at least every 3 hours)</small></h2>' + body + '</div>';
 }
 function pjLink() {
-  modal('Blinkit planner link', '<div class="muted">The Blinkit planner\'s web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>). Its sales are then read by themselves, with the same shared secret as the Inventory App (set in the planner: Settings → Travalate Inventory).</div>' +
+  modal('Shipment planner link', '<div class="muted">The shipment planner\'s web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>). Its projections are then read by themselves, with the same shared secret as the Inventory App (set in the planner: Settings → Travalate Inventory).</div>' +
     '<label class="f">Link</label><input id="pjL" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn block" onclick="pjLinkSave(this)">Connect</button>');
 }
 function pjLinkSave(btn) {
   busy(btn, true);
-  api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Blinkit planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
+  api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Shipment planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function pjTable(list, r) {
   var src = function (x) {
@@ -1545,18 +1544,23 @@ function pjTable(list, r) {
   var cov = function (x) { return x.cover === null ? '<span class="muted">–</span>' : '<b class="' + (x.cover < S.data.pj.projDays / 2 ? 'neg' : '') + '">' + x.cover + ' d</b>'; };
   var phone = '<div class="only-phone">' + list.map(function (x) {
     return '<div class="mcard"><div class="mtop"><b>' + esc(x.sku) + '</b>' + (x.suggest ? '<span class="pill warn">reorder ' + x.suggest + '</span>' : '<span class="pill ok">OK</span>') + '</div>' +
-      '<div class="muted" style="font-size:12px">' + r.channels.map(function (c) { return c + ' ' + (x.sales[c] || 0); }).join(' · ') + '</div>' +
-      '<div class="mrk"><div>Sold (30 d) · a day</div><div><b>' + num(x.total) + '</b> · ' + num(x.daily) + '</div><div>Stock</div><div>' + pjNum(x.stock) + '</div><div>In production + next</div><div>' + x.inProd + ' + ' + x.next + '</div>' +
+      '<div class="muted" style="font-size:12px">' + pjSplit(x, r) + '</div>' +
+      '<div class="mrk"><div>Needed (30 d) · a day</div><div><b>' + num(x.total) + '</b> · ' + num(x.daily) + '</div><div>Stock</div><div>' + pjNum(x.stock) + '</div><div>In production + next</div><div>' + x.inProd + ' + ' + x.next + '</div>' +
       '<div>On order</div><div>' + x.onOrder + '</div><div>Cover</div><div>' + cov(x) + '</div></div>' + pipe(x) +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:6px">' + src(x) + act(x) + '</div></div>';
   }).join('') + '</div>';
   return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>Product</th>' +
-    '<th class="r">Sold 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next jobs</th><th class="r">On order</th><th class="r">Cover</th><th class="r">Suggested</th><th>Source · order</th></tr>' + list.map(function (x) {
+    '<th class="r">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next jobs</th><th class="r">On order</th><th class="r">Cover</th><th class="r">Suggested</th><th>Source · order</th></tr>' + list.map(function (x) {
       return '<tr><td style="white-space:nowrap"><b>' + esc(x.sku) + '</b>' + pipe(x) + '</td>' +
-        '<td class="r"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11.5px;white-space:nowrap">' + r.channels.filter(function (c) { return x.sales[c]; }).map(function (c) { return c + ' ' + num(x.sales[c]); }).join(' · ') + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + (x.next || '<span class="muted">–</span>') + '</td>' +
+        '<td class="r"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11.5px;white-space:nowrap">' + pjSplit(x, r) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + (x.next || '<span class="muted">–</span>') + '</td>' +
         '<td class="r">' + (x.onOrder || '<span class="muted">–</span>') + '</td><td class="r">' + cov(x) + '</td><td class="r">' + (x.suggest ? '<b style="color:var(--warn)">' + x.suggest + '</b>' : '<span class="muted">0</span>') + '</td>' +
         '<td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">' + src(x) + act(x) + '</div></td></tr>';
     }).join('') + '</table></div>';
+}
+/* Needed, split: each platform's To ship and Blinkit ROs not shipped yet. */
+function pjSplit(x, r) {
+  return r.channels.filter(function (c) { return x.sales[c]; }).map(function (c) { return c + ' ' + num(x.sales[c]); })
+    .concat(x.blPlanned ? ['Blinkit ROs not shipped ' + num(x.blPlanned)] : []).join(' · ');
 }
 function pjItem(sku) { return S.data.pj.list.filter(function (x) { return x.sku === sku; })[0]; }
 function pjReload(r) { preload('projectionView', r); closeModal(); go('proj', S.arg); }
@@ -1582,10 +1586,6 @@ function pjRemapSave(i, btn) {
   var x = S.data.pj.mapped[i]; busy(btn, true);
   api('mapSku', S.token, x.channel, x.csku, val('pjR').trim()).then(function (r) { toast('Mapping saved'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
-function pjDays() {
-  modal('Days of stock to keep', '<label class="f">Keep this many days of sales (stock + in production + on order)</label><input id="pjD" type="number" value="' + S.data.pj.projDays + '"><button class="btn block" onclick="pjDaysSave(this)">Save</button>');
-}
-function pjDaysSave(btn) { busy(btn, true); api('setProjectionDays', S.token, val('pjD')).then(pjReload).catch(function (e) { fail(e, btn); }); }
 function pjClose(id, st, el) {
   if (!confirm(st === 'RECEIVED' ? 'Mark ' + id + ' as received? (Add the goods to the Inventory App as usual: the stock comes from there.)' : 'Remove order ' + id + '?')) return;
   el.style.pointerEvents = 'none';
@@ -1610,7 +1610,7 @@ function pjOrderSave(sku, btn) {
 function pjPlan(sku) {
   var x = pjItem(sku), r = S.data.pj;
   var free = r.machines.filter(function (m) { return !m.next; });
-  modal('Plan in Jaipur · ' + sku, '<div class="mrk"><div>Sold a day</div><div>' + num(x.daily) + '</div><div>Cover now</div><div>' + (x.cover === null ? '–' : x.cover + ' days') + '</div><div>Suggested</div><div><b>' + x.suggest + '</b> pcs</div></div>' +
+  modal('Plan in Jaipur · ' + sku, '<div class="mrk"><div>Needed a day</div><div>' + num(x.daily) + '</div><div>Cover now</div><div>' + (x.cover === null ? '–' : x.cover + ' days') + '</div><div>Suggested</div><div><b>' + x.suggest + '</b> pcs</div></div>' +
     '<div class="row"><div><label class="f">Quantity (pcs)</label><input id="ppQ" type="number" inputmode="numeric" value="' + (x.suggest || '') + '" oninput="pjCalc(\'' + q(sku) + '\')"></div>' +
     '<div><label class="f">Man minutes per piece</label><input id="ppM" type="number" step="any" inputmode="decimal" value="' + (x.manMinutes || '') + '" placeholder="e.g. 25" oninput="pjCalc(\'' + q(sku) + '\')"></div></div>' +
     '<div class="msg info" id="ppR" style="margin-top:8px"></div>' +
@@ -1641,71 +1641,6 @@ function pjPlanSave(sku, btn) {
   save.then(function () {
     return api('saveOrders', S.token, { karigarId: val('ppK'), machine: val('ppMa'), next: true, target: val('ppT'), note: 'Projections', lines: [{ item: sku, qty: qn }] });
   }).then(function () { return api('projectionView', S.token); }).then(function (r) { toast('Next job saved on ' + $('ppMa').selectedOptions[0].text.split(' · ')[0]); pjReload(r); }).catch(function (e) { fail(e, btn); });
-}
-/* ---- sales upload: the Excel / CSV is read here; the columns are matched once per channel (remembered) ---- */
-function pjXlsx() {
-  if (window.XLSX) return Promise.resolve(window.XLSX);
-  return new Promise(function (ok, bad) {
-    var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-    s.onload = function () { ok(window.XLSX); }; s.onerror = function () { bad(new Error('The Excel reader could not be loaded (internet?).')); };
-    document.head.appendChild(s);
-  });
-}
-function pjFile(channel, inp) {
-  var file = inp.files && inp.files[0]; inp.value = ''; if (!file) return;
-  modalWait('Upload · ' + channel, pjXlsx().then(function (X) {
-    return file.arrayBuffer().then(function (buf) {
-      var wb = X.read(buf, { type: 'array', cellDates: true }), ws = wb.Sheets[wb.SheetNames[0]];
-      return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
-    });
-  }), function (rows) { pjMatch(channel, file.name, rows); });
-}
-function pjMatch(channel, fileName, rows) {
-  var hi = 0; for (var i = 0; i < Math.min(rows.length, 20); i++) { if (rows[i].filter(function (v) { return String(v).trim() !== ''; }).length >= 2) { hi = i; break; } }
-  var head = (rows[hi] || []).map(function (h, i) { return String(h).trim() || 'Column ' + (i + 1); }), body = rows.slice(hi + 1).filter(function (r) { return r.some(function (v) { return String(v).trim() !== ''; }); });
-  if (!body.length) return modal('Upload · ' + channel, '<div class="msg err">No rows found in ' + esc(fileName) + '.</div>');
-  var saved = S.data.pj.colMaps[channel] || {};
-  var guess = function (key, re) { var i = head.indexOf(saved[key]); if (i >= 0) return i; for (var j = 0; j < head.length; j++) if (re.test(head[j])) return j; return -1; };
-  var g = { sku: guess('sku', /sku|asin|fsn|item ?id|product ?id|item ?code|style/i), name: guess('name', /name|title|description/i), qty: guess('qty', /qty|quantity|units|sold|sales ?qty|ordered/i), date: guess('date', /date|day/i) };
-  var sel = function (id, k, opt) { return '<select id="' + id + '" onchange="pjPreview()">' + (opt ? '<option value="-1">(none)</option>' : '') + head.map(function (h, i) { return '<option value="' + i + '"' + (g[k] === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('') + '</select>'; };
-  S.data.pjUp = { channel: channel, file: fileName, head: head, body: body };
-  var to = new Date(), from = new Date(Date.now() - 29 * 864e5), iso = function (x) { return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
-  modal('Upload · ' + channel + ' · ' + fileName, '<div class="muted">' + body.length + ' rows. Match the columns (remembered for ' + esc(channel) + ').</div>' +
-    '<div class="row"><div><label class="f">Product / SKU column</label>' + sel('puS', 'sku') + '</div><div><label class="f">Quantity sold column</label>' + sel('puQ', 'qty') + '</div></div>' +
-    '<div class="row"><div><label class="f">Name column (optional)</label>' + sel('puN', 'name', 1) + '</div><div><label class="f">Date column (optional)</label>' + sel('puD', 'date', 1) + '</div></div>' +
-    '<div class="row"><div><label class="f">Sales from</label><input id="puF" type="date" value="' + iso(from) + '" onchange="pjPreview()"></div><div><label class="f">to</label><input id="puT" type="date" value="' + iso(to) + '" onchange="pjPreview()"></div></div>' +
-    '<div id="puP" style="margin-top:8px"></div><button class="btn block ok" onclick="pjUpload(this)">⬆ Upload ' + esc(channel) + ' sales</button>');
-  pjPreview();
-}
-function pjCellDate(v) {
-  if (v instanceof Date) return v;
-  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5));
-  var s = String(v).trim(), m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s);
-  if (m) return new Date((m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2));
-  var t = new Date(s); return isNaN(t) ? null : t;
-}
-function pjLines() {
-  var u = S.data.pjUp, si = Number(val('puS')), qi = Number(val('puQ')), ni = Number(val('puN')), di = Number(val('puD'));
-  var from = val('puF') ? new Date(val('puF')) : null, to = val('puT') ? new Date(val('puT') + 'T23:59:59') : null, agg = {}, skipped = 0;
-  u.body.forEach(function (r) {
-    var sku = String(r[si] === undefined ? '' : r[si]).trim(); if (!sku) return;
-    if (di >= 0) { var dt = pjCellDate(r[di]); if (dt && ((from && dt < from) || (to && dt > to))) { skipped++; return; } }
-    var qn = Number(String(r[qi]).replace(/,/g, '')) || 0;
-    var x = agg[sku.toUpperCase()] = agg[sku.toUpperCase()] || { sku: sku, name: ni >= 0 ? String(r[ni] || '') : '', qty: 0 };
-    x.qty += qn;
-  });
-  return { lines: Object.keys(agg).map(function (k) { return agg[k]; }), skipped: skipped, cols: { sku: u.head[si], qty: u.head[qi], name: ni >= 0 ? u.head[ni] : '', date: di >= 0 ? u.head[di] : '' } };
-}
-function pjPreview() {
-  var p = pjLines(), top = p.lines.slice().sort(function (a, b) { return b.qty - a.qty; }).slice(0, 5);
-  $('puP').innerHTML = '<div class="msg info"><b>' + p.lines.length + ' products · ' + num(p.lines.reduce(function (n, l) { return n + l.qty; }, 0)) + ' pcs</b>' + (p.skipped ? ' (' + p.skipped + ' rows outside the dates left out)' : '') +
-    (top.length ? '<div style="font-size:12.5px;margin-top:4px">Most sold: ' + top.map(function (l) { return esc(l.sku) + ' ' + num(l.qty); }).join(' · ') + '</div>' : '') + '</div>';
-}
-function pjUpload(btn) {
-  var p = pjLines(), u = S.data.pjUp;
-  if (!p.lines.length) return toast('No sales lines: check the columns.');
-  busy(btn, true);
-  api('uploadSales', S.token, u.channel, { file: u.file, from: val('puF'), to: val('puT'), cols: p.cols, lines: p.lines }).then(function (r) { toast(u.channel + ': ' + p.lines.length + ' products uploaded'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
 /* A cutting's status: On table (default) · Planned (date) · Completed (date) · Remove (asks first). */
 var CUT_ST = [['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];

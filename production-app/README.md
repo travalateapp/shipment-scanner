@@ -118,22 +118,25 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   "edit" in the Team column). Man hours a month = shift hours × working days × (mains + helpers), e.g. 13 × 26 × (1 + 0.4
   + 0.5 + 0.6) = 845 h; the total of the active karigars is at the top. Shift hours (13) and working days (26) are in
   Settings ("change shift / days"). Sheet Karigars gets the column **Team**.
-- **📈 Projections** (menu; permission **projections** to change, reports to view): last 30 days of sales → what to make
-  in the Jaipur factory or order from a vendor.
-  - **Blinkit comes by itself** (tile "auto"): its last 30 days of sales (all warehouses together) are read from the
-    **Blinkit planner** (its daily Inventory upload in the Formula Sheet), kept 10 minutes. Connect it once: Blinkit →
-    **connect** → paste the planner's web-app link (/exec; Settings "Blinkit Planner URL"). It uses the same shared
-    secret as the Inventory App (the planner's Settings → Travalate Inventory). A Blinkit item's channel SKU is its TI SKU
-    (planner Settings → SKUs), else its SKU; SKUs are matched ignoring spaces, dashes and capitals.
-  - **Sales uploads:** one Excel (.xlsx/.xls) or CSV per channel: **Zepto, Swiggy, Amazon, Flipkart** (a new upload
-    replaces that channel's last one). The file is read on the phone/computer (SheetJS from cdnjs); you match the columns
-    once per channel (product/SKU, quantity sold, optional name and date — remembered): with a date column only the
-    chosen period (default the last 30 days) counts. Sheet **Channel Sales**.
-  - **SKU mapping:** a channel SKU that is the same as one of ours maps by itself; the others are listed to map (our SKUs
-    = items of this app + the Inventory App's SKUs); "Mapped channel SKUs" (collapsed) to change one. Sheet **SKU Map**.
-  - **Products:** sold in 30 days (per channel), a day, **stock** (Inventory App, latest value), in production, next jobs,
-    on order, **cover** in days and the **suggested** quantity to keep **30 days** of sales (Settings "Projection Days",
-    "change"). Filters: All · To reorder · Jaipur Factory · Other vendors.
+- **📈 Projections** (menu; permission **projections** to change, reports to view): what the **shipment planner** (Blinkit
+  planner) will ship in the next 30 days → what to make in the Jaipur factory or order from a vendor. Nothing is typed or
+  uploaded here any more (the old sales uploads and Settings "Projection Days" are no longer used; sheet **Channel
+  Sales** is kept as it was).
+  - **Where the figures come from:** the planner's **Projections → To ship (new) · All · Month** per our SKU (Blinkit,
+    Swiggy, Zepto and its manual plans), plus **Blinkit ROs made but not shipped yet** (the planner counts them as on
+    their way, but they are still in our stock). The planner page saves these figures in its sheet tab **Planner
+    Production Projection** whenever its Projections or Dashboard are open (when they change, at least every 3 hours);
+    this app reads the last save, kept 10 minutes. The 🚚 Shipment planner card shows when it was saved and by whom, and
+    warns when the save is over a day old.
+  - Connect it once: 🚚 Shipment planner → **connect** → paste the planner's web-app link (/exec; Settings "Blinkit
+    Planner URL"). It uses the same shared secret as the Inventory App (the planner's Settings → Travalate Inventory).
+  - **SKU mapping:** a planner SKU (its Travalate Inventory name) that is the same as one of ours maps by itself
+    (ignoring spaces, dashes and capitals); the others, and Swiggy / Zepto codes not linked in the planner, are listed to
+    map; "Mapped channel SKUs" (collapsed) to change one. Sheet **SKU Map**.
+  - **Products:** **Needed 30 d** (split per platform + Blinkit ROs not shipped), **a day** (the planner's per day),
+    **stock** (Inventory App, latest value), in production, next jobs, on order, **cover** in days and the **suggested**
+    quantity = Needed − (stock + in production + next jobs + on order). Filters: All · To reorder · Jaipur Factory ·
+    Other vendors.
   - **Source** per product: **Jaipur Factory** (only for items of this app) or **Other vendor**. Sheet **Products** (also
     the **man minutes per piece**).
     - Jaipur Factory → **Plan in Jaipur**: quantity (suggested), man minutes per piece → man hours needed and, after the

@@ -206,6 +206,16 @@ The **Projection** chip switches between two views (remembered in this browser):
   - Period: Month = 30 days; Week-1 = the first 7 days including anything already short; Week-2…4 = what that week adds.
 - **Open ROs (old)** — the earlier view: the ROs / POs already made, monthly sale and × 1.2 projection.
 
+### Projections for the Production App
+The Production App's Projections come from here: **To ship (new) · All · Month** per our SKU (Travalate Inventory
+name), plus Blinkit's ROs made but not shipped yet (Planned on the Dashboard). The page works them out as on the
+Projections screen (whatever filters are picked there) and saves them in the **Planner Production Projection** tab when
+the Projections or the Dashboard are open: when they change, and at least every 3 hours (from the Dashboard it also reads
+the Inventory's sales in the background when the last save is older than that). Nothing is saved until the Inventory's
+sales are read, so the figures always match the screen. The Production App reads the last save with
+`{ action: 'productionProjection', secret }` (the Travalate Inventory shared secret). Swiggy / Zepto codes not linked in
+SKU mapping are sent with their code, to be mapped in the Production App.
+
 ### Projections: Period chips
 **Month** (default): all open ROs / POs, monthly sale and projection 30 days. **Week-1 … Week-4**: the next four 7-day
 spans from today — only the ROs / POs dispatched in that week (Week-1 also those whose dispatch day passed without

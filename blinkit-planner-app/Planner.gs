@@ -101,7 +101,7 @@ const API_FUNCTIONS = {
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
-  saveManualPlan, updateManualPlan, deleteManualPlan,
+  saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection,
 };
 
 /** Request body (sent as text/plain): { "fn": "getBoot", "args": [token, ...], "rid": "<retry id>" } */
@@ -112,6 +112,7 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     // The Production App's Projections ask for Blinkit's sales with the shared secret (no login).
     if (req.action === 'productionSales') return ContentService.createTextOutput(JSON.stringify(productionSales_(req.secret))).setMimeType(ContentService.MimeType.JSON);
+    if (req.action === 'productionProjection') return ContentService.createTextOutput(JSON.stringify(productionProjection_(req.secret))).setMimeType(ContentService.MimeType.JSON);
     // A retried request carries the same id and gets the first answer, so an RO is never logged twice.
     rid = /^[\w-]{8,64}$/.test(String(req.rid || '')) ? 'rid_' + req.rid : '';
     const done = rid ? CacheService.getScriptCache().get(rid) : null;
@@ -2974,6 +2975,56 @@ function productionSales_(secret) {
     const x = by[k], sk = skus[x.itemId] || {};
     return Object.assign(x, { sku: sk.sku || '', tiSku: sk.tiSku || '', name: x.name || sk.name || '' });
   }) };
+}
+
+/* ---------------- Projections for the Production App ---------------- */
+
+/*
+ * The Production App's Projections come from this planner: Projections → To ship (new) · All · Month, per our SKU
+ * (Travalate Inventory name). The page works those figures out (as on its Projections screen) and saves them here
+ * whenever they change, and at least every few hours; the Production App reads the last save with the shared secret.
+ * One row per SKU: what to ship in the next 30 days per platform, their total, and Blinkit's ROs made but not shipped
+ * yet (still in our stock, so the Production App counts them as needed too).
+ */
+const TAB_PROD_PROJ = 'Planner Production Projection';
+const PROD_PROJ_HEAD = ['SKU', 'Linked', 'Platform Code', 'Item ID', 'Blinkit', 'Swiggy', 'Zepto', 'Manual', 'To Ship 30 Days',
+  'Blinkit ROs Not Shipped', 'Per Day', 'Sold 30 Days', 'Platforms', 'Saved At', 'Saved By'];
+
+/** rows: [{ sku, linked, plat, code, item, blinkit, swiggy, zepto, manual, toShip, blPlanned, rate, sale30, names }]; meta: { invAt }. */
+function saveProdProjection(token, rows, meta) {
+  const u = auth_(token);
+  rows = Array.isArray(rows) ? rows.slice(0, 2000) : [];
+  const n = v => Math.max(0, Math.round(Number(v) || 0)), now = new Date();
+  const out = rows.filter(r => r && String(r.sku || r.code || '').trim()).map(r => [String(r.sku || '').slice(0, 120), r.linked ? 'Yes' : 'No',
+    r.linked ? '' : String(r.plat || '') + ':' + String(r.code || '').slice(0, 80), Number(r.item) || '', n(r.blinkit), n(r.swiggy), n(r.zepto), n(r.manual),
+    n(r.toShip), n(r.blPlanned), Math.round((Number(r.rate) || 0) * 100) / 100, n(r.sale30), String(r.names || '').slice(0, 120), now, u.name || u.id]);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = ensureSheet_(TAB_PROD_PROJ, PROD_PROJ_HEAD);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, PROD_PROJ_HEAD.length).clearContent();
+    if (out.length) sh.getRange(2, 1, out.length, PROD_PROJ_HEAD.length).setValues(out);
+    PropertiesService.getScriptProperties().setProperty('PROD_PROJ_META', JSON.stringify({ at: now.getTime(), by: u.name || u.id,
+      invAt: String((meta && meta.invAt) || '').slice(0, 60) }));
+  } finally { lock.releaseLock(); }
+  return { saved: out.length, at: now.getTime() };
+}
+
+/** The last saved projection, for the Production App (same shared secret as Travalate Inventory). */
+function productionProjection_(secret) {
+  const s = PropertiesService.getScriptProperties().getProperty('TI_SECRET');
+  if (!s || String(secret || '') !== s) return { success: false, error: 'Unauthorized.' };
+  let meta = {};
+  try { meta = JSON.parse(PropertiesService.getScriptProperties().getProperty('PROD_PROJ_META') || '{}') || {}; } catch (e) { meta = {}; }
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB_PROD_PROJ);
+  const v = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, PROD_PROJ_HEAD.length).getValues() : [];
+  const rows = v.filter(r => String(r[0]).trim() || String(r[2]).trim()).map(r => {
+    const pc = String(r[2] || ''), i = pc.indexOf(':');
+    return { sku: String(r[0]).trim(), linked: String(r[1]) === 'Yes', plat: i > 0 ? pc.slice(0, i) : '', code: i > 0 ? pc.slice(i + 1) : '', item: Number(r[3]) || 0,
+      blinkit: Number(r[4]) || 0, swiggy: Number(r[5]) || 0, zepto: Number(r[6]) || 0, manual: Number(r[7]) || 0, toShip: Number(r[8]) || 0,
+      blPlanned: Number(r[9]) || 0, rate: Number(r[10]) || 0, sale30: Number(r[11]) || 0, names: String(r[12] || '') };
+  });
+  return { success: true, savedAt: meta.at || 0, savedBy: meta.by || '', invAt: meta.invAt || '', rows: rows };
 }
 
 /* ---------------- Delivered, awaiting GRN ---------------- */
