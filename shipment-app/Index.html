@@ -533,6 +533,8 @@ html.in-app .sticky-form-header{top:56px}
 .action-group.ag-ro{background:#d1fae5;border-color:#6ee7b7}
 .action-group.ag-po{background:#cffafe;border-color:#67e8f9}
 .action-group.ag-pod{background:#ffe4e6;border-color:#fda4af}
+.pod-wa-btn{background:#25d366;border-color:#25d366;color:#fff;padding-left:8px;padding-right:8px;display:inline-flex;align-items:center;justify-content:center;align-self:stretch}
+.pod-wa-btn svg{width:16px;height:16px;display:block}
 .action-group.ag-danger{background:#fee2e2;border-color:#fca5a5}
 .action-group.ag-adjust{background:#fef9c3;border-color:#fde047}
 
@@ -1502,6 +1504,23 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
   </div>
 </div>
 
+<!-- 🟢 Share POD on WhatsApp: only when the phone's share sheet can't be used (computer, or a share that failed) -->
+<div id="podShareModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10550;align-items:center;justify-content:center" onclick="if(event.target===this)closePodShareModal_()">
+  <div style="background:#fff;border-radius:14px;width:min(420px,92vw);max-height:90vh;overflow-y:auto;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-weight:700;font-size:15px">Share POD on WhatsApp</div>
+      <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="closePodShareModal_()">✕</button>
+    </div>
+    <img id="podShareImg" style="width:100%;max-height:260px;object-fit:contain;border-radius:8px;display:block;background:#f1f5f9">
+    <div id="podShareMsg" style="white-space:pre-line;font-size:13px;font-weight:600;margin-top:10px;padding:8px 10px;border-radius:8px;background:#dcf8c6;color:#14532d"></div>
+    <div id="podShareHint" style="font-size:11.5px;color:#64748b;margin-top:8px">A WhatsApp link can carry only the message, so the photo is saved first: attach it in the chat.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px">
+      <button class="btn btn-secondary btn-sm" id="podShareSheetBtn" style="display:none" onclick="podShareSheet_()">📤 Share photo + message</button>
+      <button class="btn btn-sm pod-wa-btn" style="gap:6px" onclick="podShareSaveAndOpen_()"><span style="line-height:0" id="podShareIcon"></span>Save photo &amp; open WhatsApp</button>
+    </div>
+  </div>
+</div>
+
 <!-- 🔍 Check PODs: read-only list of recent PODs with the number check, and POs that share the very same photo file -->
 <div id="podCheckListModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10400;align-items:center;justify-content:center" onclick="if(event.target===this)closePodCheckList_()">
   <div style="background:#fff;border-radius:14px;width:min(760px,95vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
@@ -2130,6 +2149,7 @@ const ESCAPE_CLOSABLE_MODALS_ = [
   { id: 'globalConfirmModal',       close: () => closeConfirmModal_() },
   { id: 'settingsModal',            close: () => closeSettingsModal_() },
   { id: 'podUploadModal',           close: () => closePodUploadModal_() },
+  { id: 'podShareModal',            close: () => closePodShareModal_() },
   { id: 'podViewModal',             close: () => closePodViewModal_() },
   { id: 'adjustmentModal',          close: () => closeAdjustmentModal_() },
   { id: 'suggestBoxesModal',        close: () => closeSuggestBoxesModal_() },
@@ -6580,7 +6600,7 @@ function renderShipmentsList() {
                   : '';
                 const podBtn = (hasModule_('SHIPMENT_POD') && fulfillment && fulfillment.fulfilled)
                   ? (podStatusMap_[podKey]
-                      ? `<button class="btn btn-secondary btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534" onclick="openPodViewModal_('${s.platform}','${poNumEsc}')">🖼️ View POD</button>`
+                      ? `<button class="btn btn-secondary btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534" onclick="openPodViewModal_('${s.platform}','${poNumEsc}')">🖼️ View POD</button><button class="btn btn-sm pod-wa-btn" title="Share POD on WhatsApp" onclick="sharePodWhatsApp_('${s.platform}','${poNumEsc}', this)">${WA_ICON_}</button>`
                       : `<button class="btn btn-secondary btn-sm" onclick="openPodUploadModal_('${s.platform}','${poNumEsc}')">📤 Upload POD</button>`)
                   : '';
                 return `${balanceBtn}${podBtn ? `<div class="action-group ag-pod">${podBtn}</div>` : ''}`;
@@ -8372,6 +8392,85 @@ function replaceViewedPod_() {
 function closePodViewModal_() {
   document.getElementById('podViewModal').style.display = 'none';
   podViewCtx_ = null;
+}
+
+// -- 🟢 SHARE POD ON WHATSAPP ------------------------------------
+// The green button next to View POD (only for those who can upload PODs). It sends the POD photo with a message
+// like "Blinkit Rajpura / 43886010123760 / 18 Boxes Done" (getPodShare in Code.gs: warehouse and box count from all
+// of this PO's shipments).
+//  - Phone app: straight to WhatsApp with the photo and the message (ShipmentApp.shareImage).
+//  - Phone browser: the phone's share sheet with the photo and the message; pick WhatsApp.
+//  - Computer (or a share that failed): a small popup that saves the photo and opens WhatsApp with the message,
+//    since a WhatsApp link can carry text only.
+const WA_ICON_ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg>';
+let podShareCtx_ = null; // {name, mime, base64, file, dataUrl, message} while the share popup is open
+function sharePodWhatsApp_(platform, poNumber, btn) {
+  if (btn && btn.disabled) return;
+  const restore = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '⏳'; }
+  const done = () => { if (btn) { btn.disabled = false; btn.innerHTML = restore; } };
+  google.script.run
+    .withSuccessHandler(raw => {
+      done();
+      const res = parseRoResponse_(raw) || {};
+      if (!res.exists) { alert('No POD found for this PO.'); return; }
+      const m = /^data:([^;,]+);base64,(.+)$/.exec(String(res.imageDataUrl || ''));
+      if (!m) { alert('This POD photo could not be read.'); return; }
+      const name = 'POD_' + platform + '_' + String(poNumber).replace(/[^\w-]/g, '') + (/png/i.test(m[1]) ? '.png' : '.jpg');
+      let file = null;
+      try {
+        const bin = atob(m[2]), arr = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+        file = new File([arr], name, { type: m[1] });
+      } catch (e) { file = null; }
+      const ctx = { name, mime: m[1], base64: m[2], file, dataUrl: res.imageDataUrl, message: String(res.message || '') };
+      if (window.ShipmentApp && ShipmentApp.shareImage) { ShipmentApp.shareImage(ctx.base64, ctx.name, ctx.mime, ctx.message); return; }
+      podShareCtx_ = ctx;
+      if (podCanShareSheet_(ctx)) {
+        navigator.share({ files: [ctx.file], text: ctx.message })
+          .catch(e => { if (!(e && e.name === 'AbortError')) openPodShareModal_(); }); // AbortError = they closed the sheet
+        return;
+      }
+      openPodShareModal_();
+    })
+    .withFailureHandler(err => { done(); alert('Could not load the POD: ' + err.message); })
+    .getPodShare(platform, poNumber);
+}
+/** The phone's share sheet, only on a phone (a computer's share sheet rarely offers WhatsApp). */
+function podCanShareSheet_(ctx) {
+  try {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !!ctx.file &&
+      !!navigator.canShare && navigator.canShare({ files: [ctx.file] });
+  } catch (e) { return false; }
+}
+function openPodShareModal_() {
+  if (!podShareCtx_) return;
+  document.getElementById('podShareImg').src = podShareCtx_.dataUrl;
+  document.getElementById('podShareMsg').textContent = podShareCtx_.message;
+  document.getElementById('podShareIcon').innerHTML = WA_ICON_;
+  document.getElementById('podShareSheetBtn').style.display = podCanShareSheet_(podShareCtx_) ? '' : 'none';
+  document.getElementById('podShareModal').style.display = 'flex';
+}
+function closePodShareModal_() {
+  document.getElementById('podShareModal').style.display = 'none';
+  document.getElementById('podShareImg').src = '';
+  podShareCtx_ = null;
+}
+function podShareSheet_() {
+  const ctx = podShareCtx_;
+  if (!ctx) return;
+  navigator.share({ files: [ctx.file], text: ctx.message })
+    .then(() => closePodShareModal_())
+    .catch(e => { if (!(e && e.name === 'AbortError')) alert('This phone could not share the photo here. Use "Save photo & open WhatsApp" instead.'); });
+}
+function podShareSaveAndOpen_() {
+  const ctx = podShareCtx_;
+  if (!ctx) return;
+  const a = document.createElement('a');
+  a.href = ctx.dataUrl; a.download = ctx.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  window.open('https://wa.me/?text=' + encodeURIComponent(ctx.message), '_blank');
+  closePodShareModal_();
 }
 
 // -- 🔍 CHECK PODs (read only) -----------------------------------

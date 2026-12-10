@@ -2643,7 +2643,7 @@ const PAGE_API_ = {
   getCancelledInvoiceNumbers, getDashboardStats, getDnPdf, getDummyRoEligibility, getEmployeeSession, getEmployees,
   getGrnDnForShipments, getUnlinkedDns,
   getInventorySkuListFromInventory, getInventoryStockForSkus, getInventoryStockSnapshot, getOpenBlinkitPos,
-  getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodCheckList, getPodStatusMap,
+  getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodShare, getPodCheckList, getPodStatusMap,
   checkPod, checkSavedPod,
   getQzCertificate, getRoEligibility, recordDnReturn, retryDnReturn, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
   getSkuMasterFull, getSwiggyPoFulfillmentMap, getSwiggyPoLineItems, getZeptoPoFulfillmentMap,
@@ -5353,6 +5353,26 @@ function getPod_impl_(platform, poNumber) {
  *  getPoLineItems etc. (see that comment above). */
 function getPod(platform, poNumber) {
   return JSON.stringify(getPod_impl_(platform, poNumber));
+}
+
+/** 🟢 WhatsApp share of a saved POD: the photo plus a ready message, e.g.
+ *    Blinkit Rajpura
+ *    43886010123760
+ *    18 Boxes Done
+ *  Warehouse and box count come from all of this PO's (not deleted) shipments. Read only. */
+function getPodShare(platform, poNumber) {
+  const plat = (platform || "").toString().toLowerCase().trim();
+  const po = (poNumber || "").toString().trim();
+  const pod = getPod_impl_(plat, po);
+  if (!pod.exists) return JSON.stringify({ exists: false });
+  const ctx = podShipmentContext_(plat, po);
+  const platName = plat.charAt(0).toUpperCase() + plat.slice(1);
+  const message = [
+    (platName + " " + ctx.cities.join(", ")).trim(),
+    po,
+    ctx.boxes + (ctx.boxes === 1 ? " Box Done" : " Boxes Done")
+  ].join("\n");
+  return JSON.stringify({ exists: true, imageDataUrl: pod.imageDataUrl, mimeType: pod.mimeType, message: message });
 }
 
 /** Returns { poNumber: true, ... } for every PO on this platform that

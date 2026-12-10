@@ -40,5 +40,12 @@
             android:authorities="com.travalate.shipment.update"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The POD photo shared to WhatsApp (ShareProvider, read only). -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.travalate.shipment.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
