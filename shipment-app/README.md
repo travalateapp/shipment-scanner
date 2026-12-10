@@ -130,6 +130,22 @@ does not reload it. The block holds:
   a **📝 Note** or **🚚 Return tracking** (courier, tracking number for material coming back). Each entry shows who
   added it and when. Kept in this sheet's `DN_NOTES` tab (PLATFORM | DN_NO | PO_NUMBER | TYPE | TEXT | BY | AT), one
   row per entry; the app never edits or deletes them (fix a mistake in the sheet itself).
+- **📦 Items received back** (in each DN, under the notes): when material on a DN comes back, **📦 Record items
+  received** opens a form with the DN's SKUs (and **＋ Another SKU** for anything else): type how many came back in
+  this receipt and **Save & add to inventory**. Nothing else is typed: the logged-in employee, the date and time,
+  the DN number and the PO number are recorded by themselves. A DN can be received in parts, any number of times; each receipt is
+  listed with who received it and when, and a table shows On DN / Received so far / Still to come per SKU.
+  - **Inventory:** each receipt is added to Travalate Inventory at once as an **Inward** entry dated today, through the
+    same `adjustmentIn` action the Adjustment Block uses, with the note *Returned via debit note DN … · PO … ·
+    PLATFORM*. Nothing changes in the Inventory app itself.
+  - **Mapping first:** a SKU with no `INVENTORY_SKU` mapping stops the whole receipt before anything is saved.
+  - **If Inventory fails:** the receipt is still saved and shows *⚠️ Not added to Travalate Inventory* with **↻ Retry**,
+    which sends only its failed lines. *⏳ Not confirmed* means Inventory never answered: check there before entering
+    it again.
+  - **Who:** the same people as the DN notes (GRN & DN Check module).
+  - **Where it is kept:** this sheet's `DN_RETURNS` tab (PLATFORM | DN_NO | PO_NUMBER | RECEIPT_ID | SKU | INVENTORY_SKU
+    | QTY | BY | AT | STATUS), one row per SKU line; the app never edits or deletes a receipt (fix a mistake in
+    the sheet and in Travalate Inventory).
 - **Finance: Tally number** (just below the notes in each DN): the finance person types the debit note number the DN
   was entered under in Tally, and everyone then sees "Entered in Tally as DN no. …" with who and when; each DN card
   also shows **✓ In Tally** or **Not in Tally yet**. Only employees with the **DN Tally Entry** module (under

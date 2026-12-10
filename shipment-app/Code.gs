@@ -2645,7 +2645,7 @@ const PAGE_API_ = {
   getInventorySkuListFromInventory, getInventoryStockForSkus, getInventoryStockSnapshot, getOpenBlinkitPos,
   getOpenSwiggyPos, getOpenZeptoPos, getPoFulfillmentMap, getPoLineItems, getPod, getPodCheckList, getPodStatusMap,
   checkPod, checkSavedPod,
-  getQzCertificate, getRoEligibility, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
+  getQzCertificate, getRoEligibility, recordDnReturn, retryDnReturn, getRoInvoiceDetails, getRoSettings, getShipments, getSkuData,
   getSkuMasterFull, getSwiggyPoFulfillmentMap, getSwiggyPoLineItems, getZeptoPoFulfillmentMap,
   getZeptoPoLineItems, loginEmployee, parsePoPdfBytes, parseSwiggyPoPdfBytes, parseZeptoPoPdfBytes,
   redownloadRoInvoice, restoreCancelledInvoiceNumber, saveBlinkitShortReasons, setInventorySkuMapping,
@@ -6928,6 +6928,7 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
     });
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
+    const dnReturns = dnReturnsIndex_();
 
     const pos = {};
     keys.forEach(k => {
@@ -6969,7 +6970,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         const d = dnMap[no] || (dnMap[no] = {
           dnNo: no, date: qcDateText_(l.DNDate), total: qcNum_(l.DNTotal), lines: [],
           pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : "none",
-          notes: dnNotes[qcKey_(w.platform, no)] || []
+          notes: dnNotes[qcKey_(w.platform, no)] || [],
+          returns: dnReturns[qcKey_(w.platform, no)] || []
         });
         if (d.pdf === "none" && qcPdfUrl_(l.PdfUrl)) d.pdf = "link";
         const upc = String(l.UPC || "").trim();
@@ -6992,7 +6994,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
           classification: String(d.Classification || ""), note: String(d.Note || ""),
           pdf: pdfs[qcKey_(w.platform, no)] ? "saved" : qcPdfUrl_(d.PdfUrl) ? "link" : "none",
           pdfLink: qcPdfLink_(d.PdfLink),
-          notes: dnNotes[qcKey_(w.platform, no)] || [] };
+          notes: dnNotes[qcKey_(w.platform, no)] || [],
+          returns: dnReturns[qcKey_(w.platform, no)] || [] };
       });
       const dns = Object.keys(dnMap).map(n => dnMap[n]).sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
@@ -7084,6 +7087,183 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
   }
 }
 
+// ── DN returns: items that come back to us against a debit note ──
+// When material on a DN is sent back (often in parts, over several days),
+// staff record each receipt here: which SKUs and how many came back. Each
+// receipt is added to Travalate Inventory at once as an Inward entry (the
+// same "adjustmentIn" action the Adjustment Block uses), with the note
+// "Returned via debit note DN … · PO …". Kept in this sheet's DN_RETURNS
+// tab, one row per SKU line:
+// PLATFORM | DN_NO | PO_NUMBER | RECEIPT_ID | SKU | INVENTORY_SKU | QTY | BY | AT | STATUS
+// BY is the logged-in employee and AT the time of saving; staff type only the SKUs and quantities.
+// STATUS is SENDING while Inventory is being called, then IN INVENTORY, or
+// FAILED: <reason> (that line can be sent again with Retry). A receipt is
+// never edited or deleted from the app; fix a mistake in the sheet and in
+// Travalate Inventory itself.
+const SHEET_DN_RETURNS = "DN_RETURNS";
+const DN_RETURN_MAX_QTY_ = 100000;
+
+function ensureDnReturnsSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_DN_RETURNS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_DN_RETURNS);
+    sh.appendRow(["PLATFORM", "DN_NO", "PO_NUMBER", "RECEIPT_ID", "SKU", "INVENTORY_SKU", "QTY", "BY", "AT", "STATUS"]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** "platform|DN_NO" → [{receiptId, by, at, lines: [{sku, qty, status}]}] oldest first. */
+function dnReturnsIndex_() {
+  const sh = ensureDnReturnsSheet_();
+  const n = sh.getLastRow() - 1;
+  const map = {};
+  if (n < 1) return map;
+  const byReceipt = {};
+  sh.getRange(2, 1, n, 10).getValues().forEach(r => {
+    if (!r[1] || !r[3]) return;
+    const k = qcKey_(r[0], r[1]);
+    const id = String(r[3]);
+    let rc = byReceipt[k + "|" + id];
+    if (!rc) {
+      rc = byReceipt[k + "|" + id] = { receiptId: id, by: String(r[7] || ""), at: qcDateText_(r[8], true), lines: [] };
+      (map[k] = map[k] || []).push(rc);
+    }
+    rc.lines.push({ sku: String(r[4] || ""), qty: Number(r[6]) || 0, status: String(r[9] || "") });
+  });
+  return map;
+}
+
+/** Sends some DN_RETURNS rows of one receipt to Travalate Inventory and writes each row's STATUS.
+ *  rows = [{row, sku, invSku, qty}] (row = sheet row number). Returns {ok, message}. */
+function sendDnReturnRows_(platform, dnNo, poNumber, receiptId, rows, employee) {
+  const sh = ensureDnReturnsSheet_();
+  const qtyMap = {};
+  rows.forEach(x => { const k = x.invSku.toUpperCase(); qtyMap[k] = (qtyMap[k] || 0) + x.qty; });
+  const comment = "Returned via debit note DN " + dnNo + (poNumber ? " · PO " + poNumber : "") +
+    " · " + String(platform).toUpperCase();
+  const res = callInventoryWebApp_({
+    action: "adjustmentIn",
+    shipmentId: receiptId,
+    items: qtyMap,
+    date: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd"),
+    employee: employee || "",
+    comment: comment
+  });
+  const skipped = {};
+  (res.skipped || []).forEach(s => { skipped[String(s).trim().toUpperCase()] = true; });
+  const failMsg = res.success === false ? "FAILED: " + String(res.error || "Inventory did not answer.").slice(0, 200) : "";
+  rows.forEach(x => {
+    const st = failMsg || (skipped[x.invSku.toUpperCase()] ? "FAILED: " + x.invSku + " is not in Travalate Inventory's SKU list" : "IN INVENTORY");
+    sh.getRange(x.row, 10).setValue(st);
+  });
+  const bad = rows.filter(x => failMsg || skipped[x.invSku.toUpperCase()]).map(x => x.sku);
+  return { ok: !bad.length, message: failMsg ? failMsg.replace(/^FAILED: /, "")
+    : bad.length ? "Not added to Travalate Inventory (not in its SKU list): " + bad.join(", ") : "" };
+}
+
+/** Records one receipt of items returned against a DN and adds them to Travalate Inventory.
+ *  lines = [{sku, qty}] (Shipment Manager SKUs). Returns a JSON string:
+ *  {success, returns: [...this DN's receipts], warning} or {success:false, message}. */
+function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, lines) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const p = String(platform || "").trim().toLowerCase();
+    const no = String(dnNo || "").trim();
+    const po = String(poNumber || "").trim();
+    const by = String(requesterName || "").trim();
+    if (!poPlatformConfig_(p) || !no) return JSON.stringify({ success: false, message: "Unknown debit note." });
+
+    // Shipment Manager SKU → its row (for the canonical name and INVENTORY_SKU).
+    const bySku = {};
+    getSkuData().forEach(r => {
+      if (r.sku) bySku[String(r.sku).trim().toUpperCase()] = { sku: String(r.sku).trim(), inv: String(r.inventorySku || "").trim() };
+      if (r.amazonSku && !bySku[String(r.amazonSku).trim().toUpperCase()]) {
+        bySku[String(r.amazonSku).trim().toUpperCase()] = { sku: String(r.amazonSku).trim(), inv: String(r.inventorySku || "").trim() };
+      }
+    });
+    const merged = {};
+    const unknown = [], unmapped = [];
+    (Array.isArray(lines) ? lines : []).forEach(l => {
+      const raw = String((l && l.sku) || "").trim();
+      const qty = Number(l && l.qty);
+      if (!raw && !qty) return;
+      if (!raw) throw new Error("A line has a quantity but no SKU.");
+      if (!(qty > 0) || Math.floor(qty) !== qty || qty > DN_RETURN_MAX_QTY_) throw new Error("Quantity for " + raw + " must be a whole number above 0.");
+      const m = bySku[raw.toUpperCase()];
+      if (!m) { unknown.push(raw); return; }
+      if (!m.inv) { unmapped.push(m.sku); return; }
+      const k = m.sku.toUpperCase();
+      merged[k] = merged[k] || { sku: m.sku, invSku: m.inv, qty: 0 };
+      merged[k].qty += qty;
+    });
+    if (unknown.length) return JSON.stringify({ success: false, message: "Not in the SKU master: " + unknown.join(", ") });
+    if (unmapped.length) return JSON.stringify({ success: false, message: "These SKUs have no Travalate Inventory mapping yet, so nothing was saved: " + unmapped.join(", ") + ". Map them first, then record the receipt." });
+    const items = Object.keys(merged).map(k => merged[k]);
+    if (!items.length) return JSON.stringify({ success: false, message: "Enter how many of at least one SKU came back." });
+
+    const receiptId = "DNR-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd-HHmmss") + "-" + Math.floor(Math.random() * 900 + 100);
+
+    // Save first (status SENDING), so a receipt is never lost even if Inventory times out.
+    const sh = ensureDnReturnsSheet_();
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    let firstRow;
+    try {
+      firstRow = sh.getLastRow() + 1;
+      const now = new Date();
+      sh.getRange(firstRow, 1, items.length, 10).setValues(items.map(x =>
+        [p, no, po, receiptId, x.sku, x.invSku, x.qty, by, now, "SENDING"]));
+    } finally {
+      lock.releaseLock();
+    }
+    const sent = sendDnReturnRows_(p, no, po, receiptId,
+      items.map((x, j) => ({ row: firstRow + j, sku: x.sku, invSku: x.invSku, qty: x.qty })), by);
+    return JSON.stringify({ success: true, returns: dnReturnsIndex_()[qcKey_(p, no)] || [],
+      warning: sent.ok ? "" : "The receipt is saved, but it was not added to Travalate Inventory. " + sent.message + ". Use Retry on it." });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+/** Sends a receipt's FAILED lines to Travalate Inventory again. Returns the same JSON as recordDnReturn. */
+function retryDnReturn(requesterName, requesterRole, platform, dnNo, receiptId) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const p = String(platform || "").trim().toLowerCase();
+    const no = String(dnNo || "").trim();
+    const id = String(receiptId || "").trim();
+    const sh = ensureDnReturnsSheet_();
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    let rows = [], po = "";
+    try {
+      const n = sh.getLastRow() - 1;
+      if (n > 0) sh.getRange(2, 1, n, 10).getValues().forEach((r, j) => {
+        if (String(r[0]).trim().toLowerCase() !== p || String(r[1]).trim() !== no || String(r[3]) !== id) return;
+        po = String(r[2] || "");
+        if (!/^FAILED/i.test(String(r[9] || ""))) return;
+        rows.push({ row: j + 2, sku: String(r[4]), invSku: String(r[5]), qty: Number(r[6]) || 0 });
+      });
+      // Mark them SENDING before letting go of the lock, so a second Retry cannot send them twice.
+      rows.forEach(x => sh.getRange(x.row, 10).setValue("SENDING"));
+    } finally {
+      lock.releaseLock();
+    }
+    if (!rows.length) return JSON.stringify({ success: false, message: "Nothing on this receipt is waiting to be sent again." });
+    const sent = sendDnReturnRows_(p, no, po, id + "-retry", rows, String(requesterName || "").trim());
+    return JSON.stringify({ success: true, returns: dnReturnsIndex_()[qcKey_(p, no)] || [],
+      warning: sent.ok ? "" : "Still not added to Travalate Inventory. " + sent.message });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
 /** One DN's PDF as base64 (JSON string): {success, fileName, base64} or {success:false, message}. */
 function getDnPdf(requesterName, requesterRole, platform, dnNo) {
   try {
@@ -7123,6 +7303,7 @@ function getUnlinkedDns(requesterName, requesterRole) {
     }
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
+    const dnReturns = dnReturnsIndex_();
     const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
     // Item lines, by platform and DN number (Swiggy's use the DN number as their reference).
     const skuByCode = {};
@@ -7158,7 +7339,7 @@ function getUnlinkedDns(requesterName, requesterRole) {
         classification: String(d.Classification || ""), note: String(d.Note || ""),
         pdf: pdfs[k] ? "saved" : (qcPdfUrl_(d.PdfUrl) || lines.some(l => l.pdfUrl)) ? "link" : "none",
         pdfLink: qcPdfLink_(d.PdfLink),
-        notes: dnNotes[k] || [] });
+        notes: dnNotes[k] || [], returns: dnReturns[k] || [] });
     });
     dns.sort((a, b) => a.platform.localeCompare(b.platform) || String(b.date).localeCompare(String(a.date)));
     return JSON.stringify({ success: true, dns: dns });

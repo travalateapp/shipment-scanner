@@ -9664,8 +9664,177 @@ function dnFollowUpHtml_(d, dn, i) {
         <input type="text" class="dn-note-text" maxlength="500" placeholder="Note, or courier and tracking number for material coming back" style="flex:1;min-width:200px">
         <button class="btn btn-primary btn-sm" ${data} onclick="addDnNote_(this)">Add</button>
       </div>
+      ${dnReturnsHtml_(dn, data)}
       ${dnTallyHtml_(dn, data)}
     </div>`;
+}
+/** 📦 Items received back against this DN: what came back so far (receipts can come in parts), and a
+ *  form to record another receipt. Saving adds the units to Travalate Inventory as an Inward entry. */
+function dnReturnsHtml_(dn, data) {
+  const receipts = Array.isArray(dn.returns) ? dn.returns : [];
+  const onDn = {}, got = {}, order = [];
+  const keyOf = s => String(s || '').trim().toUpperCase();
+  (dn.lines || []).forEach(l => {
+    if (!l.sku) return;
+    const k = keyOf(l.sku);
+    if (!(k in onDn)) { onDn[k] = 0; order.push(l.sku); }
+    onDn[k] += Number(l.qty) || 0;
+  });
+  receipts.forEach(r => r.lines.forEach(l => {
+    const k = keyOf(l.sku);
+    if (!(k in got)) { got[k] = 0; if (!(k in onDn)) order.push(l.sku); }
+    got[k] += Number(l.qty) || 0;
+  }));
+  const cell = 'padding:3px 8px;text-align:center';
+  const summary = receipts.length ? `
+      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px">
+        <thead><tr style="background:#ecfdf5"><th style="padding:3px 8px;text-align:left">SKU</th>
+          <th style="${cell}">On DN</th><th style="${cell}">Received so far</th><th style="${cell}">Still to come</th></tr></thead>
+        <tbody>${order.map(s => {
+          const k = keyOf(s), a = k in onDn ? onDn[k] : null, g = got[k] || 0;
+          const left = a === null ? null : a - g;
+          return `<tr style="border-top:1px solid #d1fae5"><td style="padding:3px 8px;font-weight:600">${escHtmlShort_(s)}</td>
+            <td style="${cell}">${a === null ? '—' : a}</td><td style="${cell};font-weight:700;color:#166534">${g}</td>
+            <td style="${cell};color:${left === null ? '#94a3b8' : left > 0 ? '#b45309' : left < 0 ? '#7c3aed' : '#166534'}">${left === null ? '—' : left > 0 ? left : left < 0 ? (-left) + ' extra' : '✓ all back'}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+      <div style="margin-top:6px">${receipts.map((r, n) => {
+        const failed = r.lines.filter(l => /^FAILED/i.test(l.status));
+        const sending = r.lines.some(l => /^SENDING/i.test(l.status));
+        const st = failed.length
+          ? `<span style="color:#b91c1c;font-weight:700">⚠️ Not added to Travalate Inventory: ${escHtmlShort_(failed.map(l => l.sku).join(', '))}</span>
+             <div style="color:#b91c1c;font-size:11px">${escHtmlShort_(failed[0].status.replace(/^FAILED:\s*/i, ''))}</div>
+             <button class="btn btn-sm" style="background:#b91c1c;color:#fff;margin-top:3px" ${data} data-r="${escAttr_(r.receiptId)}" onclick="retryDnReturn_(this)">↻ Retry</button>`
+          : sending
+          ? '<span style="color:#b45309;font-weight:700">⏳ Not confirmed by Travalate Inventory. Check there before recording it again.</span>'
+          : '<span style="color:#166534;font-weight:700">✓ Added to Travalate Inventory</span>';
+        return `<div style="padding:4px 0;border-top:1px dashed #a7f3d0">
+          <b>Receipt ${n + 1}:</b> ${r.lines.map(l => escHtmlShort_(l.sku) + ' × <b>' + l.qty + '</b>').join(', ')}
+          <div style="color:#64748b;font-size:11px;margin-top:1px">Received by ${escHtmlShort_(r.by)} · ${escHtmlShort_(grnDnWhen_(r.at))}</div>
+          <div style="font-size:11px;margin-top:1px">${st}</div></div>`;
+      }).join('')}</div>`
+    : '<div style="color:#64748b">Nothing received back yet.</div>';
+  const inputRow = (sku, left) => `<div class="dn-ret-row" style="display:flex;gap:6px;align-items:center;margin-top:4px">
+      ${sku
+        ? `<span class="dn-ret-sku" data-sku="${escAttr_(sku)}" style="flex:1;min-width:140px;font-weight:600">${escHtmlShort_(sku)}${left !== null ? ` <span style="color:#64748b;font-weight:400;font-size:11px">(${left > 0 ? left + ' still to come' : 'all back'})</span>` : ''}</span>`
+        : `<input type="text" class="dn-ret-sku" list="dnRetSkuList" placeholder="Other SKU" style="flex:1;min-width:140px">`}
+      <input type="number" class="dn-ret-qty" min="0" step="1" placeholder="Qty" style="width:80px">
+    </div>`;
+  const form = `
+      <div class="dn-ret-form" style="display:none;margin-top:6px;padding:8px;background:#f0fdf4;border-radius:8px">
+        <div style="font-size:11px;color:#475569">How many of each SKU came back in this receipt (leave blank if none). Your name, the date and time, the DN and the PO are recorded by themselves.</div>
+        <div class="dn-ret-rows">${order.filter(s => keyOf(s) in onDn).map(s => inputRow(s, onDn[keyOf(s)] - (got[keyOf(s)] || 0))).join('')}${inputRow('', null)}</div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="addDnReturnRow_(this)">＋ Another SKU</button>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button class="btn btn-sm" style="background:#166534;color:#fff" ${data} onclick="saveDnReturn_(this)">Save & add to inventory</button>
+          <button class="btn btn-secondary btn-sm" onclick="this.closest('.dn-ret-form').style.display='none'">Cancel</button>
+        </div>
+      </div>`;
+  return `<div class="dn-ret-wrap" style="margin-top:8px;padding-top:8px;border-top:1px solid #fecaca">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px">📦 Items received back</div>
+        <button class="btn btn-sm" style="margin-left:auto;background:#0f766e;color:#fff" onclick="openDnReturnForm_(this)">📦 Record items received</button>
+      </div>
+      ${summary}${form}
+    </div>`;
+}
+
+/** The SKU list for the "Other SKU" box, made once. */
+function ensureDnReturnSkuList_() {
+  let dl = document.getElementById('dnRetSkuList');
+  if (!dl) { dl = document.createElement('datalist'); dl.id = 'dnRetSkuList'; document.body.appendChild(dl); }
+  if (dl.options.length || !Array.isArray(skuData) || !skuData.length) return;
+  const seen = {};
+  dl.innerHTML = skuData.map(r => String((r && r.sku) || '').trim()).filter(s => s && !seen[s.toUpperCase()] && (seen[s.toUpperCase()] = 1))
+    .map(s => `<option value="${escAttr_(s)}"></option>`).join('');
+}
+function openDnReturnForm_(btn) {
+  ensureDnReturnSkuList_();
+  const f = btn.closest('.dn-ret-wrap').querySelector('.dn-ret-form');
+  f.style.display = 'block';
+  const q = f.querySelector('.dn-ret-qty'); if (q) q.focus();
+}
+function addDnReturnRow_(btn) {
+  const rows = btn.parentElement.querySelector('.dn-ret-rows');
+  const last = rows.lastElementChild;
+  const copy = last.cloneNode(true);
+  copy.querySelectorAll('input').forEach(i => { i.value = ''; });
+  if (!copy.querySelector('input.dn-ret-sku')) {
+    copy.querySelector('.dn-ret-sku').outerHTML = '<input type="text" class="dn-ret-sku" list="dnRetSkuList" placeholder="Other SKU" style="flex:1;min-width:140px">';
+  }
+  rows.appendChild(copy);
+}
+/** [{sku, qty}] typed in a receipt form; throws a message when a line is not complete. */
+function dnReturnFormLines_(form) {
+  const out = [];
+  form.querySelectorAll('.dn-ret-row').forEach(row => {
+    const s = row.querySelector('.dn-ret-sku');
+    const sku = (s.tagName === 'INPUT' ? s.value : s.getAttribute('data-sku')).trim();
+    const raw = row.querySelector('.dn-ret-qty').value.trim();
+    if (!raw && (!sku || s.tagName !== 'INPUT')) return;
+    if (!raw) return; // a SKU typed with no qty: nothing came back of it
+    const qty = Number(raw);
+    if (!sku) throw new Error('Pick the SKU for the quantity ' + raw + '.');
+    if (!(qty > 0) || Math.floor(qty) !== qty) throw new Error('The quantity for ' + sku + ' must be a whole number above 0.');
+    if (s.tagName === 'INPUT' && !skuData.some(r => String((r && r.sku) || '').trim().toUpperCase() === sku.toUpperCase())) {
+      throw new Error(sku + ' is not in the SKU list. Pick it from the list.');
+    }
+    out.push({ sku: sku, qty: qty });
+  });
+  return out;
+}
+/** Confirm text for Save & add to inventory (SAVE_GUARDS_), or null to let the click show its own message. */
+function dnReturnConfirmText_(btn) {
+  let lines;
+  try { lines = dnReturnFormLines_(btn.closest('.dn-ret-form')); } catch (e) { return null; }
+  if (!lines.length) return null;
+  const dnNo = btn.getAttribute('data-dn'), po = btn.getAttribute('data-po');
+  const dn = sessionDn_(parseInt(btn.getAttribute('data-i'), 10), btn.getAttribute('data-p'), po, dnNo) || {};
+  const onDn = {}, got = {};
+  (dn.lines || []).forEach(l => { if (l.sku) onDn[l.sku.toUpperCase()] = (onDn[l.sku.toUpperCase()] || 0) + (Number(l.qty) || 0); });
+  (dn.returns || []).forEach(r => r.lines.forEach(l => { got[l.sku.toUpperCase()] = (got[l.sku.toUpperCase()] || 0) + (Number(l.qty) || 0); }));
+  const over = lines.filter(l => onDn[l.sku.toUpperCase()] !== undefined && (got[l.sku.toUpperCase()] || 0) + l.qty > onDn[l.sku.toUpperCase()]);
+  const notOnDn = (dn.lines || []).length ? lines.filter(l => onDn[l.sku.toUpperCase()] === undefined) : [];
+  return 'Record these items as received back against DN ' + dnNo + (po ? ' (PO ' + po + ')' : '') + '?\n\n' +
+    lines.map(l => '• ' + l.sku + ' × ' + l.qty).join('\n') +
+    '\n\nThey are added to Travalate Inventory as an Inward entry today.' +
+    (over.length ? '\n\n⚠️ More than the DN quantity has now come back for: ' + over.map(l => l.sku).join(', ') + '.' : '') +
+    (notOnDn.length ? '\n\n⚠️ Not on this DN: ' + notOnDn.map(l => l.sku).join(', ') + '.' : '');
+}
+function dnReturnSaved_(btn, i, platform, po, dnNo, raw) {
+  const r = parseRoResponse_(raw);
+  if (!r || !r.success) return (r && r.message) || 'Could not save.';
+  const dn = sessionDn_(i, platform, po, dnNo);
+  if (dn) dn.returns = r.returns || [];
+  redrawDnPopup_(i);
+  if (r.warning) alert(r.warning);
+  return '';
+}
+function saveDnReturn_(btn) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  const form = btn.closest('.dn-ret-form');
+  let lines;
+  try { lines = dnReturnFormLines_(form); } catch (e) { alert(e.message); return; }
+  if (!lines.length) { alert('Enter how many of at least one SKU came back.'); return; }
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  const done = () => { btn.disabled = false; btn.innerHTML = label; };
+  google.script.run
+    .withSuccessHandler(raw => { const err = dnReturnSaved_(btn, i, platform, po, dnNo, raw); if (err) { done(); alert(err); } })
+    .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err) + '\n\nCheck the DN before saving again, in case it was saved.'); })
+    .recordDnReturn(currentUser.name, currentUser.role, platform, po, dnNo, lines);
+}
+function retryDnReturn_(btn) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Sending…';
+  const done = () => { btn.disabled = false; btn.innerHTML = label; };
+  google.script.run
+    .withSuccessHandler(raw => { const err = dnReturnSaved_(btn, i, platform, po, dnNo, raw); if (err) { done(); alert(err); } })
+    .withFailureHandler(err => { done(); alert('Could not send: ' + (err && err.message ? err.message : err)); })
+    .retryDnReturn(currentUser.name, currentUser.role, platform, dnNo, btn.getAttribute('data-r'));
 }
 
 /** The latest Tally entry on a DN ({text, by, at}), or null. */
@@ -10577,6 +10746,8 @@ const SAVE_GUARDS_ = {
   confirmInvoiceModal: [() => { const v = guardVal_('invoiceModalInput'); return v ? 'Save invoice number SI/2026-27/' + v + ' and generate the Box Labels?' : null; }, 'Generate Labels'],
   submitRoInvoice: [() => 'Save the RO Invoice?', 'Save'],
   submitEditRoDetails: [() => 'Save the changes to the RO details?', 'Save changes'],
+  saveDnReturn_: [b => dnReturnConfirmText_(b), 'Save & add to inventory'],
+  retryDnReturn_: [b => 'Send this receipt\'s failed lines to Travalate Inventory again?\n\nDN ' + b.getAttribute('data-dn'), 'Send again'],
   submitAdjustment_: [() => 'Submit this adjustment?\n\nThe reduced units are added back to Travalate Inventory.', 'Submit'],
   submitAddWarehouse: [() => 'Save this warehouse?', 'Save warehouse'],
   saveSkuForm_: [() => 'Save this SKU?', 'Save SKU'],
