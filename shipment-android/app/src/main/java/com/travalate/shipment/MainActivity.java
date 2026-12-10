@@ -2,6 +2,7 @@ package com.travalate.shipment;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -349,6 +350,41 @@ public class MainActivity extends Activity {
         pv.loadDataWithBaseURL("https://" + HOST + "/", html, "text/html", "UTF-8", null);
     }
 
+    /* ---------------- Share a POD photo to WhatsApp ---------------- */
+
+    /** Opens WhatsApp (or WhatsApp Business) with the photo and the message as its caption; without either, the
+     *  phone's share sheet. The photo is kept only in the app's cache folder, replaced by the next share. */
+    private void shareToWhatsApp(byte[] data, String name, String mime, String text) {
+        try {
+            File dir = ShareProvider.dir(this);
+            if (!dir.exists()) dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            try (OutputStream out = new FileOutputStream(new File(dir, name))) { out.write(data); }
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not prepare the photo: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri uri = ShareProvider.uri(this, name);
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType(mime)
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_TEXT, text)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(name, uri));
+        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+            try {
+                startActivity(new Intent(send).setPackage(pkg));
+                return;
+            } catch (ActivityNotFoundException ignored) { }
+        }
+        try {
+            startActivity(Intent.createChooser(send, "Share POD"));
+        } catch (Exception e) {
+            Toast.makeText(this, "No app can share the photo.", Toast.LENGTH_LONG).show();
+        }
+    }
+
     /** Called from the page as window.ShipmentApp.*. */
     private class Bridge {
         @JavascriptInterface
@@ -362,6 +398,14 @@ public class MainActivity extends Activity {
         public void printHtml(String html, String jobName) {
             final String name = (jobName == null || jobName.isEmpty()) ? "Shipment Manager" : jobName;
             runOnUiThread(() -> MainActivity.this.printHtml(html, name));
+        }
+
+        @JavascriptInterface
+        public void shareImage(String base64, String name, String mime, String text) {
+            final byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            final String safe = name.replaceAll("[^\\w.-]", "_");
+            final String type = (mime == null || !mime.startsWith("image/")) ? "image/jpeg" : mime;
+            runOnUiThread(() -> shareToWhatsApp(data, safe, type, text == null ? "" : text));
         }
 
         @JavascriptInterface
