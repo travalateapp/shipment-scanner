@@ -2106,7 +2106,8 @@ function plannerProjection_() {
     let r; try { r = JSON.parse(res.getContentText()); } catch (e) { throw new Error('The shipment planner did not answer (HTTP ' + res.getResponseCode() + '). Is it updated?'); }
     if (!r || !r.success) throw new Error((r && r.error) || (r && r.ok === false ? 'The shipment planner is not updated yet.' : 'The shipment planner refused the request.'));
     out = { error: '', savedAt: Number(r.savedAt) || 0, savedBy: r.savedBy || '', invAt: r.invAt || '', rows: r.rows || [] };
-    cPut_('pl_proj', JSON.stringify(out), 600);
+    // Kept 5 minutes once the planner has saved; a "not saved yet" answer is never kept, so its first save shows at once.
+    if (out.savedAt) cPut_('pl_proj', JSON.stringify(out), 300);
   } catch (e) { out = { rows: [], error: String(e.message || e), savedAt: 0 }; }
   return out;
 }
