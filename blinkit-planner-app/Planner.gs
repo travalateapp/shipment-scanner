@@ -861,11 +861,19 @@ function shiftUndoMeta_(name, col) {
 function getBoot(token) {
   const u = auth_(token);
   const cache = CacheService.getScriptCache();
-  if (!cache.get('deliv_clean')) {
-    cache.put('deliv_clean', '1', 1800);
-    try { // delivered clean-up only; the daily tidy runs after the page has opened (tidyIfDue)
+  // Keyed by the Formula Sheet's stock date: the first opening after a new Inventory upload always checks delivered
+  // ROs again (before, a check from up to 30 minutes earlier, on the old stock, held it back). Right after, the tidy
+  // runs too (the daily one if due, else the one a removal left pending), so a delivered RO leaves the month tab and
+  // its column closes up in the same opening.
+  const delivKey = 'deliv_clean_' + formulaStockDate_();
+  if (!cache.get(delivKey)) {
+    cache.put(delivKey, '1', 1800);
+    try {
       const lock = LockService.getScriptLock(); lock.waitLock(30000);
-      try { cleanupDelivered_(); } finally { lock.releaseLock(); }
+      try {
+        cleanupDelivered_();
+        try { if (!maybeDailyTidy_()) runPendingTidy_(); } catch (e) { /* the page's tidyIfDue tries again */ }
+      } finally { lock.releaseLock(); }
     } catch (e) { /* never blocks opening the planner */ }
   }
   const tabs = monthTabs_(), latest = tabs[0], bootLog = readLog_();
