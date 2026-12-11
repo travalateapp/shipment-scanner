@@ -5399,9 +5399,14 @@ function getPodStatusMap(platform) {
 //  1. Number check: Gemini reads the PO and invoice numbers printed on
 //     the photo (our POD is the signed Tax Invoice, whose "Dispatch Doc
 //     No." is the platform PO) and they are compared, exactly, with the
-//     PO and the invoice numbers of that PO's shipments. No fuzzy match:
-//     neighbouring POs and invoices differ by one digit (…57334/…57335,
-//     SI/…/960 vs /980), so "nearly the same" is exactly the mistake.
+//     PO and the invoice numbers of that PO's shipments. An exact match
+//     passes. The reader can misread a digit or two, so a close read is
+//     scored against this PO and against every other PO's shipments
+//     (podCloseness_): neighbouring POs and invoices differ by one digit
+//     (…57334/…57335, SI/…/960 vs /980), so a close read only passes when
+//     this PO is clearly the nearest, and only names another PO when that
+//     one is clearly nearer. A saved POD that matched at upload (read on the
+//     sharper copy) is not read again from the smaller saved copy.
 //  2. Same-file check: SHA-256 of the stored image (and of the original
 //     file, when the page can hash it) against every saved POD. Only a
 //     warning, with an option to move the POD from the other PO.
@@ -5488,7 +5493,8 @@ function podNorm_(v) { return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g
 function podShipmentContext_(platform, poNumber) {
   const sheet = ensureShipmentsSheet_();
   const n = sheet.getLastRow() - 1;
-  const ctx = { invoices: [], cities: [], boxes: 0, shipments: 0, firstPackedMs: 0, firstPacked: "", others: {} };
+  const ctx = { invoices: [], cities: [], boxes: 0, shipments: 0, firstPackedMs: 0, firstPacked: "", others: {}, otherList: [] };
+  const otherByPo = {};
   if (n < 1) return ctx;
   const data = sheet.getRange(2, 1, n, SHIP_COLS.DELETED).getValues();
   const seenInv = {}, seenCity = {};
@@ -5509,6 +5515,9 @@ function podShipmentContext_(platform, poNumber) {
     }
     if (!po) return;
     const who = { platform: plat, poNumber: po, invoice: inv };
+    const key = plat + "::" + po;
+    if (!otherByPo[key]) { otherByPo[key] = { platform: plat, poNumber: po, invoice: inv, invoices: [] }; ctx.otherList.push(otherByPo[key]); }
+    if (inv && otherByPo[key].invoices.indexOf(inv) < 0) otherByPo[key].invoices.push(inv);
     if (podNorm_(po).length >= 6) ctx.others[podNorm_(po)] = who;
     if (podNorm_(inv).length >= 6) ctx.others[podNorm_(inv)] = who;
   });
@@ -5537,7 +5546,66 @@ function readPodImageWithGemini_(dataUrl) {
     },
     required: ["isDeliveryDocument", "legible", "poNumbers", "invoiceNumbers", "otherNumbers"]
   };
-  return callGeminiStructured_(prompt, { task: "Read this POD photo." }, schema, [{ inlineData: { mimeType: m[1], data: m[2] } }]);
+  // The free reader sometimes doesn't answer (busy, a dropped connection): try up to three times before giving up.
+  let res;
+  for (let i = 0; i < 3; i++) {
+    res = callGeminiStructured_(prompt, { task: "Read this POD photo." }, schema, [{ inlineData: { mimeType: m[1], data: m[2] } }]);
+    if (res.ok || res.reason === "not_configured") return res;
+    if (i < 2) Utilities.sleep(i ? 6000 : 3000);
+  }
+  return res;
+}
+
+/** Number of single-character changes (insert, delete, swap one for another) between two strings. */
+function podEditDist_(a, b) {
+  a = String(a); b = String(b);
+  let prev = [];
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** An invoice number split into its letters and its serial: SI/2026-27/988 -> {letters "SI", serial "988"}. The
+ *  year part is left out, because the reader misreads it too and it is the same for every invoice of the year. */
+function podInvoiceParts_(v) {
+  const groups = String(v || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  if (groups.length < 2 || !/^\d+$/.test(groups[groups.length - 1])) return null;
+  return { letters: groups[0].replace(/[^A-Z]/g, ""), serial: groups[groups.length - 1] };
+}
+
+/** How close the numbers read off a photo come to one PO. PO number (most weight, it has the most digits):
+ *  exact 4; for 12+ characters 1 change 3, 2 changes 2; for 8-11 characters 1 change 2. Invoice: exact 2;
+ *  same letters and a serial of the same length with 1 digit changed 1. decisive: enough on its own to say it is
+ *  this PO, if no other PO comes as close. */
+function podCloseness_(found, poNumber, invoices) {
+  const P = podNorm_(poNumber);
+  let poPts = 0, invPts = 0;
+  found.forEach(f => {
+    const F = podNorm_(f);
+    if (!F) return;
+    if (P.length >= 6) {
+      if (F === P || F.indexOf(P) >= 0) poPts = Math.max(poPts, 4);
+      else if (P.length >= 8 && Math.abs(F.length - P.length) <= 2) {
+        const d = podEditDist_(F, P);
+        if (P.length >= 12) poPts = Math.max(poPts, d === 1 ? 3 : d === 2 ? 2 : 0);
+        else if (d === 1) poPts = Math.max(poPts, 2);
+      }
+    }
+    const fp = podInvoiceParts_(f);
+    (invoices || []).forEach(inv => {
+      const I = podNorm_(inv);
+      if (I.length < 4) return;
+      if (F === I) { invPts = Math.max(invPts, 2); return; }
+      const ip = podInvoiceParts_(inv);
+      if (fp && ip && fp.letters && fp.letters === ip.letters && ip.serial.length >= 3 &&
+          fp.serial.length === ip.serial.length && podEditDist_(fp.serial, ip.serial) === 1) invPts = Math.max(invPts, 1);
+    });
+  });
+  return { score: poPts + invPts, poPts: poPts, invPts: invPts, decisive: poPts >= 3 || (poPts >= 2 && invPts >= 1) };
 }
 
 /** Turns Gemini's read into one verdict: level ok / warn / block, with a sentence for the page. */
@@ -5553,14 +5621,25 @@ function evaluatePodRead_(read, ctx, platform, poNumber) {
   const want = [poNumber].concat(ctx.invoices).map(podNorm_).filter(v => v.length >= 4);
   const hits = found.filter(f => { const nf = podNorm_(f); return want.some(w => nf === w || (w.length >= 6 && nf.indexOf(w) >= 0)); });
   if (hits.length) return { status: "match", level: "ok", summary: "Photo shows " + hits.join(", ") + ", which matches this PO.", found: found };
-  const otherHits = [];
-  found.forEach(f => { const o = ctx.others[podNorm_(f)]; if (o && !otherHits.some(x => x.poNumber === o.poNumber && x.platform === o.platform)) otherHits.push(o); });
-  if (otherHits.length) {
-    const o = otherHits[0];
-    return { status: "other_po", level: "block", found: found, other: otherHits.slice(0, 3),
+  // No exact number. The reader can misread a digit or two (more so on the smaller saved copy), so score how close
+  // the read comes to this PO and to every other PO's shipments, and go with this PO only when it is clearly nearest.
+  const mine = podCloseness_(found, poNumber, ctx.invoices);
+  let best = null;
+  (ctx.otherList || []).forEach(o => {
+    const c = podCloseness_(found, o.poNumber, o.invoices);
+    if (c.score > 0 && (!best || c.score > best.c.score)) best = { o: o, c: c };
+  });
+  const bestScore = best ? best.c.score : 0;
+  if (best && bestScore >= 2 && bestScore > mine.score) {
+    const o = best.o;
+    return { status: "other_po", level: "block", found: found, other: [o],
       summary: "This looks like the POD for " + o.platform.charAt(0).toUpperCase() + o.platform.slice(1) + " PO " + o.poNumber +
         (o.invoice ? " (invoice " + o.invoice + ")" : "") + ", not " + ours + ". The photo shows " + found.join(", ") + "." };
   }
+  if (mine.decisive && mine.score > bestScore) return { status: "close_match", level: "ok", found: found,
+    summary: "Photo shows " + found.join(", ") + ", which matches this PO (" + ours + ", a digit or two read unclearly)." };
+  if (mine.score > 0) return { status: "close", level: "warn", found: found,
+    summary: "The photo shows " + found.join(", ") + ": close to this PO's numbers but not a clear read. Check it shows " + ours + "." };
   if (found.length) return { status: "mismatch", level: "block", found: found,
     summary: "The photo shows " + found.join(", ") + ", not this PO's numbers (" + ours + ")." };
   // A blurry photo is not a wrong file: ask for a clearer one rather than calling it the wrong document.
@@ -5620,6 +5699,12 @@ function checkSavedPod(requesterName, platform, poNumber) {
     const pod = getPod_impl_(platform, poNumber);
     if (!pod.exists) return { success: false, message: "No POD saved for this PO." };
     const ctx = podShipmentContext_(platform, poNumber);
+    // Upload reads a sharper copy of the photo than the one that is saved. When that read matched this PO, trust it:
+    // reading the small saved copy again misreads digits and would call a right POD wrong.
+    const atUpload = /^Photo shows (.+), which matches this PO\b/.exec(String(pod.checkNote || ""));
+    if (atUpload) return { success: true, ai: { status: "match_at_upload", level: "ok", found: [],
+      summary: "Matched this PO when it was uploaded: the full-size photo showed " + atUpload[1] + "." },
+      context: { invoices: ctx.invoices, cities: ctx.cities } };
     const ai = evaluatePodRead_(readPodImageWithGemini_(pod.imageDataUrl), ctx, platform, poNumber);
     return { success: true, ai: { status: ai.status, level: ai.level, summary: ai.summary, found: ai.found || [] },
       context: { invoices: ctx.invoices, cities: ctx.cities } };
