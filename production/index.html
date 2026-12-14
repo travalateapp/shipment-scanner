@@ -97,6 +97,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfd5fb;border-color:v
 .big{font-size:28px;font-weight:800}
 .lines .ln{display:grid;grid-template-columns:1fr 82px 82px 34px;gap:6px;margin-bottom:6px;align-items:center}
 .lines .ln.claim{grid-template-columns:1fr 90px 34px}
+.lines .ln.c4{grid-template-columns:1fr 62px 62px 62px 34px}
+.only-phone{display:none}@media(max-width:700px){.only-desk{display:none}.only-phone{display:block}}
+.mrk{display:grid;grid-template-columns:170px 1fr;gap:6px 12px;font-size:13.5px}.mrk>div:nth-child(odd){color:var(--muted)}
+.mrow{cursor:pointer}.mrow:hover td{background:#f5f8ff}
+.wa{white-space:pre-wrap;background:#e7fbe9;border:1px solid #bfe5cb;border-radius:10px;padding:10px 12px;font-size:13.5px}
+.rp.late{color:var(--err);font-weight:700}
 .lines .ln.bill{grid-template-columns:1fr 84px 120px 34px}
 .lines .ln.wo{grid-template-columns:1fr 80px 110px 34px}.lines .ln.wo.norate{grid-template-columns:1fr 90px 34px}
 .lines .hdr{font-size:12px;color:var(--muted);font-weight:700}
@@ -111,7 +117,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfd5fb;border-color:v
 /* Windows with lines to fill (BOM, bill, count, stock-take…): about twice as wide on a computer, bigger text. */
 @media(min-width:1000px){.sheet.wide{max-width:min(1240px,94vw);padding:22px 28px;font-size:16px}.sheet.wide .hd b{font-size:20px}
 .sheet.wide input,.sheet.wide select,.sheet.wide textarea{font-size:17px;padding:12px 14px}.sheet.wide .combo>select{height:48px}
-.sheet.wide .lines .ln{grid-template-columns:1fr 150px 150px 40px;gap:10px;margin-bottom:10px}.sheet.wide .lines .ln.claim{grid-template-columns:1fr 170px 40px}
+.sheet.wide .lines .ln{grid-template-columns:1fr 150px 150px 40px;gap:10px;margin-bottom:10px}.sheet.wide .lines .ln.c4{grid-template-columns:1fr 120px 120px 120px 40px}.sheet.wide .lines .ln.claim{grid-template-columns:1fr 170px 40px}
 .sheet.wide .lines .ln.bill{grid-template-columns:1fr 140px 190px 40px}.sheet.wide .lines .ln.wo{grid-template-columns:1fr 140px 170px 40px}
 .sheet.wide .lines .hdr{font-size:14px}.sheet.wide .btn{font-size:16px}}
 .combo .box.fixed{position:fixed;right:auto;top:auto;z-index:80}.sheet.wide .combo .box div,.combo .box.fixed div{font-size:16px;padding:11px 14px}
@@ -345,7 +351,7 @@ function opts(list, sel, label, value) { return list.map(function (x) { var v = 
 function itemOpts(items, sel) { return '<option value="">' + T('Choose item…') + '</option>' + items.map(function (i) { return '<option value="' + esc(i.code) + '"' + (i.code === sel ? ' selected' : '') + '>' + esc(i.code) + (i.type === 'PART' ? ' (part)' : '') + '</option>'; }).join(''); }
 var STATUS = { COUNT1: ['Waiting for count 1', 'warn'], COUNT2: ['Waiting for count 2', 'info'], LOCKED: ['Locked', 'ok'] };
 function statusPill(s) { var x = STATUS[s] || [s, '']; return '<span class="pill ' + x[1] + '">' + esc(T(x[0])) + '</span>'; }
-function invPill(s) { return s === 'DONE' ? '<span class="pill ok">' + T('In inventory') + '</span>' : s === 'PENDING' ? '<span class="pill err">' + T('Not in inventory yet') + '</span>' : s === 'NONE' ? '<span class="pill">' + T('Parts only') + '</span>' : ''; }
+function invPill(s) { return s === 'DONE' ? '<span class="pill ok">' + T('In inventory') + '</span>' : s === 'PENDING' ? '<span class="pill err">' + T('Not in inventory yet') + '</span>' : s === 'NONE' ? '<span class="pill">' + T('Parts only') + '</span>' : s === 'MANUAL' ? '<span class="pill" title="Counted before the Inventory App link went live: entered in the Inventory App by hand">' + T('Entered by hand') + '</span>' : ''; }
 
 /* ---------- shell ---------- */
 /* Count 2 can be paused by a super admin (Staff & permissions): then count 1 is the final count. */
@@ -356,8 +362,9 @@ function menu() {
   if (p.kind === 'K') return [['home', '🏠', T('Home')], ['work', '🧾', T('My work')], ['slip', '💰', T('Payslips')], ['myadv', '🤝', T('My advances')], ['pin', '🔑', T('Change PIN')]];
   var m = [];
   if (can('reports')) m.push(['dash', '📊', 'Dashboard']);
-  if (can('count') || can('reports')) m.push(['count', '✅', 'Count goods']);
-  if (can('count') || can('reports')) m.push(['batches', '📦', 'Batches']);
+  if (can('count') || can('count2') || can('reports')) m.push(['count', '✅', 'Count goods']);
+  if (can('count') || can('count2') || can('reports')) m.push(['repairs', '🛠️', 'Repairs']);
+  if (can('count') || can('count2') || can('reports')) m.push(['batches', '📦', 'Batches']);
   if (can('orders') || can('reports') || can('issue')) m.push(['orders', '🧵', 'Work orders']);
   if (can('machines')) m.push(['machines', '🏭', 'Machine Dashboard']);
   if (can('cutting') || can('reports') || can('machines')) m.push(['cutting', '✂️', 'Cutting Room']);
@@ -691,10 +698,12 @@ VIEWS.count = function () {
   api('countQueue', S.token).then(function (r) {
     S.data.cq = r;
     c2Set(r);
-    var groups = [['COUNT1', c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', 'Waiting for count 2: final count (a different person, blind)']];
+    var rnd = r.count2Mode === 'RANDOM';
+    var groups = [['COUNT1', rnd ? 'Waiting for the count (with photo): usually final, now and then a random count 2' : c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', 'Waiting for count 2: final count (a different person, blind)']];
     if (!c2On() && !r.list.some(function (b) { return b.status === 'COUNT2'; })) groups.pop();
     render('<h1 class="page">✅ Count received goods</h1>' +
-      (c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
+      (rnd ? '<div class="msg info">Random count 2: one count out of every 5th to 7th gets a second, blind count by a different person. All other counts are final at once.</div>' : c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
+      '<div class="card"><div class="row" style="align-items:center"><div class="grow"><b>Jobs counted today</b><div class="muted">Pick the jobs completed today and share them in one WhatsApp message.</div></div><button class="btn fix" onclick="shareJobs()">📤 Share on WhatsApp</button></div></div>' +
       (r.canCount ? '<div class="card"><h2>New batch: goods brought by a karigar</h2><div class="row"' + (isMobile() ? '' : ' style="display:none"') + '><select id="nbK"><option value="">' + (r.karigars.length ? 'Choose karigar (with a running work order)…' : 'No karigar has a running work order') + '</option>' + opts(r.karigars, '', function (k) { return k.name + ' (' + k.id + ')'; }) + '</select>' + (isMobile() ? '<button class="btn fix" onclick="newBatch(this)">Start count' + (c2On() ? ' 1' : '') + '</button>' : '') + '</div>' +
         (isMobile() ? '' : '<div class="muted" style="margin-top:6px">📱 The count is saved with a photo from the phone camera: start it in the app on a mobile phone.</div>') + '</div>' : '') +
       groups.map(function (g) {
@@ -703,7 +712,7 @@ VIEWS.count = function () {
           var act = '';
           if (r.canCount && b.status === 'COUNT1') act = '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + (b.noOrder ? '' : isMobile() ? '<button class="btn sm" onclick="countForm(\'' + b.id + '\',1)">' + (c2On() ? 'Count 1' : 'Count') + '</button>' : '<span class="pill" style="white-space:nowrap" title="The count needs the phone camera">📱 Open app on phone</span>') +
             '<button class="btn sec sm" onclick="cancelBatch(\'' + b.id + '\',this)">Remove</button></div>';
-          if (r.canCount && b.status === 'COUNT2') act = b.mine ? '<span class="muted">You did count 1</span>' : '<button class="btn sm" onclick="countForm(\'' + b.id + '\',2)">Count 2</button>';
+          if (r.canCount2 && b.status === 'COUNT2') act = b.mine ? '<span class="muted">You did count 1</span>' : '<button class="btn sm" onclick="countForm(\'' + b.id + '\',2)">Count 2</button>';
           if (b.status === 'COUNT2' && isSuper()) act = '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center">' + act + '<button class="btn sec sm" onclick="cancelBatch(\'' + b.id + '\',this,1)">Remove</button></div>';
           return '<div class="it"><div class="grow"><b>' + esc(b.id) + ' · ' + esc(b.karigar) + '</b><div class="muted">' + d(b.createdAt) +
             (b.claim.length ? ' · Karigar says: ' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') : '') +
@@ -747,7 +756,8 @@ function countForm(id, which) {
   modal((which === 1 && !c2On() ? 'Count' : 'Count ' + which) + (/^NEW-/.test(id) ? '' : ' · ' + id) + ' · ' + (b.karigar || ''),
     (which === 2 ? '<div class="blind">Final count: you do not see count 1. Count every piece yourself. Your count is the one that is paid and added to the inventory.</div>' : b.claim.length ? '<div class="msg info">Karigar says: ' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') + '</div>' : '') +
     (none ? '<div class="msg err">' + esc(b.karigar || 'This karigar') + ' has no running work order to count (or it is already being counted in another batch). Add a work order first (Work orders).</div>' :
-    '<div class="lines"><div class="ln hdr"><div>Product <span class="muted" style="font-weight:400">(this karigar\'s jobs)</span></div><div>Good</div><div>Rejected</div><div></div></div><div id="cLines"></div></div><button class="btn sec sm" onclick="addCountLine()">+ Add work order</button>' +
+    '<div class="lines"><div class="ln hdr c4"><div>Product <span class="muted" style="font-weight:400">(this karigar\'s jobs)</span></div><div>Good</div><div>Half made</div><div>Rejected</div><div></div></div><div id="cLines"></div></div>' +
+    '<div class="muted" style="margin:-2px 0 6px">Half made: pieces not finished, taken back by the factory. They count as handed over but are not paid and not added to the inventory (Repairs → Half made).</div><button class="btn sec sm" onclick="addCountLine()">+ Add work order</button>' +
     (which === 1 ? '<label class="f">Photo of the received goods (required, camera only)</label>' + (isMobile() ?
       '<div id="camBox"><button class="btn sec block" style="margin-top:0" onclick="camStart(\'environment\')">📷 Open camera</button></div><img id="cPhoto" class="photo" style="display:none">' :
       '<div class="msg warn">📱 The photo is taken with a mobile phone camera only. Open this batch in the app on a mobile phone to save count 1.</div>') : '') +
@@ -760,20 +770,20 @@ function isMobile() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) && !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
 }
 function addCountLine(item) {
-  var div = document.createElement('div'); div.className = 'ln';
+  var div = document.createElement('div'); div.className = 'ln c4';
   if (S.data.countWos) { // a work order per line: given / received / still to make; more than given is marked extra
     div.innerHTML = '<select onchange="countHint(this)"><option value="">Choose the work order…</option>' + S.data.countWos.map(function (o) {
       return '<option value="' + esc(o.id) + '"' + (o.id === item ? ' selected' : '') + '>' + (o.balance ? 'BALANCE · ' + esc(o.item) + ' · ' + o.remaining + ' still with the karigar (' + esc(o.id) + ')'
         : esc(o.item) + ' × ' + o.qty + ' · to make ' + o.remaining + ' · received ' + o.received + ' (' + esc(o.id) + ')') + '</option>';
-    }).join('') + '</select><input type="number" inputmode="numeric" placeholder="0" oninput="countHint(this)"><input type="number" inputmode="numeric" placeholder="0"><button class="x" onclick="this.parentNode.remove()">×</button><div class="muted ch" style="grid-column:1/-1;margin-top:-4px"></div>';
+    }).join('') + '</select><input type="number" inputmode="numeric" placeholder="0" oninput="countHint(this)"><input type="number" inputmode="numeric" placeholder="0" oninput="countHint(this)"><input type="number" inputmode="numeric" placeholder="0"><button class="x" onclick="this.parentNode.remove()">×</button><div class="muted ch" style="grid-column:1/-1;margin-top:-4px"></div>';
     $('cLines').appendChild(div); countHint(div.children[0]); return;
   }
-  div.innerHTML = '<select>' + itemOpts(S.data.countItems, item || '') + '</select><input type="number" inputmode="numeric" placeholder="0"><input type="number" inputmode="numeric" placeholder="0"><button class="x" onclick="this.parentNode.remove()">×</button>';
+  div.innerHTML = '<select>' + itemOpts(S.data.countItems, item || '') + '</select><input type="number" inputmode="numeric" placeholder="0"><input type="number" inputmode="numeric" placeholder="0"><input type="number" inputmode="numeric" placeholder="0"><button class="x" onclick="this.parentNode.remove()">×</button>';
   $('cLines').appendChild(div);
 }
 function countHint(el) {
   var ln = el.closest('.ln'), h = ln.querySelector('.ch'); if (!h) return;
-  var o = (S.data.countWos || []).filter(function (x) { return x.id === ln.children[0].value; })[0], g = Number(ln.children[1].value) || 0;
+  var o = (S.data.countWos || []).filter(function (x) { return x.id === ln.children[0].value; })[0], g = (Number(ln.children[1].value) || 0) + (Number(ln.children[2].value) || 0); // good + half made
   // count 2 is blind: only the work order, never count 1's numbers
   if (o && o.balance) { h.innerHTML = '<b>Balance</b> of finished job ' + esc(o.id) + ': ' + o.remaining + ' pieces of ' + esc(o.item) + ' still with the karigar' + (g > o.remaining ? ' · <b style="color:var(--warn)">' + (g - o.remaining) + ' more than the balance</b>' : ''); return; }
   h.innerHTML = !o ? '' : esc(o.item) + ' · given ' + o.qty + ' · received so far ' + o.received + ' · still to make ' + o.remaining +
@@ -808,12 +818,12 @@ function camShot() {
   $('camBox').innerHTML = '<button class="btn sec block" style="margin-top:0" onclick="camStart()">🔁 Take again</button>';
 }
 function saveCountNow(id, which, btn, repeatOk) {
-  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) { return { wo: ln.children[0].value, good: Number(ln.children[1].value) || 0, rejected: Number(ln.children[2].value) || 0 }; }).filter(function (l) { return l.wo; });
+  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) { return { wo: ln.children[0].value, good: Number(ln.children[1].value) || 0, half: Number(ln.children[2].value) || 0, rejected: Number(ln.children[3].value) || 0 }; }).filter(function (l) { return l.wo; });
   if (!lines.length) return toast('Choose the work order and enter the count.');
   var seen = {}, dup = lines.filter(function (l) { if (seen[l.wo]) return true; seen[l.wo] = 1; return false; })[0];
   if (dup) return toast(dup.wo + ' is entered twice: put its whole count on one line.');
   if (which === 1 && !S.data.photo) return toast('Take a photo of the received goods.');
-  if (S.data.partWo && !lines.some(function (l) { return l.good + l.rejected > 0; })) return toast('Enter the pieces ready now.');
+  if (S.data.partWo && !lines.some(function (l) { return l.good + l.half + l.rejected > 0; })) return toast('Enter the pieces ready now.');
   if (/^NEW-/.test(id)) { // opened at once from the Machine Dashboard: the batch is still being made on the server
     busy(btn, true);
     var cw = S.data.completeWo;
@@ -827,7 +837,7 @@ function saveCountNow(id, which, btn, repeatOk) {
     else if (which === 1 && back && !complete) toast('Part count saved: ' + lines.reduce(function (n, l) { return n + l.good; }, 0) + ' pieces received, the job stays on the machine' + (r.status === 'LOCKED' ? '' : ' (count 2 next)'));
     else if (which === 1 && r.status === 'LOCKED') toast('Count saved: batch locked' + (complete ? ', job completed' : '') + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : ''));
     else if (r.status === 'LOCKED') toast('Final count saved: batch locked' + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : '') + (r.differs && r.differs.length ? '. Count 1 was different on ' + r.differs.join(', ') + ' (noted).' : ''));
-    else toast('Count 1 saved. Now a different person does count 2.');
+    else toast(r.random ? 'Count 1 saved. This count was picked for a random count 2: a different person does it now.' : 'Count 1 saved. Now a different person does count 2.');
     if (back) go('machines', S.arg); else go('count');
   }).catch(function (e) {
     var m = /^REPEAT:(.+)$/.exec(e.message || '');
@@ -837,6 +847,132 @@ function saveCountNow(id, which, btn, repeatOk) {
     else toast('Not saved (same as ' + m[1] + '). Remove this batch if it was started by mistake.');
   });
 }
+
+/* ---------- repairs, rejections and half made (found after the count) ---------- */
+// Karigar repair: given back to the same karigar (due in 5 days, no extra pay). Vendor repair: bought-in stock, to the
+// vendor repair person. Printing repair: from anyone. Rejected: cannot be repaired. Repairs leave the Inventory App's main
+// number at once and show there as the small green number; good repaired pieces go back in when marked done.
+var RP_LAB = { KARIGAR: 'Karigar repair', VENDOR: 'Vendor repair', PRINTING: 'Printing repair', REJECTED: 'Rejected' };
+VIEWS.repairs = function (f) {
+  f = /^(KARIGAR|VENDOR|PRINTING|REJECTED|DONE|HALF)$/.test(f || '') ? f : '';
+  load('repairView', S.token).then(function (r) {
+    S.data.rp = r;
+    var open = r.list.filter(function (x) { return x.status === 'OPEN'; }), held = r.half.filter(function (h) { return h.status === 'HELD'; });
+    var tab = function (k, label, n) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'repairs\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + ' (' + n + ')</a>'; };
+    var cnt = function (t) { return r.list.filter(function (x) { return x.type === t && (t === 'REJECTED' || x.status === 'OPEN'); }).length; };
+    var list = f === 'DONE' ? r.list.filter(function (x) { return x.status === 'DONE'; }) : f ? r.list.filter(function (x) { return x.type === f && (f === 'REJECTED' || x.status === 'OPEN'); }) : open;
+    var who = function (x) { return x.type === 'KARIGAR' ? esc(x.karigar) : x.type === 'VENDOR' ? esc(x.who) : x.type === 'PRINTING' ? 'Printing' + (x.from ? ' <span class="muted">(from ' + esc(x.from) + ')</span>' : '') : x.from ? '<span class="muted">from ' + esc(x.from) + '</span>' : '<span class="muted">–</span>'; };
+    var rows = list.map(function (x) {
+      return '<tr><td style="white-space:nowrap">' + d(x.date) + '</td><td>' + esc(RP_LAB[x.type]) + '</td><td><b>' + esc(x.item) + '</b></td><td class="r">' + x.qty + '</td><td>' + who(x) + '</td>' +
+        '<td style="white-space:nowrap">' + (x.due ? '<span class="rp' + (x.late ? ' late' : '') + '">' + d(x.due) + (x.late ? ' · late' : '') + '</span>' : '<span class="muted">–</span>') + '</td>' +
+        '<td>' + (x.status === 'OPEN' ? (r.canEdit ? '<button class="btn sm ok" onclick="repairDoneForm(\'' + x.id + '\')">Done · receive</button>' : '<span class="pill warn">open</span>') :
+          x.status === 'DONE' ? '<span class="pill ok">done ' + d(x.doneAt) + '</span> <span class="muted">' + x.good + ' good' + (x.bad ? ', ' + x.bad + ' rejected' : '') + '</span>' : '<span class="pill err">rejected</span>') +
+        (x.stock === 'PENDING' ? ' <span class="pill err" title="Will be sent again by itself">Inventory not updated yet</span>' : '') + '</td></tr>';
+    }).join('');
+    var halfRows = r.half.map(function (h) {
+      return '<tr><td style="white-space:nowrap">' + d(h.date) + '</td><td>' + esc(h.karigar) + '</td><td><b>' + esc(h.item) + '</b></td><td class="r">' + (h.given || '–') + '</td><td class="r"><b>' + h.half + '</b></td>' +
+        '<td>' + (h.status === 'HELD' ? '<span class="pill warn">Taken back · held by factory</span>' + (r.canEdit ? ' <button class="btn sm ok" onclick="halfDoneForm(\'' + esc(h.key) + '\')">Finished</button>' : '') :
+          '<span class="pill ok">Finished ' + d(h.doneAt) + '</span> <span class="muted">' + h.good + ' into stock' + (h.bad ? ', ' + h.bad + ' rejected' : '') + '</span>') + '</td></tr>';
+    }).join('');
+    render('<h1 class="page">🛠️ Repairs <small>faulty pieces found after the count, rejections and half made pieces</small></h1>' +
+      '<div class="tiles"><div class="tile warn"><div class="l">Open repairs</div><div class="n">' + open.reduce(function (n, x) { return n + x.qty; }, 0) + '</div></div>' +
+        '<div class="tile err"><div class="l">Late</div><div class="n">' + open.filter(function (x) { return x.late; }).length + '</div></div>' +
+        '<div class="tile info"><div class="l">Half made held by factory</div><div class="n">' + held.reduce(function (n, h) { return n + h.half; }, 0) + '</div></div></div>' +
+      (r.canEdit ? '<div class="card"><h2>Log a repair or rejection</h2><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn" onclick="repairForm(\'KARIGAR\')">Karigar repair</button><button class="btn" onclick="repairForm(\'VENDOR\')">Vendor repair</button>' +
+        '<button class="btn" onclick="repairForm(\'PRINTING\')">Printing repair</button><button class="btn err" onclick="repairForm(\'REJECTED\')">Rejected</button></div>' +
+        '<div class="muted" style="margin-top:6px">The pieces leave the Inventory App\'s stock at once and show there in small green until the repair is done. No extra pay for a karigar repair.</div></div>' : '') +
+      (f === 'HALF' ? '' : '<div class="card"><h2>Repair ledger</h2><div class="tabs" style="margin:0 0 10px">' + tab('', 'Open', open.length) + tab('KARIGAR', 'Karigar', cnt('KARIGAR')) + tab('VENDOR', 'Vendor', cnt('VENDOR')) + tab('PRINTING', 'Printing', cnt('PRINTING')) +
+        tab('REJECTED', 'Rejected', cnt('REJECTED')) + tab('DONE', 'Done', r.list.filter(function (x) { return x.status === 'DONE'; }).length) + tab('HALF', 'Half made', held.length) + '</div>' +
+        (rows ? '<div class="scroll"><table class="tbl"><tr><th>Date</th><th>Kind</th><th>SKU</th><th class="r">Pieces</th><th>With</th><th>Due</th><th></th></tr>' + rows + '</table></div>' : '<div class="muted">Nothing here.</div>') + '</div>') +
+      '<div class="card"><h2>Half made ledger <small class="muted" style="font-weight:400">pieces not finished at the count, taken back by the factory</small></h2>' +
+      (f === 'HALF' ? '<div class="tabs" style="margin:0 0 10px"><a onclick="go(\'repairs\')">← Repair ledger</a></div>' : '') +
+      (halfRows ? '<div class="scroll"><table class="tbl"><tr><th>Counted</th><th>Karigar</th><th>SKU</th><th class="r">Given</th><th class="r">Half made</th><th></th></tr>' + halfRows + '</table></div>' : '<div class="muted">No half made pieces.</div>') +
+      '<div class="muted" style="margin-top:6px">Not paid and not in the inventory while held. When they are finished, the good ones go into the Inventory App.</div></div>');
+  }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
+};
+function repairForm(type) {
+  var r = S.data.rp;
+  var kar = '<select id="rpK"><option value="">Choose karigar…</option>' + opts(r.karigars, '') + '</select>';
+  var from = '<select id="rpF"><option value="">Not known</option><option value="VENDOR">Vendor / bought-in</option>' + opts(r.karigars, '') + '</select>';
+  modal(RP_LAB[type],
+    (type === 'KARIGAR' ? '<div class="muted">Given back to the karigar to repair, due in 5 days. No extra pay (he was paid at the count).</div>' :
+      type === 'VENDOR' ? '<div class="muted">Bought-in stock from another vendor, handed to <b>' + esc(r.vendorRepairer) + '</b>. No karigar job is touched.</div>' :
+      type === 'PRINTING' ? '<div class="muted">Sent for printing repair. Can come from anyone.</div>' : '<div class="muted">Cannot be repaired: taken out of the inventory.</div>') +
+    '<datalist id="rpSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
+    '<label class="f">SKU</label><input id="rpS" list="rpSkus" placeholder="e.g. 2040 Black">' +
+    (type === 'KARIGAR' ? '<label class="f">Karigar</label>' + kar : '') +
+    (type === 'PRINTING' || type === 'REJECTED' ? '<label class="f">From (optional)</label>' + from : '') +
+    '<label class="f">Pieces</label><input id="rpQ" type="number" inputmode="numeric">' +
+    '<label class="f">Note (optional)</label><input id="rpN">' +
+    '<button class="btn block ' + (type === 'REJECTED' ? 'err' : 'ok') + '" onclick="saveRepair(\'' + type + '\',this)">Save</button>');
+}
+function saveRepair(type, btn) {
+  busy(btn, true);
+  api('saveRepair', S.token, { type: type, item: val('rpS').trim(), qty: val('rpQ'), karigarId: val('rpK'), from: val('rpF'), note: val('rpN') }).then(function (r) {
+    closeModal(); preload('repairView', r);
+    toast(RP_LAB[type] + ' saved' + (r.stock === 'DONE' ? ': taken out of the inventory' : r.stock === 'PENDING' ? ': inventory will be updated shortly' : ''));
+    go('repairs', S.view === 'repairs' ? S.arg : '');
+  }).catch(function (e) { fail(e, btn); });
+}
+function repairDoneForm(id) {
+  var x = S.data.rp.list.filter(function (z) { return z.id === id; })[0];
+  modal('Repair done · ' + x.item, '<div class="muted">' + esc(RP_LAB[x.type]) + ' of ' + x.qty + ' pieces' + (x.type === 'KARIGAR' ? ' with ' + esc(x.karigar) : '') + '. Good pieces go back into the Inventory App; still-bad ones are rejected.</div>' +
+    '<div class="row"><div><label class="f">Good now</label><input id="rdG" type="number" inputmode="numeric" value="' + x.qty + '" oninput="$(\'rdB\').value=Math.max(0,' + x.qty + '-(Number(this.value)||0))"></div>' +
+    '<div><label class="f">Still bad (rejected)</label><input id="rdB" type="number" inputmode="numeric" value="0"></div></div>' +
+    '<button class="btn block ok" onclick="saveRepairDone(\'' + id + '\',this)">Save</button>');
+}
+function saveRepairDone(id, btn) {
+  busy(btn, true);
+  api('repairDone', S.token, id, val('rdG'), val('rdB')).then(function (r) { closeModal(); preload('repairView', r); toast('Repair done' + (r.stock === 'DONE' ? ': good pieces added to the inventory' : r.stock === 'PENDING' ? ': inventory will be updated shortly' : '')); go('repairs', S.arg); }).catch(function (e) { fail(e, btn); });
+}
+function halfDoneForm(key) {
+  var h = S.data.rp.half.filter(function (z) { return z.key === key; })[0];
+  modal('Half made finished · ' + h.item, '<div class="muted">' + h.half + ' half made pieces from ' + esc(h.karigar) + '\'s count of ' + d(h.date) + '. Good pieces go into the Inventory App. No pay.</div>' +
+    '<div class="row"><div><label class="f">Finished good</label><input id="hdG" type="number" inputmode="numeric" value="' + h.half + '" oninput="$(\'hdB\').value=Math.max(0,' + h.half + '-(Number(this.value)||0))"></div>' +
+    '<div><label class="f">Rejected</label><input id="hdB" type="number" inputmode="numeric" value="0"></div></div>' +
+    '<button class="btn block ok" onclick="saveHalfDone(this)">Save</button>');
+  S.data.hdKey = key;
+}
+function saveHalfDone(btn) {
+  busy(btn, true);
+  api('halfMadeDone', S.token, S.data.hdKey, val('hdG'), val('hdB')).then(function (r) { closeModal(); preload('repairView', r); toast('Saved' + (r.stock === 'DONE' ? ': added to the inventory' : r.stock === 'PENDING' ? ': inventory will be updated shortly' : '')); go('repairs', S.arg); }).catch(function (e) { fail(e, btn); });
+}
+/* Karigar ledger: his open repairs (late in red). */
+function ledgerRepairs(list, all) {
+  list = list || [];
+  if (!list.length) return all ? '' : '<div class="card"><h2>Repairs with the karigar</h2><div class="muted">No open repairs.</div></div>';
+  return '<div class="card"><h2>Repairs with ' + (all ? 'karigars' : 'the karigar') + ' <span class="pill warn">' + list.length + '</span></h2><div class="scroll"><table class="tbl"><tr><th>Given</th>' + (all ? '<th>Karigar</th>' : '') + '<th>SKU</th><th class="r">Pieces</th><th>Due</th></tr>' +
+    list.map(function (x) { return '<tr><td>' + d(x.date) + '</td>' + (all ? '<td>' + esc(x.karigar) + '</td>' : '') + '<td><b>' + esc(x.item) + '</b></td><td class="r">' + x.qty + '</td><td><span class="rp' + (x.late ? ' late' : '') + '">' + d(x.due) + (x.late ? ' · late' : '') + '</span></td></tr>'; }).join('') +
+    '</table></div><div class="muted" style="margin-top:6px">Repairs are not paid again. Mark them done in Repairs.</div></div>';
+}
+
+/* ---------- share the day's counted jobs on WhatsApp ---------- */
+function shareJobs(day) {
+  modalWait('Share on WhatsApp', api('countedJobs', S.token, day || ''), function (r) {
+    S.data.sj = r; S.data.sjPick = {};
+    r.list.forEach(function (j) { if (j.done) S.data.sjPick[j.key] = 1; });
+    modal('Share jobs on WhatsApp · ' + r.label,
+      '<div class="row" style="align-items:center"><div class="muted grow">Tick the jobs completed today. Part counts are not ticked; tick them if you want them in the message.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="shareJobs(this.value)"></div>' +
+      (r.list.length ? r.list.map(function (j) {
+        return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox"' + (S.data.sjPick[j.key] ? ' checked' : '') + ' onchange="if(this.checked)S.data.sjPick[\'' + esc(j.key) + '\']=1;else delete S.data.sjPick[\'' + esc(j.key) + '\'];$(\'waBox\').textContent=waText()">' +
+          '<span><b>' + esc(j.item) + '</b> · ' + esc(j.karigar) + '<br><span class="muted">' + esc(j.wo || j.batch) + ' · ' + j.good + ' received' + (j.given ? ' of ' + j.given : '') + (j.done ? '' : ' · part count') + '</span></span></label>';
+      }).join('') : '<div class="muted">No counts finished on this day.</div>') +
+      '<h3>Message</h3><div class="wa" id="waBox"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="waShare()">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="waCopy()">Copy text</button></div>');
+    $('waBox').textContent = waText();
+  });
+}
+function waText() {
+  var r = S.data.sj, sel = r.list.filter(function (j) { return S.data.sjPick[j.key]; });
+  if (!sel.length) return 'Pick at least one job.';
+  return '*Production completed · ' + r.label + '*\n\n' + sel.map(function (j, i) {
+    var extra = [j.half ? j.half + ' half made' : '', j.repair ? j.repair + ' repair' : '', j.rejected ? j.rejected + ' rejected' : ''].filter(String).join(', ');
+    return (i + 1) + '. ' + j.karigar + ' · ' + j.item + '\n   ' + j.good + ' received' + (j.given ? ' of ' + j.given : '') + (extra ? ' (' + extra + ')' : '');
+  }).join('\n') + '\n\nTotal received: ' + sel.reduce(function (n, j) { return n + j.good; }, 0) + ' pcs\n\nInventory done';
+}
+function waShare() { waSend(waText(), S.data.sj.list.some(function (j) { return S.data.sjPick[j.key]; })); }
+function waCopy() { waCopyText(waText()); }
 
 /* ---------- batches ---------- */
 VIEWS.batches = function (period) {
@@ -856,13 +992,14 @@ VIEWS.batches = function (period) {
 function showBatch(id) {
   modalWait(id, api('batchDetail', S.token, id), function (b) {
     S.data.batch = b;
-    var cnt = function (c) { return c && c.length ? c.map(function (l) { return esc(l.item) + ': <b>' + l.good + '</b>' + (l.rejected ? ' + ' + l.rejected + ' rej.' : ''); }).join('<br>') : '–'; };
+    var cnt = function (c) { return c && c.length ? c.map(function (l) { return esc(l.item) + ': <b>' + l.good + '</b>' + (l.half ? ' + ' + l.half + ' half made' : '') + (l.rejected ? ' + ' + l.rejected + ' rej.' : ''); }).join('<br>') : '–'; };
     modal(b.id + ' · ' + b.karigar,
       '<div style="margin-bottom:8px">' + statusPill(b.status) + ' ' + invPill(b.inventory) + '</div>' +
       (b.differs && b.differs.length ? '<div class="msg warn">Count 1 was different on: ' + b.differs.map(esc).join(', ') + '. The final count (count 2) is used.</div>' : '') +
       '<div class="kv"><div>Created</div><div>' + d(b.createdAt) + '</div>' + (b.claim.length ? '<div>Karigar said</div><div>' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') + '</div>' : '') +
       '<div>Count 1</div><div>' + esc(b.count1By || '–') + ' ' + d(b.count1At) + (b.count1 ? '<br>' + cnt(b.count1) : '') + '</div>' +
       '<div>Count 2 (final)</div><div>' + esc(b.count2By || '–') + ' ' + d(b.count2At) + (b.count2 ? '<br>' + cnt(b.count2) : '') + '</div>' +
+      (b.half ? '<div>Half made</div><div>' + b.half + ' pcs taken back by the factory (not paid, not in the inventory)</div>' : '') +
       (b.finalDate ? '<div>Final date</div><div><b>' + d(b.finalDate) + '</b> · pay period ' + esc(b.period) + '</div>' : '') +
       (b.inventoryNote ? '<div>Inventory</div><div>' + esc(b.inventoryNote) + '</div>' : '') + (b.note ? '<div>Notes</div><div style="white-space:pre-wrap">' + esc(b.note) + '</div>' : '') + '</div>' +
       (b.lines.length ? '<table class="tbl" style="margin-top:12px"><tr><th>Item</th><th class="r">Good</th><th class="r">Rej.</th><th class="r">Rate</th><th class="r">Amount</th></tr>' + b.lines.map(function (l) {
@@ -880,13 +1017,13 @@ function retryInv(id, btn) { busy(btn, true); api('retryInventory', S.token, id)
 function correctForm() {
   var b = S.data.batch, bid = b.id; S.data.countItems = b.items; S.data.countWos = null;
   modal('Correct ' + b.id + ' (locked)', '<div class="msg warn">Only for real mistakes. The old and new counts and your reason go to the change log; the Inventory App gets only the difference.</div>' +
-    '<div class="lines"><div class="ln hdr"><div>Item</div><div>Good</div><div>Rejected</div><div></div></div><div id="cLines"></div></div><button class="btn sec sm" onclick="addCountLine()">+ Add item</button>' +
+    '<div class="lines"><div class="ln hdr c4"><div>Item</div><div>Good</div><div>Half made</div><div>Rejected</div><div></div></div><div id="cLines"></div></div><button class="btn sec sm" onclick="addCountLine()">+ Add item</button>' +
     '<label class="f">Reason (required)</label><input id="corrWhy"><button class="btn block err" onclick="saveCorrection(this)">Save correction</button>');
   modalBack(function () { showBatch(bid); }); // × goes back to the batch
-  b.lines.forEach(function (l) { addCountLine(l.item); var ln = $('cLines').lastChild; ln.children[1].value = l.good; ln.children[2].value = l.rejected; });
+  b.lines.forEach(function (l) { addCountLine(l.item); var ln = $('cLines').lastChild; ln.children[1].value = l.good; ln.children[2].value = l.half || ''; ln.children[3].value = l.rejected; });
 }
 function saveCorrection(btn) {
-  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) { return { item: ln.children[0].value, good: Number(ln.children[1].value) || 0, rejected: Number(ln.children[2].value) || 0 }; }).filter(function (l) { return l.item; });
+  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) { return { item: ln.children[0].value, good: Number(ln.children[1].value) || 0, half: Number(ln.children[2].value) || 0, rejected: Number(ln.children[3].value) || 0 }; }).filter(function (l) { return l.item; });
   busy(btn, true);
   apiBg(btn, 'correctBatch', S.token, S.data.batch.id, { lines: lines, reason: val('corrWhy') }).then(function () { var id = S.data.batch.id, quiet = BG.quiet; toast('Corrected'); closeModal(); go(S.view, S.arg); if (!quiet) showBatch(id); }).catch(function (e) { fail(e, btn); });
 }
@@ -912,10 +1049,11 @@ VIEWS.ledger = function (kid) {
         '<div class="card"><h2>Material with the karigar</h2>' + (r.materials.length ? '<div class="scroll"><table class="tbl"><tr><th>Material</th><th class="r">With karigar</th><th></th></tr>' + r.materials.map(function (m) {
           return '<tr><td>' + esc(m.material) + '</td><td class="r ' + (m.balance < 0 ? 'neg' : '') + '"><b>' + num(m.balance) + '</b> ' + esc(m.unit) + '</td><td class="muted" style="font-size:12.5px">' + esc(m.flag || '') + '</td></tr>';
         }).join('') + '</table></div>' : '<div class="muted">No material with this karigar.</div>') + '</div>' +
+        ledgerRepairs(r.repairs) +
         '<div class="card"><h2>History</h2>' + (r.history.length ? '<div class="scroll"><table class="tbl"><tr><th>Date</th><th>Product</th><th></th><th class="r">Pieces</th><th class="r">With karigar</th></tr>' + r.history.map(function (e) {
           return '<tr><td style="white-space:nowrap">' + d(e.date) + '</td><td>' + esc(e.item) + '</td><td>' + esc(e.text) + '</td><td class="r">' + (e.qty > 0 ? '+' + e.qty : e.qty < 0 ? '<b>' + e.qty + '</b>' : '') + '</td><td class="r"><b>' + e.withKarigar + '</b></td></tr>';
         }).join('') + '</table></div>' : '<div class="muted">Nothing yet.</div>') + '</div>'
-      : '<div class="card"><h2>Balances with karigars <span class="pill ' + (bal.length ? 'warn' : 'ok') + '">' + bal.length + '</span></h2>' + (bal.length ? sumTable(bal) : '<div class="muted">No balance: every finished job got all its pieces.</div>') + '</div>'));
+      : '<div class="card"><h2>Balances with karigars <span class="pill ' + (bal.length ? 'warn' : 'ok') + '">' + bal.length + '</span></h2>' + (bal.length ? sumTable(bal) : '<div class="muted">No balance: every finished job got all its pieces.</div>') + '</div>' + ledgerRepairs(r.repairs, 1)));
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* ---------- fixed karigar on a machine (with his helpers) ---------- */
@@ -947,30 +1085,58 @@ VIEWS.machines = function (f) {
     var tab = function (k, label) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'machines\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + '</a>'; };
     var list = f ? r.list.filter(has[f]) : r.list;
     var lab = { late: 'LATE', c2: 'COUNT 2 PENDING', run: 'RUNNING', idle: 'IDLE' };
+    var card = function (m) {
+      var st = mState(m), j = m.job || m.pending[0];
+      var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
+      var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
+      var hl = m.hold && m.hold.length ? '<div class="ms" style="color:#7c3aed;margin-top:4px">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item) + ' (' + p.remaining + ' to make)'; }).join(', ') + '</div>' : '';
+      var fk = machFixed(m);
+      if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
+      if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + hl + '</div>';
+      var pct = Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty)));
+      var ms = m.job && m.job.matShort && m.job.matShort.length;
+      return '<div class="mc' + (ms ? ' mshort' : st === 'c2' ? ' c2b' : st === 'late' ? ' lateb' : '') + '" onclick="machWin(\'' + m.id + '\')">' + head +
+        '<div class="mk">' + esc(j.karigar) + '</div><div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>' +
+        (m.job ? '<div class="ms">Started ' + d(j.date) + (j.target ? ' · ' + (j.late ? '<b style="color:var(--err)">due ' + d(j.target) + '</b>' : 'due ' + d(j.target)) : '') + (j.received ? ' · received ' + j.received : '') + '</div>' +
+          '<div class="mbar"><i style="width:' + pct + '%"></i></div>' : '') +
+        (m.job && m.job.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
+        (ms ? '<div class="mshortl">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
+        m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + hl + '</div>';
+    };
+    // Laid out like Projections: a summary card, then one card with the filter tabs and a row per machine (cards on a phone).
+    var row = function (m) {
+      var st = mState(m), j = m.job || m.pending[0], fk = machFixed(m), ms = m.job && m.job.matShort && m.job.matShort.length;
+      var pct = j ? Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty))) : 0;
+      var notes = (m.job && m.job.qtyReq ? '<div class="muted" style="color:#b45309">± qty ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
+        (ms ? '<div class="muted" style="color:var(--err)">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
+        m.pending.map(function (p) { return '<div class="muted" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again') + '</div>'; }).join('') +
+        (m.hold && m.hold.length ? '<div class="muted" style="color:#7c3aed">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item); }).join(', ') + '</div>' : '');
+      return '<tr class="mrow" onclick="machWin(\'' + m.id + '\')"><td><b style="color:#3730a3">' + esc(m.name) + '</b>' + (fk ? '<div class="muted">📌 fixed</div>' : '') + '</td>' +
+        '<td>' + (j ? '<b>' + esc(j.karigar) + '</b>' : fk ? esc(fk.name) : '<span class="muted">–</span>') + (fk ? '<div class="muted">' + esc(teamText(fk).replace(/^ \+ /, '+ ')) + '</div>' : '') + '</td>' +
+        '<td>' + (j ? '<b>' + esc(j.item) + '</b><div class="muted">' + esc(j.id) + '</div>' : '<span class="muted">Tap to start a job</span>') + '</td>' +
+        '<td class="r">' + (j ? j.qty : '<span class="muted">–</span>') + '</td>' +
+        '<td style="min-width:110px">' + (j ? '<div style="display:flex;gap:6px;align-items:center"><div class="mbar" style="flex:1;margin:0"><i style="width:' + pct + '%"></i></div><span class="muted">' + j.received + '/' + j.qty + '</span></div>' : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job ? d(j.date) : '<span class="muted">–</span>') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job && j.target ? (j.late ? '<b style="color:var(--err)">' + d(j.target) + '</b>' : d(j.target)) : '<span class="muted">–</span>') + '</td>' +
+        '<td><span class="mst ' + st + '">● ' + lab[st] + '</span>' + notes + '</td>' +
+        '<td>' + (m.next ? '<span class="muted">' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</span>' : '<span class="muted">–</span>') + '</td></tr>';
+    };
+    var toMake = r.list.reduce(function (s, m) { return s + (m.job ? Math.max(0, m.job.qty - m.job.received) : 0); }, 0);
     render('<h1 class="page">🏭 Machine Dashboard <small>tap a machine to start a job, count the goods or plan the next job</small></h1>' +
-      '<div class="tabs">' + tab('', 'All (' + r.list.length + ')') + tab('run', 'Running (' + n('run') + ')') + (c2On() || n('c2') ? tab('c2', 'Count 2 pending (' + n('c2') + ')') : '') + tab('late', 'Late (' + n('late') + ')') + tab('idle', 'Idle (' + n('idle') + ')') + '</div>' +
-      '<div class="muted" style="margin:-4px 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">Next job starts at: ' +
-      (r.canSetup ? '<select class="fix" style="width:auto" onchange="machSetting(this.value)"><option value="COUNT2"' + (r.nextAt === 'COUNT2' ? ' selected' : '') + '>Count 2 (final count) of the job before</option><option value="COUNT1"' + (r.nextAt === 'COUNT1' ? ' selected' : '') + '>Count 1 of the job before</option></select>' +
-        ' <button class="btn sec sm" onclick="machAdd(this)">+ Add machine</button>' : '<b>' + (r.nextAt === 'COUNT2' ? 'Count 2 (final count)' : 'Count 1') + '</b> of the job before') + '</div>' +
+      '<div class="card"><h2>🏭 Machines today</h2><div class="mrk">' +
+        '<div>Machines</div><div><b>' + r.list.length + '</b> · ' + n('run') + ' working, ' + n('idle') + ' idle</div>' +
+        '<div>On machines now</div><div><b>' + num(toMake) + ' pcs</b> still to make <span class="muted">(the grey number in the Inventory App)</span></div>' +
+        '<div>Late</div><div>' + (n('late') ? '<b style="color:var(--err)">' + n('late') + ' job(s)</b> past their due date' : '<span class="muted">none</span>') + '</div>' +
+        (c2On() || n('c2') ? '<div>Count 2 pending</div><div>' + (n('c2') ? '<b>' + n('c2') + '</b>' : '<span class="muted">none</span>') + '</div>' : '') +
+        '<div>Next job starts at</div><div>' +
+        (r.canSetup ? '<select class="fix" style="width:auto;display:inline-block;margin:0" onchange="machSetting(this.value)"><option value="COUNT2"' + (r.nextAt === 'COUNT2' ? ' selected' : '') + '>Count 2 (final count) of the job before</option><option value="COUNT1"' + (r.nextAt === 'COUNT1' ? ' selected' : '') + '>Count 1 of the job before</option></select>' +
+          ' <button class="btn sec sm" onclick="machAdd(this)">+ Add machine</button>' : '<b>' + (r.nextAt === 'COUNT2' ? 'Count 2 (final count)' : 'Count 1') + '</b> of the job before') + '</div></div></div>' +
       (function () { var w = r.list.filter(function (m) { return m.job && m.job.qtyReq; }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">± Quantity changes waiting for approval: ' + w.map(function (m) { return '<a class="lnk" onclick="machWin(\'' + m.id + '\')">' + esc(m.name) + ' ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + '</a>'; }).join(' · ') + '</div>' : ''; })() +
-      '<div class="mgrid">' + (list.map(function (m) {
-        var st = mState(m), j = m.job || m.pending[0];
-        var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
-        var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
-        var hl = m.hold && m.hold.length ? '<div class="ms" style="color:#7c3aed;margin-top:4px">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item) + ' (' + p.remaining + ' to make)'; }).join(', ') + '</div>' : '';
-        var fk = machFixed(m);
-        if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
-        if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + hl + '</div>';
-        var pct = Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty)));
-        var ms = m.job && m.job.matShort && m.job.matShort.length;
-        return '<div class="mc' + (ms ? ' mshort' : st === 'c2' ? ' c2b' : st === 'late' ? ' lateb' : '') + '" onclick="machWin(\'' + m.id + '\')">' + head +
-          '<div class="mk">' + esc(j.karigar) + '</div><div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>' +
-          (m.job ? '<div class="ms">Started ' + d(j.date) + (j.target ? ' · ' + (j.late ? '<b style="color:var(--err)">due ' + d(j.target) + '</b>' : 'due ' + d(j.target)) : '') + (j.received ? ' · received ' + j.received : '') + '</div>' +
-            '<div class="mbar"><i style="width:' + pct + '%"></i></div>' : '') +
-          (m.job && m.job.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
-          (ms ? '<div class="mshortl">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
-          m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + hl + '</div>';
-      }).join('') || '<div class="muted">No machine here.</div>') + '</div>');
+      '<div class="card"><h2>Machines</h2>' +
+      '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All (' + r.list.length + ')') + tab('run', 'Running (' + n('run') + ')') + (c2On() || n('c2') ? tab('c2', 'Count 2 pending (' + n('c2') + ')') : '') + tab('late', 'Late (' + n('late') + ')') + tab('idle', 'Idle (' + n('idle') + ')') + '</div>' +
+      (list.length ? '<div class="only-desk scroll"><table class="tbl"><tr><th>Machine</th><th>Karigar</th><th>Job</th><th class="r">Qty</th><th>Received</th><th>Started</th><th>Due</th><th>Status</th><th>Next job</th></tr>' + list.map(row).join('') + '</table></div>' +
+        '<div class="only-phone"><div class="mgrid">' + list.map(card).join('') + '</div></div>' : '<div class="muted">No machine here.</div>') +
+      '<div class="muted" style="margin-top:6px">Tap a machine to start a job, count the goods, give material or plan the next job.</div></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* Special rate on a machine job (staff with 'masters'): blank = the karigar's own or the standard rate. */
@@ -1030,10 +1196,10 @@ function machWin(id) {
     h += machEndHtml(m, j);
   }
   m.pending.forEach(function (p) {
-    var can2 = r.canCount && p.batch && p.count1By !== r.me;
+    var can2 = r.canCount2 && p.batch && p.count1By !== r.me;
     h += '<div class="mstep wait"><div class="n">2</div><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
       '<div class="muted">' + (p.batch ? 'Count 1 done (' + esc(p.batch) + (p.count1ByName ? ', by ' + esc(p.count1ByName) : '') + '): waiting for count 2 by a different person' : 'Count 1 was removed: count it again') + '</div></div>' +
-      (p.batch ? (can2 ? '<button class="btn sm" onclick="machCount2(\'' + p.batch + '\')">Count 2</button>' : r.canCount ? '<span class="muted">You did count 1</span>' : '') :
+      (p.batch ? (can2 ? '<button class="btn sm" onclick="machCount2(\'' + p.batch + '\')">Count 2</button>' : r.canCount2 ? '<span class="muted">You did count 1</span>' : '') :
         machCountBtn(p.id, p.karigarId, p.remaining, 'Count 1 again')) + '</div>';
   });
   h += machHoldHtml(m, j);
@@ -3112,14 +3278,94 @@ function storeOrdDone(id, btn) {
   api('completeOrder', S.token, id).then(function () { toast(id + ' completed'); go('store', 'orders'); }).catch(function (e) { fail(e, btn); });
 }
 function storeBills(r) {
-  return (r.canEdit ? '<div class="card"><button class="btn" onclick="billForm()">+ New purchase bill</button></div>' : '') +
-    '<div class="card"><div class="list">' + (r.bills.map(function (b) {
-      return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span>' +
+  var cat = S.data.bCat || '', fg = (r.fgBills || []).map(function (b) { return Object.assign({}, b, { category: 'FG' }); });
+  var all = cat === 'FG' ? fg : cat === 'RM' ? r.bills : r.bills.concat(fg).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)); });
+  var tab = function (k, l, n) { return '<a class="' + (cat === k ? 'on' : '') + '" onclick="S.data.bCat=\'' + k + '\';go(\'store\',\'bills\')">' + l + ' (' + n + ')</a>'; };
+  return (r.canEdit ? '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="billCat()">+ New purchase bill</button><button class="btn sec" onclick="fgShare()">📤 Share finished goods on WhatsApp</button></div></div>' : '') +
+    '<div class="card"><div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.bills.length + fg.length) + tab('RM', 'Raw material', r.bills.length) + tab('FG', 'Finished goods', fg.length) + '</div><div class="list">' + (all.map(function (b) {
+      if (b.category === 'FG') return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill" style="background:#ede9fe;color:#5b21b6">Finished goods</span>' +
+        '<div class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty + ' pcs @ ' + money(l.price); }).join(' · ') + '</div>' +
+        '<div style="margin-top:3px">' + (b.inventory === 'DONE' ? '<span class="pill ok">Added to the inventory</span>' : b.inventory === 'SKIPPED' ? '<span class="pill warn">Some SKUs not in the Inventory App</span>' : '<span class="pill err">Not in inventory yet (retried by itself)</span>') + '</div>' +
+        (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
+        '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px"><button class="btn sec sm" onclick="fgBillForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
+      return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill info">Raw material</span>' +
         '<div class="muted">' + b.lines.map(function (l) { return esc(l.name) + ' ' + num(l.qty) + ' ' + esc(l.purchaseUnit) + ' @ ' + money(l.price); }).join(' · ') + '</div>' +
         (b.orders && b.orders.length ? '<div style="margin-top:3px">' + b.orders.map(function (x) { return '<span class="pill info" style="font-size:11px">' + esc(x) + '</span>'; }).join(' ') + '</div>' : '') +
         (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
         '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px"><button class="btn sec sm" onclick="billForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
     }).join('') || '<div class="muted">No bills yet.</div>') + '</div></div>';
+}
+/* Every new purchase bill gets a category first: raw material (as before) or finished goods (ready products bought from a
+   vendor, e.g. 2040 Black), which go straight into the Inventory App on the bill date. */
+function billCat() {
+  modal('New purchase bill', '<label class="f">Category</label><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+    '<button class="btn" onclick="closeModal();billForm()">🧵 Raw material</button><button class="btn" onclick="closeModal();fgBillForm()">👜 Finished goods</button></div>' +
+    '<div class="muted" style="margin-top:8px">Raw material goes into the raw material store as before. Finished goods are ready products bought from a vendor: the pieces are added to each SKU in the Inventory App.</div>');
+}
+function fgBillForm(id) {
+  var b = id ? (S.data.st.fgBills || []).filter(function (x) { return x.id === id; })[0] : null;
+  var t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
+  modal(b ? 'Edit bill ' + b.id + ' · finished goods' : 'New purchase bill · finished goods',
+    '<div class="row"><div><label class="f">Date</label><input id="fbD" type="date" max="' + ds + '" value="' + (b ? b.date : ds) + '"></div><div><label class="f">Bill no.</label><input id="fbN" value="' + esc(b ? b.billNo : '') + '"></div></div>' +
+    '<label class="f">Supplier</label><input id="fbS" list="fbSup" value="' + esc(b ? b.supplier : '') + '"><datalist id="fbSup">' + (S.data.st.suppliers || []).map(function (x) { return '<option value="' + esc(x.name || x) + '">'; }).join('') + '</datalist>' +
+    '<datalist id="fbSkus">' + (S.data.st.skus || []).map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
+    '<label class="f">Finished goods bought (SKUs from the Inventory App)</label><div class="lines"><div class="ln bill hdr"><div>SKU</div><div>Pieces</div><div>Rate ₹ / piece</div><div></div></div><div id="fbL"></div></div><button class="btn sec sm" onclick="fgLine()">+ Add SKU</button>' +
+    '<label class="f">Bilty / loading / unloading charges</label><div class="row"><input id="fbC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="fgSum()"><input id="fbCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
+    '<label class="f">Note</label><input id="fbNote" value="' + esc(b ? b.note : '') + '"><div class="msg info" id="fbT" style="margin-top:10px"></div>' +
+    '<button class="btn block" onclick="saveFg(' + (b ? '\'' + b.id + '\'' : 'null') + ',this)">Save bill</button>' +
+    '<div class="muted" style="margin-top:6px">Saving adds these pieces to each SKU in the Inventory App on the bill date, with a note like "120 pieces received from Al Noor Bags". They do not go into the raw material store or change any material price.' + (b ? ' Editing changes the Inventory App by the difference only.' : '') + '</div>');
+  (b ? b.lines : [{}]).forEach(function (l) { fgLine(l.sku, l.qty, l.price); });
+  fgSum();
+}
+function fgLine(sku, qty, price) {
+  var div = document.createElement('div'); div.className = 'ln bill';
+  div.innerHTML = '<input list="fbSkus" placeholder="SKU" value="' + esc(sku || '') + '"><input type="number" inputmode="numeric" placeholder="0" value="' + (qty || '') + '" oninput="fgSum()"><input type="number" step="any" inputmode="decimal" placeholder="₹" value="' + (price === undefined || price === null ? '' : price) + '" oninput="fgSum()"><button class="x" onclick="this.parentNode.remove();fgSum()">×</button>';
+  $('fbL').appendChild(div);
+}
+function fgRead() { return Array.prototype.map.call(document.querySelectorAll('#fbL .ln'), function (ln) { return { sku: ln.children[0].value.trim(), qty: ln.children[1].value, price: ln.children[2].value }; }).filter(function (l) { return l.sku; }); }
+function fgSum() {
+  var ls = fgRead(), pcs = ls.reduce(function (n, l) { return n + (Number(l.qty) || 0); }, 0), items = ls.reduce(function (n, l) { return n + (Number(l.qty) || 0) * (Number(l.price) || 0); }, 0), c = Number(val('fbC')) || 0;
+  if ($('fbT')) $('fbT').innerHTML = pcs + ' pieces · items ' + money(items) + (c ? ' + charges ' + money(c) : '') + ' = <b>' + money(items + c) + '</b>';
+}
+function saveFg(id, btn) {
+  busy(btn, true);
+  api('saveFgBill', S.token, { id: id, date: val('fbD'), billNo: val('fbN'), supplier: val('fbS'), lines: fgRead(), charges: val('fbC'), chargesNote: val('fbCN'), note: val('fbNote') }).then(function (r) {
+    closeModal(); preload('storeView', r); S.data.bCat = '';
+    toast('Bill saved' + (r.inventory === 'DONE' ? ': pieces added to the inventory' : r.inventory === 'SKIPPED' ? ': some SKUs are not in the Inventory App' : ': inventory will be updated shortly'));
+    go('store', 'bills');
+  }).catch(function (e) { fail(e, btn); });
+}
+/* Share the day's finished goods bills on WhatsApp (same look as the production message). */
+function fgShare(day) {
+  modalWait('Share finished goods', api('fgBillsOn', S.token, day || ''), function (r) {
+    S.data.fs = r; S.data.fsPick = {}; r.list.forEach(function (b) { S.data.fsPick[b.id] = 1; });
+    modal('Share finished goods · ' + r.label,
+      '<div class="row" style="align-items:center"><div class="muted grow">Tick the bills to share.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="fgShare(this.value)"></div>' +
+      (r.list.length ? r.list.map(function (b) {
+        return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" checked onchange="if(this.checked)S.data.fsPick[\'' + b.id + '\']=1;else delete S.data.fsPick[\'' + b.id + '\'];$(\'fsBox\').textContent=fgText()">' +
+          '<span><b>' + esc(b.supplier) + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + '<br><span class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty; }).join(' · ') + '</span></span></label>';
+      }).join('') : '<div class="muted">No finished goods bills on this day.</div>') +
+      '<h3>Message</h3><div class="wa" id="fsBox"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="waSend(fgText(),S.data.fs.list.some(function(b){return S.data.fsPick[b.id]}))">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="waCopyText(fgText())">Copy text</button></div>');
+    $('fsBox').textContent = fgText();
+  });
+}
+function fgText() {
+  var r = S.data.fs, sel = r.list.filter(function (b) { return S.data.fsPick[b.id]; }), n = 0, tot = 0;
+  if (!sel.length) return 'Pick at least one bill.';
+  return '*Finished goods received · ' + r.label + '*\n\n' + sel.map(function (b) {
+    return b.lines.map(function (l) { n++; tot += Number(l.qty) || 0; return n + '. ' + b.supplier + ' · ' + l.sku + '\n   ' + l.qty + ' received' + (b.billNo ? ' (bill ' + b.billNo + ')' : ''); }).join('\n');
+  }).join('\n') + '\n\nTotal received: ' + tot + ' pcs\n\nInventory done';
+}
+function waSend(t, ok) {
+  if (!ok) return toast('Pick at least one.');
+  if (navigator.share) { navigator.share({ text: t }).catch(function () { /* closed */ }); return; }
+  window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+}
+function waCopyText(t) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Copied'); }).catch(function () {
+    var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); toast('Copied'); } catch (e) { toast('Select the text and copy it.'); } a.remove();
+  });
 }
 function billForm(id, pre) {
   var b = id ? S.data.st.bills.filter(function (x) { return x.id === id; })[0] : null;
@@ -3315,11 +3561,16 @@ VIEWS.staff = function () {
     S.data.sl = r;
     c2Set(r);
     render('<h1 class="page">🛡️ Staff & permissions</h1>' +
-      '<div class="card"><h2>Count 2 (second, blind count) ' + (r.count2 ? '<span class="pill ok">On</span>' : '<span class="pill warn">⏸ Paused</span>') + '</h2>' +
-      '<div class="muted">' + (r.count2 ? 'Count 1 (with photo) and then count 2 by a different person, who does not see count 1. Count 2 is the final count.'
-        : 'Count 1 (with photo) is the final count: the batch is locked, pay and inventory are updated and a machine job is completed at once.') +
-      (r.waitCount2 ? ' <b>' + r.waitCount2 + ' batch(es) still wait for count 2</b> and can be finished in Count goods.' : '') + '</div>' +
-      '<button class="btn ' + (r.count2 ? 'sec' : 'ok') + '" style="margin-top:8px" onclick="setCount2(' + (r.count2 ? 'false' : 'true') + ',this)">' + (r.count2 ? '⏸ Pause count 2' : '▶ Resume count 2') + '</button></div>' +
+      (function () {
+        var md = r.count2Mode || (r.count2 ? 'ON' : 'PAUSED'), b = function (v, l) { return '<button class="btn ' + (md === v ? 'ok' : 'sec') + ' sm"' + (md === v ? ' disabled' : '') + ' onclick="setCount2(' + (v === 'RANDOM' ? '\'RANDOM\'' : v === 'ON' ? 'true' : 'false') + ',this)">' + l + '</button>'; };
+        return '<div class="card"><h2>Count 2 (second, blind count) ' + (md === 'RANDOM' ? '<span class="pill info">Random</span>' : md === 'ON' ? '<span class="pill ok">Every count</span>' : '<span class="pill warn">⏸ Paused</span>') + '</h2>' +
+          '<div class="muted">' + (md === 'RANDOM' ? 'One count out of every 5th to 7th (picked at random, across days, for the whole factory) gets a count 2 by a different person, who does not see count 1. All other counts are final at once.'
+            : md === 'ON' ? 'Count 1 (with photo) and then count 2 by a different person, who does not see count 1. Count 2 is the final count.'
+            : 'Count 1 (with photo) is the final count: the batch is locked, pay and inventory are updated and a machine job is completed at once.') +
+          (r.waitCount2 ? ' <b>' + r.waitCount2 + ' batch(es) still wait for count 2</b> and can be finished in Count goods.' : '') + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + b('RANDOM', '🎲 Random') + b('ON', '▶ Every count') + b('PAUSED', '⏸ Pause') + '</div>' +
+          '<div class="muted" style="margin-top:6px">Who may do each count: the <b>Count 1</b> and <b>Count 2</b> permissions below.</div></div>';
+      })() +
       '<div class="card"><button class="btn" onclick="staffForm()">+ Add staff</button></div>' +
       '<div class="card scroll"><table class="tbl"><tr><th>ID</th><th>Name</th><th>Role</th><th>Permissions</th><th>Status</th><th></th></tr>' + r.list.map(function (s) {
         return '<tr><td><b>' + esc(s.id) + '</b></td><td>' + esc(s.name) + '</td><td>' + (s.role === 'SUPER' ? '<span class="pill info">Super admin</span>' : 'Staff') + '</td><td class="muted">' + (s.role === 'SUPER' ? 'Everything' : s.perms.map(function (p) { return esc(r.perms[p]); }).join('<br>')) + '</td>' +
@@ -3328,9 +3579,9 @@ VIEWS.staff = function () {
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 function setCount2(on, btn) {
-  if (!confirm(on ? 'Resume count 2? From now on every batch needs a second, blind count by a different person.' : 'Pause count 2? From now on count 1 is the final count (batch locked, pay and inventory updated, job completed).')) return;
+  if (!confirm(on === 'RANDOM' ? 'Random count 2? One count out of every 5th to 7th gets a second, blind count by a different person; all others are final at once.' : on ? 'Count 2 on every count? From now on every batch needs a second, blind count by a different person.' : 'Pause count 2? From now on count 1 is the final count (batch locked, pay and inventory updated, job completed).')) return;
   busy(btn, true);
-  api('setCount2', S.token, on).then(function (r) { c2Set(r); S.html = {}; toast(on ? 'Count 2 resumed' : 'Count 2 paused: count 1 is final'); preload('staffList', r); go('staff'); }).catch(function (e) { fail(e, btn); });
+  api('setCount2', S.token, on).then(function (r) { c2Set(r); S.html = {}; toast(on === 'RANDOM' ? 'Count 2 is random now' : on ? 'Count 2 on every count' : 'Count 2 paused: count 1 is final'); preload('staffList', r); go('staff'); }).catch(function (e) { fail(e, btn); });
 }
 function staffForm(id) {
   var s = id ? S.data.sl.list.filter(function (x) { return x.id === id; })[0] : { perms: [], active: true, role: 'ADMIN' };

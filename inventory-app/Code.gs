@@ -256,7 +256,8 @@ function getInventorySnapshot() {
       rows.push({ sku, values: rowValues, notes: rowNotes });
     }
 
-    return { success: true, monthLabel, dates, rows };
+    // Production App: pieces on machines (grey) and open repairs (green), with names for the hover.
+    return Object.assign({ success: true, monthLabel, dates, rows }, getProductionSnapshotExtras_());
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -3437,6 +3438,12 @@ function doPost(e) {
       result = { success: true, stock: stock === null ? null : stock };
     } else if (body.action === "getStockSnapshot") {
       result = getCurrentStockSnapshot();
+    } else if (body.action === "productionIn") {
+      result = productionInFromPost_(body);
+    } else if (body.action === "productionMove") {
+      result = productionMoveFromPost_(body);
+    } else if (body.action === "setInProduction") {
+      result = setInProduction(body.items || {}, body.parts, body.repairs);
     } else {
       result = { success: false, error: "Unknown action: " + body.action };
     }
