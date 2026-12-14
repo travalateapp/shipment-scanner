@@ -1059,12 +1059,21 @@ function invSkuList_() {
   return skus;
 }
 
+/** The Inventory App's spelling of a SKU ('' when it isn't there or the Inventory App can't be reached). */
+function invSkuName_(sku) {
+  const k = String(sku || '').trim().toUpperCase();
+  if (!k) return '';
+  let list = [];
+  try { list = invSkuList_(); } catch (e) { list = []; }
+  return String(list.filter(x => String(x).trim().toUpperCase() === k)[0] || '').trim();
+}
+
 /**
  * SKUs for a finished goods bill: every SKU in the Inventory App (bought-in goods need not be made here). If the
  * Inventory App can't be reached, the Production app's own SKUs, so a bill can still be entered.
  */
 function fgSkuList(token) {
-  authStaff_(token, 'store');
+  authStaff_(token, 'store|count|count2|projections'); // also the SKU boxes of repairs and SKU mapping
   const az = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
   try {
     return { skus: invSkuList_().slice().sort(az), from: 'inventory' };
@@ -4426,7 +4435,7 @@ function repairNote_(x, dir, names) {
 /** Sends one stock move of a repair to the Inventory App and notes the result on the repair (DONE / PENDING). */
 function repairStock_(x, dir, employee) {
   const col = dir === 'Out' ? 17 : 18, qty = dir === 'Out' ? x.qty : x.good;
-  const sku = (itemMap_()[x.item] || {}).type === 'SKU';
+  const it = itemMap_()[x.item], sku = it ? it.type === 'SKU' : !!invSkuName_(x.item);
   if (!sku || !(qty > 0)) { sheet_(SHEET.REPAIRS).getRange(x.row, col).setValue('NONE'); forget_('repairs'); return 'NONE'; }
   let st = 'DONE';
   try {
@@ -4500,8 +4509,10 @@ function saveRepair(token, data) {
   data = data || {};
   const type = String(data.type || '').toUpperCase();
   if (['KARIGAR', 'VENDOR', 'PRINTING', 'REJECTED'].indexOf(type) < 0) throw new Error('Choose the kind of repair.');
-  const item = String(data.item || '').trim();
-  if (!itemMap_()[item]) throw new Error('Choose the SKU.');
+  // A Production item, or any SKU in the Inventory App (bought-in stock need not be made here), spelt as it is there.
+  let item = String(data.item || '').trim();
+  if (!itemMap_()[item]) item = invSkuName_(item);
+  if (!item) throw new Error('Choose the SKU from the list.');
   const qty = Number(data.qty);
   if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces (a whole number).');
   let kid = String(data.karigarId || '').trim().toUpperCase(), from = '';
