@@ -33,6 +33,10 @@
   .btn:disabled { opacity:.6; cursor:wait; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
 
+  .pill { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:20px; white-space:nowrap; background:var(--blue2); color:var(--blue); }
+  .pill.part { background:#fff4e0; color:#a15c00; }
+  .pill.done { background:#e7f6ec; color:var(--ok); }
+  .pill.closed { background:#eceef2; color:var(--muted); }
   .msg { padding:12px 14px; border-radius:9px; margin-bottom:14px; }
   .msg.ok { background:#e7f6ec; color:var(--ok); }
   .msg.err { background:#fdecea; color:var(--err); }
@@ -258,7 +262,7 @@
     <div class="card">
       <h2>Recent purchase orders</h2>
       <table class="list">
-        <thead><tr><th>PO #</th><th>Date</th><th>Vendor</th><th class="r">Total</th><th></th></tr></thead>
+        <thead><tr><th>PO #</th><th>Date</th><th>Vendor</th><th>Status</th><th class="r">Total</th><th></th></tr></thead>
         <tbody id="histRows"></tbody>
       </table>
     </div>
@@ -363,7 +367,7 @@
 
   const VFIELDS = [
     ['name', 'Vendor name *'], ['contact', 'Contact person'], ['address', 'Address'], ['city', 'City / State'],
-    ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['gstin', 'GSTIN'],
+    ['phone', 'Phone', 'tel'], ['whatsapp', 'WhatsApp number (for sending POs)', 'tel'], ['email', 'Email', 'email'], ['gstin', 'GSTIN'],
   ];
   function fieldsHtml(prefix) {
     return VFIELDS.map(f => '<div><label>' + f[1] + '</label><input id="' + prefix + f[0] + '"' +
@@ -395,12 +399,20 @@
     renderVendorList();
     $('histRows').innerHTML = d.recent.length ? d.recent.map(p =>
       '<tr class="click" title="Show the items" onclick="toggleHist(this, \'' + esc(p.poNumber) + '\')"><td data-l="PO #"><b>' + esc(p.poNumber) + '</b></td><td data-l="Date">' + esc(p.date) + '</td>' +
-      '<td data-l="Vendor">' + esc(p.vendor) + '</td><td class="r" data-l="Total">' + money(p.total) + '</td><td onclick="event.stopPropagation()">' +
+      '<td data-l="Vendor">' + esc(p.vendor) + '</td><td data-l="Status">' + statusPill(p) + '</td><td class="r" data-l="Total">' + money(p.total) + '</td><td onclick="event.stopPropagation()">' +
       '<button class="link" onclick="pdfFor(\'' + esc(p.poNumber) + '\')">Download PDF</button>' +
       '<button class="link" onclick="editPo(\'' + esc(p.poNumber) + '\')">Edit</button>' +
       '<button class="link" onclick="repeatPo(\'' + esc(p.poNumber) + '\')">Repeat</button>' +
       '<button class="link" onclick="regen(\'' + esc(p.poNumber) + '\')">Remake PDF</button></td></tr>').join('')
-      : '<tr><td colspan="5" class="muted">No purchase orders yet.</td></tr>';
+      : '<tr><td colspan="6" class="muted">No purchase orders yet.</td></tr>';
+  }
+
+  /** Status set by the Production App as bills come in. Blank on POs made before this, or not from Production. */
+  function statusPill(p) {
+    if (!p.status) return '';
+    const cls = { 'Part received': 'part', 'Received': 'done', 'Closed': 'closed' }[p.status] || '';
+    return '<span class="pill ' + cls + '"' + (p.statusNote ? ' title="' + esc(p.statusNote) + '"' : '') + '>' + esc(p.status) + '</span>' +
+      (p.statusNote ? '<div class="muted">' + esc(p.statusNote) + '</div>' : '');
   }
 
   /** History: click a PO to show its items in a row underneath; click again to hide. */
@@ -411,7 +423,7 @@
     tr.classList.add('open');
     const det = document.createElement('tr');
     det.className = 'hdet';
-    det.innerHTML = '<td colspan="5" class="muted">Loading…</td>';
+    det.innerHTML = '<td colspan="6" class="muted">Loading…</td>';
     tr.after(det);
     const show = items => {
       const cell = det.firstChild;
@@ -479,7 +491,7 @@
     const val = $('vendorSel').value;
     if (!val) return null;
     const v = currentVendor();
-    if (v && !editingVendor) return { id: v.id, name: v.name, contact: v.contact, address: v.address, city: v.city, phone: v.phone, email: v.email, gstin: v.gstin };
+    if (v && !editingVendor) return { id: v.id, name: v.name, contact: v.contact, address: v.address, city: v.city, phone: v.phone, email: v.email, gstin: v.gstin, whatsapp: v.whatsapp };
     const out = { id: v ? v.id : '' };
     VFIELDS.forEach(f => out[f[0]] = $('v_' + f[0]).value.trim());
     return out;

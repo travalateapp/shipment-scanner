@@ -19,6 +19,14 @@ read them back. A PO edited here (quantity, rate) changes its orders there too, 
   not there; any long password). Put the same value in the Production App (Stock & bills → Orders → connect). Empty =
   no other app can use it. Never put the value in GitHub.
 - Actions: `vendorInfo` (a vendor's products: Item # = HSN, and rate), `createPO` (next PO #; a new vendor is added by
-  name, fill in its details on the Vendors screen), `getPdf`, `poStatus`.
+  name, fill in its details on the Vendors screen), `getPdf`, `poStatus`, `poReceipt` (the Production App sends each
+  PO's status: Open, Part received, Received, Closed).
+- POs can carry raw material and finished goods. `createPO` takes a `ref` (the Production order ids, sheet POs column
+  **Source Ref**): a retry with the same ref gets the PO already made, never a second one. Each line keeps its order id
+  (sheet PO Items column **Ref**), so edits here match the right order there.
+- **Status** (History) is written by the Production App from its purchase bills (sheet POs columns **Status**,
+  **Status Note**). New columns are added by themselves the first time the app runs (Schema 2).
+- Vendors have a **WhatsApp number** (sheet Vendors column **WhatsApp**): the Production App's **💬 Send** opens a chat
+  with it and the PO text; when it is empty, WhatsApp's share opens and staff pick the contact.
 - The HSN goes in **Item #** and the material's name in **Description**, so the vendor's product list remembers both:
   the Production App does not ask for them again.
