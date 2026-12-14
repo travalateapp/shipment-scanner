@@ -191,7 +191,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
-  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
+  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -1046,12 +1046,31 @@ function syncInventory() {
 /** Inventory SKUs for the Items screen (cached 10 minutes). */
 function inventorySkus(token) {
   authStaff_(token, 'masters');
+  return invSkuList_();
+}
+
+/** Every SKU in the Inventory App's Master_SKU (cached 10 minutes). Throws when the Inventory App can't be reached. */
+function invSkuList_() {
   const hit = cGet_('inv_skus');
   if (hit) return JSON.parse(hit);
   const out = inventoryCall_({ action: 'getSkuList' });
   const skus = out.skus || [];
   cPut_('inv_skus', JSON.stringify(skus), 600);
   return skus;
+}
+
+/**
+ * SKUs for a finished goods bill: every SKU in the Inventory App (bought-in goods need not be made here). If the
+ * Inventory App can't be reached, the Production app's own SKUs, so a bill can still be entered.
+ */
+function fgSkuList(token) {
+  authStaff_(token, 'store');
+  const az = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
+  try {
+    return { skus: invSkuList_().slice().sort(az), from: 'inventory' };
+  } catch (e) {
+    return { skus: activeItems_().filter(i => i.type === 'SKU').map(i => i.code).sort(az), from: 'production', error: e.message };
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -4602,13 +4621,19 @@ function saveFgBill(token, data) {
   data = data || {};
   const items = itemMap_(), date = toDateStr_(data.date) || todayStr_();
   if (date > todayStr_()) throw new Error('The bill date cannot be in the future.');
+  // Any SKU in the Inventory App, spelt as it is there; the Production app's own SKUs when it can't be reached.
+  let inv = null;
+  try { inv = invSkuList_(); } catch (e) { inv = null; }
+  const invMap = {};
+  (inv || []).forEach(k => { invMap[String(k).trim().toUpperCase()] = String(k).trim(); });
   const lines = (data.lines || []).filter(l => l && String(l.sku || '').trim()).map(l => {
     const sku = String(l.sku).trim(), it = items[sku] || items[sku.toUpperCase()];
-    if (!it || it.type !== 'SKU') throw new Error('Unknown SKU: ' + sku);
+    const code = invMap[sku.toUpperCase()] || (it && it.type === 'SKU' ? it.code : '');
+    if (!code) throw new Error(inv ? sku + ' is not in the Inventory App. Choose it from the list.' : 'Unknown SKU: ' + sku);
     const qty = Number(l.qty), price = Number(l.price);
-    if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces of ' + it.code + ' (a whole number).');
-    if (l.price === '' || l.price === null || !(price >= 0)) throw new Error('Enter the rate of ' + it.code + '.');
-    return { sku: it.code, qty: qty, price: price, amount: round2_(qty * price) };
+    if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces of ' + code + ' (a whole number).');
+    if (l.price === '' || l.price === null || !(price >= 0)) throw new Error('Enter the rate of ' + code + '.');
+    return { sku: code, qty: qty, price: price, amount: round2_(qty * price) };
   });
   if (!lines.length) throw new Error('Add at least one SKU.');
   if (!String(data.supplier || '').trim()) throw new Error('Enter the supplier.');
