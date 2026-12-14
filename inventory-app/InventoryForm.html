@@ -369,6 +369,9 @@
   .sku-list.multi-comment .comment-wrap { display: block; }
   .col-labels .comment-label-col { display: none; flex: 2; }
   .col-labels.multi-comment .comment-label-col { display: block; }
+  /* Edit Entry popup: same per-SKU comment box, shown while Multi Comment is on there */
+  #groupEditSkuList.multi-comment .comment-wrap { display: block; }
+  #groupEditModal.multi-comment { max-width: 760px !important; }
   .remove-btn {
     margin-top: 4px; width: 30px; height: 30px;
     background: #fff; border: 1.5px solid #e0e0e0;
@@ -1282,7 +1285,7 @@
 
     <!-- EDIT ENTRY MODAL (shared by employee self-edit + admin edit) -->
     <div class="modal-overlay" id="groupEditOverlay" style="z-index:1200;" onclick="handleGroupEditOverlayClick(event)">
-      <div class="modal" style="max-width:560px;">
+      <div class="modal" id="groupEditModal" style="max-width:560px;">
         <div class="modal-header" style="background:linear-gradient(135deg,#f0a500,#c47f00);">
           <h2>✏️ Edit Entry</h2>
           <button class="modal-close" onclick="closeGroupEditModal()">✕</button>
@@ -1294,13 +1297,21 @@
               <button type="button" class="type-btn" id="groupEditBtnOut" onclick="setGroupEditType('Out')">▲ Out</button>
               <button type="button" class="type-btn" id="groupEditBtnIn" onclick="setGroupEditType('In')">▼ In</button>
             </div>
+            <!-- Same Multi Comment switch as the main form: one comment per SKU line -->
+            <div id="groupEditMultiWrap" style="display:none; margin-top:10px;">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; font-size:.875rem; color:#333;">
+                <input type="checkbox" id="groupEditMultiToggle" onchange="setGroupEditMultiComment(this.checked)"
+                       style="width:16px; height:16px; cursor:pointer;"/>
+                Multi Comment — a separate comment per SKU
+              </label>
+            </div>
           </div>
           <div class="form-group">
             <label>SKU Lines</label>
             <div id="groupEditSkuList"></div>
             <button type="button" class="add-btn" onclick="addGroupEditRow()" style="margin-top:8px;">＋ Add SKU Line</button>
           </div>
-          <div class="form-group">
+          <div class="form-group" id="groupEditCommentGroup">
             <label for="groupEditCommentInput">Comment <span style="color:#c0392b;font-weight:700;">*</span></label>
             <input type="text" id="groupEditCommentInput" placeholder="Comment"
                    style="width:100%;padding:9px 12px;border:1.5px solid #d0d7de;border-radius:7px;font-size:.9375rem;"/>
@@ -2488,15 +2499,21 @@ let groupEditType     = "Out";
 let groupEditRowCount = 0;
 
 function openGroupEditModal(group, isAdminEdit) {
+  // An entry saved with Multi Comment has different comments on its SKU
+  // lines. Open those with the per-SKU comment boxes, so every line keeps
+  // its own comment instead of being overwritten by one shared comment.
+  const distinctComments = new Set(group.items.map(it => String(it.comment == null ? "" : it.comment).trim()));
   groupEditContext = {
     groupId: group.groupId,
     isAdminEdit,
-    originalEditIds: new Set(group.items.map(it => it.editId))
+    originalEditIds: new Set(group.items.map(it => it.editId)),
+    loadedMulti: distinctComments.size > 1
   };
   groupEditRowCount = 0;
   document.getElementById("groupEditSkuList").innerHTML = "";
   group.items.forEach(it => addGroupEditRow(it));
   document.getElementById("groupEditCommentInput").value = group.comment || "";
+  setGroupEditMultiComment(groupEditContext.loadedMulti);
   setGroupEditType(group.type === "In" ? "In" : "Out");
   showAdminStatus("groupEditStatus", "", "");
   document.getElementById("groupEditSubmitBtn").disabled = false;
@@ -2506,6 +2523,9 @@ function openGroupEditModal(group, isAdminEdit) {
 
 function closeGroupEditModal() {
   document.getElementById("groupEditOverlay").classList.remove("open");
+  // Clear the popup's SKU lines so they can't be picked up by the main
+  // entry form, which collects every ".sku-row" on the page.
+  document.getElementById("groupEditSkuList").innerHTML = "";
   groupEditContext = null;
 }
 
@@ -2517,6 +2537,31 @@ function setGroupEditType(type) {
   groupEditType = type;
   document.getElementById("groupEditBtnOut").className = "type-btn" + (type === "Out" ? " active-Out" : "");
   document.getElementById("groupEditBtnIn").className  = "type-btn" + (type === "In"  ? " active-In"  : "");
+  // Multi Comment is offered for In entries (as on the main form), and for
+  // any entry that was saved with per-SKU comments, so they never get lost.
+  const offerMulti = type === "In" || !!(groupEditContext && groupEditContext.loadedMulti);
+  document.getElementById("groupEditMultiWrap").style.display = offerMulti ? "" : "none";
+  if (!offerMulti) setGroupEditMultiComment(false);
+}
+
+let groupEditMultiComment = false;
+
+/** On: each SKU line in the Edit popup shows its own comment box and the
+ *  shared Comment box hides. Off: one shared comment for the whole entry. */
+function setGroupEditMultiComment(on) {
+  groupEditMultiComment = !!on;
+  document.getElementById("groupEditMultiToggle").checked = groupEditMultiComment;
+  document.getElementById("groupEditSkuList").classList.toggle("multi-comment", groupEditMultiComment);
+  document.getElementById("groupEditModal").classList.toggle("multi-comment", groupEditMultiComment);
+  document.getElementById("groupEditCommentGroup").style.display = groupEditMultiComment ? "none" : "";
+  if (groupEditMultiComment) {
+    // Switching a single-comment entry to multi: start each empty line
+    // with the shared comment, so nothing has to be retyped.
+    const shared = document.getElementById("groupEditCommentInput").value.trim();
+    document.querySelectorAll("#groupEditSkuList .comment-input").forEach(el => {
+      if (!el.value.trim() && shared) el.value = shared;
+    });
+  }
 }
 
 /** Adds one SKU row to the group-edit form. Pass an existing item
@@ -2558,6 +2603,11 @@ function addGroupEditRow(existingItem) {
              placeholder="Qty" class="sku-input"
              value="${existingItem ? existingItem.qty : ''}"/>
     </div>
+    <div class="comment-wrap">
+      <input type="text" class="sku-input comment-input" id="comment_${id}"
+             placeholder="Comment for this SKU (required)"
+             value="${existingItem ? escapeHtml_(existingItem.comment) : ''}"/>
+    </div>
     <button class="remove-btn" onclick="removeGroupEditRow('${id}')" title="Remove">✕</button>
   `;
   document.getElementById("groupEditSkuList").appendChild(div);
@@ -2594,7 +2644,7 @@ function submitGroupEdit() {
   if (!groupEditContext) return;
 
   const comment = document.getElementById("groupEditCommentInput").value.trim();
-  if (!comment) {
+  if (!groupEditMultiComment && !comment) {
     highlightFieldError(document.getElementById("groupEditCommentInput"));
     showAdminStatus("groupEditStatus", "Please enter a comment for this entry.", "error");
     return;
@@ -2619,9 +2669,19 @@ function submitGroupEdit() {
       showAdminStatus("groupEditStatus", "Quantity must be a positive integer for SKU: " + skuVal, "error");
       return;
     }
+    let lineComment = comment;
+    if (groupEditMultiComment) {
+      const lineCommentEl = document.getElementById("comment_" + id);
+      lineComment = lineCommentEl ? lineCommentEl.value.trim() : "";
+      if (!lineComment) {
+        highlightFieldError(lineCommentEl);
+        showAdminStatus("groupEditStatus", "Please enter a comment for SKU: " + skuVal, "error");
+        return;
+      }
+    }
     items.push({
       editId: row.dataset.originalEditId || null, // "" -> null for new rows
-      sku: skuVal, qty, comment
+      sku: skuVal, qty, comment: lineComment
     });
   }
   if (!items.length) {
