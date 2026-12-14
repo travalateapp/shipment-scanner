@@ -119,7 +119,7 @@ HEADERS[SHEET.STORE] = ['Material Code', 'Opening Qty', 'Date', 'Note', 'By', 'A
 // Purchase bills: Lines = [{ material, qty (bought, in its purchase unit), price (per purchase unit), units (BOM units), amount }].
 // Category (14 Dec): blank / RM = raw material (as before); FG = finished goods bought ready (Lines = [{ sku, qty, price, amount }]),
 // added to the Inventory App, never to the raw material store. Inventory = DONE / PENDING / SKIPPED for FG bills.
-HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory'];
+HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory', 'WhatsApp Sent'];
 HEADERS[SHEET.TAKES] = ['ID', 'Date', 'Karigar ID', 'Material Code', 'Expected', 'Counted', 'Difference', 'Note', 'By', 'At'];
 HEADERS[SHEET.ALERTS] = ['ID', 'At', 'Type', 'Text', 'Ref'];
 // A supplier is saved the first time a bill uses it; renaming one also renames it on all its bills.
@@ -191,7 +191,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
-  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
+  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -3500,7 +3500,7 @@ function readAllBills_() {
   return memo_('allbills', () => rows_(SHEET.BILLS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), supplier: String(r[2] || ''),
     billNo: String(r[3] || ''), lines: parseJson_(r[4], []), itemsTotal: Number(r[5]) || 0, charges: Number(r[6]) || 0, chargesNote: String(r[7] || ''),
     total: Number(r[8]) || 0, note: String(r[9] || ''), by: String(r[10] || ''), at: String(r[11] || ''), edited: String(r[12] || ''),
-    category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || '') })).filter(b => b.id));
+    category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || ''), sent: String(r[15] || '') })).filter(b => b.id));
 }
 
 /**
@@ -4667,5 +4667,23 @@ function saveFgBill(token, data) {
 function fgBillsOn(token, day) {
   authStaff_(token, 'store|reports|masters');
   day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : todayStr_();
-  return { day: day, label: dayLabel_(day), list: readFgBills_().filter(b => b.date === day).map(b => ({ id: b.id, supplier: b.supplier, billNo: b.billNo, lines: b.lines, inventory: b.inventory })) };
+  return { day: day, label: dayLabel_(day), list: readFgBills_().filter(b => b.date === day).map(b => ({ id: b.id, supplier: b.supplier, billNo: b.billNo, lines: b.lines, inventory: b.inventory, sent: b.sent })) };
+}
+
+/** Marks finished goods bills as shared on WhatsApp (undo = clear the mark), so they are not ticked again next time. */
+function fgBillsSent(token, day, ids, undo) {
+  const u = authStaff_(token, 'store|reports|masters');
+  ids = (Array.isArray(ids) ? ids : []).map(String);
+  if (!ids.length) throw new Error('Pick at least one bill.');
+  const sh = sheet_(SHEET.BILLS);
+  ensureHeaders_(sh, HEADERS[SHEET.BILLS]); // the WhatsApp Sent column is new (14 Dec)
+  const stamp = undo ? '' : nowStr_() + ' ' + u.name;
+  const done = withLock_(() => {
+    const hit = readFgBills_().filter(b => ids.indexOf(b.id) >= 0);
+    hit.forEach(b => sh.getRange(b.row, 16).setValue(stamp));
+    forget_('bills');
+    return hit.map(b => b.id);
+  });
+  log_(u, undo ? 'FG_SHARE_UNDO' : 'FG_SHARED', done.join(', '), undo ? 'Marked as not sent on WhatsApp' : 'Shared on WhatsApp');
+  return fgBillsOn(token, day);
 }

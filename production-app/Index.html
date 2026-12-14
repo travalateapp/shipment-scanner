@@ -3345,25 +3345,49 @@ function saveFg(id, btn) {
 }
 /* Share the day's finished goods bills on WhatsApp (same look as the production message). */
 function fgShare(day) {
-  modalWait('Share finished goods', api('fgBillsOn', S.token, day || ''), function (r) {
-    S.data.fs = r; S.data.fsPick = {}; r.list.forEach(function (b) { S.data.fsPick[b.id] = 1; });
-    modal('Share finished goods · ' + r.label,
-      '<div class="row" style="align-items:center"><div class="muted grow">Tick the bills to share.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="fgShare(this.value)"></div>' +
-      (r.list.length ? r.list.map(function (b) {
-        return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" checked onchange="if(this.checked)S.data.fsPick[\'' + b.id + '\']=1;else delete S.data.fsPick[\'' + b.id + '\'];$(\'fsBox\').textContent=fgText()">' +
-          '<span><b>' + esc(b.supplier) + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + '<br><span class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty; }).join(' · ') + '</span></span></label>';
-      }).join('') : '<div class="muted">No finished goods bills on this day.</div>') +
-      '<h3>Message</h3><div class="wa" id="fsBox"></div>' +
-      '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="waSend(fgText(),S.data.fs.list.some(function(b){return S.data.fsPick[b.id]}))">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="waCopyText(fgText())">Copy text</button></div>');
-    $('fsBox').textContent = fgText();
-  });
+  modalWait('Share finished goods', api('fgBillsOn', S.token, day || ''), fgShareDraw);
 }
+/* Bills already shared on WhatsApp come unticked, with a Sent tag; after sharing, Mark as sent records the ticked ones. */
+function fgShareDraw(r) {
+  S.data.fs = r; S.data.fsPick = {}; S.data.fsDid = 0;
+  r.list.forEach(function (b) { if (!b.sent) S.data.fsPick[b.id] = 1; });
+  var when = function (t) { var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(String(t || '')); return m ? Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + m[4] : ''; };
+  var sentTag = function (b) { return b.sent ? ' <span class="pill ok">✓ Sent ' + esc(when(b.sent)) + '</span> <a class="muted" style="cursor:pointer;text-decoration:underline" onclick="event.preventDefault();fgSent([\'' + b.id + '\'],1)">undo</a>' : ''; };
+  modal('Share finished goods · ' + r.label,
+    '<div class="row" style="align-items:center"><div class="muted grow">Tick the bills to share. Bills already sent are not ticked.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="fgShare(this.value)"></div>' +
+    (r.list.length ? r.list.map(function (b) {
+      return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox"' + (S.data.fsPick[b.id] ? ' checked' : '') + ' onchange="if(this.checked)S.data.fsPick[\'' + b.id + '\']=1;else delete S.data.fsPick[\'' + b.id + '\'];fgBox()">' +
+        '<span><b>' + esc(b.supplier) + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + sentTag(b) + '<br><span class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty; }).join(' · ') + '</span></span></label>';
+    }).join('') : '<div class="muted">No finished goods bills on this day.</div>') +
+    '<h3>Message</h3><div class="wa" id="fsBox"></div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="fgShareGo(1)">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="fgShareGo(0)">Copy text</button></div><div id="fsSent"></div>');
+  fgBox();
+}
+function fgPicked() { return S.data.fs.list.filter(function (b) { return S.data.fsPick[b.id]; }); }
+function fgBox() {
+  if ($('fsBox')) $('fsBox').textContent = fgText();
+  var n = fgPicked().length;
+  if ($('fsSent')) $('fsSent').innerHTML = S.data.fsDid && n ? '<button class="btn block" style="margin-top:8px" onclick="fgSent(null,0,this)">✓ Sent: mark ' + (n === 1 ? 'this bill' : 'these ' + n + ' bills') + ' as sent</button>' : '';
+}
+function fgShareGo(share) {
+  if (!fgPicked().length) return toast('Pick at least one bill.');
+  if (share) waSend(fgText(), true); else waCopyText(fgText());
+  S.data.fsDid = 1; fgBox();
+}
+function fgSent(ids, undo, btn) {
+  ids = ids || fgPicked().map(function (b) { return b.id; });
+  if (btn) busy(btn, true);
+  api('fgBillsSent', S.token, S.data.fs.day, ids, undo ? 1 : 0).then(function (r) {
+    toast(undo ? 'Marked as not sent' : 'Marked as sent'); fgShareDraw(r);
+  }).catch(function (e) { fail(e, btn); });
+}
+/* WhatsApp: *text* is bold. One heading per bill (supplier and bill no.), its SKUs numbered under it. */
 function fgText() {
-  var r = S.data.fs, sel = r.list.filter(function (b) { return S.data.fsPick[b.id]; }), n = 0, tot = 0;
+  var r = S.data.fs, sel = fgPicked(), tot = 0;
   if (!sel.length) return 'Pick at least one bill.';
-  return '*Finished goods received · ' + r.label + '*\n\n' + sel.map(function (b) {
-    return b.lines.map(function (l) { n++; tot += Number(l.qty) || 0; return n + '. ' + b.supplier + ' · ' + l.sku + '\n   ' + l.qty + ' received' + (b.billNo ? ' (bill ' + b.billNo + ')' : ''); }).join('\n');
-  }).join('\n') + '\n\nTotal received: ' + tot + ' pcs\n\nInventory done';
+  return 'Goods received · ' + r.label + '\n' + sel.map(function (b) {
+    return '*' + b.supplier + (b.billNo ? ' (bill ' + b.billNo + ')' : '') + '*\n\n' + b.lines.map(function (l, i) { tot += Number(l.qty) || 0; return (i + 1) + '. ' + l.sku + ' ' + l.qty; }).join('\n');
+  }).join('\n\n') + '\n\n*Total received: ' + tot + ' pcs*\n*Inventory done*';
 }
 function waSend(t, ok) {
   if (!ok) return toast('Pick at least one.');
