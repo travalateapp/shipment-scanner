@@ -22,11 +22,13 @@ const SHEET = {
 };
 
 const VENDOR_HEADERS = ['Vendor ID', 'Vendor Name', 'Contact Person', 'Address', 'City / State', 'Phone',
-  'Email', 'GSTIN', 'Created At', 'Updated At'];
+  'Email', 'GSTIN', 'Created At', 'Updated At', 'WhatsApp'];
 const PO_HEADERS = ['PO #', 'Date', 'Vendor ID', 'Vendor Name', 'Requisitioner', 'Ship Via', 'F.O.B.',
   'Shipping Terms', 'Subtotal', 'Tax %', 'Tax', 'Shipping', 'Other', 'Total', 'Comments', 'PDF Link',
-  'PDF File ID', 'Created By', 'Created At', 'Our Contact Name', 'Our Contact Phone'];
-const ITEM_HEADERS = ['PO #', 'Vendor ID', 'Item #', 'Description', 'Qty', 'Unit Price', 'Total'];
+  'PDF File ID', 'Created By', 'Created At', 'Our Contact Name', 'Our Contact Phone',
+  // Set by the Production App as bills come in: Open, Part received, Received, Closed. Source Ref = its order ids.
+  'Status', 'Status Note', 'Source Ref'];
+const ITEM_HEADERS = ['PO #', 'Vendor ID', 'Item #', 'Description', 'Qty', 'Unit Price', 'Total', 'Ref'];
 /** Each vendor's products and current rate. Updated by every PO and by the Vendors screen. */
 const PRODUCT_HEADERS = ['Vendor ID', 'Item #', 'Description', 'Rate', 'Last Ordered', 'Updated At'];
 
@@ -102,7 +104,23 @@ function checkPin_(pin) {
 
 function getInitData(pin) {
   checkPin_(pin);
+  ensureSchema_();
   return initData_();
+}
+
+/**
+ * setup() isn't run on deploy, so new columns (Vendors → WhatsApp, PO status, item Ref) get their headers the first
+ * time the app or the Production App uses this version. Runs once per schema version.
+ */
+const SCHEMA_VERSION = '2';
+function ensureSchema_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('Schema') === SCHEMA_VERSION) return;
+  const ss = SpreadsheetApp.getActive();
+  ensureSheet_(ss, SHEET.VENDORS, VENDOR_HEADERS);
+  ensureSheet_(ss, SHEET.POS, PO_HEADERS);
+  ensureSheet_(ss, SHEET.ITEMS, ITEM_HEADERS);
+  props.setProperty('Schema', SCHEMA_VERSION);
 }
 
 /** Everything the form needs on load. */
@@ -136,6 +154,7 @@ function buildPo_(po, s) {
       description: String(it.description || '').trim(),
       qty: Number(it.qty) || 0,
       price: Number(it.price) || 0,
+      ref: String(it.ref || '').trim(),
     }))
     .filter(it => it.item || it.description);
   if (!items.length) throw new Error('Add at least one item.');
@@ -170,16 +189,20 @@ function buildPo_(po, s) {
   };
 }
 
-/** The Purchase Orders row for a PO (Created By / Created At are passed in so an edit keeps them). */
-function poRow_(d, file, createdBy, createdAt) {
+/**
+ * The Purchase Orders row for a PO. Created By / Created At and [Status, Status Note, Source Ref] are passed in so an
+ * edit keeps them.
+ */
+function poRow_(d, file, createdBy, createdAt, keep) {
+  keep = keep || ['Open', '', ''];
   return ["'" + d.poNumber, d.date, d.vendor.id, d.vendor.name, d.requisitioner, d.shipVia, d.fob, d.terms,
     d.subtotal, d.taxPct, d.tax, d.shipping, d.other, d.total, d.comments, file.getUrl(), file.getId(),
-    createdBy, createdAt, d.contactName, "'" + d.contactPhone];
+    createdBy, createdAt, d.contactName, "'" + d.contactPhone, keep[0] || 'Open', keep[1] || '', keep[2] || ''];
 }
 
 function appendItems_(d) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ITEMS);
-  const rows = d.items.map(it => ["'" + d.poNumber, d.vendor.id, it.item, it.description, it.qty, it.price, it.total]);
+  const rows = d.items.map(it => ["'" + d.poNumber, d.vendor.id, it.item, it.description, it.qty, it.price, it.total, it.ref || '']);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, ITEM_HEADERS.length).setValues(rows);
 }
 
@@ -197,12 +220,18 @@ function savePO_(po) {
   try {
     const s = getSettings_();
     if (!String(po.poNumber || '').trim()) po.poNumber = String(nextPoNumber_(s)); // the next number (Production App)
+    // A retry from the Production App with the same order ids gets the PO already made (no second PO).
+    if (po.sourceRef) {
+      const had = SpreadsheetApp.getActive().getSheetByName(SHEET.POS).getDataRange().getValues()
+        .find((r, i) => i > 0 && String(r[23] || '') === String(po.sourceRef));
+      if (had) return { poNumber: String(had[0]), total: Number(had[13]) || 0, existing: true };
+    }
     const poNumber = String(po.poNumber || '').trim();
     if (poNumber && poExists_(poNumber)) throw new Error('PO # ' + poNumber + ' already exists. Use another number.');
     const d = buildPo_(po, s);
 
     const file = createPdf_(d);
-    SpreadsheetApp.getActive().getSheetByName(SHEET.POS).appendRow(poRow_(d, file, userEmail_(), new Date()));
+    SpreadsheetApp.getActive().getSheetByName(SHEET.POS).appendRow(poRow_(d, file, userEmail_(), new Date(), ['Open', '', po.sourceRef || '']));
     appendItems_(d);
 
     // Move the counter past this number (also when a higher number was typed by hand).
@@ -257,11 +286,15 @@ function updatePO(po, pin) {
 
     const d = buildPo_(po, getSettings_());
     const file = createPdf_(d);
-    sh.getRange(i + 1, 1, 1, PO_HEADERS.length).setValues([poRow_(d, file, old[17], old[18])]);
+    sh.getRange(i + 1, 1, 1, PO_HEADERS.length).setValues([poRow_(d, file, old[17], old[18], [old[21], old[22], old[23]])]);
 
     // Replace the PO's item rows (bottom up, so row numbers stay right while deleting).
     const items = ss.getSheetByName(SHEET.ITEMS);
     const ivals = items.getDataRange().getValues();
+    // A line keeps its Production App order id (Ref) when its description stays the same.
+    const refOf = {};
+    ivals.forEach((r, k) => { if (k > 0 && String(r[0]) === poNumber && r[7]) refOf[String(r[3]).trim().toLowerCase()] = String(r[7]); });
+    d.items.forEach(it => { if (!it.ref) it.ref = refOf[it.description.toLowerCase()] || ''; });
     for (let k = ivals.length - 1; k > 0; k--) {
       if (String(ivals[k][0]) !== poNumber) continue;
       let top = k;
@@ -340,7 +373,7 @@ function regenerate_(poNumber) {
 //
 // The Production App's Material Room creates POs here (with the next PO #), downloads their PDFs and reads them back,
 // so a PO edited here changes there too. Every request carries Settings → "API Secret"; empty = nothing is allowed.
-// Request (text/plain JSON): { secret, action: 'vendorInfo' | 'createPO' | 'getPdf' | 'poStatus', … }
+// Request (text/plain JSON): { secret, action: 'vendorInfo' | 'createPO' | 'getPdf' | 'poStatus' | 'poReceipt', … }
 
 function doPost(e) {
   let out;
@@ -348,10 +381,12 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const want = String(getSettings_()['API Secret'] || '').trim();
     if (!want || String(req.secret || '') !== want) throw new Error('Unauthorized.');
+    ensureSchema_();
     if (req.action === 'vendorInfo') out = apiVendorInfo_(req.vendor);
     else if (req.action === 'createPO') out = apiCreatePo_(req.po || {});
     else if (req.action === 'getPdf') out = getPdf_(String(req.poNumber || ''));
     else if (req.action === 'poStatus') out = apiPoStatus_(req.poNumbers || []);
+    else if (req.action === 'poReceipt') out = apiPoReceipt_(req.updates || []);
     else throw new Error('Unknown action.');
     out = Object.assign({ success: true }, out);
   } catch (err) {
@@ -365,26 +400,35 @@ function apiVendorInfo_(name) {
   const k = String(name || '').trim().toLowerCase();
   const v = k ? getVendors_().find(x => x.name.trim().toLowerCase() === k) : null;
   const s = getSettings_();
-  return { vendor: v ? { id: v.id, name: v.name, products: v.products } : null, nextPoNumber: nextPoNumber_(s), taxPct: Number(s['Default Tax %']) || 0 };
+  return { vendor: v ? { id: v.id, name: v.name, whatsapp: v.whatsapp, phone: v.phone, products: v.products } : null,
+    nextPoNumber: nextPoNumber_(s), taxPct: Number(s['Default Tax %']) || 0, company: s['Company Name'] || '' };
 }
 
 /**
- * A new PO from the Production App: po = { date, vendor: name, items: [{ item (HSN), description, qty, price }], comments }.
- * An existing vendor keeps its details; a new one is added by name (fill in its details on the Vendors screen).
+ * A new PO from the Production App: po = { date, vendor: name, items: [{ item (HSN), description, qty, price, ref }],
+ * comments, ref }. An existing vendor keeps its details; a new one is added by name (fill in its details on the Vendors
+ * screen). ref = the Production App's order ids: a retry with the same ref (e.g. after a timeout) gets the PO that was
+ * already made instead of a second one.
  */
 function apiCreatePo_(p) {
   const s = getSettings_();
   const k = String(p.vendor || '').trim().toLowerCase();
   const v = getVendors_().find(x => x.name.trim().toLowerCase() === k);
+  const extra = { company: s['Company Name'] || '', whatsapp: v ? v.whatsapp : '', phone: v ? v.phone : '' };
+  const r = apiCreatePoNow_(p, s, v, String(p.ref || '').trim());
+  if (r.existing) return Object.assign(r, getPdf_(r.poNumber), extra);
+  return Object.assign(r, extra);
+}
+function apiCreatePoNow_(p, s, v, ref) {
   const contacts = getContacts_(s);
-  const r = savePO_({
+  const r = savePO_({ sourceRef: ref,
     poNumber: '', date: p.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
     vendor: v ? { id: v.id, name: v.name, contact: v.contact, address: v.address, city: v.city, phone: v.phone, email: v.email, gstin: v.gstin } : { name: String(p.vendor || '').trim() },
     items: p.items || [], taxPct: p.taxPct === undefined ? Number(s['Default Tax %']) || 0 : p.taxPct,
     comments: p.comments || s['Default Comments'] || '', contactName: (contacts[0] || {}).name || '', contactPhone: (contacts[0] || {}).phone || '',
     requisitioner: 'Production App',
   });
-  return { poNumber: r.poNumber, total: r.total, fileName: r.fileName, pdfBase64: r.pdfBase64 };
+  return { poNumber: r.poNumber, total: r.total, fileName: r.fileName, pdfBase64: r.pdfBase64, existing: !!r.existing };
 }
 
 /** The POs as they are now (so edits made here reach the Production App); a deleted one comes back as missing. */
@@ -396,8 +440,35 @@ function apiPoStatus_(nums) {
     const r = pos.find(x => String(x[0]) === String(n));
     if (!r) return { poNumber: String(n), missing: true };
     return { poNumber: String(n), date: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') : String(r[1]), vendor: String(r[3]), total: Number(r[13]) || 0,
-      items: items.filter(x => String(x[0]) === String(n)).map(x => ({ item: String(x[2]), description: String(x[3]), qty: Number(x[4]) || 0, price: Number(x[5]) || 0 })) };
+      status: String(r[21] || 'Open'),
+      items: items.filter(x => String(x[0]) === String(n)).map(x => ({ item: String(x[2]), description: String(x[3]), qty: Number(x[4]) || 0, price: Number(x[5]) || 0, ref: String(x[7] || '') })) };
   }) };
+}
+
+/**
+ * The Production App reports how much has come in: updates = [{ poNumber, status, note }].
+ * status: Open, Part received, Received or Closed. Shown in History; the PO itself is not changed.
+ */
+function apiPoReceipt_(updates) {
+  const ok = ['Open', 'Part received', 'Received', 'Closed'];
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.POS);
+    const nums = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : [];
+    let n = 0;
+    const missing = [];
+    updates.forEach(u => {
+      const i = nums.indexOf(String(u.poNumber || ''));
+      if (i < 0) { missing.push(String(u.poNumber || '')); return; }
+      const st = ok.indexOf(String(u.status)) >= 0 ? String(u.status) : 'Open';
+      sh.getRange(i + 2, 22, 1, 2).setValues([[st, String(u.note || '').slice(0, 300)]]);
+      n++;
+    });
+    return { updated: n, missing: missing };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ---------------------------------------------------------------- vendors
@@ -418,7 +489,7 @@ function getVendors_() {
       const id = String(r[0]);
       return {
         id: id, name: String(r[1]), contact: String(r[2]), address: String(r[3]),
-        city: String(r[4]), phone: String(r[5]), email: String(r[6]), gstin: String(r[7]),
+        city: String(r[4]), phone: String(r[5]), email: String(r[6]), gstin: String(r[7]), whatsapp: String(r[10] || ''),
         products: products.filter(p => p.vendorId === id).map(p => ({ item: p.item, description: p.description, rate: p.rate })),
         lastPo: lastPo[id] || '',
       };
@@ -490,6 +561,8 @@ function upsertVendor_(v) {
     email: String(v.email || '').trim(),
     gstin: String(v.gstin || '').trim().toUpperCase(),
   };
+  // Only the Vendors screen and the New PO vendor form send WhatsApp; other callers leave it as it is.
+  const wa = v.whatsapp === undefined ? null : String(v.whatsapp || '').replace(/[^\d+]/g, '');
   if (!clean.name) throw new Error('Vendor name is required.');
 
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.VENDORS);
@@ -503,18 +576,22 @@ function upsertVendor_(v) {
     clean.id = String(vals[rowOf][0]);
     const next = [clean.name, clean.contact, clean.address, clean.city, clean.phone, clean.email, clean.gstin];
     const prev = vals[rowOf].slice(1, 8).map(String);
-    if (next.some((x, k) => x !== prev[k])) {
+    const waChanged = wa !== null && wa !== String(vals[rowOf][10] || '');
+    if (next.some((x, k) => x !== prev[k]) || waChanged) {
       sh.getRange(rowOf + 1, 2, 1, 7).setValues([next]);
+      if (waChanged) sh.getRange(rowOf + 1, 11).setValue("'" + wa);
       sh.getRange(rowOf + 1, 10).setValue(now);
     }
+    clean.whatsapp = wa !== null ? wa : String(vals[rowOf][10] || '');
     return clean;
   }
 
   let max = 0;
   vals.slice(1).forEach(r => { const m = /^V(\d+)$/.exec(String(r[0])); if (m) max = Math.max(max, Number(m[1])); });
   clean.id = 'V' + String(max + 1).padStart(3, '0');
+  clean.whatsapp = wa || '';
   sh.appendRow([clean.id, clean.name, "'" + clean.contact, clean.address, clean.city, "'" + clean.phone,
-    clean.email, clean.gstin, now, now]);
+    clean.email, clean.gstin, now, now, clean.whatsapp ? "'" + clean.whatsapp : '']);
   return clean;
 }
 
@@ -623,6 +700,8 @@ function getRecentPos_(limit) {
       vendorId: String(r[2]),
       vendor: String(r[3]),
       total: Number(r[13]) || 0,
+      status: String(r[21] || ''),
+      statusNote: String(r[22] || ''),
     }));
 }
 
