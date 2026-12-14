@@ -8970,7 +8970,7 @@ function confirmPoUpload_() {
     .withSuccessHandler(res => {
       btn.disabled=false; btn.textContent='✅ Confirm & Save PO';
       if (res.success) {
-        succEl.textContent='PO '+res.poNumber+' saved  -  '+res.rowsAdded+' of '+res.totalRows+' line items added.'; succEl.style.display='block';
+        succEl.textContent='PO '+res.poNumber+' saved  -  '+res.rowsAdded+' of '+res.totalRows+' line items added.'+(res.pricesFilled?' Landing price filled for '+res.pricesFilled+' items.':''); succEl.style.display='block';
         openPosCache_[poUploadPlatform_]=null;
         Object.keys(poLineItemsCache_).forEach(k => { if (k.indexOf(poUploadPlatform_+'::')===0) delete poLineItemsCache_[k]; });
         loadPoDropdown_(true);

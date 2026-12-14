@@ -2125,10 +2125,14 @@ function checkRoEligibility_(shipmentId, opts) {
     });
   });
 
+  // Blinkit: the PO's own landing price per Item Code (from the R.O. PDF)
+  // wins over SKU_MASTER's, and counts as the Landing Price mapping.
+  const poRates = poLandingRates_(platform, shipmentRow[SHIP_COLS.PO_NUMBER - 1]);
   const unmapped = [];
   Object.values(agg).forEach(a => {
     const master = skuByCode[String(a.sku).trim().toUpperCase()];
-    if (!master || !master[roItemIdField] || !master.mrp || !master.hsn || !master.tax || !master[roLandingPriceField]) {
+    const hasPrice = master && (master[roLandingPriceField] || poRates[String(master[roItemIdField] || '').trim()]);
+    if (!master || !master[roItemIdField] || !master.mrp || !master.hsn || !master.tax || !hasPrice) {
       unmapped.push(a.sku);
     }
   });
@@ -2137,7 +2141,7 @@ function checkRoEligibility_(shipmentId, opts) {
       message: "The following SKU(s) are not fully mapped for RO Invoice (Item ID / MRP / HSN / Tax / Landing Price): " + unmapped.join(", ") };
   }
 
-  return { success: true, shipmentRow, agg, skuByCode, itemIdField: roItemIdField, landingPriceField: roLandingPriceField, upcField: roFields.upcField };
+  return { success: true, shipmentRow, agg, skuByCode, itemIdField: roItemIdField, landingPriceField: roLandingPriceField, upcField: roFields.upcField, poRates };
 }
 
 /** Lightweight check the client calls BEFORE showing the manual-entry
@@ -2154,9 +2158,10 @@ function getRoEligibility(shipmentId) {
  *  createRoInvoice() (first creation) and redownloadRoInvoice()
  *  (regenerating an already-created invoice's PDF later) — so both
  *  always compute identical numbers from the same shipment data. */
-function buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField) {
+function buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField, poRates) {
   itemIdField = itemIdField || 'blinkitItemId';
   landingPriceField = landingPriceField || 'blinkitLandingPrice';
+  poRates = poRates || {}; // Item Code → landing price on the PO (poLandingRates_); falls back to SKU_MASTER
   let grossTotal = 0, igstTotal = 0, finalTotal = 0, totalBoxesSum = 0, totalUnitsSum = 0;
   const rows = Object.values(agg).map(a => {
     const master = skuByCode[String(a.sku).trim().toUpperCase()];
@@ -2164,7 +2169,7 @@ function buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upc
     const isEven = a.perBoxQty.every(q => q === a.perBoxQty[0]);
     const unitsInBox = isEven ? Math.round((a.totalQty / boxCount) * 100) / 100 : a.totalQty;
 
-    const landingPrice = master[landingPriceField];
+    const landingPrice = poRates[String(master[itemIdField] || '').trim()] || master[landingPriceField];
     const taxPct = master.tax;
     const basePrice = landingPrice / (1 + taxPct / 100);
     const taxAmt = landingPrice - basePrice;
@@ -2314,7 +2319,8 @@ function redownloadRoInvoice_impl_(shipmentId) {
     });
 
     const roFields = roFieldsForPlatform_(shipmentRow[SHIP_COLS.PLATFORM - 1]);
-    const built = buildRoInvoiceRows_(agg, skuByCode, roFields.itemIdField, roFields.landingPriceField, roFields.upcField);
+    const poRates = poLandingRates_(shipmentRow[SHIP_COLS.PLATFORM - 1], shipmentRow[SHIP_COLS.PO_NUMBER - 1]);
+    const built = buildRoInvoiceRows_(agg, skuByCode, roFields.itemIdField, roFields.landingPriceField, roFields.upcField, poRates);
     const settings = buildRoInvoiceSettings_(shipmentRow[SHIP_COLS.CITY - 1]);
 
     return {
@@ -2359,7 +2365,7 @@ function createRoInvoice_impl_(params) {
   try {
     const check = checkRoEligibility_(params.shipmentId);
     if (!check.success) return check; // already shaped correctly (incl. unmapped list) for the client
-    const { shipmentRow, agg, skuByCode, itemIdField, landingPriceField, upcField } = check;
+    const { shipmentRow, agg, skuByCode, itemIdField, landingPriceField, upcField, poRates } = check;
 
     // ── Validate required fields (E-way Bill & Delivery Partner are
     //    OPTIONAL — often only known after dispatch, fillable later) ──
@@ -2404,7 +2410,7 @@ function createRoInvoice_impl_(params) {
     }
 
     // ── Build rows with full tax math ──
-    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField);
+    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField, poRates);
 
     // ── Unified invoice number: mirror it onto the shipment so Box
     //    Labels are immediately "completed" with the same number. ──
@@ -2539,7 +2545,7 @@ function createDummyRoInvoice_impl_(params) {
       }
     }
 
-    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField);
+    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField, poLandingRates_(platform, params.poNumber));
     const settings = buildRoInvoiceSettings_(params.city);
     return {
       success: true,
@@ -2834,7 +2840,7 @@ function updateRoInvoice_impl_(params) {
   try {
     const check = checkRoEligibility_(params.shipmentId, { allowExisting: true });
     if (!check.success) return check; // includes unmapped-SKU shape for the client
-    const { shipmentRow, agg, skuByCode, itemIdField, landingPriceField, upcField } = check;
+    const { shipmentRow, agg, skuByCode, itemIdField, landingPriceField, upcField, poRates } = check;
 
     const required = ["roInvoiceNumber", "roNumber", "invoiceDate", "deliveryDate"];
     for (const f of required) {
@@ -2890,7 +2896,7 @@ function updateRoInvoice_impl_(params) {
 
     // Re-aggregate current boxes → fresh line items / totals (read-only —
     // doesn't need the lock).
-    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField);
+    const built = buildRoInvoiceRows_(agg, skuByCode, itemIdField, landingPriceField, upcField, poRates);
 
     // Keep the unified number in sync on the shipment too.
     updateShipment(params.shipmentId, { invoiceNumber: params.roInvoiceNumber });
@@ -3923,7 +3929,7 @@ function parseRoRowsByLine_(text) {
     // description doesn't silently produce a wrong Qty.
     const expected = landingRate * qty;
     if (qty > 0 && landingRate > 0 && Math.abs(expected - totalAmt) < Math.max(1, totalAmt * 0.02)) {
-      if (!rows.find(r => r.itemCode === itemCode)) rows.push({ itemCode, qty });
+      if (!rows.find(r => r.itemCode === itemCode)) rows.push({ itemCode, qty, landingRate });
     }
   });
   return rows;
@@ -3967,9 +3973,10 @@ function parseRoRowsByGluedAnchor_(text) {
       chunk = chunk.replace(new RegExp('\\s*' + nextSerial.replace(/\d/g, '\\$&') + '\\s*$'), '');
     }
 
-    const qty = extractQtyFromRowChunk_(chunk);
+    const read = extractQtyFromRowChunk_(chunk, true);
+    const qty = read.qty;
     if (cur.itemCode && qty > 0 && !rows.find(r => r.itemCode === cur.itemCode)) {
-      rows.push({ itemCode: cur.itemCode, qty });
+      rows.push({ itemCode: cur.itemCode, qty, landingRate: read.landingRate });
     }
   }
   return rows;
@@ -3985,17 +3992,20 @@ function parseRoRowsByGluedAnchor_(text) {
  *  because Blinkit occasionally prints a trailing-zero-free amount like
  *  "71.7" instead of "71.70", which would otherwise misalign every field
  *  after it. Returns 0 if no interpretation resolves to a clean qty. */
-function extractQtyFromRowChunk_(chunk) {
+function extractQtyFromRowChunk_(chunk, withRate) {
+  // withRate: return { qty, landingRate } instead of just the qty, so the
+  // PO's own landing price can be saved with the line (Tally Excel).
+  const done = (q, lr) => withRate ? { qty: q, landingRate: q ? lr : 0 } : q;
   const dots = [];
   for (let i = 0; i < chunk.length; i++) if (chunk[i] === '.') dots.push(i);
-  if (dots.length < 4) return 0;
+  if (dots.length < 4) return done(0, 0);
   const d = dots.slice(-4); // [TaxAmt, LandingRate, MRP, TotalAmt] dots, in order
   const segBeforeLanding = chunk.slice(d[0]+1, d[1]).replace(/\s+/g,''); // TaxAmt's decimals + LandingRate's integer part
   const segBeforeMrp     = chunk.slice(d[1]+1, d[2]).replace(/\s+/g,''); // LandingRate's decimals + (ambiguous Qty+MRP-integer, unused)
   const segBeforeTotal   = chunk.slice(d[2]+1, d[3]).replace(/\s+/g,''); // MRP's decimals + TotalAmt's integer part
   const afterTotal       = chunk.slice(d[3]+1).replace(/\s+/g,'');       // TotalAmt's decimals
 
-  let best = 0, bestIsStandard = false;
+  let best = 0, bestIsStandard = false, bestRate = 0;
   for (const skipTax of [2,1]) {
     if (segBeforeLanding.length <= skipTax) continue;
     const landingInt = segBeforeLanding.slice(skipTax);
@@ -4016,14 +4026,14 @@ function extractQtyFromRowChunk_(chunk) {
           if (qty > 0 && qty < 100000 && Math.abs(qtyRaw - qty) < 0.03) {
             // Prefer the standard (both-decimals-are-2-digits) interpretation
             // when it's valid; otherwise take the first valid fallback found.
-            if (isStandard) return qty;
-            if (!best) { best = qty; bestIsStandard = isStandard; }
+            if (isStandard) return done(qty, landingRate);
+            if (!best) { best = qty; bestIsStandard = isStandard; bestRate = landingRate; }
           }
         }
       }
     }
   }
-  return best;
+  return done(best, bestRate);
 }
 
 /** Set of every Item Code that currently has a SKU mapping for the given
@@ -4121,7 +4131,13 @@ function uploadBlinkitPo(params) {
     const existing = dupCheck.duplicate ? existingOpenPoLines_(sheet, poNumber, dupCheck) : null;
     if (dupCheck.duplicate && !existing) return {success:false,message:dupCheck.message};
     const addRows = existing ? rows.filter(r => !existing.codes.has(r.itemCode)) : rows; // already uploaded: only the missing lines
-    if (existing && !addRows.length) return {success:false,message:dupCheck.message+' All '+rows.length+' of its items are already there.'};
+    // Already uploaded and still open: also fill the landing price of lines
+    // saved before the price was read from the PDF (LANDING_RATE 0).
+    const pricesFilled = existing ? fillMissingPoLandingRates_(sheet, poNumber, rows) : 0;
+    if (existing && !addRows.length) {
+      if (pricesFilled) return {success:true,poNumber,rowsAdded:0,totalRows:rows.length,pricesFilled,unmappedItemCodes:findUnmappedPoItemCodes_(rows, 'blinkit'),skippedItemCodes:parsed.skippedItemCodes||[]};
+      return {success:false,message:dupCheck.message+' All '+rows.length+' of its items are already there.'};
+    }
     const whName = existing && existing.warehouse ? existing.warehouse : params.warehouseName;
     const uploadDate = toDateString_(new Date());
     const uploadedBy = (params.uploadedBy||"").trim();
@@ -4135,7 +4151,10 @@ function uploadBlinkitPo(params) {
     // createDummyRoInvoice_impl_ for what changes downstream once a
     // shipment is built against it.
     const isDummy = !!params.isDummy;
-    const newRows = addRows.map(r => [poNumber,whName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,0,0,r.qty,0,"OPEN",isDummy]);
+    // LANDING_RATE = the PO's own landing price for the line (tax-inclusive,
+    // as printed on the R.O.); the RO Invoice / Tally Excel use it ahead of
+    // SKU_MASTER's BLINKIT_LANDING_PRICE (see poLandingRates_).
+    const newRows = addRows.map(r => [poNumber,whName,uploadDate,expiryDate,uploadedBy,r.itemCode,r.itemCode,"",0,Number(r.landingRate)||0,0,r.qty,0,"OPEN",isDummy]);
     if (!newRows.length) return {success:false,message:'PO '+poNumber+' has no item rows to upload.'};
     sheet.getRange(sheet.getLastRow()+1,1,newRows.length,newRows[0].length).setValues(newRows);
     invalidateOpenPosCache_('blinkit');
@@ -4145,8 +4164,52 @@ function uploadBlinkitPo(params) {
     // become packable without needing to re-upload the PO itself.
     const unmappedItemCodes = findUnmappedPoItemCodes_(rows, 'blinkit');
     const skippedItemCodes = parsed.skippedItemCodes || [];
-    return {success:true,poNumber,rowsAdded:newRows.length,totalRows:rows.length,unmappedItemCodes,skippedItemCodes};
+    return {success:true,poNumber,rowsAdded:newRows.length,totalRows:rows.length,pricesFilled,unmappedItemCodes,skippedItemCodes};
   } catch(err) { return {success:false,message:err.message}; }
+}
+
+/** Re-upload of a still-open Blinkit PO: writes the PDF's landing price
+ *  onto that PO's lines whose LANDING_RATE is still blank/0 (uploaded
+ *  before prices were read). Never overwrites a price already there.
+ *  Returns how many lines were filled. */
+function fillMissingPoLandingRates_(sheet, poNumber, rows) {
+  const rateOf = {};
+  (rows || []).forEach(r => { if (Number(r.landingRate) > 0) rateOf[r.itemCode] = Number(r.landingRate); });
+  if (!Object.keys(rateOf).length || sheet.getLastRow() < 2) return 0;
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, PO_COLS.STATUS).getValues();
+  let filled = 0;
+  data.forEach((r, i) => {
+    if (String(r[PO_COLS.PO_NUMBER - 1] || '').trim() !== poNumber) return;
+    if (String(r[PO_COLS.STATUS - 1] || '').trim().toUpperCase() === 'CANCELLED') return;
+    if (Number(r[PO_COLS.LANDING_RATE - 1]) > 0) return;
+    const rate = rateOf[String(r[PO_COLS.ITEM_CODE - 1] || '').trim()];
+    if (!rate) return;
+    sheet.getRange(i + 2, PO_COLS.LANDING_RATE).setValue(rate);
+    filled++;
+  });
+  return filled;
+}
+
+/** Landing price per Item Code from a Blinkit PO's own lines (BLINKIT_PO →
+ *  LANDING_RATE, read from the R.O. PDF at upload). Used by the RO Invoice
+ *  and Tally Excel ahead of SKU_MASTER's BLINKIT_LANDING_PRICE, so each
+ *  line is billed at the price on that PO. Blinkit only (Zepto/Swiggy
+ *  lines don't store a price); lines with no price (uploaded before this
+ *  existed) are left out, so those fall back to SKU_MASTER. */
+function poLandingRates_(platform, poNumber) {
+  const out = {};
+  if ((platform || '').toString().trim().toLowerCase() !== 'blinkit') return out;
+  const po = String(poNumber || '').trim();
+  if (!po) return out;
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_BLINKIT_PO);
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, PO_COLS.STATUS).getValues().forEach(r => {
+    if (String(r[PO_COLS.PO_NUMBER - 1] || '').trim() !== po) return;
+    if (String(r[PO_COLS.STATUS - 1] || '').trim().toUpperCase() === 'CANCELLED') return;
+    const rate = Number(r[PO_COLS.LANDING_RATE - 1]);
+    if (rate > 0) out[String(r[PO_COLS.ITEM_CODE - 1] || '').trim()] = rate;
+  });
+  return out;
 }
 
 // ════════════════════════════════════════════════════════════════
