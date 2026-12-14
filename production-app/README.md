@@ -107,6 +107,25 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     goes on the PO in m at ₹ / m; anything else in its purchase unit (roll, pack, kg …).
   - **Edited in the PO App** (quantity, rate): the orders change here too (sheet Purchase Orders columns **PO App No** and
     **Rate**), read again at most every 10 minutes and every hour; every change is in the Change log.
+  - **Finished goods** too: Projections → **Order** (Place order, Other vendor) has **Expected by** (order date + 7 days,
+    editable) and **📄 Also make the PO in the PO App** (rate from the PO App, else the last finished goods bill). Several
+    products for one vendor: place them without the tick, then Stock & bills → Orders → **📄 Create PO** (one PO for
+    raw material and finished goods orders together; sheet Product Orders columns **PO App No**, **Rate**, **Expected**,
+    **Closed Bill**). A retry never makes a second PO.
+  - **💬 Send** (after a PO is made, or on any 📄 PO link): the PDF and a short message on WhatsApp, to the vendor's
+    WhatsApp number from the PO App's Vendors screen, or to a contact staff pick when it has none.
+  - **Status in the PO App:** Open, Part received, Received or Closed, sent from here when a bill fills an order (at most
+    once a minute) and with the background job.
+  - **Expected by** on every order (raw material too; sheet Purchase Orders column **Expected**), editable from the
+    order; late orders show **late N d**. Material Room status shows the order covering a material and its date.
+  - **Checks on a saved bill** (raw material and finished goods): items not on any open order of that vendor, more than
+    ordered, a rate other than the PO's, and orders still short. The bill is saved; the warning shows after.
+  - **Finished goods bills** show the vendor's open finished goods orders: **+ Add to bill**, **Complete with this
+    bill**, as for raw material.
+  - **Stock & bills → Vendors:** per vendor, open and late orders, on time and short in the last 10, average days to
+    deliver, last prices.
+  - **Material Room → 💡 Suggest order quantities:** what the projections' Jaipur pieces need (BOM) plus Next jobs,
+    minus available and on order, in whole purchase units, with the last vendor; **Order** opens + Order filled in.
 - **Orders in Stock & bills:** tab **Orders** lists every open Material Room order by vendor (ordered, received, bills),
   with **✔ Mark complete** and **🧾 Enter bill** (opens a new bill with that vendor and the orders' quantities still to
   come). In a purchase bill, typing the supplier shows that vendor's **open orders**: **+ Add to bill** puts what is
