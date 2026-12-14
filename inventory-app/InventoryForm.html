@@ -253,6 +253,12 @@
     position: absolute; left: 4px; bottom: 2px; line-height: 1;
     font-size: 0.62em; font-weight: 700; color: #6b7280; pointer-events: none;
   }
+  /* Production App: open repairs of that SKU, small and green in the bottom-right corner. */
+  .snapshot-table td.has-rep { position: relative; padding-right: 24px; }
+  .snapshot-table td .in-rep {
+    position: absolute; right: 4px; bottom: 2px; line-height: 1;
+    font-size: 0.62em; font-weight: 700; color: #15803d; pointer-events: none;
+  }
   .snapshot-table td[tabindex] { cursor: cell; }
   .snapshot-table td[tabindex]:focus {
     outline: 2px solid #1a73e8; outline-offset: -2px;
@@ -1801,7 +1807,14 @@ function renderInventorySnapshot_(scope) {
   const dates = colOrder.map(i => result.dates[i]);
   // Production App: { "SKU (UPPERCASE)": qty still in production }, shown in the latest date's cell.
   const inProduction = result.inProduction || {};
+  const prodParts = result.inProductionParts || {};
+  // Open repairs (karigar, vendor, printing), small and green; names only in the hover.
+  const repairs = result.repairs || {};
+  const repParts = result.repairParts || {};
   const latestIdx = result.dates.length - 1;
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const shortDay = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m ? Number(m[3]) + " " + MON[Number(m[2]) - 1] : String(s || ""); };
+  const partLine = (p, word) => p.who + " · " + p.qty + (p.due ? " · " + word + " " + shortDay(p.due) : "") + (p.late ? " (late)" : "");
 
   // ── Header row: SKU + one column per date ──
   const headerHtml = '<th class="sku-header">SKU</th>' +
@@ -1826,9 +1839,14 @@ function renderInventorySnapshot_(scope) {
       else if (hasNote) classes.push("has-note");
       const prodQty = origIdx === latestIdx ? Number(inProduction[String(row.sku).trim().toUpperCase()]) || 0 : 0;
       if (prodQty) classes.push("has-prod");
-      const tip = (hasNote ? note : "") + (prodQty ? (hasNote ? "\n" : "") + "In production with karigars: " + prodQty : "");
+      const skuKey = String(row.sku).trim().toUpperCase();
+      const repQty = origIdx === latestIdx ? Number(repairs[skuKey]) || 0 : 0;
+      if (repQty) classes.push("has-rep");
+      const prodTip = prodQty ? ["On machines with karigars: " + prodQty].concat((prodParts[skuKey] || []).map(p => partLine(p, "done by"))).join("\n") : "";
+      const repTip = repQty ? ["Open repairs: " + repQty].concat((repParts[skuKey] || []).map(p => partLine(p, "due"))).join("\n") : "";
+      const tip = [hasNote ? note : "", prodTip, repTip].filter(Boolean).join("\n\n");
       const titleAttr = tip ? ` title="${escapeHtml_(tip)}"` : "";
-      const prodHtml = prodQty ? `<span class="in-prod">${prodQty}</span>` : "";
+      const prodHtml = (prodQty ? `<span class="in-prod">${prodQty}</span>` : "") + (repQty ? `<span class="in-rep">${repQty}</span>` : "");
       return `<td class="${classes.join(" ")}" tabindex="-1" data-sku="${escapeHtml_(row.sku)}" data-date="${escapeHtml_(dates[i])}"${titleAttr}>${prodHtml}${v === "" || v === null || v === undefined ? "" : v}</td>`;
     }).join("");
     return `<tr data-sku="${escapeHtml_(row.sku.toUpperCase())}"><td class="sku-cell">${escapeHtml_(row.sku)}</td>${cells}</tr>`;

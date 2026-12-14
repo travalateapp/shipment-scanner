@@ -45,6 +45,7 @@ const SHEET = {
   PRODUCTS: 'Products',
   PROD_ORDERS: 'Product Orders',
   QTY_REQS: 'Qty Change Requests',
+  REPAIRS: 'Repairs',
 };
 
 const HEADERS = {};
@@ -98,7 +99,15 @@ HEADERS[SHEET.MOVES] = ['ID', 'Date', 'Type', 'Karigar ID', 'Material Code', 'Qt
   'Status', 'Confirmed By', 'Confirmed At', 'Work Order', 'Unit Cost'];
 HEADERS[SHEET.BATCHES] = ['ID', 'Karigar ID', 'Status', 'Created At', 'Claim', 'Count 1 By', 'Count 1 At', 'Count 1', 'Photo',
   'Count 2 By', 'Count 2 At', 'Count 2', 'Final Date', 'Inventory', 'Inventory Note', 'Earlier Counts', 'Note'];
-HEADERS[SHEET.LINES] = ['Batch ID', 'Karigar ID', 'Karigar', 'Final Date', 'Item Code', 'Type', 'Good', 'Rejected', 'Work Order'];
+// Half Made = pieces the karigar handed back unfinished at the count: taken back by the factory (not left with the
+// karigar), not paid, not added to the inventory. They are held on the half made ledger (Repairs screen).
+HEADERS[SHEET.LINES] = ['Batch ID', 'Karigar ID', 'Karigar', 'Final Date', 'Item Code', 'Type', 'Good', 'Rejected', 'Work Order', 'Half Made'];
+// Repairs, found after the count (often days later), and rejections. Type: KARIGAR (given back to the karigar, due in 5 days),
+// VENDOR (bought-in stock, with the vendor repair person), PRINTING, REJECTED (out of stock for good), HALF (half made pieces
+// of a count, finished: Ref = Batch|Work Order|Item). Logging takes the pieces out of the Inventory App (Stock Out); Done puts
+// the good ones back (Stock In). Stock Out / Stock In: DONE, PENDING (retried every 5 minutes) or NONE. No pay either way.
+HEADERS[SHEET.REPAIRS] = ['ID', 'Date', 'Type', 'Item Code', 'Qty', 'Karigar ID', 'From', 'Due', 'Status', 'By', 'At', 'Done At', 'Done By',
+  'Good', 'Bad', 'Ref', 'Stock Out', 'Stock In', 'Note'];
 HEADERS[SHEET.ADVANCES] = ['ID', 'Karigar ID', 'Name', 'Date Given', 'Amount', 'Per Period', 'Start Period', 'Status', 'Note',
   'By', 'At', 'Top-ups'];
 HEADERS[SHEET.ADV_PERIODS] = ['Advance ID', 'Karigar ID', 'Period', 'Amount', 'Note', 'By', 'At'];
@@ -108,7 +117,9 @@ HEADERS[SHEET.LOG] = ['At', 'By', 'Action', 'Ref', 'Details'];
 // Store: the opening stock of each material (the stock you had before purchase bills were entered).
 HEADERS[SHEET.STORE] = ['Material Code', 'Opening Qty', 'Date', 'Note', 'By', 'At'];
 // Purchase bills: Lines = [{ material, qty (bought, in its purchase unit), price (per purchase unit), units (BOM units), amount }].
-HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited'];
+// Category (14 Dec): blank / RM = raw material (as before); FG = finished goods bought ready (Lines = [{ sku, qty, price, amount }]),
+// added to the Inventory App, never to the raw material store. Inventory = DONE / PENDING / SKIPPED for FG bills.
+HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory'];
 HEADERS[SHEET.TAKES] = ['ID', 'Date', 'Karigar ID', 'Material Code', 'Expected', 'Counted', 'Difference', 'Note', 'By', 'At'];
 HEADERS[SHEET.ALERTS] = ['ID', 'At', 'Type', 'Text', 'Ref'];
 // A supplier is saved the first time a bill uses it; renaming one also renames it on all its bills.
@@ -133,12 +144,14 @@ const DEFAULT_SETTINGS = [
   ['PO App URL', '', 'Material Room orders as POs in the PO App (its web-app /exec link)'],
   ['PO App Secret', '', 'Same as the PO App\'s Settings → API Secret. Never put it in GitHub'],
   ['Projection Days', 30, 'No longer used: the projections are the shipment planner\'s next 30 days'],
-  ['Count 2', 'Paused', 'Paused = count 1 is the final count (the job is completed at count 1). On = a second, blind count. Super admins switch it in Staff & permissions'],
+  ['Count 2', 'Paused', 'Paused = count 1 is the final count (the job is completed at count 1). On = a second, blind count. Random = one count out of every 5th to 7th gets a count 2. Super admins switch it in Staff & permissions'],
+  ['Vendor Repair Person', 'Mehrun Nisa', 'Who repairs bought-in (vendor) stock: shown on vendor repairs and in the Inventory App'],
 ];
 
 /* Permissions a super admin can give to staff. */
 const PERMS = {
-  count: 'Count received goods (count 1 / count 2)',
+  count: 'Count 1: start a batch and do the first count (with photo)',
+  count2: 'Count 2: the second, final count (a different person, blind)',
   issue: 'Enter material issues and returns',
   confirm: 'Confirm material issues and returns',
   orders: 'Work orders',
@@ -178,7 +191,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
-  completeShort, holdJob, resumeJob,
+  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -352,7 +365,36 @@ function authStaff_(token, perm) {
 
 function permsOf_(u) {
   if (u.role === 'SUPER') return Object.keys(PERMS).concat(['super']);
-  return String(u.permissions || '').split(',').map(x => x.trim()).filter(x => PERMS[x]);
+  const list = String(u.permissions || '').split(',').map(x => x.trim()).filter(x => PERMS[x]);
+  // Count 1 and count 2 were one permission until 14 Dec: until the one-time split has run, count also gives count 2.
+  if (list.indexOf('count') >= 0 && list.indexOf('count2') < 0 && !count2Split_()) list.push('count2');
+  return list;
+}
+
+function count2Split_() { return memo_('count2split', () => pGet_('mig_count2') === '1'); }
+
+/** One time: everyone who could count (count 1 and count 2 were one permission) gets both, Count 1 and Count 2. */
+function splitCountPermission_() {
+  if (count2Split_()) return;
+  withLock_(() => {
+    if (pGet_('mig_count2') === '1') return;
+    const sh = sheet_(SHEET.STAFF), given = [];
+    readStaff_().forEach(s => {
+      const list = String(s.permissions || '').split(',').map(x => x.trim()).filter(String);
+      if (list.indexOf('count') >= 0 && list.indexOf('count2') < 0) { sh.getRange(s.row, 6).setValue(list.concat(['count2']).join(',')); given.push(s.id + ' ' + s.name); }
+    });
+    forget_('staff');
+    // New columns and tabs of the whiteboard changes (setup is not run by the deploy).
+    ensureHeaders_(sheet_(SHEET.LINES), HEADERS[SHEET.LINES]);
+    ensureHeaders_(sheet_(SHEET.REPAIRS), HEADERS[SHEET.REPAIRS]);
+    ensureHeaders_(sheet_(SHEET.BILLS), HEADERS[SHEET.BILLS]);
+    const set = sheet_(SHEET.SETTINGS), have = set.getLastRow() > 1 ? set.getRange(2, 1, set.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : [];
+    DEFAULT_SETTINGS.forEach(r => { if (have.indexOf(r[0]) < 0) set.appendRow(r); });
+    forget_('settings');
+    pSet_('mig_count2', '1');
+    delete MEMO.count2split;
+    log_(null, 'PERMISSIONS', 'count2', 'Count 1 and Count 2 are separate permissions now. Count 2 given to everyone who could count: ' + (given.join(', ') || 'nobody'));
+  });
 }
 
 function can_(u, perm) {
@@ -471,7 +513,7 @@ function adminDashboard(token) {
     flags: flags.slice(0, 20),
     karigars: kar.length,
     inventorySync: getSettings_().inventoryLastSync,
-    canCount: can_(u, 'count'),
+    canCount: can_(u, 'count') || can_(u, 'count2'),
     machines: can_(u, 'machines') ? machineSummary_() : null,
     lateOrders: ordersWithProgress_().filter(o => o.late).length,
     nextBlock: nextJobsBlock_(),
@@ -485,7 +527,7 @@ function adminDashboard(token) {
 
 /** What is waiting to be counted. Count 1 numbers are never sent to anyone doing count 2. */
 function countQueue(token) {
-  const u = authStaff_(token, 'count|reports');
+  const u = authStaff_(token, 'count|count2|reports');
   const names = karigarNames_();
   const list = readBatches_().filter(b => ['COUNT1', 'COUNT2'].indexOf(b.status) >= 0).map(b => ({
     id: b.id, karigarId: b.karigarId, karigar: names[b.karigarId] || b.karigarId, status: b.status, createdAt: b.createdAt,
@@ -506,7 +548,8 @@ function countQueue(token) {
   readKarigars_().filter(k => k.active).forEach(k => { const b = balanceLines_(k.id, making[k.id]); if (b.length) { bal[k.id] = b; (wos[k.id] = wos[k.id] || []).push.apply(wos[k.id], b); } });
   list.forEach(b => { b.noOrder = !(making[b.karigarId] || []).length && !(bal[b.karigarId] || []).length; });
   return { list: list, karigars: readKarigars_().filter(k => k.active && ((making[k.id] || []).length || (bal[k.id] || []).length)).map(k => ({ id: k.id, name: k.name })),
-    items: activeItems_(), making: making, wos: wos, canCount: can_(u, 'count'), me: u.id, count2: getSettings_().count2 };
+    items: activeItems_(), making: making, wos: wos, canCount: can_(u, 'count'), canCount2: can_(u, 'count2'), me: u.id, count2: getSettings_().count2,
+    count2Mode: getSettings_().count2Mode, canRepairs: can_(u, 'count') || can_(u, 'count2') };
 }
 
 /** Count 1: staff start the batch for a karigar (karigars do not enter hand-overs in the app). */
@@ -557,7 +600,7 @@ function startBatch(token, karigarId) {
  * data = { lines: [{ item, good, rejected }], photo: 'data:image/jpeg;base64,…' (count 1) }
  */
 function saveCount(token, batchId, data) {
-  const u = authStaff_(token, 'count');
+  const u = authStaff_(token, 'count|count2');
   data = data || {};
   const b0 = readBatches_().filter(x => x.id === batchId)[0];
   if (!b0) throw new Error('Batch not found.');
@@ -568,6 +611,7 @@ function saveCount(token, batchId, data) {
     if (!b) throw new Error('Batch not found.');
     const sh = sheet_(SHEET.BATCHES);
     if (b.status === 'COUNT1') {
+      if (!can_(u, 'count')) throw new Error('You do not have permission for count 1.');
       if (!data.photo) throw new Error('Take a photo of the received goods.');
       // Completing a machine job: all its raw material must be given first (pending / partial material blocks it).
       const wantDone = (data.complete || []).map(x => String(x).toUpperCase());
@@ -583,7 +627,7 @@ function saveCount(token, batchId, data) {
       });
       // An exact repeat of a batch finished in the last 12 hours needs a yes ("another delivery").
       if (!data.repeatOk) {
-        const key = ls => ls.map(l => (l.wo || l.item) + ':' + l.good + '/' + l.rejected).sort().join('|');
+        const key = ls => ls.map(l => (l.wo || l.item) + ':' + l.good + '/' + l.rejected + '/' + (l.half || 0)).sort().join('|');
         const since = Utilities.formatDate(new Date(Date.now() - 12 * 3600 * 1000), tz_(), 'yyyy-MM-dd HH:mm');
         const same = readBatches_().filter(x => x.id !== b.id && x.karigarId === b.karigarId && x.status === 'LOCKED' && String(x.count2At || '') >= since &&
           key(x.count2 || []) === key(lines))[0];
@@ -603,13 +647,16 @@ function saveCount(token, batchId, data) {
         forget_('orders');
       }
       // Count 2 paused (Staff & permissions): count 1 is the final count, the batch is locked now.
-      if (!getSettings_().count2) {
+      // Random: one count out of every 5th to 7th gets a count 2 (factory-wide, carried across days).
+      const c2 = needCount2_(b.id);
+      if (!c2) {
         const b1 = Object.assign({}, b, { count1By: u.id, count1: lines });
-        return Object.assign(lockBatch_(u, b1, lines, true), { machines: done.length > 0 });
+        return Object.assign(lockBatch_(u, b1, lines, true), { machines: done.length > 0, random: getSettings_().count2Mode === 'RANDOM' });
       }
-      return { status: 'COUNT2', machines: done.length > 0 };
+      return { status: 'COUNT2', machines: done.length > 0, random: getSettings_().count2Mode === 'RANDOM' };
     }
     if (b.status !== 'COUNT2') throw new Error('This batch is not waiting for a count.');
+    if (!can_(u, 'count2')) throw new Error('You do not have permission for count 2.');
     if (b.count1By === u.id) throw new Error('Count 2 must be done by a different person.');
     return lockBatch_(u, b, lines, false);
   });
@@ -622,6 +669,24 @@ function saveCount(token, batchId, data) {
     pushInProduction_();
   }
   return res;
+}
+
+/**
+ * Is a count 2 needed after this count 1? On: always. Paused: never. Random: the counts are numbered factory-wide
+ * (across days); one of every 5th, 6th or 7th count (picked at random each time) gets a count 2, then it starts again.
+ * Called inside the lock of saveCount.
+ */
+function needCount2_(batchId) {
+  const mode = getSettings_().count2Mode;
+  if (mode === 'ON') return true;
+  if (mode !== 'RANDOM') return false;
+  let n = (Number(pGet_('c2_n')) || 0) + 1, at = Number(pGet_('c2_at')) || 0;
+  if (at < 5 || at > 7) at = 5 + Math.floor(Math.random() * 3);
+  const yes = n >= at;
+  if (yes) { n = 0; at = 5 + Math.floor(Math.random() * 3); }
+  pSet_('c2_n', String(n)); pSet_('c2_at', String(at));
+  log_(null, 'RANDOM_COUNT_2', batchId, yes ? 'Count 2 picked for this batch' : 'No count 2 (count ' + n + ' since the last count 2)');
+  return yes;
 }
 
 /** The final count: the batch is locked with these lines (count 2, or count 1 while count 2 is paused). */
@@ -651,8 +716,10 @@ function lockBatch_(u, b, lines, onlyCount1) {
 function setCount2(token, on) {
   const u = authStaff_(token, 'super');
   if (u.role !== 'SUPER') throw new Error('Only a super admin can pause or resume count 2.');
-  setSetting_('Count 2', on ? 'On' : 'Paused');
-  log_(u, 'SETTING', 'Count 2', on ? 'Resumed: a second, blind count is the final count' : 'Paused: count 1 is the final count');
+  const mode = on === 'RANDOM' ? 'Random' : on ? 'On' : 'Paused';
+  setSetting_('Count 2', mode);
+  if (mode === 'Random') { pSet_('c2_n', '0'); pSet_('c2_at', String(5 + Math.floor(Math.random() * 3))); }
+  log_(u, 'SETTING', 'Count 2', mode === 'Random' ? 'Random: one count out of every 5th to 7th gets a count 2' : on ? 'Resumed: a second, blind count is the final count' : 'Paused: count 1 is the final count');
   return staffList(token);
 }
 
@@ -694,17 +761,17 @@ function writeLines_(b, lines) {
   const orders = ordersWithProgress_().filter(o => o.karigarId === b.karigarId && o.open);
   const rows = [];
   lines.forEach(l => {
-    if (l.wo) { rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', l.good, l.rejected, l.wo]); return; }
-    let left = l.good, rej = l.rejected;
+    if (l.wo) { rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', l.good, l.rejected, l.wo, l.half || 0]); return; }
+    let left = l.good, rej = l.rejected, hf = l.half || 0;
     orders.filter(o => o.item === l.item && o.remaining > 0).forEach(o => {
       if (left <= 0) return;
       const take = Math.min(left, o.remaining);
       o.remaining -= take;
       left -= take;
-      rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', take, rej, o.id]);
-      rej = 0;
+      rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', take, rej, o.id, hf]);
+      rej = 0; hf = 0;
     });
-    if (left > 0 || rej > 0 || l.good === 0) rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', left, rej, '']);
+    if (left > 0 || rej > 0 || hf > 0 || l.good === 0) rows.push([b.id, b.karigarId, k.name, "'" + b.finalDate, l.item, (items[l.item] || {}).type || '', left, rej, '', hf]);
   });
   if (rows.length) {
     const sh = sheet_(SHEET.LINES);
@@ -723,41 +790,43 @@ function cleanLines_(lines, claim, karigarId) {
       const o = orders[wo];
       if (!o) throw new Error('Unknown work order: ' + wo);
       if (karigarId && o.karigarId !== karigarId) throw new Error(wo + ' is not this karigar\'s work order.');
-      const good = Number(l.good) || 0, rej = Number(l.rejected) || 0;
-      if (good < 0 || rej < 0 || good % 1 || rej % 1) throw new Error('Counts must be whole numbers.');
-      if (!good && !rej) return;
-      by['#' + wo] = by['#' + wo] || { wo: wo, item: o.item, good: 0, rejected: 0 };
-      by['#' + wo].good += good; by['#' + wo].rejected += rej;
+      const good = Number(l.good) || 0, rej = Number(l.rejected) || 0, half = Number(l.half) || 0;
+      if (good < 0 || rej < 0 || half < 0 || good % 1 || rej % 1 || half % 1) throw new Error('Counts must be whole numbers.');
+      if (!good && !rej && !half) return;
+      by['#' + wo] = by['#' + wo] || { wo: wo, item: o.item, good: 0, rejected: 0, half: 0 };
+      by['#' + wo].good += good; by['#' + wo].rejected += rej; by['#' + wo].half += half;
       return;
     }
     const item = String(l.item || '').trim();
     if (!item) return;
     if (!items[item]) throw new Error('Unknown item: ' + item);
-    const good = Number(claim ? l.qty : l.good) || 0, rej = claim ? 0 : Number(l.rejected) || 0;
-    if (good < 0 || rej < 0 || good % 1 || rej % 1) throw new Error('Counts must be whole numbers.');
-    if (!good && !rej) return;
-    by[item] = by[item] || { item: item, good: 0, rejected: 0 };
+    const good = Number(claim ? l.qty : l.good) || 0, rej = claim ? 0 : Number(l.rejected) || 0, half = claim ? 0 : Number(l.half) || 0;
+    if (good < 0 || rej < 0 || half < 0 || good % 1 || rej % 1 || half % 1) throw new Error('Counts must be whole numbers.');
+    if (!good && !rej && !half) return;
+    by[item] = by[item] || { item: item, good: 0, rejected: 0, half: 0 };
     by[item].good += good;
     by[item].rejected += rej;
+    by[item].half += half;
   });
-  return Object.keys(by).sort().map(k => by[k]);
+  // half is left out when 0, so older counts (without it) compare the same.
+  return Object.keys(by).sort().map(k => { const x = by[k]; if (!x.half) delete x.half; return x; });
 }
 
 function sameCount_(a, b) {
-  const key = x => x.map(l => l.item + '=' + l.good + '/' + l.rejected).sort().join(';');
+  const key = x => x.map(l => l.item + '=' + l.good + '/' + l.rejected + '/' + (l.half || 0)).sort().join(';');
   return key(a) === key(b);
 }
 
 function mismatchItems_(b) {
   const m = {};
-  (b.count1 || []).forEach(l => { m[l.wo || l.item] = (l.good + '/' + l.rejected); });
+  (b.count1 || []).forEach(l => { m[l.wo || l.item] = (l.good + '/' + l.rejected + '/' + (l.half || 0)); });
   const out = [];
-  (b.count2 || []).forEach(l => { const k = l.wo || l.item; if (m[k] !== l.good + '/' + l.rejected) out.push(k); delete m[k]; });
+  (b.count2 || []).forEach(l => { const k = l.wo || l.item; if (m[k] !== l.good + '/' + l.rejected + '/' + (l.half || 0)) out.push(k); delete m[k]; });
   return out.concat(Object.keys(m));
 }
 
 function linesText_(lines) {
-  return lines.map(l => (l.wo ? l.wo + ' ' : '') + l.item + ' ' + l.good + (l.rejected ? ' (+' + l.rejected + ' rejected)' : '')).join(', ');
+  return lines.map(l => (l.wo ? l.wo + ' ' : '') + l.item + ' ' + l.good + (l.rejected ? ' (+' + l.rejected + ' rejected)' : '') + (l.half ? ' (+' + l.half + ' half made, taken back)' : '')).join(', ');
 }
 
 function savePhoto_(name, dataUrl) {
@@ -775,7 +844,7 @@ function batchPhoto(token, batchId) {
   const b = readBatches_().filter(x => x.id === batchId)[0];
   if (!b || !b.photo) throw new Error('No photo.');
   if (u.kind === 'K' && b.karigarId !== u.id) throw new Error('Not allowed.');
-  if (u.kind === 'S' && !can_(u, 'reports') && !can_(u, 'count')) throw new Error('Not allowed.');
+  if (u.kind === 'S' && !can_(u, 'reports') && !can_(u, 'count') && !can_(u, 'count2')) throw new Error('Not allowed.');
   const blob = DriveApp.getFileById(b.photo).getBlob();
   return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
 }
@@ -785,7 +854,7 @@ function batchPhoto(token, batchId) {
 /* ------------------------------------------------------------------ */
 
 function batchList(token, period, karigarId) {
-  const u = authStaff_(token, 'reports|count');
+  const u = authStaff_(token, 'reports|count|count2');
   period = validPeriod_(period);
   karigarId = String(karigarId || '').toUpperCase();
   const list = readBatches_().filter(b => (!karigarId || b.karigarId === karigarId) &&
@@ -799,7 +868,7 @@ function batchDetail(token, batchId) {
   const b = readBatches_().filter(x => x.id === batchId)[0];
   if (!b) throw new Error('Batch not found.');
   if (u.kind === 'K' && b.karigarId !== u.id) throw new Error('Not allowed.');
-  if (u.kind === 'S' && !can_(u, 'reports') && !can_(u, 'count')) throw new Error('Not allowed.');
+  if (u.kind === 'S' && !can_(u, 'reports') && !can_(u, 'count') && !can_(u, 'count2')) throw new Error('Not allowed.');
   const out = batchSummary_(b, u);
   out.items = activeItems_();
   out.log = u.kind === 'S' ? readLog_().filter(l => l.ref === b.id).reverse() : [];
@@ -818,6 +887,7 @@ function batchSummary_(b, u) {
     count2By: b.count2By ? staffName_(b.count2By) : '', count2At: b.count2At,
     count1: showCounts ? b.count1 : null, count2: showCounts ? b.count2 : null, earlier: super_ ? b.earlier : [],
     lines: lines, good: lines.reduce((n, l) => n + l.good, 0), rejected: lines.reduce((n, l) => n + l.rejected, 0),
+    half: lines.reduce((n, l) => n + (l.half || 0), 0),
     amount: round2_(lines.reduce((n, l) => n + (l.amount || 0), 0)), missingRate: lines.some(l => l.rate === null),
     hasPhoto: !!b.photo, inventory: b.inventory, inventoryNote: u.kind === 'S' ? b.inventoryNote : '', note: b.note,
     canCorrect: super_ && b.status === 'LOCKED',
@@ -848,6 +918,8 @@ function inventoryCall_(body) {
  * The Inventory App keeps a ledger per batch, so sending a batch again only applies the difference.
  */
 function pushBatch_(b, employee) {
+  if (b.inventory === 'MANUAL') return 'MANUAL'; // counted before the link went live (14 Dec): entered in the Inventory App by hand
+  inventoryGoLive_(b.id);
   const items = itemMap_();
   const qty = {};
   b.lines.forEach(l => { if ((items[l.item] || {}).type === 'SKU') qty[l.item] = (qty[l.item] || 0) + l.good; });
@@ -855,8 +927,10 @@ function pushBatch_(b, employee) {
   if (!Object.keys(qty).length && !hadPush) { setInventory_(b, 'NONE', 'Only parts: nothing for the inventory'); return 'NONE'; }
   const name = karigarNames_()[b.karigarId] || b.karigarId;
   try {
-    const out = inventoryCall_({ action: 'productionIn', batchId: b.id, date: todayStr_(), employee: employee || 'Production',
-      comment: 'Received From ' + name + ' (' + b.id + ')', items: qty });
+    // v: 2 = this version of the link; the Inventory App refuses productionIn without it (older versions sent batches
+    // that were entered there by hand). The note there reads "118 pieces received from Ehsan" (good pieces only).
+    const out = inventoryCall_({ action: 'productionIn', v: 2, batchId: b.id, date: todayStr_(), employee: employee || 'Production',
+      note: '{n} pieces received from ' + name, items: qty });
     const skipped = (out.skipped || []).length ? ' | Not in Master_SKU: ' + out.skipped.join(', ') : '';
     setInventory_(b, skipped ? 'PENDING' : 'DONE', nowStr_() + ' added' + skipped);
     return skipped ? 'PENDING' : 'DONE';
@@ -866,15 +940,37 @@ function pushBatch_(b, employee) {
   }
 }
 
+/**
+ * One time, when the Inventory link goes live (14 Dec): batches counted before it were entered in the Inventory App by
+ * hand (the link was not working), so they are marked MANUAL and never sent, and nothing is added twice. exceptId = the
+ * batch being sent right now (counted by this version).
+ */
+function inventoryGoLive_(exceptId) {
+  if (pGet_('inv_golive') === '1') return;
+  withLock_(() => {
+    if (pGet_('inv_golive') === '1') return;
+    const sh = sheet_(SHEET.BATCHES), marked = [];
+    readBatches_().filter(b => b.status === 'LOCKED' && b.id !== exceptId && (b.inventory === 'PENDING' || b.inventory === '')).forEach(b => {
+      sh.getRange(b.row, 14, 1, 2).setValues([['MANUAL', 'Counted before the inventory link went live: entered in the Inventory App by hand' + (b.inventoryNote ? ' | ' + b.inventoryNote : '')]]);
+      marked.push(b.id);
+    });
+    forget_('batches');
+    pSet_('inv_golive', '1');
+    pSet_('inv_golive_at', nowStr_());
+    log_(null, 'INVENTORY_LINK', 'go-live', marked.length + ' earlier batches marked as entered by hand (not sent): ' + (marked.join(', ') || 'none'));
+  });
+}
+
 function setInventory_(b, status, note) {
   sheet_(SHEET.BATCHES).getRange(b.row, 14, 1, 2).setValues([[status, note]]);
   forget_('batches');
 }
 
 function retryInventory(token, batchId) {
-  const u = authStaff_(token, 'count|reports');
+  const u = authStaff_(token, 'count|count2|reports');
   const b = readBatches_().filter(x => x.id === batchId)[0];
   if (!b || b.status !== 'LOCKED') throw new Error('Batch not found.');
+  if (b.inventory === 'MANUAL') throw new Error(batchId + ' was counted before the inventory link went live and was entered in the Inventory App by hand: it is not sent again.');
   const r = pushBatch_(b, u.name);
   return { inventory: r, note: readBatches_().filter(x => x.id === batchId)[0].inventoryNote };
 }
@@ -899,9 +995,13 @@ function ensureSyncTrigger_() {
 
 function sendInProduction_() {
   try {
-    const items = {};
-    inProductionList_().forEach(x => { items[x.item] = x.qty; });
-    inventoryCall_({ action: 'setInProduction', items: items });
+    // Names only in the Inventory App: the karigar, his pieces and the completion date of the job (no machine or job numbers).
+    const items = {}, parts = {};
+    inProductionList_().forEach(x => {
+      items[x.item] = x.qty;
+      parts[x.item] = x.parts.map(p => ({ who: p.karigar, qty: p.qty, due: p.target || '', late: !!p.late }));
+    });
+    inventoryCall_({ action: 'setInProduction', items: items, parts: parts, repairs: openRepairsForInventory_() });
     setSetting_('Inventory Last Sync', nowStr_() + ' OK');
     return true;
   } catch (e) {
@@ -915,7 +1015,7 @@ function inProductionList_() {
   const by = {}, parts = {};
   ordersWithProgress_().filter(o => o.live && (items[o.item] || {}).type === 'SKU').forEach(o => {
     by[o.item] = (by[o.item] || 0) + o.remaining;
-    (parts[o.item] = parts[o.item] || []).push({ wo: o.id, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '', qty: o.remaining, late: o.late });
+    (parts[o.item] = parts[o.item] || []).push({ wo: o.id, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '', qty: o.remaining, late: o.late, target: o.target || '' });
   });
   return Object.keys(by).sort().map(k => ({ item: k, qty: by[k], parts: parts[k] }));
 }
@@ -925,7 +1025,11 @@ function inProductionList_() {
  * when something changed, and once an hour anyway.
  */
 function syncInventory() {
+  try { splitCountPermission_(); } catch (e) { /* next run */ }
+  inventoryGoLive_('');
   readBatches_().filter(b => b.status === 'LOCKED' && b.inventory === 'PENDING').forEach(b => pushBatch_(b, 'Production (retry)'));
+  try { retryRepairStock_(); } catch (e) { /* next run */ }
+  try { readFgBills_().filter(b => b.inventory === 'PENDING').forEach(b => fgBillStock_(b, 'Production (retry)')); } catch (e) { /* next run */ }
   const last = Number(pGet_('inprod_at') || 0);
   if (pGet_('inprod_dirty') === '1' || Date.now() - last > 3600000) {
     pDel_('inprod_dirty');
@@ -1048,7 +1152,7 @@ function materialBalances_() {
       else if (m.status === 'PENDING') r.pending += m.type === 'RETURN' ? -m.qty : m.qty;
     });
     readLines_().forEach(l => {
-      (bom[l.item] || []).forEach(x => { get(l.karigarId, x.material).used += (l.good + l.rejected) * x.qty; });
+      (bom[l.item] || []).forEach(x => { get(l.karigarId, x.material).used += (l.good + l.rejected + (l.half || 0)) * x.qty; });
     });
     const openBy = {};
     ordersWithProgress_().filter(o => o.live).forEach(o => {
@@ -1451,7 +1555,7 @@ function machineView(token) {
   return { list: st.filter(m => m.active).map(m => Object.assign({}, m, { fixedId: fx.byMachine[m.id] || '' })),
     karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away, team: k.team,
       fixed: fx.byKarigar[k.id] ? mn[fx.byKarigar[k.id]] || fx.byKarigar[k.id] : '', fixedId: fx.byKarigar[k.id] || '', balances: balanceLines_(k.id, making[k.id]) })),
-    items: activeItems_(), nextAt: getSettings_().nextAt, canSetup: can_(u, 'machinesetup'), canCount: can_(u, 'count'), canRate: can_(u, 'masters'),
+    items: activeItems_(), nextAt: getSettings_().nextAt, canSetup: can_(u, 'machinesetup'), canCount: can_(u, 'count'), canCount2: can_(u, 'count2'), canRate: can_(u, 'masters'),
     me: u.id, today: todayStr_(), count2: getSettings_().count2,
     bom: (() => { const b = bomMap_(), mats = materialMap_(), out = {}; Object.keys(b).forEach(i => { out[i] = b[i].map(x => ({ code: x.material,
       name: (mats[x.material] || {}).name || x.material, unit: (mats[x.material] || {}).unit || '', perPiece: x.qty, cr: ((mats[x.material] || {}).tags || []).indexOf('CR') >= 0 })); }); return out; })(),
@@ -2318,7 +2422,7 @@ function pieceLedger_() {
   return memo_('pledger', () => {
     const lines = readLines_(), handedWo = {}, handedItem = {}, items = itemMap_();
     lines.forEach(l => {
-      const h = (l.good || 0) + (l.rejected || 0);
+      const h = (l.good || 0) + (l.rejected || 0) + (l.half || 0); // half made pieces are taken back too
       if (l.workOrder) handedWo[l.workOrder] = (handedWo[l.workOrder] || 0) + h;
       else { const k = l.karigarId + '|' + l.item; handedItem[k] = (handedItem[k] || 0) + h; }
     });
@@ -2351,7 +2455,7 @@ function balanceLines_(kid, making) {
 
 /** The ledger of one karigar (or all): per product given / handed / making now / balance, the material with them, and the history. */
 function karigarLedger(token, karigarId) {
-  const u = authStaff_(token, 'reports|masters|count|machines');
+  const u = authStaff_(token, 'reports|masters|count|count2|machines');
   const kar = readKarigars_().filter(k => k.active || !karigarId || k.id === karigarId), names = karigarNames_();
   const L = pieceLedger_(), lines = readLines_(), orders = orderMap_();
   const sel = String(karigarId || '').toUpperCase();
@@ -2371,8 +2475,9 @@ function karigarLedger(token, karigarId) {
       const fin = o && o.status !== 'OPEN' && o.status !== 'HOLD';
       const late = fin && doneAt[o.id] && t > doneAt[o.id];
       if (fin && !doneAt[o.id]) doneAt[o.id] = t;
-      ev.push({ date: l.finalDate, t: t, kind: 'HANDED', item: l.item, wo: l.workOrder, qty: -((l.good || 0) + (l.rejected || 0)), batch: l.batchId,
-        text: (late ? 'Balance given back' : 'Handed over') + ' (' + l.batchId + (l.workOrder ? ', ' + l.workOrder : '') + ')' + (l.rejected ? ': ' + l.good + ' good + ' + l.rejected + ' rejected' : '') });
+      ev.push({ date: l.finalDate, t: t, kind: 'HANDED', item: l.item, wo: l.workOrder, qty: -((l.good || 0) + (l.rejected || 0) + (l.half || 0)), batch: l.batchId,
+        text: (late ? 'Balance given back' : 'Handed over') + ' (' + l.batchId + (l.workOrder ? ', ' + l.workOrder : '') + ')' +
+          (l.rejected || l.half ? ': ' + l.good + ' good' + (l.rejected ? ' + ' + l.rejected + ' rejected' : '') + (l.half ? ' + ' + l.half + ' half made (taken back)' : '') : '') });
     });
     const run = {};
     ev.sort((a, b) => String(a.t).localeCompare(String(b.t)) || (a.kind === 'GIVEN' ? -1 : 1));
@@ -2380,7 +2485,11 @@ function karigarLedger(token, karigarId) {
   }
   const mats = materialBalances_().filter(b => (!sel || b.karigarId === sel) && Math.abs(b.balance) > 0.0005)
     .map(b => ({ karigarId: b.karigarId, karigar: b.karigar, material: b.materialName, unit: b.unit, balance: b.balance, toIssue: b.toIssue, flag: b.flag }));
-  return { karigars: kar.filter(k => k.active).map(k => ({ id: k.id, name: k.name })), karigarId: sel, summary: summary, history: history.slice(0, 300), materials: mats };
+  // Karigar repairs: pieces found faulty after the count and given back to him to repair (due in 5 days). No pay.
+  const today = todayStr_();
+  const repairs = readRepairs_().filter(x => x.type === 'KARIGAR' && x.status === 'OPEN' && (!sel || x.karigarId === sel))
+    .map(x => ({ id: x.id, date: x.date, karigar: names[x.karigarId] || x.karigarId, item: x.item, qty: x.qty, due: x.due, late: !!(x.due && x.due < today) }));
+  return { karigars: kar.filter(k => k.active).map(k => ({ id: k.id, name: k.name })), karigarId: sel, summary: summary, history: history.slice(0, 300), materials: mats, repairs: repairs };
 }
 
 /* ------------------------------------------------------------------ */
@@ -2389,27 +2498,28 @@ function karigarLedger(token, karigarId) {
 
 function ordersWithProgress_() {
   return memo_('orderprog', () => {
-    const got = {}, last = {};
+    const got = {}, last = {}, halfOf = {};
     readLines_().forEach(l => {
       if (!l.workOrder) return;
       got[l.workOrder] = (got[l.workOrder] || 0) + l.good;
+      if (l.half) halfOf[l.workOrder] = (halfOf[l.workOrder] || 0) + l.half;
       if (String(l.finalDate) > String(last[l.workOrder] || '')) last[l.workOrder] = l.finalDate;
     });
     const today = todayStr_();
     return readOrders_().map(o => {
-      const received = got[o.id] || 0;
+      const received = got[o.id] || 0, half = halfOf[o.id] || 0; // half made pieces: taken back by the factory, nothing left to make
       const completed = o.status === 'DONE'; // marked completed (a machine job's final count), even with fewer pieces
-      const remaining = completed ? 0 : Math.max(0, o.qty - received);
+      const remaining = completed ? 0 : Math.max(0, o.qty - received - half);
       const next = o.status === 'NEXT', cancelled = o.status === 'CANCELLED', hold = o.status === 'HOLD';
-      const open = o.status === 'OPEN' && remaining > 0, done = received >= o.qty || completed;
+      const open = o.status === 'OPEN' && remaining > 0, done = received + half >= o.qty || completed;
       // On hold (wait list): off its machine for now, still to make and still "in production"; resumes on the same machine.
       const live = (open || hold) && remaining > 0;
       // Finished on: the day of the count that completed it (done), else the day it was closed.
       const completedOn = open || next || cancelled || hold ? '' : String(done ? ((completed && o.closedOn) || last[o.id] || o.closedOn || o.date) : (o.closedOn || last[o.id] || o.date)).slice(0, 10);
-      return Object.assign({}, o, { received: received, remaining: remaining, open: open, next: next, cancelled: cancelled, hold: hold, live: live,
+      return Object.assign({}, o, { received: received, half: half, remaining: remaining, open: open, next: next, cancelled: cancelled, hold: hold, live: live,
         heldOn: hold ? o.closedOn : '',
         done: done && !next && !cancelled, extra: Math.max(0, received - o.qty), completedOn: completedOn,
-        short: completed && received < o.qty ? o.qty - received : 0, late: !!(open && o.target && o.target < today) });
+        short: completed && received + half < o.qty ? o.qty - received - half : 0, late: !!(open && o.target && o.target < today) });
     });
   });
 }
@@ -3264,7 +3374,7 @@ function staffList(token) {
   const u = authStaff_(token, 'super');
   if (u.role !== 'SUPER') throw new Error('Only for super admins.');
   return { list: readStaff_().map(s => ({ id: s.id, name: s.name, phone: s.phone, role: s.role, perms: permsOf_(s), active: s.active })), perms: PERMS,
-    count2: getSettings_().count2, waitCount2: readBatches_().filter(b => b.status === 'COUNT2').length };
+    count2: getSettings_().count2, count2Mode: getSettings_().count2Mode, waitCount2: readBatches_().filter(b => b.status === 'COUNT2').length };
 }
 
 /** data = { id (edit) | newId, name, phone, role, perms: [], active, pin (new) } */
@@ -3357,10 +3467,18 @@ function readOpening_() {
   });
 }
 
+/** Raw material bills only (the store, orders and material prices never see finished goods bills). */
 function readBills_() {
-  return memo_('bills', () => rows_(SHEET.BILLS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), supplier: String(r[2] || ''),
+  return memo_('bills', () => readAllBills_().filter(b => b.category !== 'FG'));
+}
+function readFgBills_() {
+  return memo_('fgbills', () => readAllBills_().filter(b => b.category === 'FG'));
+}
+function readAllBills_() {
+  return memo_('allbills', () => rows_(SHEET.BILLS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), supplier: String(r[2] || ''),
     billNo: String(r[3] || ''), lines: parseJson_(r[4], []), itemsTotal: Number(r[5]) || 0, charges: Number(r[6]) || 0, chargesNote: String(r[7] || ''),
-    total: Number(r[8]) || 0, note: String(r[9] || ''), by: String(r[10] || ''), at: String(r[11] || ''), edited: String(r[12] || '') })).filter(b => b.id));
+    total: Number(r[8]) || 0, note: String(r[9] || ''), by: String(r[10] || ''), at: String(r[11] || ''), edited: String(r[12] || ''),
+    category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || '') })).filter(b => b.id));
 }
 
 /**
@@ -3437,8 +3555,8 @@ function storeView(token) {
       units: o.units, received: o.received, note: o.note, bills: o.bills, per: ba.per, byMeter: m.purchaseType === 'METER', poNo: o.poNo || '', rate: o.rate,
       poQty: poQtyOf_(o, m).qty, poUnit: poQtyOf_(o, m).unit };
   });
-  bills.forEach(b => { b.orders = fills[b.id] || []; });
-  return { list: list, bills: bills.slice(0, 300), suppliers: supplierList_(), canEdit: can_(u, 'store'), openOrders: openOrders,
+  bills.forEach(b => { b.orders = fills[b.id] || []; b.category = 'RM'; });
+  return { list: list, bills: bills.slice(0, 300), fgBills: readFgBills_().slice().reverse().slice(0, 200), skus: activeItems_().filter(i => i.type === 'SKU').map(i => i.code), suppliers: supplierList_(), canEdit: can_(u, 'store'), openOrders: openOrders,
     poApp: !!(getSettings_().poAppUrl && getSettings_().poAppSecret), canPo: can_(u, 'store') || can_(u, 'cutting') || can_(u, 'machines'),
     monthCharges: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.charges, 0)),
     monthPurchases: round2_(bills.filter(b => b.date.slice(0, 7) === month).reduce((n, b) => n + b.itemsTotal, 0)),
@@ -3612,7 +3730,7 @@ function renameSupplier(token, oldName, newName) {
     else if (mine.length) sh.getRange(mine[0].row, 1).setValue(newName), sh.getRange(mine[0].row, 4).setValue(nowStr_() + ' ' + u.name + ': ' + oldName + ' → ' + newName);
     else sh.appendRow([newName, u.id + ' ' + u.name, nowStr_(), nowStr_() + ' ' + u.name + ': ' + oldName + ' → ' + newName]);
     let n = 0;
-    readBills_().forEach(b => { if (b.supplier.toLowerCase() === lo) { sheet_(SHEET.BILLS).getRange(b.row, 3).setValue(newName); n++; } });
+    readAllBills_().forEach(b => { if (b.supplier.toLowerCase() === lo) { sheet_(SHEET.BILLS).getRange(b.row, 3).setValue(newName); n++; } });
     readPOrders_().forEach(o => { if (o.supplier.toLowerCase() === lo) sheet_(SHEET.PORDERS).getRange(o.row, 3).setValue(newName); });
     forget_('suppliers'); forget_('bills'); forget_('porders');
     log_(u, 'RENAME_SUPPLIER', newName, oldName + ' → ' + newName + ' (' + n + ' bill' + (n === 1 ? '' : 's') + ')' + (other ? ', joined with the existing supplier' : ''));
@@ -3947,9 +4065,10 @@ function groupByRate_(lines) {
   lines.forEach(l => {
     const rate = lineRate_(l);
     const key = l.item + '|' + rate;
-    const g = group[key] = group[key] || { item: l.item, type: l.type, good: 0, rejected: 0, rate: rate, amount: 0, lots: [] };
+    const g = group[key] = group[key] || { item: l.item, type: l.type, good: 0, rejected: 0, half: 0, rate: rate, amount: 0, lots: [] };
     g.good += l.good;
     g.rejected += l.rejected;
+    g.half += l.half || 0; // not paid
     g.amount = rate === null ? null : round2_(g.good * rate);
     if (l.workOrder && g.lots.indexOf(l.workOrder) < 0) g.lots.push(l.workOrder);
   });
@@ -3994,8 +4113,8 @@ function readBatches_() {
       // Batch lines split across work orders are joined again per item for display.
       const per = {};
       (lines[id] || []).forEach(l => {
-        const x = per[l.item] = per[l.item] || { item: l.item, type: l.type, good: 0, rejected: 0 };
-        x.good += l.good; x.rejected += l.rejected;
+        const x = per[l.item] = per[l.item] || { item: l.item, type: l.type, good: 0, rejected: 0, half: 0 };
+        x.good += l.good; x.rejected += l.rejected; x.half += l.half || 0;
       });
       return { row: i + 2, id: id, karigarId: String(r[1]).trim().toUpperCase(), status: String(r[2]).trim().toUpperCase(),
         createdAt: String(r[3] || ''), claim: parseJson_(r[4], []), count1By: String(r[5] || ''), count1At: String(r[6] || ''),
@@ -4009,7 +4128,7 @@ function readBatches_() {
 function readLines_() {
   return memo_('lines', () => rows_(SHEET.LINES).map(r => ({ batchId: String(r[0]), karigarId: String(r[1]).trim().toUpperCase(),
     finalDate: toDateStr_(r[3]), item: String(r[4]).trim(), type: String(r[5] || ''), good: Number(r[6]) || 0, rejected: Number(r[7]) || 0,
-    workOrder: String(r[8] || '') })).filter(l => l.batchId && l.finalDate));
+    workOrder: String(r[8] || ''), half: Number(r[9]) || 0 })).filter(l => l.batchId && l.finalDate));
 }
 
 function readAdvances_() {
@@ -4074,7 +4193,10 @@ function getSettings_() {
       largeAdvance: Number(m['Large Advance Alert']) > 0 ? Number(m['Large Advance Alert']) : 10000,
       lowMargin: m['Low Margin %'] === '' || m['Low Margin %'] === undefined ? 20 : Number(m['Low Margin %']) || 0,
       nextAt: /1/.test(String(m['Next Job Starts At'] || '')) ? 'COUNT1' : 'COUNT2', // default: after count 2
-      count2: /^(on|yes|true|running|resumed)$/i.test(String(m['Count 2'] || '').trim()), // default: paused (count 1 is final)
+      // Count 2: On (every count), Random (one of every 5th to 7th count) or Paused (count 1 is final; the default).
+      count2Mode: /^random/i.test(String(m['Count 2'] || '').trim()) ? 'RANDOM' : /^(on|yes|true|running|resumed)$/i.test(String(m['Count 2'] || '').trim()) ? 'ON' : 'PAUSED',
+      count2: /^(on|yes|true|running|resumed|random)/i.test(String(m['Count 2'] || '').trim()),
+      vendorRepairer: String(m['Vendor Repair Person'] || '').trim() || 'Mehrun Nisa',
       blinkitUrl: String(m['Blinkit Planner URL'] || '').trim(),
       poAppUrl: String(m['PO App URL'] || '').trim(), poAppSecret: String(m['PO App Secret'] || '').trim(),
       projDays: Number(m['Projection Days']) > 0 ? Number(m['Projection Days']) : 30,
@@ -4104,7 +4226,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap'].forEach(k => { delete MEMO[k]; });
+  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 
@@ -4240,3 +4362,282 @@ function pad2_(n) { return ('0' + n).slice(-2); }
 function round2_(n) { return Math.round(n * 100) / 100; }
 function round3_(n) { return Math.round(n * 1000) / 1000; }
 function round4_(n) { return Math.round(n * 10000) / 10000; }
+
+/* ------------------------------------------------------------------ */
+/* Repairs, rejections and the half made ledger (whiteboard, 14 Dec)  */
+/* ------------------------------------------------------------------ */
+
+const REPAIR_TYPES = { KARIGAR: 'Karigar repair', VENDOR: 'Vendor repair', PRINTING: 'Printing repair', REJECTED: 'Rejected', HALF: 'Half made' };
+
+function readRepairs_() {
+  return memo_('repairs', () => rows_(SHEET.REPAIRS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]),
+    type: String(r[2]).trim().toUpperCase(), item: String(r[3]).trim(), qty: Number(r[4]) || 0, karigarId: String(r[5] || '').trim().toUpperCase(),
+    from: String(r[6] || ''), due: toDateStr_(r[7]), status: String(r[8] || 'OPEN').trim().toUpperCase(), by: String(r[9] || ''), at: String(r[10] || ''),
+    doneAt: String(r[11] || ''), doneBy: String(r[12] || ''), good: Number(r[13]) || 0, bad: Number(r[14]) || 0, ref: String(r[15] || ''),
+    stockOut: String(r[16] || ''), stockIn: String(r[17] || ''), note: String(r[18] || '') })).filter(x => x.id && REPAIR_TYPES[x.type]));
+}
+
+function plusDaysStr_(ds, n) {
+  const d = new Date(ds + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd');
+}
+
+/** Who has the pieces, by name only (the Inventory App shows names, never machine, repair or job numbers). */
+function repairWho_(x, names) {
+  if (x.type === 'KARIGAR') return names[x.karigarId] || x.karigarId;
+  if (x.type === 'VENDOR') return getSettings_().vendorRepairer;
+  if (x.type === 'PRINTING') return 'Printing';
+  return '';
+}
+
+/** The Inventory App note for a repair's stock move ({n} = pieces). */
+function repairNote_(x, dir, names) {
+  const who = repairWho_(x, names);
+  if (dir === 'In') return x.type === 'HALF' ? '{n} half made pieces finished (' + (names[x.karigarId] || x.karigarId) + ')' : '{n} pieces repaired' + (who && x.type !== 'PRINTING' ? ' (' + who + ')' : x.type === 'PRINTING' ? ' (printing)' : '');
+  if (x.type === 'KARIGAR') return '{n} pieces to karigar repair (' + who + ')';
+  if (x.type === 'VENDOR') return '{n} pieces to vendor repair (' + who + ')';
+  if (x.type === 'PRINTING') return '{n} pieces to printing repair';
+  return '{n} pieces rejected' + (x.from ? ' (' + x.from + ')' : '');
+}
+
+/** Sends one stock move of a repair to the Inventory App and notes the result on the repair (DONE / PENDING). */
+function repairStock_(x, dir, employee) {
+  const col = dir === 'Out' ? 17 : 18, qty = dir === 'Out' ? x.qty : x.good;
+  const sku = (itemMap_()[x.item] || {}).type === 'SKU';
+  if (!sku || !(qty > 0)) { sheet_(SHEET.REPAIRS).getRange(x.row, col).setValue('NONE'); forget_('repairs'); return 'NONE'; }
+  let st = 'DONE';
+  try {
+    const items = {}; items[x.item] = qty;
+    const out = inventoryCall_({ action: 'productionMove', v: 2, ref: x.id + '/' + dir.toUpperCase(), dir: dir, date: todayStr_(),
+      employee: employee || 'Production', note: repairNote_(x, dir, karigarNames_()), items: items });
+    if ((out.skipped || []).length) st = 'SKIPPED'; // not an Inventory App SKU: nothing to retry
+  } catch (e) { st = 'PENDING'; }
+  sheet_(SHEET.REPAIRS).getRange(x.row, col).setValue(st);
+  forget_('repairs');
+  return st;
+}
+
+/** From the 5-minute job: stock moves of repairs the Inventory App did not take yet. */
+function retryRepairStock_() {
+  readRepairs_().forEach(x => {
+    if (x.stockOut === 'PENDING') repairStock_(x, 'Out', 'Production (retry)');
+    const y = readRepairs_().filter(z => z.id === x.id)[0];
+    if (y && y.stockIn === 'PENDING') repairStock_(y, 'In', 'Production (retry)');
+  });
+}
+
+/** Open repairs per inventory SKU for the Inventory App's green number: { SKU: { qty, parts: [{ who, qty, due, late }] } }. */
+function openRepairsForInventory_() {
+  const names = karigarNames_(), today = todayStr_(), out = {};
+  readRepairs_().filter(x => x.status === 'OPEN' && ['KARIGAR', 'VENDOR', 'PRINTING'].indexOf(x.type) >= 0).forEach(x => {
+    const r = out[x.item] = out[x.item] || { qty: 0, parts: [] };
+    r.qty += x.qty;
+    const who = repairWho_(x, names), same = r.parts.filter(p => p.who === who && p.due === (x.due || ''))[0];
+    if (same) same.qty += x.qty; else r.parts.push({ who: who, qty: x.qty, due: x.due || '', late: !!(x.due && x.due < today) });
+  });
+  return out;
+}
+
+/** Half made pieces from the counts (taken back by the factory) and whether they are finished yet. */
+function halfMadeLedger_() {
+  const names = karigarNames_(), orders = orderMap_(), done = {};
+  readRepairs_().filter(x => x.type === 'HALF').forEach(x => { done[x.ref] = x; });
+  const by = {};
+  readLines_().filter(l => l.half > 0).forEach(l => {
+    const key = l.batchId + '|' + (l.workOrder || '') + '|' + l.item;
+    const e = by[key] = by[key] || { key: key, batch: l.batchId, date: l.finalDate, karigarId: l.karigarId, karigar: names[l.karigarId] || l.karigarId,
+      wo: l.workOrder, item: l.item, given: l.workOrder && orders[l.workOrder] ? orders[l.workOrder].qty : 0, half: 0 };
+    e.half += l.half;
+  });
+  return Object.keys(by).map(k => {
+    const e = by[k], d = done[k];
+    return Object.assign(e, d ? { status: 'DONE', doneAt: d.doneAt, good: d.good, bad: d.bad } : { status: 'HELD' });
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.karigar.localeCompare(b.karigar));
+}
+
+function repairView(token) {
+  const u = authStaff_(token, 'count|count2|reports');
+  const names = karigarNames_(), today = todayStr_();
+  const list = readRepairs_().filter(x => x.type !== 'HALF').slice().reverse().map(x => ({ id: x.id, date: x.date, type: x.type, item: x.item, qty: x.qty,
+    karigarId: x.karigarId, karigar: x.karigarId ? names[x.karigarId] || x.karigarId : '', from: x.from, who: repairWho_(x, names), due: x.due,
+    late: !!(x.status === 'OPEN' && x.due && x.due < today), status: x.status, doneAt: x.doneAt, good: x.good, bad: x.bad, note: x.note,
+    stock: x.stockOut === 'PENDING' || x.stockIn === 'PENDING' ? 'PENDING' : '', byName: staffName_(String(x.by).split(' ')[0]) }));
+  return { list: list.slice(0, 400), half: halfMadeLedger_().slice(0, 300), vendorRepairer: getSettings_().vendorRepairer,
+    karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name })),
+    skus: activeItems_().filter(i => i.type === 'SKU').map(i => i.code), canEdit: can_(u, 'count') || can_(u, 'count2') };
+}
+
+/**
+ * Logs a repair or rejection found after the count. data = { type: KARIGAR | VENDOR | PRINTING | REJECTED, item, qty,
+ * karigarId (karigar repair: required; printing / rejected: optional), from (printing / rejected: 'VENDOR' or a karigar, optional), note }.
+ * The pieces leave the Inventory App's main number (an Out entry); open repairs show as its small green number.
+ */
+function saveRepair(token, data) {
+  const u = authStaff_(token, 'count|count2');
+  data = data || {};
+  const type = String(data.type || '').toUpperCase();
+  if (['KARIGAR', 'VENDOR', 'PRINTING', 'REJECTED'].indexOf(type) < 0) throw new Error('Choose the kind of repair.');
+  const item = String(data.item || '').trim();
+  if (!itemMap_()[item]) throw new Error('Choose the SKU.');
+  const qty = Number(data.qty);
+  if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces (a whole number).');
+  let kid = String(data.karigarId || '').trim().toUpperCase(), from = '';
+  const names = karigarNames_();
+  if (type === 'KARIGAR' && !names[kid]) throw new Error('Choose the karigar.');
+  if (type === 'VENDOR') kid = '';
+  if (type === 'PRINTING' || type === 'REJECTED') {
+    const f = String(data.from || '').trim().toUpperCase();
+    if (f === 'VENDOR') { from = 'Vendor or bought-in'; kid = ''; }
+    else if (names[f]) { from = names[f]; kid = f; }
+    else kid = '';
+  }
+  const today = todayStr_();
+  const id = withLock_(() => {
+    const id = nextId_(SHEET.REPAIRS, 'R-');
+    sheet_(SHEET.REPAIRS).appendRow([id, "'" + today, type, item, qty, kid, from, type === 'KARIGAR' ? "'" + plusDaysStr_(today, 5) : '',
+      type === 'REJECTED' ? 'REJECTED' : 'OPEN', u.id + ' ' + u.name, nowStr_(), '', '', '', type === 'REJECTED' ? qty : '', '', '', '', String(data.note || '').slice(0, 200)]);
+    forget_('repairs');
+    return id;
+  });
+  const x = readRepairs_().filter(z => z.id === id)[0];
+  const st = repairStock_(x, 'Out', u.name);
+  log_(u, 'REPAIR', id, REPAIR_TYPES[type] + ': ' + qty + ' ' + item + (repairWho_(x, names) ? ' · with ' + repairWho_(x, names) : '') + (from ? ' · from ' + from : '') + ' · inventory ' + st);
+  pushInProduction_(); // the green number
+  return Object.assign(repairView(token), { saved: id, stock: st });
+}
+
+/** A repair is done: good pieces go back into the Inventory App (In), still-bad ones become rejected (stay out). No pay. */
+function repairDone(token, id, good, bad) {
+  const u = authStaff_(token, 'count|count2');
+  good = Number(good) || 0; bad = Number(bad) || 0;
+  const x = readRepairs_().filter(z => z.id === id)[0];
+  if (!x || x.type === 'HALF') throw new Error('Repair not found.');
+  if (x.status !== 'OPEN') throw new Error(id + ' is already closed.');
+  if (good < 0 || bad < 0 || good % 1 || bad % 1 || good + bad !== x.qty) throw new Error('Good now + still bad must be ' + x.qty + ' pieces.');
+  withLock_(() => {
+    sheet_(SHEET.REPAIRS).getRange(x.row, 9).setValue('DONE');
+    sheet_(SHEET.REPAIRS).getRange(x.row, 12, 1, 4).setValues([[nowStr_(), u.id + ' ' + u.name, good, bad]]);
+    forget_('repairs');
+  });
+  const y = readRepairs_().filter(z => z.id === id)[0];
+  const st = repairStock_(y, 'In', u.name);
+  log_(u, 'REPAIR_DONE', id, x.item + ': ' + good + ' good back in stock' + (bad ? ', ' + bad + ' still bad (rejected)' : '') + ' · inventory ' + st);
+  pushInProduction_();
+  return Object.assign(repairView(token), { stock: st });
+}
+
+/** Half made pieces of a count are finished: the good ones go into the Inventory App (In), bad ones are rejected. No pay. */
+function halfMadeDone(token, key, good, bad) {
+  const u = authStaff_(token, 'count|count2');
+  good = Number(good) || 0; bad = Number(bad) || 0;
+  const e = halfMadeLedger_().filter(h => h.key === key)[0];
+  if (!e) throw new Error('Half made entry not found.');
+  if (e.status !== 'HELD') throw new Error('Already finished.');
+  if (good < 0 || bad < 0 || good % 1 || bad % 1 || good + bad !== e.half) throw new Error('Finished good + bad must be ' + e.half + ' pieces.');
+  const id = withLock_(() => {
+    if (readRepairs_().some(x => x.type === 'HALF' && x.ref === key)) throw new Error('Already finished.');
+    const id = nextId_(SHEET.REPAIRS, 'R-');
+    sheet_(SHEET.REPAIRS).appendRow([id, "'" + todayStr_(), 'HALF', e.item, e.half, e.karigarId, '', '', 'DONE', u.id + ' ' + u.name, nowStr_(),
+      nowStr_(), u.id + ' ' + u.name, good, bad, key, 'NONE', '', 'Half made from ' + e.batch + (e.wo ? ' / ' + e.wo : '')]);
+    forget_('repairs');
+    return id;
+  });
+  const y = readRepairs_().filter(z => z.id === id)[0];
+  const st = repairStock_(y, 'In', u.name);
+  log_(u, 'HALF_MADE_DONE', e.batch, e.item + ' (' + e.karigar + (e.wo ? ', ' + e.wo : '') + '): ' + good + ' finished into stock' + (bad ? ', ' + bad + ' rejected' : '') + ' · inventory ' + st);
+  return Object.assign(repairView(token), { stock: st });
+}
+
+/** Jobs counted on a day (final counts), for the WhatsApp share: one entry per job (work order) or item. */
+function countedJobs(token, day) {
+  authStaff_(token, 'count|count2|reports');
+  day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : todayStr_();
+  const names = karigarNames_(), orders = orderMap_(), by = {};
+  const prog = {}; ordersWithProgress_().forEach(o => { prog[o.id] = o; });
+  readLines_().filter(l => l.finalDate === day).forEach(l => {
+    const key = l.batchId + '|' + (l.workOrder || l.item);
+    const o = l.workOrder ? orders[l.workOrder] : null;
+    const e = by[key] = by[key] || { key: key, batch: l.batchId, karigar: names[l.karigarId] || l.karigarId, item: l.item, wo: l.workOrder,
+      given: o ? o.qty : 0, good: 0, half: 0, rejected: 0, repair: 0, done: !!(o && prog[o.id] && prog[o.id].done) };
+    e.good += l.good; e.half += l.half || 0; e.rejected += l.rejected;
+  });
+  // karigar repairs logged the same day for the same karigar and SKU
+  readRepairs_().filter(x => x.type === 'KARIGAR' && x.date === day).forEach(x => {
+    const e = Object.keys(by).map(k => by[k]).filter(j => names[x.karigarId] === j.karigar && j.item === x.item)[0];
+    if (e) e.repair += x.qty;
+  });
+  return { day: day, label: dayLabel_(day), list: Object.keys(by).map(k => by[k]).sort((a, b) => a.karigar.localeCompare(b.karigar) || a.item.localeCompare(b.item)) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Finished goods purchase bills (14 Dec): ready products bought from */
+/* a vendor go straight into the Inventory App                        */
+/* ------------------------------------------------------------------ */
+
+/** Sends a finished goods bill to the Inventory App (its ledger per bill applies only the difference, so edits never add twice). */
+function fgBillStock_(b, employee) {
+  const items = {};
+  b.lines.forEach(l => { items[l.sku] = (items[l.sku] || 0) + (Number(l.qty) || 0); });
+  let st = 'DONE';
+  try {
+    const out = inventoryCall_({ action: 'productionMove', v: 2, ref: 'BILL-' + b.id, dir: 'In', date: b.date, employee: employee || 'Production',
+      note: '{n} pieces received from ' + (b.supplier || 'vendor') + (b.billNo ? ' (bill ' + b.billNo + ')' : ''), items: items });
+    if ((out.skipped || []).length) st = 'SKIPPED';
+  } catch (e) { st = 'PENDING'; }
+  sheet_(SHEET.BILLS).getRange(b.row, 15).setValue(st);
+  forget_('bills');
+  return st;
+}
+
+/**
+ * New or edited finished goods bill. data = { id?, date, supplier, billNo, note, charges, chargesNote, lines: [{ sku, qty, price }] }.
+ * Pieces are added to each SKU in the Inventory App on the bill date. Nothing goes to the raw material store or material prices.
+ */
+function saveFgBill(token, data) {
+  const u = authStaff_(token, 'store');
+  data = data || {};
+  const items = itemMap_(), date = toDateStr_(data.date) || todayStr_();
+  if (date > todayStr_()) throw new Error('The bill date cannot be in the future.');
+  const lines = (data.lines || []).filter(l => l && String(l.sku || '').trim()).map(l => {
+    const sku = String(l.sku).trim(), it = items[sku] || items[sku.toUpperCase()];
+    if (!it || it.type !== 'SKU') throw new Error('Unknown SKU: ' + sku);
+    const qty = Number(l.qty), price = Number(l.price);
+    if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces of ' + it.code + ' (a whole number).');
+    if (l.price === '' || l.price === null || !(price >= 0)) throw new Error('Enter the rate of ' + it.code + '.');
+    return { sku: it.code, qty: qty, price: price, amount: round2_(qty * price) };
+  });
+  if (!lines.length) throw new Error('Add at least one SKU.');
+  if (!String(data.supplier || '').trim()) throw new Error('Enter the supplier.');
+  const charges = Number(data.charges) || 0;
+  if (charges < 0) throw new Error('Charges cannot be negative.');
+  const itemsTotal = round2_(lines.reduce((n, l) => n + l.amount, 0)), total = round2_(itemsTotal + charges);
+  const ex = data.id ? readFgBills_().filter(b => b.id === data.id)[0] : null;
+  if (data.id && !ex) throw new Error('Bill not found.');
+  const supplier = saveSupplier_(u, data.supplier);
+  const text = (sup, no, ls) => sup + (no ? ' bill ' + no : '') + ': ' + ls.map(l => l.sku + ' ' + l.qty + ' @ ' + l.price).join(', ');
+  const id = withLock_(() => {
+    const id = ex ? ex.id : nextId_(SHEET.BILLS, 'B-');
+    const row = [id, "'" + date, supplier, String(data.billNo || '').trim().slice(0, 50), JSON.stringify(lines), itemsTotal,
+      charges, String(data.chargesNote || '').slice(0, 200), total, String(data.note || '').slice(0, 300)];
+    if (ex) {
+      sheet_(SHEET.BILLS).getRange(ex.row, 1, 1, row.length).setValues([row]);
+      sheet_(SHEET.BILLS).getRange(ex.row, 13, 1, 3).setValues([[(ex.edited ? ex.edited + '\n' : '') + nowStr_() + ' ' + u.name, 'FG', 'PENDING']]);
+    } else {
+      sheet_(SHEET.BILLS).appendRow(row.concat([u.id + ' ' + u.name, nowStr_(), '', 'FG', 'PENDING']));
+    }
+    forget_('bills');
+    return id;
+  });
+  log_(u, ex ? 'EDIT_BILL' : 'NEW_BILL', id, 'Finished goods · ' + (ex ? text(ex.supplier, ex.billNo, ex.lines) + ' → ' : '') + text(supplier, data.billNo, lines));
+  const b = readFgBills_().filter(x => x.id === id)[0];
+  const st = fgBillStock_(b, u.name);
+  return Object.assign(storeView(token), { saved: id, inventory: st });
+}
+
+/** Finished goods bills of a day, for the WhatsApp share. */
+function fgBillsOn(token, day) {
+  authStaff_(token, 'store|reports|masters');
+  day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : todayStr_();
+  return { day: day, label: dayLabel_(day), list: readFgBills_().filter(b => b.date === day).map(b => ({ id: b.id, supplier: b.supplier, billNo: b.billNo, lines: b.lines, inventory: b.inventory })) };
+}
