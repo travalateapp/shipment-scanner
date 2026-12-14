@@ -1030,10 +1030,13 @@ function syncInventory() {
   readBatches_().filter(b => b.status === 'LOCKED' && b.inventory === 'PENDING').forEach(b => pushBatch_(b, 'Production (retry)'));
   try { retryRepairStock_(); } catch (e) { /* next run */ }
   try { readFgBills_().filter(b => b.inventory === 'PENDING').forEach(b => fgBillStock_(b, 'Production (retry)')); } catch (e) { /* next run */ }
+  // inprod_ok: the last send reached the Inventory App. Until it does (e.g. the first run after the 14 Dec go-live, when
+  // the older Inventory App had refused setInProduction), send on every run instead of waiting an hour.
   const last = Number(pGet_('inprod_at') || 0);
-  if (pGet_('inprod_dirty') === '1' || Date.now() - last > 3600000) {
+  if (pGet_('inprod_dirty') === '1' || pGet_('inprod_ok') !== '1' || Date.now() - last > 3600000) {
     pDel_('inprod_dirty');
-    sendInProduction_();
+    const ok = sendInProduction_();
+    pSet_('inprod_ok', ok ? '1' : '0');
     pSet_('inprod_at', String(Date.now()));
   }
   try { syncPoApp_(true); } catch (e) { /* the PO App can wait */ }
