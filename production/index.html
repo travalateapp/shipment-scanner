@@ -966,10 +966,10 @@ function shareJobs(day) {
 function waText() {
   var r = S.data.sj, sel = r.list.filter(function (j) { return S.data.sjPick[j.key]; });
   if (!sel.length) return 'Pick at least one job.';
-  return '*Production completed · ' + r.label + '*\n\n' + sel.map(function (j, i) {
-    var extra = [j.half ? j.half + ' half made' : '', j.repair ? j.repair + ' repair' : '', j.rejected ? j.rejected + ' rejected' : ''].filter(String).join(', ');
-    return (i + 1) + '. ' + j.karigar + ' · ' + j.item + '\n   ' + j.good + ' received' + (j.given ? ' of ' + j.given : '') + (extra ? ' (' + extra + ')' : '');
-  }).join('\n') + '\n\nTotal received: ' + sel.reduce(function (n, j) { return n + j.good; }, 0) + ' pcs\n\nInventory done';
+  // Pramil's layout (14 Dec): WhatsApp shows *text* in bold; one line per job with the received pieces.
+  return '*Production completed · ' + r.label + '*\n' + sel.map(function (j, i) {
+    return (i + 1) + '. ' + j.karigar + ' · ' + j.item + ' - ' + j.good;
+  }).join('\n') + '\nTotal received: ' + sel.reduce(function (n, j) { return n + j.good; }, 0) + ' pcs\n\n*Inventory done*';
 }
 function waShare() { waSend(waText(), S.data.sj.list.some(function (j) { return S.data.sjPick[j.key]; })); }
 function waCopy() { waCopyText(waText()); }
