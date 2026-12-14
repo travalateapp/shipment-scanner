@@ -3309,13 +3309,21 @@ function fgBillForm(id) {
     '<div class="row"><div><label class="f">Date</label><input id="fbD" type="date" max="' + ds + '" value="' + (b ? b.date : ds) + '"></div><div><label class="f">Bill no.</label><input id="fbN" value="' + esc(b ? b.billNo : '') + '"></div></div>' +
     '<label class="f">Supplier</label><input id="fbS" list="fbSup" value="' + esc(b ? b.supplier : '') + '"><datalist id="fbSup">' + (S.data.st.suppliers || []).map(function (x) { return '<option value="' + esc(x.name || x) + '">'; }).join('') + '</datalist>' +
     '<datalist id="fbSkus">' + (S.data.st.skus || []).map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
-    '<label class="f">Finished goods bought (SKUs from the Inventory App)</label><div class="lines"><div class="ln bill hdr"><div>SKU</div><div>Pieces</div><div>Rate ₹ / piece</div><div></div></div><div id="fbL"></div></div><button class="btn sec sm" onclick="fgLine()">+ Add SKU</button>' +
+    '<label class="f">Finished goods bought (SKUs from the Inventory App)</label><div class="muted" id="fbH" style="margin-bottom:4px">Loading the SKUs from the Inventory App…</div><div class="lines"><div class="ln bill hdr"><div>SKU</div><div>Pieces</div><div>Rate ₹ / piece</div><div></div></div><div id="fbL"></div></div><button class="btn sec sm" onclick="fgLine()">+ Add SKU</button>' +
     '<label class="f">Bilty / loading / unloading charges</label><div class="row"><input id="fbC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="fgSum()"><input id="fbCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
     '<label class="f">Note</label><input id="fbNote" value="' + esc(b ? b.note : '') + '"><div class="msg info" id="fbT" style="margin-top:10px"></div>' +
     '<button class="btn block" onclick="saveFg(' + (b ? '\'' + b.id + '\'' : 'null') + ',this)">Save bill</button>' +
     '<div class="muted" style="margin-top:6px">Saving adds these pieces to each SKU in the Inventory App on the bill date, with a note like "120 pieces received from Al Noor Bags". They do not go into the raw material store or change any material price.' + (b ? ' Editing changes the Inventory App by the difference only.' : '') + '</div>');
   (b ? b.lines : [{}]).forEach(function (l) { fgLine(l.sku, l.qty, l.price); });
   fgSum();
+  // Every SKU in the Inventory App (bought-in goods need not be made here); the Production app's own SKUs meanwhile.
+  var fill = function (r) {
+    S.data.fgSkus = r;
+    if ($('fbSkus')) $('fbSkus').innerHTML = r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('');
+    if ($('fbH')) $('fbH').textContent = r.from === 'inventory' ? r.skus.length + ' SKUs in the Inventory App. Start typing to pick one.' : 'The Inventory App could not be reached, so only the Production app\'s ' + r.skus.length + ' SKUs are listed. Try again in a minute.';
+  };
+  if (S.data.fgSkus) fill(S.data.fgSkus);
+  api('fgSkuList', S.token).then(fill).catch(function () { if ($('fbH') && !S.data.fgSkus) $('fbH').textContent = 'Could not load the Inventory App SKUs. Try again in a minute.'; });
 }
 function fgLine(sku, qty, price) {
   var div = document.createElement('div'); div.className = 'ln bill';
