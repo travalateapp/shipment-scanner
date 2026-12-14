@@ -900,7 +900,7 @@ function repairForm(type) {
       type === 'VENDOR' ? '<div class="muted">Bought-in stock from another vendor, handed to <b>' + esc(r.vendorRepairer) + '</b>. No karigar job is touched.</div>' :
       type === 'PRINTING' ? '<div class="muted">Sent for printing repair. Can come from anyone.</div>' : '<div class="muted">Cannot be repaired: taken out of the inventory.</div>') +
     '<datalist id="rpSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
-    '<label class="f">SKU</label><input id="rpS" list="rpSkus" placeholder="e.g. 2040 Black">' +
+    '<label class="f">SKU</label><input id="rpS" list="rpSkus" data-sku placeholder="SKU from the Inventory App">' +
     (type === 'KARIGAR' ? '<label class="f">Karigar</label>' + kar : '') +
     (type === 'PRINTING' || type === 'REJECTED' ? '<label class="f">From (optional)</label>' + from : '') +
     '<label class="f">Pieces</label><input id="rpQ" type="number" inputmode="numeric">' +
@@ -1657,7 +1657,7 @@ VIEWS.proj = function (f) {
         '<datalist id="pjSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
         '<div class="scroll"><table class="tbl"><tr><th>From</th><th>Planner SKU / code</th><th>Name</th><th class="r">Needed 30 d</th><th>Our SKU</th></tr>' + r.unmapped.map(function (x, i) {
           return '<tr><td>' + esc(x.channel) + '</td><td><b>' + esc(x.csku) + '</b></td><td class="muted">' + esc(x.name) + '</td><td class="r">' + num(x.qty) + '</td><td style="white-space:nowrap">' +
-            (r.canEdit ? '<input id="pjm' + i + '" list="pjSkus" placeholder="our SKU" style="width:170px;display:inline-block;margin:0"> <button class="btn sm" onclick="pjMap(' + i + ',this)">Save</button>' : '') + '</td></tr>';
+            (r.canEdit ? '<input id="pjm' + i + '" list="pjSkus" data-sku placeholder="our SKU" style="width:170px;display:inline-block;margin:0"> <button class="btn sm" onclick="pjMap(' + i + ',this)">Save</button>' : '') + '</td></tr>';
         }).join('') + '</table></div></div>' : '') +
       (r.mapped.length ? '<details class="card mrhist" style="margin-top:0"><summary>Mapped channel SKUs <span class="pill">' + r.mapped.length + '</span></summary><div class="scroll"><table class="tbl"><tr><th>Channel</th><th>Channel SKU</th><th>Our SKU</th><th></th></tr>' +
         r.mapped.map(function (x, i) { return '<tr><td>' + esc(x.channel) + '</td><td>' + esc(x.csku) + '</td><td><b>' + esc(x.sku) + '</b></td><td>' + (r.canEdit ? '<a class="lnk" onclick="pjRemap(' + i + ')">change</a>' : '') + '</td></tr>'; }).join('') + '</table></div></details>' : '') +
@@ -1746,7 +1746,7 @@ function pjMap(i, btn) {
 }
 function pjRemap(i) {
   var x = S.data.pj.mapped[i];
-  modal('Mapping · ' + x.channel + ' ' + x.csku, '<label class="f">Our SKU (empty = not mapped)</label><input id="pjR" list="pjSk2" value="' + esc(x.sku) + '"><datalist id="pjSk2">' + S.data.pj.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
+  modal('Mapping · ' + x.channel + ' ' + x.csku, '<label class="f">Our SKU (empty = not mapped)</label><input id="pjR" list="pjSk2" data-sku value="' + esc(x.sku) + '"><datalist id="pjSk2">' + S.data.pj.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
     '<button class="btn block" onclick="pjRemapSave(' + i + ',this)">Save</button>');
 }
 function pjRemapSave(i, btn) {
@@ -2547,7 +2547,7 @@ function comboOpen(sel, inp, box, q) {
 /* Inside a pop-up window the list is placed on the screen itself (never cut off by the window's edge): under the box,
    or above it when there is more room there. Scrolling the window closes it. */
 function comboPlace(inp, box) {
-  var sheet = inp.closest('.sheet');
+  var sheet = inp.closest('.sheet') || (inp.closest('.skw') && inp.closest('.scroll'));
   if (!sheet) { box.classList.remove('fixed'); box.style.cssText = 'display:block'; return; }
   var r = inp.getBoundingClientRect(), below = window.innerHeight - r.bottom - 12, above = r.top - 12;
   box.classList.add('fixed');
@@ -2572,6 +2572,77 @@ function comboPick(sel, inp, box, v) {
   sel.value = v; inp.value = comboLabel(sel); inp.select();
   if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
+/*
+ * SKU boxes (repairs, finished goods bills, SKU mapping) look and work like Items & rates → "SKU from the Inventory App":
+ * type any part of the SKU and the matching Inventory App SKUs are listed (a tap on the empty box lists them all);
+ * ↑/↓ moves, Enter or a tap picks, Esc puts back what was typed. The list is every SKU in the Inventory App, plus the
+ * screen's own SKUs (its old datalist), so something is still listed when the Inventory App can't be reached.
+ */
+var SKB = { n: 0, at: 0, loading: null };
+function skuLoad() {
+  if (SKB.loading) return SKB.loading;
+  if (S.data.fgSkus && S.data.fgSkus.from === 'inventory' && Date.now() - SKB.at < 600000) return Promise.resolve(S.data.fgSkus);
+  SKB.loading = api('fgSkuList', S.token).then(function (r) { S.data.fgSkus = r; SKB.at = Date.now(); SKB.loading = null; return r; })
+    .catch(function (e) { SKB.loading = null; throw e; });
+  return SKB.loading;
+}
+function skuAll(inp) {
+  var seen = {}, out = [], dl = inp.dataset.sl && document.getElementById(inp.dataset.sl);
+  ((S.data.fgSkus && S.data.fgSkus.skus) || []).concat(dl ? Array.prototype.map.call(dl.options, function (o) { return o.value; }) : []).forEach(function (k) {
+    k = String(k || '').trim(); if (k && !seen[k.toUpperCase()]) { seen[k.toUpperCase()] = 1; out.push(k); }
+  });
+  return out;
+}
+function skuWrap(inp) {
+  if (inp._sk || !inp.parentNode) return;
+  inp._sk = 1;
+  if (inp.getAttribute('list')) { inp.dataset.sl = inp.getAttribute('list'); inp.removeAttribute('list'); }
+  inp.setAttribute('autocomplete', 'off');
+  var w = document.createElement('span'), id = 'skb' + (++SKB.n);
+  w.className = 'combo sugg skw';
+  if (inp.style.display === 'inline-block') { w.style.display = 'inline-block'; w.style.verticalAlign = 'middle'; }
+  inp.parentNode.insertBefore(w, inp);
+  w.appendChild(inp);
+  var box = document.createElement('div'); box.className = 'box'; box.id = id; box.style.display = 'none'; w.appendChild(box);
+  box._inp = inp;
+  Object.defineProperty(w, 'value', { get: function () { return inp.value; }, set: function (v) { inp.value = v; } }); // lines read children[0].value
+  var pick = function (k) {
+    inp.value = k; inp.dataset.idx = '-1'; box.style.display = 'none';
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    var nx = w.nextElementSibling; if (nx && nx.tagName === 'INPUT') nx.focus();
+  };
+  inp.addEventListener('input', function () { skuOpen(inp, box); });
+  inp.addEventListener('click', function () { if (box.style.display === 'none') skuOpen(inp, box); });
+  inp.addEventListener('blur', function () {
+    setTimeout(function () {
+      box.style.display = 'none';
+      var k = inp.value.trim().toUpperCase(), hit = k && skuAll(inp).filter(function (x) { return x.toUpperCase() === k; })[0];
+      if (hit && hit !== inp.value) inp.value = hit; // spelt as in the Inventory App
+    }, 180);
+  });
+  box.onmousedown = function (e) { e.preventDefault(); var d = e.target.closest('[data-v]'); if (d) pick(d.dataset.v); };
+  inp.addEventListener('keydown', function (e) {
+    var open = box.style.display !== 'none';
+    if (open && e.key === 'Enter' && Number(inp.dataset.idx || -1) < 0 && inp.value.trim()) { // typed something: Enter takes the first match
+      var first = box.querySelector('[data-v]'); if (first) { e.preventDefault(); pick(first.dataset.v); return; }
+    }
+    sugKey(e, inp, id);
+  });
+  skuLoad().then(function () { if (document.activeElement === inp && box.style.display !== 'none') skuOpen(inp, box); }).catch(function () { /* the screen's own SKUs are still listed */ });
+}
+function skuOpen(inp, box) {
+  var t = inp.value.trim().toLowerCase(), words = findWords(t), list = skuAll(inp);
+  sugTyped(inp);
+  var hits = words.length ? list.filter(function (k) { return findHit(k, words); }) : list.slice();
+  hits.sort(function (a, b) { return (t && a.toLowerCase().indexOf(t) === 0 ? 0 : 1) - (t && b.toLowerCase().indexOf(t) === 0 ? 0 : 1) || a.localeCompare(b, 'en', { sensitivity: 'base' }); });
+  box.innerHTML = hits.length ? hits.map(function (k) { return '<div data-v="' + esc(k) + '">' + esc(k) + '</div>'; }).join('')
+    : '<div style="cursor:default;color:var(--muted)">' + (SKB.loading && !list.length ? 'Loading the SKUs from the Inventory App…' : 'Not in the Inventory App') + '</div>';
+  box.style.display = 'block';
+  comboPlace(inp, box);
+}
+// The page scrolling (or the phone keyboard opening) moves an open SKU list placed on the screen along with its box.
+window.addEventListener('scroll', function () { Array.prototype.forEach.call(document.querySelectorAll('.skw .box.fixed'), function (b) { if (b.style.display !== 'none' && b._inp) comboPlace(b._inp, b); }); });
+window.addEventListener('resize', function () { Array.prototype.forEach.call(document.querySelectorAll('.skw .box.fixed'), function (b) { if (b.style.display !== 'none' && b._inp) comboPlace(b._inp, b); }); });
 // Lists that appear later (new lines, pop-ups, a screen) get their search box automatically.
 (function () {
   ['value', 'selectedIndex'].forEach(function (p) { // code that sets a list's value also updates its box
@@ -2582,7 +2653,8 @@ function comboPick(sel, inp, box, v) {
     if (n.nodeType !== 1) return;
     if (n.tagName === 'SELECT') comboWrap(n);
     else if (n.tagName === 'OPTION') { var s = n.closest('select'); if (s) comboWrap(s); }
-    else if (n.querySelectorAll) Array.prototype.forEach.call(n.querySelectorAll('select'), comboWrap);
+    else if (n.tagName === 'INPUT') { if (n.hasAttribute('data-sku')) skuWrap(n); }
+    else if (n.querySelectorAll) { Array.prototype.forEach.call(n.querySelectorAll('select'), comboWrap); Array.prototype.forEach.call(n.querySelectorAll('input[data-sku]'), skuWrap); }
   }
   new MutationObserver(function (ms) { ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, scan); }); }).observe(document.documentElement, { childList: true, subtree: true });
   if (document.body) scan(document.body);
@@ -3327,7 +3399,7 @@ function fgBillForm(id) {
 }
 function fgLine(sku, qty, price) {
   var div = document.createElement('div'); div.className = 'ln bill';
-  div.innerHTML = '<input list="fbSkus" placeholder="SKU" value="' + esc(sku || '') + '"><input type="number" inputmode="numeric" placeholder="0" value="' + (qty || '') + '" oninput="fgSum()"><input type="number" step="any" inputmode="decimal" placeholder="₹" value="' + (price === undefined || price === null ? '' : price) + '" oninput="fgSum()"><button class="x" onclick="this.parentNode.remove();fgSum()">×</button>';
+  div.innerHTML = '<input list="fbSkus" data-sku placeholder="SKU" value="' + esc(sku || '') + '"><input type="number" inputmode="numeric" placeholder="0" value="' + (qty || '') + '" oninput="fgSum()"><input type="number" step="any" inputmode="decimal" placeholder="₹" value="' + (price === undefined || price === null ? '' : price) + '" oninput="fgSum()"><button class="x" onclick="this.parentNode.remove();fgSum()">×</button>';
   $('fbL').appendChild(div);
 }
 function fgRead() { return Array.prototype.map.call(document.querySelectorAll('#fbL .ln'), function (ln) { return { sku: ln.children[0].value.trim(), qty: ln.children[1].value, price: ln.children[2].value }; }).filter(function (l) { return l.sku; }); }
