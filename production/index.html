@@ -3491,17 +3491,108 @@ function storeBills(r) {
   var tab = function (k, l, n) { return '<a class="' + (cat === k ? 'on' : '') + '" onclick="S.data.bCat=\'' + k + '\';go(\'store\',\'bills\')">' + l + ' (' + n + ')</a>'; };
   return (r.canEdit ? '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="billCat()">+ New purchase bill</button><button class="btn sec" onclick="fgShare()">📤 Share finished goods on WhatsApp</button></div></div>' : '') +
     '<div class="card"><div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.bills.length + fg.length) + tab('RM', 'Raw material', r.bills.length) + tab('FG', 'Finished goods', fg.length) + '</div><div class="list">' + (all.map(function (b) {
-      if (b.category === 'FG') return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill" style="background:#ede9fe;color:#5b21b6">Finished goods</span>' +
-        '<div class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty + ' pcs @ ' + money(l.price); }).join(' · ') + '</div>' +
-        '<div style="margin-top:3px">' + (b.inventory === 'DONE' ? '<span class="pill ok">Added to the inventory</span>' : b.inventory === 'SKIPPED' ? '<span class="pill warn">Some SKUs not in the Inventory App</span>' : '<span class="pill err">Not in inventory yet (retried by itself)</span>') + '</div>' +
-        (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
-        '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px"><button class="btn sec sm" onclick="fgBillForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
+      if (b.category === 'FG') return fgBillItem(b, r);
       return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill info">Raw material</span>' +
         '<div class="muted">' + b.lines.map(function (l) { return esc(l.name) + ' ' + num(l.qty) + ' ' + esc(l.purchaseUnit) + ' @ ' + money(l.price); }).join(' · ') + '</div>' +
         (b.orders && b.orders.length ? '<div style="margin-top:3px">' + b.orders.map(function (x) { return '<span class="pill info" style="font-size:11px">' + esc(x) + '</span>'; }).join(' ') + '</div>' : '') +
         (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
         '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px"><button class="btn sec sm" onclick="billForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
     }).join('') || '<div class="muted">No bills yet.</div>') + '</div></div>';
+}
+/*
+ * One finished goods bill in the list (14 Dec): its SKUs, any excess or short pieces entered later (each its own entry in
+ * the Inventory App on its own day), whether it was shared on WhatsApp, and buttons to share it alone or enter excess / short.
+ */
+function fgInvPill(st, done, small) {
+  var f = small ? ' style="font-size:11px"' : '';
+  return st === 'DONE' ? '<span class="pill ok"' + f + '>' + done + '</span>' : st === 'SKIPPED' ? '<span class="pill warn"' + f + '>Some SKUs not in the Inventory App</span>' : '<span class="pill err"' + f + '>Not in inventory yet (retried by itself)</span>';
+}
+function fgBillItem(b, r) {
+  var adj = (b.adj || []).map(function (a) {
+    return '<div style="margin-top:4px;font-size:13px">' + d(a.date) + ': ' + a.lines.map(function (l) {
+      return esc(l.sku) + ' <b style="color:var(--' + (l.qty > 0 ? 'ok' : 'err') + ')">' + (l.qty > 0 ? l.qty + ' excess' : -l.qty + ' short') + '</b>';
+    }).join(' · ') + (a.note ? ' <span class="muted">· ' + esc(a.note) + '</span>' : '') + ' ' + fgInvPill(a.inv, 'Inventory updated', 1) +
+      (r.canEdit ? ' <a class="lnk" style="cursor:pointer;font-size:12px" onclick="fgAdjRemove(\'' + b.id + '\',' + a.n + ')">Remove</a>' : '') + '</div>';
+  }).join('');
+  return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill" style="background:#ede9fe;color:#5b21b6">Finished goods</span>' +
+    '<div class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty + ' pcs @ ' + money(l.price); }).join(' · ') + '</div>' + adj +
+    '<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">' + fgInvPill(b.inventory, 'Added to the inventory') +
+      (b.sent ? '<span class="pill" style="background:#dcf8c6;color:#075e54">✓ Sent on WhatsApp ' + esc(fgWhen(b.sent)) + '</span>' : '<span class="pill">Not sent on WhatsApp</span>') + '</div>' +
+    (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
+    '<div style="text-align:right"><b>' + money(b.total) + '</b>' + (r.canEdit ? '<div style="margin-top:6px;display:flex;flex-direction:column;gap:5px;align-items:flex-end">' +
+      '<button class="btn sm" style="background:#25d366;color:#fff" onclick="fgOne(\'' + b.id + '\')">📤 WhatsApp</button>' +
+      '<button class="btn sec sm" onclick="fgAdjForm(\'' + b.id + '\')">Excess / short</button>' +
+      '<button class="btn sec sm" onclick="fgBillForm(\'' + b.id + '\')">Edit</button></div>' : '') + '</div></div>';
+}
+var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function fgWhen(t) { var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(String(t || '')); return m ? Number(m[3]) + ' ' + MON[Number(m[2]) - 1] + ' ' + m[4] : ''; }
+function dShort(day) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day || '')); return m ? Number(m[3]) + ' ' + MON[Number(m[2]) - 1] : day; }
+function fgBill(id) { return ((S.data.st && S.data.st.fgBills) || []).filter(function (x) { return x.id === id; })[0]; }
+/* Excess or short pieces per SKU of the bill, on the day they are found. */
+function fgAdjForm(id) {
+  var b = fgBill(id), t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
+  modal('Excess / short · ' + b.supplier + (b.billNo ? ' bill ' + b.billNo : ''),
+    '<div class="muted">For each SKU that did not come right, pick Short or Excess and enter the pieces. Leave the others empty.</div>' +
+    '<label class="f">Date found</label><input id="faD" type="date" min="' + esc(b.date) + '" max="' + ds + '" value="' + ds + '">' +
+    '<div style="margin-top:10px">' + b.lines.map(function (l) {
+      return '<div class="fal" data-sku="' + esc(l.sku) + '" style="display:grid;grid-template-columns:1fr auto 84px;gap:8px;align-items:center;margin:8px 0"><div><b>' + esc(l.sku) + '</b><div class="muted">' + l.qty + ' pcs on the bill</div></div>' +
+        '<div class="tabs" style="margin:0"><a class="on" data-k="-1" onclick="fgAdjSign(this)">Short</a><a data-k="1" onclick="fgAdjSign(this)">Excess</a></div>' +
+        '<input type="number" inputmode="numeric" min="0" placeholder="pcs" style="margin:0" oninput="fgAdjSum()"></div>';
+    }).join('') + '</div>' +
+    '<label class="f">Note (optional)</label><input id="faN" placeholder="e.g. counted at the warehouse">' +
+    '<div class="msg info" id="faT" style="margin-top:10px">Enter the pieces.</div>' +
+    '<button class="btn block" onclick="fgAdjSave(\'' + id + '\',this)">Save and update the inventory</button>' +
+    '<div class="muted" style="margin-top:6px">Saved as its own entry in the Inventory App on the date found: excess pieces are added and short pieces taken out, with a note like "5 pieces short received from ' + esc(b.supplier) + (b.billNo ? ' (bill ' + esc(b.billNo) + ')' : '') + '". The bill\'s own entry on ' + d(b.date) + ' stays as it is.</div>');
+}
+function fgAdjSign(a) { Array.prototype.forEach.call(a.parentNode.children, function (x) { x.classList.toggle('on', x === a); }); fgAdjSum(); }
+function fgAdjRead() {
+  return Array.prototype.map.call(document.querySelectorAll('.fal'), function (r) {
+    var q = Math.round(Number(r.querySelector('input').value) || 0), k = Number(r.querySelector('.tabs .on').dataset.k);
+    return { sku: r.dataset.sku, qty: q > 0 ? q * k : 0 };
+  }).filter(function (l) { return l.qty; });
+}
+function fgAdjSum() {
+  var ls = fgAdjRead(), ex = 0, sh = 0;
+  ls.forEach(function (l) { if (l.qty > 0) ex += l.qty; else sh -= l.qty; });
+  if ($('faT')) $('faT').innerHTML = ls.length ? (sh ? '<b>' + sh + '</b> short pieces taken out' : '') + (ex && sh ? ' · ' : '') + (ex ? '<b>' + ex + '</b> excess pieces added' : '') + ' in the Inventory App on the date found.' : 'Enter the pieces.';
+}
+function fgAdjSave(id, btn) {
+  busy(btn, true);
+  api('fgBillAdjust', S.token, id, { date: val('faD'), note: val('faN'), lines: fgAdjRead() }).then(function (r) {
+    closeModal(); preload('storeView', r); toast('Saved'); go('store', 'bills');
+  }).catch(function (e) { fail(e, btn); });
+}
+function fgAdjRemove(id, n) {
+  if (!confirm('Remove this excess / short entry? The Inventory App is corrected back.')) return;
+  api('fgBillAdjust', S.token, id, { remove: n }).then(function (r) { preload('storeView', r); toast('Removed'); go('store', 'bills'); }).catch(function (e) { toast(e.message); });
+}
+/* WhatsApp for one bill, in the same layout as the day's share; marked as sent once it has gone. */
+function fgOne(id) {
+  var b = fgBill(id);
+  modal('WhatsApp · ' + b.supplier + (b.billNo ? ' bill ' + b.billNo : ''),
+    (b.sent ? '<div class="msg ok">Already sent on WhatsApp ' + esc(fgWhen(b.sent)) + '.</div>' : '') +
+    '<div class="wa" id="foBox"></div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="fgShareOut([\'' + id + '\'],\'' + b.date + '\',1)">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="fgShareOut([\'' + id + '\'],\'' + b.date + '\',0)">Copy text</button></div>' +
+    '<div style="margin-top:8px">' + (b.sent ? '<a class="lnk" style="cursor:pointer" onclick="fgMark([\'' + id + '\'],\'' + b.date + '\',1)">Mark as not sent</a>' : '<button class="btn sec block" onclick="fgMark([\'' + id + '\'],\'' + b.date + '\',0,this)">✓ Mark as sent (after copying the text)</button>') + '</div>');
+  $('foBox').textContent = fgBillText([b], dShort(b.date));
+}
+/* Shares (or copies) the text of the given bills; a share that goes through marks them as sent at once. */
+function fgShareOut(ids, day, share) {
+  var bills = ids.map(function (id) { return fgBill(id) || (S.data.fs ? S.data.fs.list.filter(function (x) { return x.id === id; })[0] : null); }).filter(Boolean);
+  var t = fgBillText(bills, dShort(day));
+  if (!share) { waCopyText(t); return; }
+  var mark = function () { fgMark(ids, day, 0); };
+  if (navigator.share) navigator.share({ text: t }).then(mark).catch(function () { toast('Not shared, so not marked as sent'); });
+  else { window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); mark(); }
+}
+function fgMark(ids, day, undo, btn) {
+  if (btn) busy(btn, true);
+  api('fgBillsSent', S.token, day, ids, undo ? 1 : 0).then(function (r) {
+    toast(undo ? 'Marked as not sent' : 'Marked as sent on WhatsApp');
+    ((S.data.st && S.data.st.fgBills) || []).forEach(function (b) { r.list.forEach(function (x) { if (x.id === b.id) b.sent = x.sent; }); });
+    if ($('fsBox')) fgShareDraw(r); else closeModal();
+    if (S.view === 'store') go('store', 'bills');
+  }).catch(function (e) { if (btn) fail(e, btn); else toast(e.message); });
 }
 /* Every new purchase bill gets a category first: raw material (as before) or finished goods (ready products bought from a
    vendor, e.g. 2040 Black), which go straight into the Inventory App on the bill date. */
@@ -3585,7 +3676,7 @@ function fgShareDraw(r) {
   var when = function (t) { var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(String(t || '')); return m ? Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + m[4] : ''; };
   var sentTag = function (b) { return b.sent ? ' <span class="pill ok">✓ Sent ' + esc(when(b.sent)) + '</span> <a class="muted" style="cursor:pointer;text-decoration:underline" onclick="event.preventDefault();fgSent([\'' + b.id + '\'],1)">undo</a>' : ''; };
   modal('Share finished goods · ' + r.label,
-    '<div class="row" style="align-items:center"><div class="muted grow">Tick the bills to share. Bills already sent are not ticked.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="fgShare(this.value)"></div>' +
+    '<div class="row" style="align-items:center"><div class="muted grow">Tick the bills to share. Sharing marks them as sent, so they are not ticked again.</div><input type="date" class="fix" style="width:auto" value="' + esc(r.day) + '" onchange="fgShare(this.value)"></div>' +
     (r.list.length ? r.list.map(function (b) {
       return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox"' + (S.data.fsPick[b.id] ? ' checked' : '') + ' onchange="if(this.checked)S.data.fsPick[\'' + b.id + '\']=1;else delete S.data.fsPick[\'' + b.id + '\'];fgBox()">' +
         '<span><b>' + esc(b.supplier) + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + sentTag(b) + '<br><span class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty; }).join(' · ') + '</span></span></label>';
@@ -3602,7 +3693,8 @@ function fgBox() {
 }
 function fgShareGo(share) {
   if (!fgPicked().length) return toast('Pick at least one bill.');
-  if (share) waSend(fgText(), true); else waCopyText(fgText());
+  if (share) return fgShareOut(fgPicked().map(function (b) { return b.id; }), S.data.fs.day, 1); // marked as sent once shared
+  waCopyText(fgText());
   S.data.fsDid = 1; fgBox();
 }
 function fgSent(ids, undo, btn) {
@@ -3614,10 +3706,17 @@ function fgSent(ids, undo, btn) {
 }
 /* WhatsApp: *text* is bold. One heading per bill (supplier and bill no.), its SKUs numbered under it. */
 function fgText() {
-  var r = S.data.fs, sel = fgPicked(), tot = 0;
-  if (!sel.length) return 'Pick at least one bill.';
-  return 'Goods received · ' + r.label + '\n' + sel.map(function (b) {
-    return '*' + b.supplier + (b.billNo ? ' (bill ' + b.billNo + ')' : '') + '*\n\n' + b.lines.map(function (l, i) { tot += Number(l.qty) || 0; return (i + 1) + '. ' + l.sku + ' ' + l.qty; }).join('\n');
+  var sel = fgPicked();
+  return sel.length ? fgBillText(sel, S.data.fs.label) : 'Pick at least one bill.';
+}
+/* Excess / short entered later are listed under the bill's SKUs and counted in the total. */
+function fgBillText(sel, label) {
+  var tot = 0;
+  return 'Goods received · ' + label + '\n' + sel.map(function (b) {
+    var adj = [];
+    (b.adj || []).forEach(function (a) { a.lines.forEach(function (l) { tot += Number(l.qty) || 0; adj.push(l.sku + ' ' + (l.qty > 0 ? '+' + l.qty + ' excess' : -l.qty + ' short') + ' (' + dShort(a.date) + ')'); }); });
+    return '*' + b.supplier + (b.billNo ? ' (bill ' + b.billNo + ')' : '') + '*\n\n' + b.lines.map(function (l, i) { tot += Number(l.qty) || 0; return (i + 1) + '. ' + l.sku + ' ' + l.qty; }).join('\n') +
+      (adj.length ? '\n' + adj.join('\n') : '');
   }).join('\n\n') + '\n\n*Total received: ' + tot + ' pcs*\n*Inventory done*';
 }
 function waSend(t, ok) {

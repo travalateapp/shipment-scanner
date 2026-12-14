@@ -123,7 +123,7 @@ HEADERS[SHEET.STORE] = ['Material Code', 'Opening Qty', 'Date', 'Note', 'By', 'A
 // Purchase bills: Lines = [{ material, qty (bought, in its purchase unit), price (per purchase unit), units (BOM units), amount }].
 // Category (14 Dec): blank / RM = raw material (as before); FG = finished goods bought ready (Lines = [{ sku, qty, price, amount }]),
 // added to the Inventory App, never to the raw material store. Inventory = DONE / PENDING / SKIPPED for FG bills.
-HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory', 'WhatsApp Sent'];
+HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory', 'WhatsApp Sent', 'Excess / Short'];
 HEADERS[SHEET.TAKES] = ['ID', 'Date', 'Karigar ID', 'Material Code', 'Expected', 'Counted', 'Difference', 'Note', 'By', 'At'];
 HEADERS[SHEET.ALERTS] = ['ID', 'At', 'Type', 'Text', 'Ref'];
 // A supplier is saved the first time a bill uses it; renaming one also renames it on all its bills.
@@ -195,7 +195,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
-  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
+  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -1035,6 +1035,7 @@ function syncInventory() {
   readBatches_().filter(b => b.status === 'LOCKED' && b.inventory === 'PENDING').forEach(b => pushBatch_(b, 'Production (retry)'));
   try { retryRepairStock_(); } catch (e) { /* next run */ }
   try { readFgBills_().filter(b => b.inventory === 'PENDING').forEach(b => fgBillStock_(b, 'Production (retry)')); } catch (e) { /* next run */ }
+  try { readFgBills_().filter(b => b.adjPending).forEach(b => fgAdjSync_(b, 'Production (retry)')); } catch (e) { /* next run */ }
   // inprod_ok: the last send reached the Inventory App. Until it does (e.g. the first run after the 14 Dec go-live, when
   // the older Inventory App had refused setInProduction), send on every run instead of waiting an hour.
   const last = Number(pGet_('inprod_at') || 0);
@@ -3852,7 +3853,12 @@ function readAllBills_() {
   return memo_('allbills', () => rows_(SHEET.BILLS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), supplier: String(r[2] || ''),
     billNo: String(r[3] || ''), lines: parseJson_(r[4], []), itemsTotal: Number(r[5]) || 0, charges: Number(r[6]) || 0, chargesNote: String(r[7] || ''),
     total: Number(r[8]) || 0, note: String(r[9] || ''), by: String(r[10] || ''), at: String(r[11] || ''), edited: String(r[12] || ''),
-    category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || ''), sent: String(r[15] || '') })).filter(b => b.id));
+    category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || ''), sent: String(r[15] || ''),
+    adj: parseJson_(r[16], []).filter(a => a && !a.removed), adjPending: String(r[16] || '').indexOf('"PENDING"') >= 0 })).filter(b => b.id));
+}
+/** Every excess / short entry of a bill, also the removed ones (kept until their reversal reached the Inventory App). */
+function fgAdjAll_(b) {
+  return parseJson_(sheet_(SHEET.BILLS).getRange(b.row, 17).getValue(), []);
 }
 
 /**
@@ -5038,11 +5044,95 @@ function saveFgBill(token, data) {
   return Object.assign(storeView(token), { saved: id, inventory: st, checks: checks });
 }
 
+/**
+ * Excess or short pieces found on a finished goods bill after it was entered (14 Dec). Each entry is its own move in the
+ * Inventory App on the day it is entered (excess In, short Out), separate from the bill's own entry on the bill date.
+ * a = { n, date, lines: [{ sku, qty (+ excess / − short) }], note, removed? }. A removed entry sends nothing, which takes
+ * its pieces back out (the Inventory App's ledger per ref applies only the difference).
+ */
+function fgAdjStock_(b, a, employee) {
+  const exc = {}, sho = {};
+  if (!a.removed) (a.lines || []).forEach(l => { const q = Number(l.qty) || 0; if (q > 0) exc[l.sku] = (exc[l.sku] || 0) + q; else if (q < 0) sho[l.sku] = (sho[l.sku] || 0) - q; });
+  const from = (b.supplier || 'vendor') + (b.billNo ? ' (bill ' + b.billNo + ')' : ''), ref = 'BILL-' + b.id;
+  try {
+    const o1 = inventoryCall_({ action: 'productionMove', v: 2, ref: ref + '/EXCESS-' + a.n, dir: 'In', date: a.date, employee: employee || 'Production',
+      note: '{n} pieces excess received from ' + from, items: exc });
+    const o2 = inventoryCall_({ action: 'productionMove', v: 2, ref: ref + '/SHORT-' + a.n, dir: 'Out', date: a.date, employee: employee || 'Production',
+      note: '{n} pieces short received from ' + from, items: sho });
+    return (o1.skipped || []).length || (o2.skipped || []).length ? 'SKIPPED' : 'DONE';
+  } catch (e) { return 'PENDING'; }
+}
+function fgAdjWrite_(b, list) {
+  sheet_(SHEET.BILLS).getRange(b.row, 17).setValue(list.length ? JSON.stringify(list) : '');
+  forget_('bills');
+}
+
+/**
+ * Enters excess or short pieces on a finished goods bill: data = { date, note, lines: [{ sku, qty }] } with qty + for
+ * excess and − for short, or { remove: n } to take an entry back out. Returns the store view.
+ */
+function fgBillAdjust(token, id, data) {
+  const u = authStaff_(token, 'store');
+  data = data || {};
+  const b0 = readFgBills_().filter(x => x.id === id)[0];
+  if (!b0) throw new Error('Bill not found.');
+  const sh = sheet_(SHEET.BILLS);
+  ensureHeaders_(sh, HEADERS[SHEET.BILLS]); // the Excess / Short column is new (14 Dec)
+  let a, text;
+  if (data.remove) {
+    a = withLock_(() => {
+      const b = readFgBills_().filter(x => x.id === id)[0], list = fgAdjAll_(b);
+      const x = list.filter(y => Number(y.n) === Number(data.remove) && !y.removed)[0];
+      if (!x) throw new Error('That entry is not there any more.');
+      x.removed = nowStr_() + ' ' + u.name; x.inv = 'PENDING';
+      fgAdjWrite_(b, list);
+      return x;
+    });
+    text = 'Removed excess / short entry ' + a.n + ' of ' + a.date;
+  } else {
+    const date = toDateStr_(data.date) || todayStr_();
+    if (date > todayStr_()) throw new Error('The date cannot be in the future.');
+    if (date < b0.date) throw new Error('The date cannot be before the bill date (' + b0.date + ').');
+    const skus = {};
+    b0.lines.forEach(l => { skus[String(l.sku).toUpperCase()] = l.sku; });
+    const lines = (data.lines || []).map(l => ({ sku: skus[String((l && l.sku) || '').trim().toUpperCase()], qty: Number(l && l.qty) })).filter(l => l.qty);
+    lines.forEach(l => {
+      if (!l.sku) throw new Error('Only the SKUs of this bill can have excess or short pieces.');
+      if (l.qty % 1) throw new Error('Enter whole pieces for ' + l.sku + '.');
+    });
+    if (!lines.length) throw new Error('Enter the excess (+) or short (−) pieces of at least one SKU.');
+    a = withLock_(() => {
+      const b = readFgBills_().filter(x => x.id === id)[0], list = fgAdjAll_(b);
+      const x = { n: list.reduce((m, y) => Math.max(m, Number(y.n) || 0), 0) + 1, date: date, lines: lines, note: String(data.note || '').slice(0, 200),
+        by: u.id + ' ' + u.name, at: nowStr_(), inv: 'PENDING' };
+      list.push(x);
+      fgAdjWrite_(b, list);
+      return x;
+    });
+    text = date + ': ' + lines.map(l => l.sku + ' ' + (l.qty > 0 ? '+' + l.qty + ' excess' : l.qty + ' short')).join(', ') + (a.note ? ' · ' + a.note : '');
+  }
+  const b = readFgBills_().filter(x => x.id === id)[0];
+  fgAdjSync_(b, u.name);
+  log_(u, 'FG_BILL_ADJUST', id, text);
+  return storeView(token);
+}
+/** Sends a bill's excess / short entries that are not in the Inventory App yet; drops removed ones once reversed. */
+function fgAdjSync_(b, employee) {
+  const list = fgAdjAll_(b);
+  if (!list.some(a => a.inv === 'PENDING')) return;
+  list.forEach(a => { if (a.inv === 'PENDING') a.inv = fgAdjStock_(b, a, employee); });
+  withLock_(() => {
+    const now = fgAdjAll_(b); // written again only for the entries sent here (another save may have added one)
+    now.forEach(y => { const x = list.filter(z => z.n === y.n)[0]; if (x && y.inv === 'PENDING' && !!y.removed === !!x.removed) y.inv = x.inv; });
+    fgAdjWrite_(b, now.filter(y => !(y.removed && y.inv !== 'PENDING')));
+  });
+}
+
 /** Finished goods bills of a day, for the WhatsApp share. */
 function fgBillsOn(token, day) {
   authStaff_(token, 'store|reports|masters');
   day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : todayStr_();
-  return { day: day, label: dayLabel_(day), list: readFgBills_().filter(b => b.date === day).map(b => ({ id: b.id, supplier: b.supplier, billNo: b.billNo, lines: b.lines, inventory: b.inventory, sent: b.sent })) };
+  return { day: day, label: dayLabel_(day), list: readFgBills_().filter(b => b.date === day).map(b => ({ id: b.id, supplier: b.supplier, billNo: b.billNo, lines: b.lines, inventory: b.inventory, sent: b.sent, adj: b.adj })) };
 }
 
 /** Marks finished goods bills as shared on WhatsApp (undo = clear the mark), so they are not ticked again next time. */
