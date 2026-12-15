@@ -33,7 +33,8 @@ const SKU_HEAD = ['Item ID', 'SKU', 'Item Name', 'Group', 'Tier', 'Active', 'TI 
 const USER_HEAD = ['User ID', 'Name', 'PIN', 'Role', 'Active'];
 // 'Blinkit Incoming' + 'RO Log Incoming' = 'Planned' (its two parts, for the Dashboard's Planned breakdown).
 const SNAP_HEAD = ['Warehouse', 'Item ID', 'Item Name', 'Group', 'Status', 'Daily Rate', 'Stock + Incoming',
-  'Days Cover', 'Suggested', 'Locked', 'Has', 'Planned', 'Blinkit Incoming', 'RO Log Incoming', 'Delivered (awaiting GRN)'];
+  'Days Cover', 'Suggested', 'Locked', 'Has', 'Planned', 'Blinkit Incoming', 'RO Log Incoming', 'Delivered (awaiting GRN)',
+  'Warehouse Stock']; // Warehouse Stock = the W of W/D (Has − it = dark stores + in-between)
 
 // Delivered: asks for the delivery date; 2 days later the RO's quantities and heading are removed from the month tab.
 const STATUSES = ['Planned', 'Created', 'Delivered', 'Cancelled'];

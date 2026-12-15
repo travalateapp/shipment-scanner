@@ -234,7 +234,7 @@ var PlanCore = (function () {
         return {
           item: num(r['Item ID']), name: String(r['Item Name'] || ''), whId: num(r['Warehouse Facility ID']),
           whName: String(r['Warehouse Facility Name'] || ''), sellable: num(r['Total sellable']),
-          warehouse: num(r['Warehouse']), between: num(r['In-between']), darkstore: num(r['Darkstore']),
+          warehouse: r['Warehouse'] == null || r['Warehouse'] === '' ? null : num(r['Warehouse']), between: num(r['In-between']), darkstore: num(r['Darkstore']),
           s7: num(r['Last 7 days']), s15: num(r['Last 15 days']), s30: num(r['Last 30 days'])
         };
       })
@@ -347,7 +347,7 @@ var PlanCore = (function () {
       var x = invAt[b.whId + '|' + b.item] || null;
       var s7 = x ? x.s7 : 0, s15 = x ? x.s15 : 0, s30 = x ? x.s30 : 0;
       var shortIn = Math.min(b.incoming, short[whNorm(b.whName) + '|' + b.item] || 0);
-      var wh = x ? x.warehouse : 0, ds = x ? x.sellable - x.warehouse : 0, inc = b.incoming - shortIn, app = extra[whNorm(b.whName) + '|' + b.item] || 0;
+      var wh = x && x.warehouse != null ? x.warehouse : 0, ds = x ? x.sellable - wh : 0, inc = b.incoming - shortIn, app = extra[whNorm(b.whName) + '|' + b.item] || 0;
       // Safety: when Blinkit's Incoming is less than the open ROs still on their way (recent ones, and older ones whose
       // appointment has not passed), count the missing part from the RO Log, so the same stock is never planned twice.
       // E.g. a shipped RO of 133 (appointment ahead) + an RO of 200, Blinkit's Incoming 200: 133 more is on its way.
@@ -391,7 +391,7 @@ var PlanCore = (function () {
         key: b.whId + '|' + b.item, row: b.row, whId: b.whId, wh: b.whName, item: b.item, name: b.name,
         sku: s.sku || '', group: s.group || '', tier: s.tier || '',
         s7: s7, s15: s15, s30: s30, status: status, kind: kind, rate: drr,
-        whStock: wh, dsStock: ds, delivered: deliv, incoming: inc, notSent: shortIn, appIncoming: app, blinkitGap: gap, position: pos,
+        whStock: wh, dsStock: ds, whKnown: !!(x && x.warehouse != null), delivered: deliv, incoming: inc, notSent: shortIn, appIncoming: app, blinkitGap: gap, position: pos,
         daysAtStock: drr > 0 ? pos / drr : null, daysNow: drr > 0 ? pos / drr - EL : null, elapsed: EL,
         // Days the stock that is there lasts (Blinkit stock + delivered, waiting for GRN), from today; nothing on its way.
         daysOnHand: drr > 0 ? (wh + ds + deliv) / drr - EL : null,
@@ -863,6 +863,15 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function fmt(n, d) {
     if (n == null || !isFinite(n)) return '–'; d = d || 0;
     return (NUM_F[d] || (NUM_F[d] = new Intl.NumberFormat('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d }))).format(Number(n));
+  }
+  /**
+   * Blinkit stock as Warehouse / Dark stores (W/D), e.g. 40/80 for 120 on Blinkit. D = dark stores + in-between (on
+   * its way from the warehouse to the dark stores). Without the split (w unknown) the total alone.
+   */
+  function fmtWD(w, total) {
+    if (total == null || !isFinite(total)) return '–';
+    if (w == null || !isFinite(w)) return fmt(total);
+    return '<span class="hv" title="W/D = Warehouse ' + fmt(w) + ' / Dark stores ' + fmt(total - w) + ' (dark stores + in-between) · ' + fmt(total) + ' on Blinkit">' + fmt(w) + '/' + fmt(total - w) + '</span>';
   }
   function memoDay(fmtr) {
     var m = {}, n = 0;
@@ -1689,7 +1698,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var rows = S.plan.filter(function (r) { return r.rate > 0 || r.position > 0; }).map(function (r) {
       return [r.wh, r.item, r.name, r.group, r.status, Math.round(r.rate * 10) / 10, r.position,
         r.daysAtStock == null ? '' : Math.round(r.daysAtStock * 10) / 10, r.rec, r.locked ? 'Yes' : '',
-        r.whStock + r.dsStock, r.incoming + r.appIncoming, r.incoming, r.appIncoming, r.delivered || 0];
+        r.whStock + r.dsStock, r.incoming + r.appIncoming, r.incoming, r.appIncoming, r.delivered || 0, r.whKnown === false ? '' : r.whStock];
     });
     var items = {}; S.plan.forEach(function (r) { items[r.item] = { item: r.item, name: r.name }; });
     var units = 0, lines = 0; S.plan.forEach(function (r) { if (r.rec > 0) { units += r.rec; lines++; } });
@@ -2372,7 +2381,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         return '<div class="' + (cls ? cls + ' ' : '') + 'srt' + (on ? ' on' : '') + '" data-s="' + key + '" title="' + (title ? title + ' · ' : '') + 'Click to sort every block by this">' + label + (on ? (S.lineSort.dir > 0 ? ' ▲' : ' ▼') : '') + (sub ? '<small class="hsub">' + sub + '</small>' : '') + '</div>';
       };
       return '<div class="line head">' + H('sku', '', '', 'SKU · Item ID', 'tier · runs out') + H('sold', 'right', '', 'Sold 7d / 30d', 'units sold') + H('rate', 'right', 'Average daily sale', 'Per day', 'avg. sale a day') +
-        H('stock', 'right', 'Stock on Blinkit now: warehouse + in-between + darkstore', 'Stock', 'on Blinkit now') +
+        H('stock', 'right', 'Stock on Blinkit now as Warehouse / Dark stores (dark stores + in-between)', 'W/D', 'warehouse / dark stores') +
         H('deliv', 'right', 'Delivered (marked in the RO Log), not in Blinkit\'s stock yet: counted until Blinkit\'s GRN shows it', 'Delivered', 'waiting for GRN') +
         H('ship', 'right', 'Shipped, on the road: ROs the Shipment Manager has a shipment for, not delivered yet', 'Shipped', 'on the road') +
         H('plan', 'right', 'Planned, not shipped yet: Blinkit\'s Incoming + RO Log ROs Blinkit does not show yet, without what is shipped. Hover a number for its ROs', 'Planned', 'RO made, not shipped') +
@@ -2408,7 +2417,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
             .filter(Boolean).join(' · ') + '</small></div>' +
           '<div class="right"><span class="lbl">Sold 7d / 30d</span>' + fmt(r.s7) + ' / ' + fmt(r.s30) + '</div>' +
           '<div class="right"><span class="lbl">Per day</span>' + fmt(r.rate) + '</div>' +
-          '<div class="right"><span class="lbl">Stock</span>' + fmt(r.whStock + r.dsStock) + '</div>' +
+          '<div class="right"><span class="lbl">W/D</span>' + fmtWD(r.whKnown === false ? null : r.whStock, r.whStock + r.dsStock) + '</div>' +
           '<div class="right"><span class="lbl">Delivered</span>' + (r.delivered ? '<span class="dlTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.delivered + '" data-s="' + (r.whStock + r.dsStock) + '" data-sd="' + esc((stockInfoNow() || {}).stockDate || '') + '">' + fmt(r.delivered) + '</span>' : '<span class="muted">0</span>') + '</div>' +
           '<div class="right"><span class="lbl">Shipped</span>' + (r.shipped ? '<span class="shTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.shipped + '">' + fmt(r.shipped) + '</span>' : '<span class="muted">0</span>') + '</div>' +
           '<div class="right"><span class="lbl">Planned</span>' + (inc || r.appIncoming || r.incoming ? '<span class="plTip" data-k="' + esc(r.key) + '" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + inc + '">' + fmt(inc) + '</span>' : '<span class="muted">0</span>') + '</div>' +
@@ -4055,16 +4064,18 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (P.scope === 'createdAll') return true;
       return !isShipped(r); // not shipped yet (Shipment Manager; without it, dispatch day not reached)
     });
-    var inv = S.inv || S.projInv, sale = {}, saleWh = {}, stockWh = {};
+    var inv = S.inv || S.projInv, sale = {}, saleWh = {}, stockWh = {}, stockWhW = {};
     // The Inventory names a warehouse by its facility; with the Bulk RO file on New Plan the exact names are known.
     var bulkName = {}; if (S.bulk) S.bulk.rows.forEach(function (b) { bulkName[b.whId] = b.whName; });
     if (inv) inv.rows.forEach(function (x) {
-      var t = sale[x.item] = sale[x.item] || { s7: 0, s15: 0, s30: 0, stock: 0, name: '' };
+      var t = sale[x.item] = sale[x.item] || { s7: 0, s15: 0, s30: 0, stock: 0, name: '', w: 0, wOk: true };
+      if (x.warehouse == null) t.wOk = false; else t.w += x.warehouse;
       t.s7 += x.s7 || 0; t.s15 += x.s15 || 0; t.s30 += x.s30 || 0; t.stock += x.sellable || 0; if (!t.name) t.name = x.name;
       var wk = whLoose(bulkName[x.whId] || x.whName), m = saleWh[x.item] = saleWh[x.item] || {};
       var u = m[wk] = m[wk] || { s7: 0, s15: 0, s30: 0 };
       u.s7 += x.s7 || 0; u.s15 += x.s15 || 0; u.s30 += x.s30 || 0;
       var sw = stockWh[x.item] = stockWh[x.item] || {}; sw[wk] = (sw[wk] || 0) + (x.sellable || 0);
+      var sv = stockWhW[x.item] = stockWhW[x.item] || {}; sv[wk] = x.warehouse == null || sv[wk] === null ? null : (sv[wk] || 0) + x.warehouse;
     });
     // Blinkit incoming (ROs Blinkit already shows, on their way): the Bulk RO file on New Plan, else the last plan's copy.
     var incWh = {}, incTot = {}, incSrc = '';
@@ -4094,12 +4105,14 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var x = by[k]; x.sale = monthlyOf(sale[x.item]); x.nRo = Object.keys(x.ros).length;
       x.proj = x.sale == null ? null : Math.round(x.sale * PROJ_X);
       x.blinkit = sale[x.item] ? sale[x.item].stock : (inv ? 0 : null); // current inventory: Total sellable today, all warehouses
+      x.blinkitW = sale[x.item] ? (sale[x.item].wOk ? sale[x.item].w : null) : (inv ? 0 : null); // its warehouse part (W of W/D)
       x.inc = incSrc ? incTot[x.item] || 0 : null;                       // Blinkit incoming, all warehouses
       x.ti = tiQty({ item: x.item, sku: x.sku });                          // Travalate Inventory stock
       // Per warehouse (warehouse-wise view): that warehouse's monthly sale and its next-30-days projection.
-      x.saleWh = {}; x.projWh = {}; x.stockWh = {}; x.incWh = {};
+      x.saleWh = {}; x.projWh = {}; x.stockWh = {}; x.incWh = {}; x.stockWhW = {};
       whs.forEach(function (w) {
         x.stockWh[w] = inv ? ((stockWh[x.item] || {})[whLoose(w)] || 0) : null;
+        var sw0 = (stockWhW[x.item] || {})[whLoose(w)]; x.stockWhW[w] = !inv ? null : sw0 === undefined ? 0 : sw0;
         x.incWh[w] = incSrc ? ((incWh[x.item] || {})[whLoose(w)] || 0) : null;
         var t = (saleWh[x.item] || {})[whLoose(w)];
         x.saleWh[w] = t ? monthlyOf(t) : (inv ? 0 : null);
@@ -4147,8 +4160,12 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var wk = projWeek(P.week || 0);
     $('pNote').innerHTML = (wk ? '<b>Week-' + P.week + ': dispatch ' + prettyDate(wk[0]) + ' – ' + prettyDate(wk[1]) + '</b> — only the ROs / POs dispatched in these 7 days' + (P.week === 1 ? ' (and those whose dispatch day has passed without shipping)' : '') + '; sale and projection for 7 days. ' : '') + projWeekText($('pNote').innerHTML);
     if (!d.rows.length) { box.innerHTML = '<div class="muted" style="padding:14px">No open ' + (d.plat === 'blinkit' ? 'RO' : d.plat === 'all' ? 'RO / PO' : 'PO') + ' quantities for these choices.</div>'; return; }
-    var tot = { total: 0, sale: 0, proj: 0, ti: 0, blinkit: 0, inc: 0, wh: {}, saleWh: {}, projWh: {}, stockWh: {}, incWh: {} };
+    var tot = { total: 0, sale: 0, proj: 0, ti: 0, blinkit: 0, inc: 0, wh: {}, saleWh: {}, projWh: {}, stockWh: {}, incWh: {}, bW: 0, bWOk: d.plat === 'blinkit', stockWhW: {} };
+    // Blinkit stock is shown as Warehouse / Dark stores (W/D), e.g. 40/80.
+    var isB = d.plat === 'blinkit', stLbl = isB ? 'W/D' : LB.stock;
     d.rows.forEach(function (x) {
+      if (x.blinkitW == null) tot.bWOk = false; else tot.bW += x.blinkitW;
+      d.whs.forEach(function (w) { var v = (x.stockWhW || {})[w]; tot.stockWhW[w] = v == null || tot.stockWhW[w] === null ? null : (tot.stockWhW[w] || 0) + v; });
       tot.total += x.total; tot.sale += x.sale || 0; tot.proj += x.proj || 0; tot.ti += x.ti || 0; tot.blinkit += x.blinkit || 0; tot.inc += x.inc || 0;
       d.whs.forEach(function (w) {
         tot.wh[w] = (tot.wh[w] || 0) + (x.wh[w] || 0); tot.saleWh[w] = (tot.saleWh[w] || 0) + (x.saleWh[w] || 0); tot.projWh[w] = (tot.projWh[w] || 0) + (x.projWh[w] || 0);
@@ -4166,29 +4183,29 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var ppg = page('projPage', d.rows.length);
     var html = '<div class="scroll"><table class="t proj' + (wv ? ' pwh' : '') + '"><tr><th>SKU · Item ID</th>' + (wv ? '' : '<th>Name</th>') + '<th>Group</th>' +
       (wv ? d.whs.map(function (w) { return '<th class="right" title="' + esc(w) + '">' + esc(short(w)) + '</th>'; }).join('') : '<th class="right">' + LB.ord + '</th>') +
-      '<th class="right">Total qty</th><th class="right" title="Travalate Inventory stock">TI</th><th class="right">' + LB.stock + '</th><th class="right">' + LB.inc + '</th><th class="right">Monthly sale</th><th class="right">Projection 30 days</th></tr>' +
+      '<th class="right">Total qty</th><th class="right" title="Travalate Inventory stock">TI</th><th class="right"' + (isB ? ' title="Stock on Blinkit: Warehouse / Dark stores"' : '') + '>' + stLbl + '</th><th class="right">' + LB.inc + '</th><th class="right">Monthly sale</th><th class="right">Projection 30 days</th></tr>' +
       d.rows.slice(ppg.start, ppg.end).map(function (x) {
         var main = '<tr class="' + (wv ? 'pm' : '') + '"><td><b>' + esc(x.sku || '—') + '</b> <span class="small muted">' + x.item + '</span>' + (wv && x.name ? '<div class="small muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">' + esc(x.name) + '</div>' : '') + '</td>' +
           (wv ? '' : '<td class="small" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">' + esc(x.name) + '</td>') + '<td>' + esc(x.group || '—') + '</td>' +
           (wv ? d.whs.map(function (w) { return x.wh[w] ? '<td class="right">' + fmt(x.wh[w]) + '</td>' : '<td class="right z">–</td>'; }).join('') : '<td class="right">' + x.nRo + '</td>') +
-          '<td class="right"><b>' + fmt(x.total) + '</b></td>' + tiCellP(x) + num(x.blinkit) + incCell(x.inc) + num(x.sale) + num(x.proj, true) + '</tr>';
+          '<td class="right"><b>' + fmt(x.total) + '</b></td>' + tiCellP(x) + (isB && x.blinkit != null && x.blinkitW != null ? '<td class="right">' + fmtWD(x.blinkitW, x.blinkit) + '</td>' : num(x.blinkit)) + incCell(x.inc) + num(x.sale) + num(x.proj, true) + '</tr>';
         if (!wv) return main;
         // Under each SKU, per warehouse: current inventory, Blinkit incoming, monthly sale and the next-30-days projection.
-        var sub = function (label, vals, cls) {
+        var sub = function (label, vals, cls, wv2) {
           return '<tr class="ps ' + cls + '"><td class="small">↳ ' + label + '</td><td></td>' +
-            d.whs.map(function (w) { var v = vals[w]; return '<td class="right small">' + (v == null ? '<span class="muted">…</span>' : v ? fmt(v) : '<span class="muted">0</span>') + '</td>'; }).join('') +
+            d.whs.map(function (w) { var v = vals[w]; return '<td class="right small">' + (v == null ? '<span class="muted">…</span>' : v ? (wv2 ? fmtWD(wv2[w], v) : fmt(v)) : '<span class="muted">0</span>') + '</td>'; }).join('') +
             '<td colspan="6"></td></tr>';
         };
-        return main + sub(LB.stock, x.stockWh, '') + (d.incSrc ? sub(LB.inc, x.incWh, '') : '') +
+        return main + sub(stLbl, x.stockWh, '', isB ? x.stockWhW : null) + (d.incSrc ? sub(LB.inc, x.incWh, '') : '') +
           sub('Monthly sale', x.saleWh, '') + sub('Projection 30 days (× ' + PROJ_X + ')', x.projWh, 'pl');
       }).join('') +
       '<tr class="tot"><td>Total · ' + d.rows.length + ' SKU' + (d.rows.length === 1 ? '' : 's') + '</td>' + (wv ? '' : '<td></td>') + '<td></td>' +
       (wv ? d.whs.map(function (w) { return '<td class="right">' + fmt(tot.wh[w]) + '</td>'; }).join('') : '<td class="right">' + d.nRo + '</td>') +
-      '<td class="right">' + fmt(tot.total) + '</td><td class="right">' + (S.ti && S.ti.ok ? fmt(tot.ti) : '') + '</td><td class="right">' + (d.hasSale ? fmt(tot.blinkit) : '') + '</td>' +
+      '<td class="right">' + fmt(tot.total) + '</td><td class="right">' + (S.ti && S.ti.ok ? fmt(tot.ti) : '') + '</td><td class="right">' + (d.hasSale ? (tot.bWOk ? fmtWD(tot.bW, tot.blinkit) : fmt(tot.blinkit)) : '') + '</td>' +
       '<td class="right">' + (d.incSrc ? fmt(tot.inc) : '') + '</td><td class="right">' + (d.hasSale ? fmt(tot.sale) : '') + '</td><td class="right">' + (d.hasSale ? fmt(tot.proj) : '') + '</td></tr>' +
-      (wv && d.hasSale ? [[LB.stock, tot.stockWh, '']].concat(d.incSrc ? [[LB.inc, tot.incWh, '']] : [])
+      (wv && d.hasSale ? [[stLbl, tot.stockWh, '', isB ? tot.stockWhW : null]].concat(d.incSrc ? [[LB.inc, tot.incWh, '']] : [])
         .concat([['Monthly sale', tot.saleWh, ''], ['Projection 30 days (× ' + PROJ_X + ')', tot.projWh, 'pl']]).map(function (t) {
-          return '<tr class="ps tot2 ' + t[2] + '"><td class="small">↳ ' + t[0] + '</td><td></td>' + d.whs.map(function (w) { return '<td class="right small">' + fmt(t[1][w]) + '</td>'; }).join('') + '<td colspan="6"></td></tr>';
+          return '<tr class="ps tot2 ' + t[2] + '"><td class="small">↳ ' + t[0] + '</td><td></td>' + d.whs.map(function (w) { return '<td class="right small">' + (t[3] ? fmtWD(t[3][w], t[1][w]) : fmt(t[1][w])) + '</td>'; }).join('') + '<td colspan="6"></td></tr>';
         }).join('') : '') +
       '</table></div><div class="pager" id="pPager" style="padding:0 0 10px">' + pagerBar(ppg, d.rows.length, 'SKUs') + '</div>';
     box.innerHTML = projWeekText(html);
@@ -4831,7 +4848,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (S.plan && S.plan.length && S.inv) {
       return { dsi: PlanCore.stockInfo(S.inv.generatedAt, today()), live: true, rows: S.plan.map(function (r) {
         var dl = r.delivered || 0, sh = r.shipped || 0;
-        return { wh: r.wh, item: r.item, rate: r.rate, has: r.whStock + r.dsStock + dl, delivAdj: dl, shipped: sh,
+        return { wh: r.wh, item: r.item, rate: r.rate, has: r.whStock + r.dsStock + dl, delivAdj: dl, shipped: sh, whs: r.whKnown === false ? null : r.whStock,
           planned: Math.max(0, r.incoming + r.appIncoming - sh), days: r.daysOnHand, pos: r.position };
       }) };
     }
@@ -4851,20 +4868,21 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         (!bySku || r.rate > 0 || r.has > 0 || r.pos > 0 || r.shipped > 0 || r.planned > 0);
     }).sort(bySku ? function (a, b) { var x = a.days == null ? 1e9 : a.days, y = b.days == null ? 1e9 : b.days; return x - y || String(skuOf(a.item)).localeCompare(String(skuOf(b.item))); } : function (a, b) { return whCmp(a.wh, b.wh); });
     if (!rs.length) return '';
-    var tot = { stock: 0, dl: 0, sh: 0, pl: 0, rate: 0 };
+    var tot = { stock: 0, dl: 0, sh: 0, pl: 0, rate: 0, w: 0, wOk: true };
     var line = function (r) {
       var dl = r.delivAdj || 0, stock = r.has == null ? r.pos : r.has - dl, pl = r.planned == null ? null : r.planned;
+      var w = r.has == null ? null : r.whs; if (w == null) tot.wOk = false; else tot.w += w;
       tot.stock += stock || 0; tot.dl += dl; tot.sh += r.shipped || 0; tot.pl += pl || 0; tot.rate += r.rate || 0;
       // Delivered, Shipped and Planned open the same hover card as on the Dashboard (a tap on a phone).
       var at = ' data-wh="' + esc(r.wh) + '" data-it="' + r.item + '"';
-      return '<tr><td>' + (bySku ? esc(skuOf(r.item) || r.item) + (whs.length > 1 ? ' <span class="small muted">' + esc(r.wh.replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</span>' : '') : esc(r.wh.replace(/ - Feeder( Warehouse)?| Feeder$/, ''))) + '</td><td class="r">' + fmt(stock) + '</td><td class="r">' +
+      return '<tr><td>' + (bySku ? esc(skuOf(r.item) || r.item) + (whs.length > 1 ? ' <span class="small muted">' + esc(r.wh.replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</span>' : '') : esc(r.wh.replace(/ - Feeder( Warehouse)?| Feeder$/, ''))) + '</td><td class="r">' + fmtWD(w, stock) + '</td><td class="r">' +
         (dl ? '<span class="dlTip"' + at + ' data-n="' + dl + '" data-s="' + (r.has == null ? '' : r.has - dl) + '" data-sd="' + esc((dsi || {}).stockDate || '') + '">' + fmt(dl) + '</span>' : '0') + '</td><td class="r">' +
         (r.shipped ? '<span class="shTip"' + at + ' data-n="' + r.shipped + '">' + fmt(r.shipped) + '</span>' : '0') + '</td><td class="r">' +
         (pl == null ? '–' : pl ? '<span class="plTip"' + at + ' data-n="' + pl + '">' + fmt(pl) + '</span>' : '0') + '</td><td class="r">' + fmt(r.rate, 1) + '</td><td class="r">' + fmtDays(r.days) + '</td></tr>';
     };
     var body = rs.map(line).join('');
-    return '<table class="askq"><tr><th>' + (bySku ? 'SKU' : 'Warehouse') + '</th><th class="r">Stock</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
-      (rs.length > 1 ? '<tr><th>Total' + (bySku ? ' · ' + rs.length + ' SKUs' : '') + '</th><th class="r">' + fmt(tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr>' : '') +
+    return '<table class="askq"><tr><th>' + (bySku ? 'SKU' : 'Warehouse') + '</th><th class="r" title="Stock on Blinkit: Warehouse / Dark stores">W/D</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
+      (rs.length > 1 ? '<tr><th>Total' + (bySku ? ' · ' + rs.length + ' SKUs' : '') + '</th><th class="r">' + fmtWD(tot.wOk ? tot.w : null, tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr>' : '') +
       '</table>';
   }
   function askQuestion(q) {
@@ -4904,25 +4922,27 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var dsi = cc.dsi, by = {};
     cc.rows.forEach(function (r) {
       if (!want[Number(r.item)] || (whs.length && !whs.some(function (w) { return PlanCore.whNorm(w) === PlanCore.whNorm(r.wh); }))) return;
-      var k = r.item + (whs.length > 1 ? '|' + r.wh : ''), x = by[k] = by[k] || { item: r.item, wh: whs.length ? r.wh : '', stock: 0, dl: 0, sh: 0, pl: 0, plKnown: false, rate: 0 };
+      var k = r.item + (whs.length > 1 ? '|' + r.wh : ''), x = by[k] = by[k] || { item: r.item, wh: whs.length ? r.wh : '', stock: 0, dl: 0, sh: 0, pl: 0, plKnown: false, rate: 0, w: 0, wOk: true };
       var dl = r.delivAdj || 0;
+      if (r.has == null || r.whs == null) x.wOk = false; else x.w += r.whs;
       x.stock += (r.has == null ? r.pos : r.has - dl) || 0; x.dl += dl; x.sh += r.shipped || 0; x.rate += r.rate || 0;
       if (r.planned != null) { x.pl += r.planned; x.plKnown = true; }
     });
     var list = Object.keys(by).map(function (k) { var x = by[k]; x.days = x.rate > 0 ? (x.stock + x.dl) / x.rate : null; return x; })
       .sort(function (a, b) { var p = a.days == null ? 1e9 : a.days, q = b.days == null ? 1e9 : b.days; return p - q || String(skuOf(a.item)).localeCompare(String(skuOf(b.item))); });
     if (!list.length) return head + '<br>None of them is in the last plan' + (whs.length ? ' there' : '') + ': ' + skus.map(function (s) { return esc(s.sku); }).join(', ') + '.' + shortLine;
-    var tot = { stock: 0, dl: 0, sh: 0, pl: 0, rate: 0 };
+    var tot = { stock: 0, dl: 0, sh: 0, pl: 0, rate: 0, w: 0, wOk: true };
     var body = list.map(function (x) {
+      if (x.wOk) tot.w += x.w; else tot.wOk = false;
       tot.stock += x.stock; tot.dl += x.dl; tot.sh += x.sh; tot.pl += x.pl; tot.rate += x.rate;
       var at = ' data-wh="' + esc(x.wh) + '" data-it="' + x.item + '"';
-      return '<tr><td>' + esc(skuOf(x.item) || x.item) + (whs.length > 1 ? ' <span class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</span>' : '') + '</td><td class="r">' + fmt(x.stock) + '</td><td class="r">' +
+      return '<tr><td>' + esc(skuOf(x.item) || x.item) + (whs.length > 1 ? ' <span class="small muted">' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</span>' : '') + '</td><td class="r">' + fmtWD(x.wOk ? x.w : null, x.stock) + '</td><td class="r">' +
         (x.dl ? '<span class="dlTip"' + at + ' data-n="' + x.dl + '" data-s="' + x.stock + '" data-sd="' + esc((dsi || {}).stockDate || '') + '">' + fmt(x.dl) + '</span>' : '0') + '</td><td class="r">' +
         (x.sh ? '<span class="shTip"' + at + ' data-n="' + x.sh + '">' + fmt(x.sh) + '</span>' : '0') + '</td><td class="r">' +
         (!x.plKnown ? '–' : x.pl ? '<span class="plTip"' + at + ' data-n="' + x.pl + '">' + fmt(x.pl) + '</span>' : '0') + '</td><td class="r">' + fmt(x.rate, 1) + '</td><td class="r">' + fmtDays(x.days) + '</td></tr>';
     }).join('');
-    return head + ' (running out first)<table class="askq"><tr><th>SKU</th><th class="r">Stock</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
-      '<tr><th>Total · ' + list.length + '</th><th class="r">' + fmt(tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr></table>' + shortLine;
+    return head + ' (running out first)<table class="askq"><tr><th>SKU</th><th class="r" title="Stock on Blinkit: Warehouse / Dark stores">W/D</th><th class="r" title="Delivered, waiting for Blinkit\'s GRN">Deliv.</th><th class="r" title="Shipped, on the road">Shipped</th><th class="r" title="RO made, not shipped yet">Planned</th><th class="r" title="Sold per day">/day</th><th class="r">Days</th></tr>' + body +
+      '<tr><th>Total · ' + list.length + '</th><th class="r">' + fmtWD(tot.wOk ? tot.w : null, tot.stock) + '</th><th class="r">' + fmt(tot.dl) + '</th><th class="r">' + fmt(tot.sh) + '</th><th class="r">' + fmt(tot.pl) + '</th><th class="r">' + fmt(tot.rate, 1) + '</th><th></th></tr></table>' + shortLine;
   }
   /** One RO (Blinkit) or PO (Swiggy / Zepto): where, status, dates and its lines. */
   function askNoAnswer(x, rows) {
@@ -5503,7 +5523,9 @@ function getRoInvoiceStyles_() {
       has: r[10] === '' || r[10] === undefined ? null : Number(r[10]), planned: r[11] === '' || r[11] === undefined ? null : Number(r[11]),
       // Planned's two parts (snapshots from before 21 Nov 2026 don't have them).
       plBlinkit: r[12] === '' || r[12] === undefined ? null : Number(r[12]), plLog: r[13] === '' || r[13] === undefined ? null : Number(r[13]),
-      dlvPlan: Number(r[14]) || 0 }; });
+      dlvPlan: Number(r[14]) || 0,
+      // Warehouse part of the stock (W of W/D); plans saved before 15 Dec 2026 don't have it.
+      whs: r[15] === '' || r[15] === undefined || r[10] === '' || r[10] === undefined ? null : Number(r[15]) }; });
     rows.forEach(function (r) { if (r.dlvPlan && r.has != null) { r.has += r.dlvPlan; r.delivAdj = r.dlvPlan; } });
     // ROs marked Delivered after this plan was made were still counted in its Planned (Blinkit's file / the RO Log
     // had them on their way). They are now at the warehouse: shown under Has instead, until the next plan.
@@ -5582,6 +5604,7 @@ function getRoInvoiceStyles_() {
     var isText = COLS.filter(function (c) { return c[0] === srt.col; })[0][2] === 't';
     // Items of the platform picked under the heading: Blinkit (the plan), Swiggy or Zepto (their last reports and POs).
     var plat = S.dashPlat || 'blinkit';
+    if (plat === 'blinkit') { COLS[5][1] = 'W/D'; SUBS.has = 'warehouse / dark stores'; }
     if (plat !== 'blinkit') SUBS = { rate: 'avg. sale a day', has: 'their stock', shipped: 'PO on the way', planned: 'open PO, not shipped', days: 'Stock ÷ per day', rec: 'to reach the days of cover' };
     var list = (plat === 'blinkit' ? rows.filter(function (r) { return r.rate > 0 && (!S.dashWh || r.wh === S.dashWh); }) : qcItemRows(plat)).sort(function (a, b) {
       var x = val(a, srt.col), y = val(b, srt.col);
@@ -5609,7 +5632,7 @@ function getRoInvoiceStyles_() {
           '<td class="right">' + fmt(r.has) + '</td><td class="right">' + (r.shipped ? '<span class="qcLnTip" data-p="' + r.qc + '" data-wh="' + esc(r.whKey) + '" data-code="' + esc(r.code) + '" data-k="way">' + fmt(r.shipped) + '</span>' : '<span class="muted">–</span>') + '</td>' +
           '<td class="right">' + (r.planned ? '<span class="qcLnTip" data-p="' + r.qc + '" data-wh="' + esc(r.whKey) + '" data-code="' + esc(r.code) + '" data-k="open">' + fmt(r.planned) + '</span>' : '<span class="muted">–</span>') + '</td>' +
           '<td class="right">' + (r.days == null ? '–' : '<span class="pill ' + c + '" title="Days = stock ' + fmt(r.has) + ' ÷ ' + fmt(r.rate, 1) + ' a day">' + fmt(d0(r.days), 1) + '</span>') + '</td><td class="right">' + (r.rec ? fmt(r.rec) : '') + '</td></tr>';
-        return '<tr><td>' + esc(r.wh) + '</td><td>' + esc(skuOf(r.item) || 'No SKU') + (r.locked ? ' <span class="pill">locked</span>' : '') + '</td><td>' + r.item + '</td><td>' + esc(r.group) + '</td><td class="right">' + fmt(r.rate, 1) + '</td><td class="right">' + fmt(r.has == null ? r.pos : r.has) + (r.delivAdj ? ' <span class="small muted dlTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.delivAdj + '" data-s="' + (r.has == null ? '' : r.has - r.delivAdj) + '" data-sd="' + esc(((S.dash && S.dash.meta && PlanCore.stockInfo(S.dash.meta.inventoryAt, today())) || {}).stockDate || '') + '">(+' + fmt(r.delivAdj) + ' delivered)</span>' : '') + '</td><td class="right">' + (r.shipped ? '<span class="shTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.shipped + '">' + fmt(r.shipped) + '</span>' : '<span class="muted">–</span>') + '</td><td class="right">' + (r.planned == null ? '–' : r.planned || noRo(r) > 0 ? (noRo(r) > 0 ? '<span class="pill warn" title="Planned with no open RO in the RO Log">' + fmt(noRo(r)) + ' without RO</span> ' : '') + '<a href="#" class="plk plTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + (r.planned || 0) + '">' + fmt(r.planned) + '</a>' : '') + '</td><td class="right"><span class="pill hv ' + c + '" title="' + daysWhy(r) + '">' + fmt(d0(r.days), 1) + '</span></td><td class="right">' + (r.rec ? fmt(r.rec) : '') + '</td></tr>';
+        return '<tr><td>' + esc(r.wh) + '</td><td>' + esc(skuOf(r.item) || 'No SKU') + (r.locked ? ' <span class="pill">locked</span>' : '') + '</td><td>' + r.item + '</td><td>' + esc(r.group) + '</td><td class="right">' + fmt(r.rate, 1) + '</td><td class="right">' + (r.has != null && r.whs != null ? fmtWD(r.whs, r.has - (r.delivAdj || 0)) : fmt(r.has == null ? r.pos : r.has)) + (r.delivAdj ? ' <span class="small muted dlTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.delivAdj + '" data-s="' + (r.has == null ? '' : r.has - r.delivAdj) + '" data-sd="' + esc(((S.dash && S.dash.meta && PlanCore.stockInfo(S.dash.meta.inventoryAt, today())) || {}).stockDate || '') + '">(+' + fmt(r.delivAdj) + ' delivered)</span>' : '') + '</td><td class="right">' + (r.shipped ? '<span class="shTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + r.shipped + '">' + fmt(r.shipped) + '</span>' : '<span class="muted">–</span>') + '</td><td class="right">' + (r.planned == null ? '–' : r.planned || noRo(r) > 0 ? (noRo(r) > 0 ? '<span class="pill warn" title="Planned with no open RO in the RO Log">' + fmt(noRo(r)) + ' without RO</span> ' : '') + '<a href="#" class="plk plTip" data-wh="' + esc(r.wh) + '" data-it="' + r.item + '" data-n="' + (r.planned || 0) + '">' + fmt(r.planned) + '</a>' : '') + '</td><td class="right"><span class="pill hv ' + c + '" title="' + daysWhy(r) + '">' + fmt(d0(r.days), 1) + '</span></td><td class="right">' + (r.rec ? fmt(r.rec) : '') + '</td></tr>';
     };
     // 25 items a page (Prev / Next below the table); a new search, sort or filter goes back to page 1.
     var PER = 25;
@@ -5621,11 +5644,11 @@ function getRoInvoiceStyles_() {
     // Total row under the headings: every item that passes the search / warehouse / "Planned without RO" filters
     // (all pages), so it changes with them. Days = total Has ÷ total per day.
     var totHtml = function () {
-      var m = list.filter(dashMatch), s = { rate: 0, has: 0, deliv: 0, shipped: 0, planned: 0, rec: 0 };
-      m.forEach(function (r) { s.rate += r.rate || 0; s.has += (r.has == null ? r.pos : r.has) || 0; s.deliv += r.delivAdj || 0; s.shipped += r.shipped || 0; s.planned += r.planned || 0; s.rec += r.rec || 0; });
+      var m = list.filter(dashMatch), s = { rate: 0, has: 0, deliv: 0, shipped: 0, planned: 0, rec: 0, w: 0, wOk: plat === 'blinkit' && m.length > 0 };
+      m.forEach(function (r) { if (r.has == null || r.whs == null) s.wOk = false; else s.w += r.whs; s.rate += r.rate || 0; s.has += (r.has == null ? r.pos : r.has) || 0; s.deliv += r.delivAdj || 0; s.shipped += r.shipped || 0; s.planned += r.planned || 0; s.rec += r.rec || 0; });
       var days = s.rate > 0 ? s.has / s.rate : null;
       return '<th colspan="4">Total · ' + fmt(m.length) + ' item' + (m.length === 1 ? '' : 's') + (m.length !== list.length ? ' <span class="small muted" style="font-weight:400">(filtered)</span>' : '') + '</th>' +
-        '<th class="right">' + fmt(s.rate, 1) + '</th><th class="right">' + fmt(s.has) + (s.deliv ? ' <span class="small muted" style="font-weight:400">(+' + fmt(s.deliv) + ' delivered)</span>' : '') + '</th>' +
+        '<th class="right">' + fmt(s.rate, 1) + '</th><th class="right">' + (s.wOk ? fmtWD(s.w, s.has - s.deliv) : fmt(s.has)) + (s.deliv ? ' <span class="small muted" style="font-weight:400">(+' + fmt(s.deliv) + ' delivered)</span>' : '') + '</th>' +
         '<th class="right">' + fmt(s.shipped) + '</th><th class="right">' + fmt(s.planned) + '</th><th class="right">' + (days == null ? '–' : fmt(d0(days), 1)) + '</th><th class="right">' + fmt(s.rec) + '</th>';
     };
     var pagerHtml = function () {
