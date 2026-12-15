@@ -479,6 +479,12 @@ function processInventoryEntry(payload) {
     // the same short form, regardless of which caller submitted it.
     payload.type = (payload.type === "In" || payload.type === "Inward") ? "In" : "Out";
 
+    // A disabled employee's ID is blocked: no new entries, even from a
+    // page that was already signed in before the Admin disabled them.
+    if (isEmployeeDisabled_(payload.employee)) {
+      return { success: false, error: EMPLOYEE_DISABLED_MSG_ };
+    }
+
     const timestamp = new Date();
     const entryDate = new Date(payload.date + "T00:00:00");
 
@@ -2463,6 +2469,10 @@ function addNewComboSKU(payload) {
 //    Column A: Employee Name
 //    Column B: 4-digit PIN
 //    Column C: Admin (TRUE/FALSE) — only Admin(s) can add/remove employees
+//    Column D: Status — blank/"Active" or "Disabled". A disabled employee
+//              cannot log in, cannot save entries, and is left out of
+//              every employee dropdown. Admin enables/disables them from
+//              the Admin Panel (setEmployeeStatus).
 // ─────────────────────────────────────────────────────────────
 
 const DEFAULT_EMPLOYEES_SEED = [
@@ -2483,8 +2493,8 @@ function getOrCreateEmployeesSheet() {
   let sh = ss.getSheetByName("Employees");
   if (!sh) {
     sh = ss.insertSheet("Employees");
-    sh.getRange(1, 1, 1, 3).setValues([["Employee Name", "PIN", "Admin"]]);
-    sh.getRange(1, 1, 1, 3).setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
+    sh.getRange(1, 1, 1, 4).setValues([["Employee Name", "PIN", "Admin", "Status"]]);
+    sh.getRange(1, 1, 1, 4).setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
     sh.setFrozenRows(1);
     if (DEFAULT_EMPLOYEES_SEED.length) {
       sh.getRange(2, 1, DEFAULT_EMPLOYEES_SEED.length, 3).setValues(DEFAULT_EMPLOYEES_SEED);
@@ -2517,7 +2527,7 @@ function secureEmployeesSheet() {
   safeAlert("Employees sheet is now hidden and protected. Only you (the owner) can view or edit it (Right-click the sheet tabs \u2192 'Show hidden sheets' to access it).");
 }
 
-/** Reads the Employees sheet and returns [{name, code, isAdmin}, ...] */
+/** Reads the Employees sheet and returns [{name, code, isAdmin, disabled}, ...] */
 function loadEmployees() {
   const sh   = getOrCreateEmployeesSheet();
   const data = sh.getDataRange().getValues();
@@ -2527,18 +2537,30 @@ function loadEmployees() {
     if (!name) continue;
     const code    = String(data[r][1] || "").trim();
     const isAdmin = data[r][2] === true || String(data[r][2]).trim().toUpperCase() === "TRUE";
-    list.push({ name, code, isAdmin, rowNum: r + 1 }); // rowNum = 1-based sheet row
+    const disabled = String(data[r][3] || "").trim().toUpperCase() === "DISABLED";
+    list.push({ name, code, isAdmin, disabled, rowNum: r + 1 }); // rowNum = 1-based sheet row
   }
   return list;
 }
 
+/** Names for the login / My Entries dropdowns: disabled employees are left out. */
 function getEmployees() {
-  return loadEmployees().map(e => e.name);
+  return loadEmployees().filter(e => !e.disabled).map(e => e.name);
+}
+
+const EMPLOYEE_DISABLED_MSG_ = "This employee ID is disabled. Please contact the Admin.";
+
+/** True when this name is in the Employees sheet and marked Disabled.
+ *  Names not in the sheet (e.g. sent by another app) are not blocked here. */
+function isEmployeeDisabled_(name) {
+  const emp = loadEmployees().find(e => e.name === String(name || "").trim());
+  return !!(emp && emp.disabled);
 }
 
 function verifyEmployeeCode(name, code) {
   const emp = loadEmployees().find(e => e.name === name);
   if (!emp) return { valid: false, message: "Employee not found." };
+  if (emp.disabled) return { valid: false, message: EMPLOYEE_DISABLED_MSG_ };
   if (emp.code !== String(code).trim()) return { valid: false, message: "Incorrect PIN. Please try again." };
   return { valid: true, isAdmin: emp.isAdmin };
 }
@@ -2546,7 +2568,7 @@ function verifyEmployeeCode(name, code) {
 /** Verifies a PIN belongs to an Admin specifically. Used to gate the
  *  Add/Remove Employee panel. Does NOT reveal which names are admins. */
 function verifyAdminCode(code) {
-  const emp = loadEmployees().find(e => e.isAdmin && e.code === String(code).trim());
+  const emp = loadEmployees().find(e => e.isAdmin && !e.disabled && e.code === String(code).trim());
   if (!emp) return { valid: false, message: "Incorrect Admin PIN." };
   return { valid: true, name: emp.name };
 }
@@ -2634,8 +2656,33 @@ function addEmployee(adminCode, newName, newCode) {
   }
 
   const sh = getOrCreateEmployeesSheet();
-  sh.appendRow([name, code, false]);
+  sh.appendRow([name, code, false, "Active"]);
   return { success: true };
+}
+
+/** Enables or disables an employee. Requires a valid Admin PIN.
+ *  Disabled: the ID is blocked (login, PIN checks and new entries are
+ *  refused) and the name disappears from the login dropdowns. Their old
+ *  entries stay as they are. Enabling brings everything back. */
+function setEmployeeStatus(adminCode, targetName, enable) {
+  const adminCheck = verifyAdminCode(adminCode);
+  if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
+
+  const target = loadEmployees().find(e => e.name === targetName);
+  if (!target) return { success: false, error: "Employee not found." };
+  if (target.isAdmin && !enable) return { success: false, error: "An Admin cannot be disabled." };
+
+  const sh = getOrCreateEmployeesSheet();
+  if (!String(sh.getRange(1, 4).getValue() || "").trim()) {
+    sh.getRange(1, 4).setValue("Status").setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
+  }
+  sh.getRange(target.rowNum, 4).setValue(enable ? "Active" : "Disabled");
+  return { success: true, name: target.name, disabled: !enable };
+}
+
+/** Non-admin employees for the Admin Panel list: [{name, disabled}]. */
+function adminEmployeeRows_() {
+  return loadEmployees().filter(e => !e.isAdmin).map(e => ({ name: e.name, disabled: e.disabled }));
 }
 
 /** Removes an employee by name. Requires a valid Admin PIN.
@@ -2667,10 +2714,8 @@ function removeEmployee(adminCode, targetName) {
 function getEmployeeNamesForAdmin(adminCode) {
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
-  const names = loadEmployees()
-    .filter(e => !e.isAdmin)
-    .map(e => e.name);
-  return { success: true, names: names };
+  const employees = adminEmployeeRows_();
+  return { success: true, names: employees.map(e => e.name), employees: employees };
 }
 
 /** PERFORMANCE: Combines employee names + favorites + the default
@@ -2686,12 +2731,14 @@ function getAdminPanelInitData(adminCode) {
   // showTab('editany')), which fetches its own data on demand — so this
   // no longer needs to touch the Transactions sheet at all, making
   // Admin Panel load close to instant.
-  const employeeNames = loadEmployees().filter(e => !e.isAdmin).map(e => e.name);
+  const employees = adminEmployeeRows_();
+  const employeeNames = employees.map(e => e.name);
   const favorites = loadFavorites();
 
   return {
     success: true,
     employeeNames,
+    employees,
     favorites
   };
 }
@@ -3382,6 +3429,7 @@ const PAGE_API_ = {
   processInventoryEntry, addNewSKU, getMyTodayEntries, editTransactionGroup,
   getCustomRangeReport, getAllEntriesForAdmin, getFavorites, toggleFavorite,
   getAdminPanelInitData, getEmployeeNamesForAdmin, resetEmployeePin, addEmployee, removeEmployee,
+  setEmployeeStatus,
 };
 
 function pageApiCall_(body) {
