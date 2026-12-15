@@ -122,6 +122,223 @@ function getComboComponents(sku, preloadedCombos) {
   return combos[String(sku).trim().toUpperCase()] || [];
 }
 
+
+// ─────────────────────────────────────────────────────────────
+//  PACKAGING (Boxes / Potlis)  —  stored in the "Packaging" sheet
+//  (created automatically if missing, seeded with the links below).
+//
+//  Packaging sheet layout:
+//    Column A:    Product SKU (a normal SKU or a Combo SKU)
+//    Columns B–E: Packaging 1..4, each "SKU" or "SKU x2"
+//
+//  Boxes and potlis are normal SKUs: they have their own stock, and a
+//  normal Inward entry adds stock when a lot is received. They are not
+//  sold directly. Every time a linked product goes OUT, its packaging
+//  goes out with it, as extra lines in the same entry whose comment
+//  ends in " (Packaging)":
+//    - manual Outward entries (New Entry form);
+//    - Shipment Manager shipments (kept in the shipment's ledger, so an
+//      edit or delete gives the boxes back) and their Adjustments.
+//  A Combo uses only the Combo's own packaging, never its components'.
+//  Inward entries and Production App moves never touch packaging.
+//  Admin links / unlinks packaging in the Admin Panel.
+// ─────────────────────────────────────────────────────────────
+const PACKAGING = {
+  SHEET: "Packaging",
+  SHIP_LOG: "Packaging_Shipments", // shipments synced with packaging on
+  SOURCE: "PACKAGING",             // ledger source in Shipment_Sync_Log
+  TAG: " (Packaging)",
+  MAX: 4,
+};
+
+const PACKAGING_SEED_ = [
+  ["TR-Wallet-Black",         "Boxes (Wallet) (Black)-1"],
+  ["TR-Wallet-Brown",         "Boxes (Wallet) (Black)-1"],
+  ["TR-Wallet-3",             "Boxes (Wallet) (Black)-1"],
+  ["TR-Card-Holder-(Tr2920)", "Boxes (Wallet) (Black)-1"],
+  ["TR-Belt",                 "Boxes (Belt) (Black)-1"],
+  ["TR-Belt-1(Push)",         "Boxes (Belt) (Black)-1"],
+  ["TR-Belt-2(Double-D)",     "Boxes (Belt) (Black)-1"],
+  ["TR-Belt-2",               "Boxes (Belt) (Black)-1"],
+  ["TR-Stretch-Belt-Black",   "Boxes (Belt) (Black)-1"],
+  ["TR-Belt-3",               "Boxes (Belt) (Black)-1"],
+  ["TR-PP-Wallet",            "Boxes (PP-Wallet) (Black)-1"],
+  ["TR-Belt-Wallet-Combo",    "Boxes (Combo) (Black)-1"],
+  ["TR-Neckpillow-1",         "Boxes (Neck Pillow) (White)-1", "Potli (Neck Pillow) (Black)-1"],
+  ["TR-Neckpillow-2",         "Boxes (Neck Pillow) (White)-1", "Potli (Neck Pillow) (Black)-1"],
+];
+
+function getOrCreatePackagingSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(PACKAGING.SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(PACKAGING.SHEET);
+    const width = 1 + PACKAGING.MAX;
+    const headers = ["Product SKU"];
+    for (let i = 1; i <= PACKAGING.MAX; i++) headers.push("Packaging " + i);
+    sh.getRange(1, 1, 1, width).setValues([headers])
+      .setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
+    sh.setFrozenRows(1);
+    const rows = PACKAGING_SEED_.map(r => {
+      const row = r.slice(0, width);
+      while (row.length < width) row.push("");
+      return row;
+    });
+    if (rows.length) sh.getRange(2, 1, rows.length, width).setValues(rows);
+  }
+  return sh;
+}
+
+/** Reads the Packaging sheet: [{ product, row, items: [{ sku, qty }] }]. */
+function readPackagingRows_() {
+  const sh = getOrCreatePackagingSheet_();
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  return sh.getRange(2, 1, lastRow - 1, 1 + PACKAGING.MAX).getValues().map((r, i) => {
+    const items = [];
+    for (let c = 1; c <= PACKAGING.MAX; c++) {
+      const p = parseComboComponentCell_(r[c]);
+      if (p) items.push(p);
+    }
+    return { product: String(r[0] || "").trim(), row: i + 2, items: items };
+  }).filter(x => x.product);
+}
+
+/** { "PRODUCT-SKU": [{ sku, qty }, ...] } with product keys uppercased.
+ *  Cached for one script run; setPackagingLink() clears it. */
+let packagingCache_ = null;
+function loadPackaging() {
+  if (packagingCache_) return packagingCache_;
+  const map = {};
+  readPackagingRows_().forEach(x => {
+    const k = x.product.toUpperCase();
+    map[k] = (map[k] || []).concat(x.items);
+  });
+  packagingCache_ = map;
+  return map;
+}
+
+/** Packaging used by these products going out.
+ *  qtyBySku = { "TR-Wallet-Black": 5, ... } (any casing).
+ *  Returns [{ sku, qty, from: "TR-Wallet-Black x5, ..." }], sku in its
+ *  Master_SKU casing. Packaging SKUs not in Master_SKU are left out. */
+function packagingLinesFor_(qtyBySku, canonicalCase) {
+  const pkg = loadPackaging();
+  const out = {};
+  const order = [];
+  Object.keys(qtyBySku || {}).forEach(product => {
+    const qty = Number(qtyBySku[product]) || 0;
+    const links = pkg[String(product).trim().toUpperCase()];
+    if (!links || qty <= 0) return;
+    if (!canonicalCase) canonicalCase = getSkuCanonicalCaseMap_();
+    links.forEach(l => {
+      const k = String(l.sku).trim().toUpperCase();
+      if (!canonicalCase[k]) return;
+      if (!out[k]) { out[k] = { sku: canonicalCase[k], qty: 0, from: [] }; order.push(k); }
+      out[k].qty += qty * l.qty;
+      out[k].from.push(String(product).trim() + " x" + qty);
+    });
+  });
+  return order.map(k => ({ sku: out[k].sku, qty: out[k].qty, from: out[k].from.join(", ") }));
+}
+
+function getOrCreatePackagingShipLog_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(PACKAGING.SHIP_LOG);
+  if (!sh) {
+    sh = ss.insertSheet(PACKAGING.SHIP_LOG);
+    sh.getRange(1, 1, 1, 2).setValues([["SHIPMENT_ID", "ADDED_TS"]])
+      .setFontWeight("bold").setBackground("#1a73e8").setFontColor("#FFFFFF");
+    sh.setFrozenRows(1);
+    sh.hideSheet();
+  }
+  return sh;
+}
+
+/** True when this shipment was first synced after packaging was added,
+ *  i.e. its boxes / potlis are deducted (and given back) with it. */
+function shipmentUsesPackaging_(shipmentId) {
+  const sh = getOrCreatePackagingShipLog_();
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return false;
+  const id = String(shipmentId);
+  return sh.getRange(2, 1, lastRow - 1, 1).getValues().some(r => String(r[0]) === id);
+}
+
+function markShipmentUsesPackaging_(shipmentId) {
+  if (shipmentUsesPackaging_(shipmentId)) return;
+  getOrCreatePackagingShipLog_().appendRow([String(shipmentId), new Date()]);
+}
+
+/** Admin Panel list: [{ product, items: [{ sku, qty }] }], sorted by product. */
+function packagingLinkList_() {
+  return readPackagingRows_()
+    .filter(x => x.items.length)
+    .map(x => ({ product: x.product, items: x.items }))
+    .sort((a, b) => a.product.localeCompare(b.product));
+}
+
+function getPackagingLinks(adminCode) {
+  const adminCheck = verifyAdminCode(adminCode);
+  if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
+  return { success: true, links: packagingLinkList_() };
+}
+
+/** Links packaging to a product (qty > 0), changes its qty, or unlinks it
+ *  (qty 0). Requires a valid Admin PIN. Returns the new link list. */
+function setPackagingLink(adminCode, productSku, packagingSku, qty) {
+  const adminCheck = verifyAdminCode(adminCode);
+  if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
+
+  const canonicalCase = getSkuCanonicalCaseMap_();
+  const product = canonicalCase[String(productSku || "").trim().toUpperCase()];
+  const box     = canonicalCase[String(packagingSku || "").trim().toUpperCase()];
+  const q = Math.round(Number(qty));
+  if (!product) return { success: false, error: "Product SKU not found." };
+  if (!box) return { success: false, error: "Packaging SKU not found. Add it in 'Add New SKU' first." };
+  if (product.toUpperCase() === box.toUpperCase()) return { success: false, error: "A product cannot be its own packaging." };
+  if (!(q >= 0 && q <= 99)) return { success: false, error: "Quantity must be between 1 and 99." };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    packagingCache_ = null;
+    const combos = loadCombos();
+    const pkg = loadPackaging();
+    if (q > 0) {
+      if (isComboSKU(box, combos)) return { success: false, error: "A Combo SKU cannot be used as packaging." };
+      if (pkg[box.toUpperCase()]) return { success: false, error: "'" + box + "' has packaging of its own, so it cannot be used as packaging." };
+      const usedAsPackaging = Object.keys(pkg).some(k => pkg[k].some(i => String(i.sku).trim().toUpperCase() === product.toUpperCase()));
+      if (usedAsPackaging) return { success: false, error: "'" + product + "' is used as packaging, so it cannot have packaging of its own." };
+    }
+
+    const sh = getOrCreatePackagingSheet_();
+    const existing = readPackagingRows_().find(x => x.product.toUpperCase() === product.toUpperCase());
+    const items = existing ? existing.items.slice() : [];
+    const at = items.findIndex(i => String(i.sku).trim().toUpperCase() === box.toUpperCase());
+    if (q > 0) {
+      if (at >= 0) items[at] = { sku: box, qty: q };
+      else items.push({ sku: box, qty: q });
+    } else if (at >= 0) {
+      items.splice(at, 1);
+    } else {
+      return { success: true, links: packagingLinkList_() }; // nothing to unlink
+    }
+    if (items.length > PACKAGING.MAX) return { success: false, error: "A product can have at most " + PACKAGING.MAX + " packaging items." };
+
+    const width = 1 + PACKAGING.MAX;
+    const row = [product].concat(items.map(i => formatComboComponentCell_(i.sku, i.qty)));
+    while (row.length < width) row.push("");
+    if (existing && !items.length) sh.deleteRow(existing.row);
+    else if (existing) sh.getRange(existing.row, 1, 1, width).setValues([row]);
+    else sh.getRange(sh.getLastRow() + 1, 1, 1, width).setValues([row]);
+    packagingCache_ = null;
+    return { success: true, links: packagingLinkList_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ─────────────────────────────────────────────────────────────
 //  FAVORITE SKUs (for weekly Top-Products report)
 //  Stored in the "Favorites" sheet. Only Admin can star/unstar
@@ -526,6 +743,20 @@ function processInventoryEntry(payload) {
         expandedItems.push(item);
       }
     });
+
+    // ── Packaging (boxes / potlis) go out with their products ──
+    // Looked up on the lines as entered, so a Combo uses its own
+    // packaging, not its components'. Internal callers that handle
+    // packaging themselves (shipment sync) pass skipPackaging.
+    if (isOutType && !payload.skipPackaging) {
+      const qtyBySku = {};
+      payload.items.forEach(item => {
+        qtyBySku[item.sku] = (qtyBySku[item.sku] || 0) + (Number(item.qty) || 0);
+      });
+      packagingLinesFor_(qtyBySku).forEach(p => {
+        expandedItems.push({ sku: p.sku, qty: p.qty, comment: p.from + PACKAGING.TAG });
+      });
+    }
 
     // ── 1. Batch-write all transaction rows ───────────────────
     // Note: combo-expanded lines are logged against their COMPONENT
@@ -2739,7 +2970,8 @@ function getAdminPanelInitData(adminCode) {
     success: true,
     employeeNames,
     employees,
-    favorites
+    favorites,
+    packagingLinks: packagingLinkList_()
   };
 }
 
@@ -3122,6 +3354,17 @@ function syncShipmentToInventory(shipmentId, desiredSkuQtyMap, entryDate, employ
 
     const existing = getLedgerForShipment_(shipmentId);
 
+    // Packaging (boxes / potlis) for this shipment's products, kept in
+    // the ledger under source PACKAGING so an edit or delete gives them
+    // back. Only for shipments first synced after packaging was added (a
+    // new shipment, or one already in Packaging_Shipments): an older
+    // shipment never deducted boxes, so it never gives any back either.
+    const isNewShipment = !Object.keys(existing).length;
+    if (Object.keys(desiredSkuQtyMap || {}).length && (isNewShipment || shipmentUsesPackaging_(shipmentId))) {
+      packagingLinesFor_(desiredSkuQtyMap, canonicalCase).forEach(p => addDesired(p.sku, PACKAGING.SOURCE, p.qty));
+      if (isNewShipment) markShipmentUsesPackaging_(shipmentId);
+    }
+
     // Diff: for every (sku, source) pair touched (in either set),
     // compute the delta between what's desired now and what we already
     // applied before.
@@ -3167,7 +3410,8 @@ function syncShipmentToInventory(shipmentId, desiredSkuQtyMap, entryDate, employ
         // tagged "(For Combo)" so it reads as its own itemized entry
         // distinct from any plain/direct line on the same SKU in the
         // same shipment — the combo's own self line stays untagged.
-        const lineComment = d.source ? noteComment + " (For Combo)" : noteComment;
+        const lineComment = d.source === PACKAGING.SOURCE ? noteComment + PACKAGING.TAG
+          : d.source ? noteComment + " (For Combo)" : noteComment;
         if (d.qty > 0) {
           if (isComboSelfLine(d)) comboSelfOutward.push({ sku: d.sku, qty: d.qty, comment: lineComment });
           else outwardItems.push({ sku: d.sku, qty: d.qty, comment: lineComment });
@@ -3191,7 +3435,8 @@ function syncShipmentToInventory(shipmentId, desiredSkuQtyMap, entryDate, employ
           date: entryDate,
           type: "Outward",
           employee: employeeName || "Shipment Manager",
-          items: validOutward
+          items: validOutward,
+          skipPackaging: true
         });
         if (!res.success) return { success: false, error: "Outward sync failed: " + res.error };
         validOutward.forEach(i => applied.push({ sku: i.sku, qty: i.qty, direction: "out" }));
@@ -3201,7 +3446,8 @@ function syncShipmentToInventory(shipmentId, desiredSkuQtyMap, entryDate, employ
           date: entryDate,
           type: "Inward",
           employee: employeeName || "Shipment Manager",
-          items: validInward
+          items: validInward,
+          skipPackaging: true
         });
         if (!res.success) return { success: false, error: "Inward (reversal) sync failed: " + res.error };
         validInward.forEach(i => applied.push({ sku: i.sku, qty: i.qty, direction: "in" }));
@@ -3288,6 +3534,12 @@ function applyShipmentAdjustmentToInventory(shipmentId, itemsQtyMap, entryDate, 
     const noteComment = comment || ("Shipment " + shipmentId + " Adjustment");
     const items = [];
     const skipped = [];
+    // Units that come back bring their boxes / potlis back too (only for
+    // shipments whose boxes were deducted, see syncShipmentToInventory).
+    if (shipmentUsesPackaging_(shipmentId)) {
+      packagingLinesFor_(itemsQtyMap, canonicalCase).forEach(p =>
+        items.push({ sku: p.sku, qty: p.qty, comment: noteComment + PACKAGING.TAG }));
+    }
     Object.keys(expandedQtyMap).forEach(sku => {
       const key = String(sku).trim().toUpperCase();
       if (masterSkuSet.has(key)) {
@@ -3307,7 +3559,8 @@ function applyShipmentAdjustmentToInventory(shipmentId, itemsQtyMap, entryDate, 
       date: entryDate,
       type: "Inward",
       employee: employeeName || "Shipment Manager",
-      items: items
+      items: items,
+      skipPackaging: true
     });
     if (!res.success) return { success: false, error: "Adjustment Inward failed: " + res.error };
 
@@ -3366,6 +3619,11 @@ function reverseShipmentAdjustmentFromInventory(shipmentId, itemsQtyMap, entryDa
     const noteComment = comment || ("Shipment " + shipmentId + " Adjustment Reversed");
     const items = [];
     const skipped = [];
+    // The boxes / potlis given back by the adjustment go out again too.
+    if (shipmentUsesPackaging_(shipmentId)) {
+      packagingLinesFor_(itemsQtyMap, canonicalCase).forEach(p =>
+        items.push({ sku: p.sku, qty: p.qty, comment: noteComment + PACKAGING.TAG }));
+    }
     Object.keys(expandedQtyMap).forEach(sku => {
       const key = String(sku).trim().toUpperCase();
       if (masterSkuSet.has(key)) {
@@ -3381,7 +3639,8 @@ function reverseShipmentAdjustmentFromInventory(shipmentId, itemsQtyMap, entryDa
       date: entryDate,
       type: "Outward",
       employee: employeeName || "Shipment Manager",
-      items: items
+      items: items,
+      skipPackaging: true
     });
     if (!res.success) return { success: false, error: "Adjustment reversal Outward failed: " + res.error };
 
@@ -3429,7 +3688,7 @@ const PAGE_API_ = {
   processInventoryEntry, addNewSKU, getMyTodayEntries, editTransactionGroup,
   getCustomRangeReport, getAllEntriesForAdmin, getFavorites, toggleFavorite,
   getAdminPanelInitData, getEmployeeNamesForAdmin, resetEmployeePin, addEmployee, removeEmployee,
-  setEmployeeStatus,
+  setEmployeeStatus, getPackagingLinks, setPackagingLink,
 };
 
 function pageApiCall_(body) {
@@ -3607,11 +3866,11 @@ function productionLedgerApply_(ref, itemsQtyMap, dir, entryDate, employeeName, 
 
     const emp = employeeName || "Production";
     if (forward.length) {
-      const res = processInventoryEntry({ date: date, type: isIn ? "In" : "Out", employee: emp, items: forward });
+      const res = processInventoryEntry({ date: date, type: isIn ? "In" : "Out", employee: emp, items: forward, skipPackaging: true });
       if (!res.success) return { success: false, error: (isIn ? "In" : "Out") + " failed: " + res.error };
     }
     if (back.length) {
-      const res = processInventoryEntry({ date: date, type: isIn ? "Out" : "In", employee: emp, items: back });
+      const res = processInventoryEntry({ date: date, type: isIn ? "Out" : "In", employee: emp, items: back, skipPackaging: true });
       if (!res.success) return { success: false, error: "Correction failed: " + res.error };
     }
 
