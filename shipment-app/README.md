@@ -91,6 +91,18 @@ Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipmen
 All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
 warning in the upload preview and after saving), instead of dropping it silently.
 
+## 🔧 Adjustment: Increase By (admins only)
+The Adjustment popup (Blinkit, Zepto, Swiggy shipments) has a **Reduce By** box for every SKU. For admins it also has
+an **Increase By** box, which takes back a reduction made earlier for that SKU.
+- **Limit:** at most what is reduced now (*Already Adjusted*), so a SKU never goes above what was packed. To ship more
+  than was packed, edit the shipment instead.
+- **One box per SKU:** a SKU can have Reduce By or Increase By in one submission, not both.
+- **Ledger:** an increase is saved in `ADJUSTMENTS_JSON` as an entry with a negative quantity. Every total of the
+  ledger (Balance *Short*, GRN check, Blinkit Planner, the check on edit and the reversal on delete) then nets out.
+- **Inventory:** the increased units are taken out of Travalate Inventory again (`reverseAdjustment`, the stock-out
+  that matches the reduction's stock-in).
+- **Who can:** the server checks that the user is an enabled admin in the EMPLOYEES sheet on every call.
+
 ## 🔍 GRN & DN check (admins and selected employees)
 For admins and selected employees the check is always on: no button to start or end it. On the Shipments tab every
 Blinkit, Zepto and Swiggy shipment shows two chips:
