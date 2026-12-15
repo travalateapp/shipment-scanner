@@ -1236,6 +1236,40 @@
             <div class="admin-employee-list" id="adminFavoritesList" style="margin-top:8px;"></div>
           </div>
 
+          <div class="admin-section">
+            <div class="admin-section-title">📦 Packaging (Boxes / Potlis)</div>
+            <div style="font-size:.78rem;color:#666;margin:-2px 0 8px;">
+              When a product goes Out, its linked boxes / potlis go Out with it automatically.
+              Add their stock with a normal Inward entry when a lot is received.
+            </div>
+            <div class="admin-row">
+              <div class="sku-search-wrap" style="flex:1;">
+                <input type="text" class="sku-input" id="skuInput_pkgprod"
+                       placeholder="Product SKU (e.g. TR-Wallet-Black)…" autocomplete="off"
+                       oninput="filterSKU(this, 'pkgprod')"
+                       onkeydown="navigateSKU(event, 'pkgprod')"
+                       onfocus="openDropdown('pkgprod')"/>
+                <input type="hidden" id="skuValue_pkgprod"/>
+                <div class="sku-dropdown" id="skuDrop_pkgprod"></div>
+              </div>
+            </div>
+            <div class="admin-row">
+              <div class="sku-search-wrap" style="flex:1;">
+                <input type="text" class="sku-input" id="skuInput_pkgbox"
+                       placeholder="Box / Potli SKU…" autocomplete="off"
+                       oninput="filterSKU(this, 'pkgbox')"
+                       onkeydown="navigateSKU(event, 'pkgbox')"
+                       onfocus="openDropdown('pkgbox')"/>
+                <input type="hidden" id="skuValue_pkgbox"/>
+                <div class="sku-dropdown" id="skuDrop_pkgbox"></div>
+              </div>
+              <input type="number" id="pkgQty" min="1" max="99" value="1" title="Boxes per product"
+                     style="flex:0 0 64px;"/>
+              <button class="admin-action-btn admin-add-btn" onclick="submitPackagingLink()">🔗 Link</button>
+            </div>
+            <div class="admin-employee-list" id="adminPackagingList" style="margin-top:8px;max-height:260px;"></div>
+          </div>
+
           
 
         </div>
@@ -2149,6 +2183,8 @@ function unlockAdminActions_(pin) {
   // Show loading state immediately while the fetch is in flight
   document.getElementById("adminEmployeeList").innerHTML = loadingDotsHtml();
   document.getElementById("adminFavoritesList").innerHTML = loadingDotsHtml();
+  const pkgListEl = document.getElementById("adminPackagingList");
+  if (pkgListEl) pkgListEl.innerHTML = loadingDotsHtml();
 
   // PERFORMANCE: one round-trip instead of separate calls. (This also
   // returns a default 7-day entries list for the old inline Edit Any
@@ -2162,6 +2198,7 @@ function unlockAdminActions_(pin) {
       }
       renderAdminEmployeeList(initData.employees || initData.employeeNames);
       renderAdminFavoritesList(initData.favorites);
+      renderAdminPackagingList(initData.packagingLinks || []);
     })
     .withFailureHandler(err => showAdminStatus("adminActionStatus", "❌ " + err.message, "error"))
     .getAdminPanelInitData(pin);
@@ -2343,6 +2380,76 @@ function refreshEmployeeDropdown() {
       fillLoginEmployeeDropdown_(emps);
     })
     .getEmployees();
+}
+
+// ── Admin: Packaging (boxes / potlis linked to products) ────
+function renderAdminPackagingList(links) {
+  const el = document.getElementById("adminPackagingList");
+  if (!el) return;
+  if (!links || !links.length) {
+    el.innerHTML = '<div class="admin-employee-item" style="color:#888;">No packaging linked yet.</div>';
+    return;
+  }
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const js  = s => String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+  el.innerHTML = links.map(l =>
+    `<div class="admin-employee-item" style="flex-wrap:wrap;gap:6px;">
+       <span class="admin-name">${esc(l.product)}</span>
+       <span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;">${
+         l.items.map(i =>
+           `<span class="admin-emp-status" style="background:#e8f0fe;color:#1a4fa0;">📦 ${esc(i.sku)}${i.qty > 1 ? " ×" + i.qty : ""}
+              <a href="#" title="Unlink" style="color:#c0392b;text-decoration:none;margin-left:4px;"
+                 onclick="removePackagingLink_('${js(l.product)}', '${js(i.sku)}'); return false;">✕</a></span>`
+         ).join("")
+       }</span>
+     </div>`
+  ).join("");
+}
+
+function submitPackagingLink() {
+  const product = document.getElementById("skuValue_pkgprod").value.trim();
+  const box     = document.getElementById("skuValue_pkgbox").value.trim();
+  const qty     = parseInt(document.getElementById("pkgQty").value, 10);
+  if (!product) {
+    highlightFieldError(document.getElementById("skuInput_pkgprod"));
+    showAdminStatus("adminActionStatus", "Pick the product SKU from the list.", "error");
+    return;
+  }
+  if (!box) {
+    highlightFieldError(document.getElementById("skuInput_pkgbox"));
+    showAdminStatus("adminActionStatus", "Pick the box / potli SKU from the list.", "error");
+    return;
+  }
+  if (!(qty >= 1 && qty <= 99)) {
+    showAdminStatus("adminActionStatus", "Boxes per product must be between 1 and 99.", "error");
+    return;
+  }
+  savePackagingLink_(product, box, qty, "Linked " + box + " to " + product + ".", () => {
+    document.getElementById("skuInput_pkgbox").value = "";
+    document.getElementById("skuValue_pkgbox").value = "";
+    document.getElementById("pkgQty").value = "1";
+  });
+}
+
+function removePackagingLink_(product, box) {
+  if (!confirm("Unlink " + box + " from " + product + "?")) return;
+  savePackagingLink_(product, box, 0, "Unlinked " + box + " from " + product + ".");
+}
+
+function savePackagingLink_(product, box, qty, okMsg, after) {
+  showAdminStatus("adminActionStatus", "Saving…", "loading");
+  google.script.run
+    .withSuccessHandler(res => {
+      if (res.success) {
+        showAdminStatus("adminActionStatus", "✅ " + okMsg, "success");
+        renderAdminPackagingList(res.links);
+        if (after) after();
+      } else {
+        showAdminStatus("adminActionStatus", "❌ " + res.error, "error");
+      }
+    })
+    .withFailureHandler(err => showAdminStatus("adminActionStatus", "❌ " + err.message, "error"))
+    .setPackagingLink(verifiedAdminPin, product, box, qty);
 }
 
 // ── Admin: Favorites Management ─────────────────────────────

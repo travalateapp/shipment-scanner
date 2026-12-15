@@ -25,3 +25,16 @@ Admin Panel → Current Employees has an **Enable / Disable** button for each em
 column D (`Status`: `Active` / `Disabled`) of the hidden `Employees` sheet. A disabled employee cannot log in
 (their PIN is refused), cannot save new entries, and does not appear in the login or My Entries dropdowns.
 Their past entries are not touched. Admins cannot be disabled.
+
+## Packaging (boxes / potlis)
+Boxes and potlis are normal SKUs: add them in **Add New SKU** (opening stock) and record a normal **Inward** entry
+when a lot is received. They are linked to products in the `Packaging` sheet (Product SKU, then up to 4 packaging
+cells, each `SKU` or `SKU x2`), managed from Admin Panel → Packaging. Whenever a linked product goes **Out**, its
+packaging goes out with it as extra lines in the same entry (comment ends in `(Packaging)`):
+- manual Outward entries;
+- Shipment Manager shipments (kept in the shipment's ledger, so an edit or delete gives the boxes back) and their
+  Adjustments. Only shipments first synced after this feature are counted (`Packaging_Shipments`, hidden).
+
+A Combo uses only its own packaging (e.g. `TR-Belt-Wallet-Combo` → `Boxes (Combo) (Black)-1`), not its components'.
+Inward entries and Production App moves never touch packaging. Editing an old manual entry does not recalculate its
+packaging lines; change the box line in the same edit if needed.
