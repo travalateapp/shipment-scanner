@@ -540,6 +540,20 @@
   }
   .admin-employee-item:last-child { border-bottom: none; }
   .admin-employee-item .admin-name { font-weight: 600; color: #222; }
+  .admin-employee-item.is-disabled .admin-name { color: #999; text-decoration: line-through; }
+  .admin-emp-actions { display: flex; gap: 6px; align-items: center; }
+  .admin-emp-status {
+    font-size: .6875rem; font-weight: 700; padding: 2px 8px; border-radius: 10px;
+    background: #e6f4ea; color: #1e7e34;
+  }
+  .admin-emp-status.off { background: #fdecea; color: #c0392b; }
+  .admin-emp-btn {
+    padding: 2px 8px; font-size: 10.5px; border: 1px solid #d0d7de; border-radius: 6px;
+    background: #fff; cursor: pointer; font-weight: 700;
+  }
+  .admin-emp-btn.disable { color: #c0392b; }
+  .admin-emp-btn.enable { color: #1e7e34; }
+  .admin-emp-btn:disabled { opacity: .5; cursor: not-allowed; }
   .admin-employee-item .admin-badge {
     font-size: .6875rem; font-weight: 700; color: #1a73e8;
     background: #e8f0fe; padding: 2px 8px; border-radius: 10px; margin-left: 6px;
@@ -1484,15 +1498,7 @@ window.addEventListener("DOMContentLoaded", () => {
       addSkuRow(); // start with one empty row
 
       // Populate the login screen's employee dropdown
-      const loginSel = document.getElementById("loginEmpSelect");
-      if (loginSel) {
-        loginSel.innerHTML = '<option value="">-- Select --</option>';
-        initData.employees.forEach(e => {
-          const opt = document.createElement("option");
-          opt.value = opt.textContent = e;
-          loginSel.appendChild(opt);
-        });
-      }
+      fillLoginEmployeeDropdown_(initData.employees);
     })
     .withFailureHandler(err => showStatus("Failed to load form data: " + err, "error"))
     .getFormInitData();
@@ -2154,23 +2160,34 @@ function unlockAdminActions_(pin) {
         showAdminStatus("adminActionStatus", "❌ " + initData.error, "error");
         return;
       }
-      renderAdminEmployeeList(initData.employeeNames);
+      renderAdminEmployeeList(initData.employees || initData.employeeNames);
       renderAdminFavoritesList(initData.favorites);
     })
     .withFailureHandler(err => showAdminStatus("adminActionStatus", "❌ " + err.message, "error"))
     .getAdminPanelInitData(pin);
 }
 
-function renderAdminEmployeeList(names) {
+/** rows: [{name, disabled}] (older servers send plain names). Each
+ *  employee gets a status tag, Reset PIN and an Enable / Disable button. */
+function renderAdminEmployeeList(rows) {
   const listEl = document.getElementById("adminEmployeeList");
   const selEl  = document.getElementById("removeEmpSelect");
-  listEl.innerHTML = names.map(n =>
-    `<div class="admin-employee-item">
+  const emps = (rows || []).map(r => typeof r === "string" ? { name: r, disabled: false } : r);
+  const names = emps.map(e => e.name);
+  listEl.innerHTML = emps.map(e => {
+    const n = e.name;
+    const js = n.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    return `<div class="admin-employee-item${e.disabled ? " is-disabled" : ""}">
        <span class="admin-name">${n}</span>
-       <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:10.5px;border:1px solid #d0d7de;border-radius:6px;background:#fff;cursor:pointer;color:#1a73e8;font-weight:700;"
-               onclick="openResetPinModal_('${n.replace(/'/g,"\\'")}')">🔑 Reset PIN</button>
-     </div>`
-  ).join("");
+       <span class="admin-emp-actions">
+         <span class="admin-emp-status${e.disabled ? " off" : ""}">${e.disabled ? "Disabled" : "Active"}</span>
+         <button type="button" class="admin-emp-btn" style="color:#1a73e8;"
+                 onclick="openResetPinModal_('${js}')">🔑 Reset PIN</button>
+         <button type="button" class="admin-emp-btn ${e.disabled ? "enable" : "disable"}"
+                 onclick="submitEmployeeStatus_(this, '${js}', ${e.disabled ? "true" : "false"})">${e.disabled ? "✅ Enable" : "⛔ Disable"}</button>
+       </span>
+     </div>`;
+  }).join("");
   selEl.innerHTML = '<option value="">-- Select employee --</option>' +
     names.map(n => `<option value="${n}">${n}</option>`).join("");
 }
@@ -2226,7 +2243,7 @@ function loadAdminEmployeeList() {
         listEl.innerHTML = '<div class="admin-employee-item">' + result.error + '</div>';
         return;
       }
-      renderAdminEmployeeList(result.names);
+      renderAdminEmployeeList(result.employees || result.names);
     })
     .withFailureHandler(() => { listEl.innerHTML = "Failed to load."; })
     .getEmployeeNamesForAdmin(verifiedAdminPin);
@@ -2276,12 +2293,54 @@ function submitRemoveEmployee() {
     .removeEmployee(verifiedAdminPin, name);
 }
 
+/** Admin: enable or disable an employee. A disabled employee cannot log
+ *  in or save entries, and is left out of the login dropdown. */
+function submitEmployeeStatus_(btn, name, enable) {
+  const msg = enable
+    ? "Enable " + name + "? They will be able to log in again."
+    : "Disable " + name + "? Their ID will be blocked and their name will no longer appear in the login list.";
+  if (!confirm(msg)) return;
+  if (btn) btn.disabled = true;
+  showAdminStatus("adminActionStatus", (enable ? "Enabling " : "Disabling ") + name + "…", "loading");
+  google.script.run
+    .withSuccessHandler(result => {
+      if (result.success) {
+        showAdminStatus("adminActionStatus", "✅ " + name + (enable ? " is enabled." : " is disabled."), "success");
+        loadAdminEmployeeList();
+        refreshEmployeeDropdown();
+      } else {
+        if (btn) btn.disabled = false;
+        showAdminStatus("adminActionStatus", "❌ " + result.error, "error");
+      }
+    })
+    .withFailureHandler(err => {
+      if (btn) btn.disabled = false;
+      showAdminStatus("adminActionStatus", "❌ " + err.message, "error");
+    })
+    .setEmployeeStatus(verifiedAdminPin, name, enable);
+}
+
+/** Fills the login screen's employee dropdown (active employees only). */
+function fillLoginEmployeeDropdown_(names) {
+  const loginSel = document.getElementById("loginEmpSelect");
+  if (!loginSel) return;
+  const keep = loginSel.value;
+  loginSel.innerHTML = '<option value="">-- Select --</option>';
+  (names || []).forEach(e => {
+    const opt = document.createElement("option");
+    opt.value = opt.textContent = e;
+    loginSel.appendChild(opt);
+  });
+  if (keep && (names || []).indexOf(keep) !== -1) loginSel.value = keep;
+}
+
 /** Refreshes the cached employee list (used by the login screen and My
- *  Entries tab) after an admin adds/removes an employee. */
+ *  Entries tab) after an admin adds/removes/enables/disables an employee. */
 function refreshEmployeeDropdown() {
   google.script.run
     .withSuccessHandler(emps => {
       allEmployeeNames = emps;
+      fillLoginEmployeeDropdown_(emps);
     })
     .getEmployees();
 }

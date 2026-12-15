@@ -19,3 +19,9 @@ The shared secret between the Inventory App and the Shipment Manager (`SHARED_SE
 is written as `XXXX` here. The real value stays only in the Apps Script editor. When copying a file from here into
 Apps Script, keep the real value that is already there. The automatic deploy fills it in from the GitHub secret
 `TRAVALATE_SHARED_SECRET` (see `_new-app-template/AUTO-DEPLOY.md`).
+
+## Enabling / disabling employees
+Admin Panel → Current Employees has an **Enable / Disable** button for each employee. The status is kept in
+column D (`Status`: `Active` / `Disabled`) of the hidden `Employees` sheet. A disabled employee cannot log in
+(their PIN is refused), cannot save new entries, and does not appear in the login or My Entries dropdowns.
+Their past entries are not touched. Admins cannot be disabled.
