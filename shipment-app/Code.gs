@@ -1317,7 +1317,16 @@ function sumPackedBySkuFromBoxes_(boxes) {
  *  positive integer no greater than what's still reducible for that SKU
  *  (originally packed, minus whatever was already adjusted before this
  *  submission). All-or-nothing: if ANY line fails validation, NOTHING
- *  is saved and no Inventory call is made. */
+ *  is saved and no Inventory call is made.
+ *
+ *  Admins only: a line may instead carry increaseBy, which takes back
+ *  (part of) an earlier reduction for that SKU — at most what is
+ *  currently reduced, so the SKU never goes above what was packed. It is
+ *  saved as an entry with a NEGATIVE qty, so every per-SKU sum of the
+ *  ledger (Balance "Short", GRN check, delete reversal, edit check)
+ *  nets out by itself, and the units are taken out of Travalate
+ *  Inventory again ("reverseAdjustment", the stock-out counterpart of
+ *  the stock-in the reduction made). A line cannot have both. */
 function adjustShipmentQuantities(shipmentId, adjustments, requesterName, requesterRole) {
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_ADJUST")) {
@@ -1350,10 +1359,37 @@ function adjustShipmentQuantities(shipmentId, adjustments, requesterName, reques
 
     // ── Validate every line BEFORE saving anything (all-or-nothing) ──
     const newEntries = [];
+    const increaseEntries = [];
+    let requesterIsAdmin = null; // resolved from EMPLOYEES only if a line asks to increase
     for (const line of adjustments) {
       const skuKey = String(line.sku || "").trim().toUpperCase();
       const reduceBy = parseInt(line.reduceBy, 10) || 0;
+      const increaseBy = parseInt(line.increaseBy, 10) || 0;
       if (!skuKey) return { success: false, message: "An adjustment line is missing its SKU." };
+      if (reduceBy > 0 && increaseBy > 0) {
+        return { success: false, message: skuKey + ": enter either Reduce By or Increase By, not both." };
+      }
+      if (increaseBy > 0) {
+        if (requesterIsAdmin === null) requesterIsAdmin = isRequesterAdmin_(requesterName);
+        if (!requesterIsAdmin) return { success: false, message: "Only admins can increase an adjusted quantity." };
+        const reducedNow = alreadyAdjustedBySku[skuKey] || 0;
+        if (increaseBy > reducedNow) {
+          return {
+            success: false,
+            message: skuKey + ": cannot increase by " + increaseBy + " — only " + reducedNow + " is currently reduced (it cannot go above the " + (packedBySku[skuKey] || 0) + " packed)."
+          };
+        }
+        const entry = {
+          sku: line.sku,
+          itemCode: line.itemCode || "",
+          qty: -increaseBy,
+          employee: requesterName || "",
+          ts: new Date().toISOString()
+        };
+        newEntries.push(entry);
+        increaseEntries.push(entry);
+        continue;
+      }
       if (reduceBy <= 0) continue; // zero/blank lines are simply skipped, not errors
       const packed = packedBySku[skuKey] || 0;
       const alreadyAdjusted = alreadyAdjustedBySku[skuKey] || 0;
@@ -1373,7 +1409,7 @@ function adjustShipmentQuantities(shipmentId, adjustments, requesterName, reques
       });
     }
     if (!newEntries.length) {
-      return { success: false, message: "Enter at least one quantity to reduce." };
+      return { success: false, message: "Enter at least one quantity to change." };
     }
 
     // ── Save ──
@@ -1390,12 +1426,29 @@ function adjustShipmentQuantities(shipmentId, adjustments, requesterName, reques
     const comment = buildShipmentComment_(
       row[SHIP_COLS.PLATFORM - 1], row[SHIP_COLS.CITY - 1], row[SHIP_COLS.PO_NUMBER - 1]
     );
-    const invSync = pushAdjustmentToInventory_(shipmentId, newEntries, requesterName, comment);
+    const warnings = [];
+    const reduceEntries = newEntries.filter(e => e.qty > 0);
+    if (reduceEntries.length) {
+      const invSync = pushAdjustmentToInventory_(shipmentId, reduceEntries, requesterName, comment);
+      if (!invSync.success) warnings.push("Inventory sync failed: " + invSync.message);
+    }
+    if (increaseEntries.length) {
+      const increasedBySku = {};
+      increaseEntries.forEach(e => {
+        const k = String(e.sku || "").trim().toUpperCase();
+        increasedBySku[k] = (increasedBySku[k] || 0) - e.qty;
+      });
+      const incComment = buildShipmentComment_(
+        row[SHIP_COLS.PLATFORM - 1], row[SHIP_COLS.CITY - 1], row[SHIP_COLS.PO_NUMBER - 1], "Adjustment Increased"
+      );
+      const invRev = reverseAdjustmentFromInventory_(shipmentId, increasedBySku, requesterName, incComment);
+      if (!invRev.success) warnings.push("Inventory sync failed: " + invRev.message);
+    }
 
     return {
       success: true,
       applied: newEntries,
-      inventoryWarning: invSync.success ? "" : ("Inventory sync failed: " + invSync.message)
+      inventoryWarning: warnings.join(" ")
     };
   } catch (err) {
     return { success: false, message: err.message };

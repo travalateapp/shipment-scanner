@@ -1546,7 +1546,9 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
       <div style="font-size:12px;color:#64748b;margin-bottom:12px">
         Use this if fewer units actually shipped than what was packed  -  e.g. a shortage found after the RO Invoice was already made.
         Enter how many units to reduce for each SKU below; this does <strong>not</strong> change the RO Invoice or Tally export, and the
-        reduced quantity is added back to Travalate Inventory automatically. You can only reduce, and each SKU can only go down to 0.
+        reduced quantity is added back to Travalate Inventory automatically. Each SKU can only go down to 0.
+        <span id="adjustmentAdminNote" style="display:none"><br><strong>Admins:</strong> use <strong>Increase By</strong> to take back a reduction made earlier
+        (up to what is reduced now, so never above Packed); those units are taken out of Travalate Inventory again.</span>
       </div>
       <div id="adjustmentModalError" style="display:none;background:#fee2e2;color:#b91c1c;padding:8px 10px;border-radius:7px;font-size:12.5px;margin-bottom:12px"></div>
       <div id="adjustmentModalBody"><div class="spinner"></div> Loading…</div>
@@ -9232,13 +9234,16 @@ function renderPoBalancePopup_(poNum, items, shipment) {
   // Code. Only ever present in shipment context (a shipment must exist
   // and be saved before it can have an adjustment against it).
   const shortMap = {};
-  const hasAdjustments = !isLiveContext && Array.isArray(shipment.adjustments) && shipment.adjustments.length > 0;
-  if (hasAdjustments) {
+  // An admin's Increase is saved as a negative qty, so the per-Item-Code
+  // sums are net; once every reduction is taken back there is nothing
+  // to show.
+  if (!isLiveContext && Array.isArray(shipment.adjustments)) {
     shipment.adjustments.forEach(a => {
       const key = (a.itemCode || '').toString().trim();
       if (key) shortMap[key] = (shortMap[key] || 0) + (parseInt(a.qty, 10) || 0);
     });
   }
+  const hasAdjustments = Object.keys(shortMap).some(k => shortMap[k] !== 0);
 
   // Title + header color: yellow whenever this shipment has any
   // adjustment recorded against it, green otherwise. Shipment context
@@ -10293,6 +10298,8 @@ function openAdjustmentModal_(shipmentIdx) {
   document.getElementById('adjustmentModalTitle').textContent = '🔧 Adjustment  -  PO ' + (s.poNumber || '') + '  -  ' + (s.city || '');
   const errEl = document.getElementById('adjustmentModalError');
   errEl.style.display = 'none';
+  const canIncrease = !!(currentUser && currentUser.role === 'admin'); // the server checks EMPLOYEES again
+  document.getElementById('adjustmentAdminNote').style.display = canIncrease ? '' : 'none';
 
   // Original packed-per-SKU from this shipment's own saved boxes, minus
   // whatever's already been adjusted in an earlier submission  -  that
@@ -10339,6 +10346,7 @@ function openAdjustmentModal_(shipmentIdx) {
           <th style="padding:6px 8px;text-align:center">Packed</th>
           <th style="padding:6px 8px;text-align:center">Already Adjusted</th>
           <th style="padding:6px 8px;text-align:center">Reduce By</th>
+          ${canIncrease ? '<th style="padding:6px 8px;text-align:center;color:#166534">Increase By</th>' : ''}
         </tr></thead>
         <tbody>
           ${rows.map((r, idx) => `
@@ -10352,6 +10360,12 @@ function openAdjustmentModal_(shipmentIdx) {
                        ${r.available<=0?'disabled':''} onchange="clampAdjustmentInput_(this)">
                 <div style="font-size:10px;color:#94a3b8;margin-top:2px">max ${r.available}</div>
               </td>
+              ${canIncrease ? `<td style="padding:6px 8px;text-align:center">
+                <input type="number" min="0" max="${Math.max(0, r.alreadyAdjusted)}" value="0" style="width:80px;text-align:center"
+                       id="adjInc-${idx}" data-available="${Math.max(0, r.alreadyAdjusted)}"
+                       ${r.alreadyAdjusted<=0?'disabled':''} onchange="clampAdjustmentInput_(this)">
+                <div style="font-size:10px;color:#94a3b8;margin-top:2px">max ${Math.max(0, r.alreadyAdjusted)}</div>
+              </td>` : ''}
             </tr>`).join('')}
         </tbody>
       </table>`;
@@ -10380,13 +10394,19 @@ function submitAdjustment_() {
   if (!s) { errEl.textContent = 'Shipment no longer found  -  try reloading the Shipments tab.'; errEl.style.display = 'block'; return; }
 
   const inputs = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjRow-"]'));
-  const lines = inputs.map(inp => ({
-    sku: inp.dataset.sku,
-    itemCode: inp.dataset.itemcode,
-    reduceBy: parseInt(inp.value, 10) || 0
-  })).filter(l => l.reduceBy > 0);
+  const lines = inputs.map(inp => {
+    const inc = document.getElementById(inp.id.replace('adjRow-', 'adjInc-'));
+    return {
+      sku: inp.dataset.sku,
+      itemCode: inp.dataset.itemcode,
+      reduceBy: parseInt(inp.value, 10) || 0,
+      increaseBy: inc ? (parseInt(inc.value, 10) || 0) : 0
+    };
+  }).filter(l => l.reduceBy > 0 || l.increaseBy > 0);
 
-  if (!lines.length) { errEl.textContent = 'Enter at least one quantity to reduce.'; errEl.style.display = 'block'; return; }
+  const both = lines.find(l => l.reduceBy > 0 && l.increaseBy > 0);
+  if (both) { errEl.textContent = both.sku + ': enter either Reduce By or Increase By, not both.'; errEl.style.display = 'block'; return; }
+  if (!lines.length) { errEl.textContent = 'Enter at least one quantity to change.'; errEl.style.display = 'block'; return; }
 
   const btn = document.getElementById('adjustmentSubmitBtn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Submitting…';
@@ -10847,7 +10867,11 @@ const SAVE_GUARDS_ = {
   submitEditRoDetails: [() => 'Save the changes to the RO details?', 'Save changes'],
   saveDnReturn_: [b => dnReturnConfirmText_(b), 'Save & add to inventory'],
   retryDnReturn_: [b => 'Send this receipt\'s failed lines to Travalate Inventory again?\n\nDN ' + b.getAttribute('data-dn'), 'Send again'],
-  submitAdjustment_: [() => 'Submit this adjustment?\n\nThe reduced units are added back to Travalate Inventory.', 'Submit'],
+  submitAdjustment_: [() => {
+    const inc = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjInc-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
+    const red = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjRow-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
+    return 'Submit this adjustment?\n\n' + (red ? 'The reduced units are added back to Travalate Inventory.' : '') + (red && inc ? '\n' : '') + (inc ? 'The increased units are taken out of Travalate Inventory again.' : '');
+  }, 'Submit'],
   submitAddWarehouse: [() => 'Save this warehouse?', 'Save warehouse'],
   saveSkuForm_: [() => 'Save this SKU?', 'Save SKU'],
   saveRoSettings: [() => 'Save these settings?', 'Save'],
