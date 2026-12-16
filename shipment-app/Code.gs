@@ -2712,6 +2712,7 @@ const PAGE_API_ = {
   syncRoInvoiceNumber, toggleEmployeeStatus, updateBlinkitWarehouse, updateEmployee, updateOwnProfile,
   updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
   uploadPod, uploadSwiggyPo, uploadZeptoPo,
+  getPicklistAccessories, savePicklistAccessories,
 };
 
 function pageApiCall_(body) {
@@ -7566,5 +7567,55 @@ function getUnlinkedDns(requesterName, requesterRole) {
     return JSON.stringify({ success: true, dns: dns });
   } catch (e) {
     return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  PICKLIST — General / Accessories
+//  The 📋 Picklist button on each shipment downloads a JPG of what to
+//  pick, split in two: Accessories (the SKUs listed here) and General
+//  (everything else). The list is kept in Script Property
+//  PICKLIST_ACCESSORIES (a JSON array of SKU names). Until an admin
+//  saves it the first time, PICKLIST_ACCESSORIES_DEFAULT_ is used.
+//  A shipment line counts as Accessories when its SKU, or the
+//  INVENTORY_SKU it maps to in SKU_MASTER, is on the list (any case).
+// ════════════════════════════════════════════════════════════════
+const PICKLIST_ACCESSORIES_PROP_ = "PICKLIST_ACCESSORIES";
+const PICKLIST_ACCESSORIES_DEFAULT_ = [
+  "TR-Belt", "TR-Belt-1(Push)", "TR-Belt-2(Double-D)", "TR-Belt-2", "TR-Belt-Wallet-Combo",
+  "TR-Stretch-Belt-Black", "TR-Belt-3", "TR-Wallet-Black", "TR-Wallet-Brown", "TR-PP-Wallet", "TR-Wallet-3"
+];
+
+/** The Accessories SKU list, for the Picklist. Anyone logged in may read it. */
+function getPicklistAccessories() {
+  const raw = PropertiesService.getScriptProperties().getProperty(PICKLIST_ACCESSORIES_PROP_);
+  if (raw) {
+    try {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) return { success: true, skus: list };
+    } catch (e) { /* fall back to the default */ }
+  }
+  return { success: true, skus: PICKLIST_ACCESSORIES_DEFAULT_.slice() };
+}
+
+/** Saves the Accessories SKU list. Admins only (checked in EMPLOYEES). */
+function savePicklistAccessories(requesterName, requesterRole, skus) {
+  try {
+    if (!isRequesterAdmin_(requesterName)) {
+      return { success: false, message: "Only admins can change the Accessories list." };
+    }
+    if (!Array.isArray(skus)) return { success: false, message: "No list was sent." };
+    const seen = {};
+    const clean = [];
+    skus.forEach(v => {
+      const t = String(v || "").trim();
+      const k = t.toUpperCase();
+      if (t && !seen[k]) { seen[k] = true; clean.push(t); }
+    });
+    clean.sort((a, b) => a.localeCompare(b));
+    PropertiesService.getScriptProperties().setProperty(PICKLIST_ACCESSORIES_PROP_, JSON.stringify(clean));
+    return { success: true, skus: clean };
+  } catch (e) {
+    return { success: false, message: e.message };
   }
 }

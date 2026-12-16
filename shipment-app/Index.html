@@ -537,6 +537,8 @@ html.in-app .sticky-form-header{top:56px}
 .pod-wa-btn svg{width:16px;height:16px;display:block}
 .action-group.ag-danger{background:#fee2e2;border-color:#fca5a5}
 .action-group.ag-adjust{background:#fef9c3;border-color:#fde047}
+.pl-sel{width:17px!important;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:#7c3aed;cursor:pointer}
+.shipment-item.pl-picked{border-color:#a78bfa;background:#faf5ff}
 
 /* -- SPINNER -- */
 .spinner{display:inline-block;width:15px;height:15px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle}
@@ -975,6 +977,8 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           <button class="btn btn-secondary btn-sm" onclick="setShipmentsFilterYesterday_()">Yesterday</button>
           <button class="btn btn-secondary btn-sm" onclick="setShipmentsFilterLast7Days_()">Last 7 Days</button>
           <button class="btn btn-outline btn-sm" onclick="clearShipmentsDateFilter()">Show All Dates</button>
+          <button class="btn btn-sm" id="picklistSelBtn" disabled onclick="openPicklistModal_()" title="Tick one or more shipments below first">📋 Picklist</button>
+          <button class="btn btn-outline btn-sm" id="picklistSelClearBtn" style="display:none" onclick="clearPicklistSelection_()" title="Untick every selected shipment">✕ Clear selection</button>
           <span id="shipmentsRangeHint" style="font-size:12px;color:#0f3460;font-weight:600"></span>
           <span id="shipmentsLoadingHint" style="font-size:12px;color:#64748b;margin-left:auto"></span>
         </div>
@@ -1536,6 +1540,16 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
   </div>
 </div>
 
+<!-- ====== PICKLIST (General / Accessories) → JPG ====== -->
+<div id="picklistModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10450;align-items:center;justify-content:center" onclick="if(event.target===this)closePicklistModal_()">
+  <div style="background:#fff;border-radius:14px;width:min(520px,94vw);max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+    <div style="background:linear-gradient(135deg,#6d28d9,#7c3aed);color:#fff;padding:14px 20px;border-radius:14px 14px 0 0;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+      <span style="font-weight:700;font-size:15px" id="picklistModalTitle">📋 Picklist</span>
+      <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="closePicklistModal_()">✕</button>
+    </div>
+    <div style="padding:16px 20px;overflow-y:auto;flex:1" id="picklistModalBody"><div class="spinner"></div> Loading…</div>
+  </div>
+</div>
 <div id="adjustmentModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10450;align-items:center;justify-content:center" onclick="if(event.target===this)closeAdjustmentModal_()">
   <div style="background:#fff;border-radius:14px;width:min(640px,94vw);max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
     <div style="background:linear-gradient(135deg,#a16207,#ca8a04);color:#fff;padding:14px 20px;border-radius:14px 14px 0 0;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
@@ -2154,6 +2168,7 @@ const ESCAPE_CLOSABLE_MODALS_ = [
   { id: 'podShareModal',            close: () => closePodShareModal_() },
   { id: 'podViewModal',             close: () => closePodViewModal_() },
   { id: 'adjustmentModal',          close: () => closeAdjustmentModal_() },
+  { id: 'picklistModal',            close: () => closePicklistModal_() },
   { id: 'suggestBoxesModal',        close: () => closeSuggestBoxesModal_() },
   { id: 'labelCustomQtyModal',      close: () => closeLabelCustomQtyModal_() },
   { id: 'topbarStockPopup',         close: () => closeTopbarStockPopup_() },
@@ -2224,7 +2239,7 @@ function doLogout() {
   closeIdleWarning();
   closeSideMenu_();
   stopTabAutoRefresh_();
-  currentUser = null; skuData = []; boxCount = 0; skuCandidatesCache_ = {};
+  currentUser = null; skuData = []; boxCount = 0; skuCandidatesCache_ = {}; picklistAccessories_ = null; picklistSelected_.clear();
   sessionStorage.removeItem(SESSION_STORAGE_KEY_);
   sessionStorage.removeItem(IDLE_LAST_ACTIVITY_KEY_);
   // PERSON-TO-PERSON DATA LEAK FIX: this is a single-page app  -  logging
@@ -6522,6 +6537,7 @@ function renderShipmentsList() {
   const countHint = document.getElementById('shipmentsFilterCountHint');
   if (!el) return;
   syncGrnDnSessionUi_();
+  syncPicklistSelection_();
   if (!savedShipments.length) {
     const msg = currentDateFilter
       ? 'No shipments found for ' + formatDDMMYYYY_(currentDateFilter) + '.'
@@ -6561,9 +6577,9 @@ function renderShipmentsList() {
       const city = s.city || '';
       const boxes = Array.isArray(s.boxes) ? s.boxes : [];
       return `
-      <div class="shipment-item">
+      <div class="shipment-item${picklistSelected_.has(String(s.id)) ? ' pl-picked' : ''}">
         <div class="shipment-meta">
-          <div class="s-title">${s.isDummy ? '🧪 <span style="color:#7c3aed">DUMMY</span><span class="sep">&nbsp;|&nbsp;</span>' : ''}<span class="lbl">${platform} - </span><span>${city}</span><span class="sep">&nbsp;|&nbsp;</span><span class="lbl">PO:&nbsp;</span><span>${s.poNumber || ''}</span>${s.invoiceNumber ? '<span class="sep">&nbsp;|&nbsp;</span><span class="lbl">INV:&nbsp;</span><span>' + s.invoiceNumber + '</span>' : ''}</div>
+          <div class="s-title">${!s.isDummy && boxes.length ? `<input type="checkbox" class="pl-sel" title="Select for the Picklist" ${picklistSelected_.has(String(s.id)) ? 'checked' : ''} onchange="togglePicklistSelect_(${i}, this)">` : ''}${s.isDummy ? '🧪 <span style="color:#7c3aed">DUMMY</span><span class="sep">&nbsp;|&nbsp;</span>' : ''}<span class="lbl">${platform} - </span><span>${city}</span><span class="sep">&nbsp;|&nbsp;</span><span class="lbl">PO:&nbsp;</span><span>${s.poNumber || ''}</span>${s.invoiceNumber ? '<span class="sep">&nbsp;|&nbsp;</span><span class="lbl">INV:&nbsp;</span><span>' + s.invoiceNumber + '</span>' : ''}</div>
           <div class="s-sub"><span class="lbl">📅 </span>${formatDDMMYYYY_(s.date) || ''}<span class="sep"> &nbsp;·&nbsp; </span>📦 ${boxes.length} box(es)<span class="sep"> &nbsp;·&nbsp; </span><span class="lbl">👤 </span>${s.employee || ''}<span class="sep"> &nbsp;·&nbsp; </span>🕐 ${formatTimestamp(s.ts)}${s.isDummy ? '' : (s.dispatchDate ? '<span class="sep"> &nbsp;·&nbsp; </span><b style="color:#047857">🚚 Dispatched ' + formatDDMMYYYY_(s.dispatchDate) + '</b>' : '<span class="sep"> &nbsp;·&nbsp; </span><b style="color:#b45309">🚚 Not dispatched yet</b>')}</div>
           ${grnDnChipsHtml_(s, i)}
         </div>
@@ -10276,6 +10292,299 @@ function printSkuLabelsTabPrint_() {
 // Legacy stubs (called from resetEntryForm / selectPlatform in some paths)
 function hidePoBalance_() { closePoBalancePopup_(); }
 
+// -- PICKLIST (General / Accessories) --
+// Tick shipments in the list, then 📋 Picklist (next to Show All Dates)
+// downloads a JPG of what to pick for ALL ticked shipments together:
+// one SKU per line, its quantity summed over every box of every ticked
+// shipment. The button stays grey until at least one is ticked.
+// Accessories = the SKUs on the Accessories list (Script Property
+// PICKLIST_ACCESSORIES, see getPicklistAccessories in Code.gs); General =
+// everything else. A line matches by its own SKU or the INVENTORY_SKU it
+// maps to in SKU Master. Admins can add to / remove from the list here.
+// The selection is kept by shipment id (with the shipment itself), so it
+// survives a page change or a date / platform filter change.
+const picklistSelected_ = new Map(); // shipment id → shipment
+let picklistAccessories_ = null; // cached for the login; cleared on logout
+let picklistDraft_ = null;       // admin's unsaved edit of the list
+let picklistOpen_ = false;
+
+function picklistEsc_(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function togglePicklistSelect_(shipmentIdx, cb) {
+  const s = savedShipments[shipmentIdx];
+  if (!s) return;
+  const id = String(s.id);
+  if (cb.checked) picklistSelected_.set(id, s); else picklistSelected_.delete(id);
+  const card = cb.closest('.shipment-item');
+  if (card) card.classList.toggle('pl-picked', cb.checked);
+  syncPicklistSelection_();
+}
+
+function clearPicklistSelection_() {
+  picklistSelected_.clear();
+  document.querySelectorAll('.pl-sel').forEach(cb => { cb.checked = false; });
+  document.querySelectorAll('.shipment-item.pl-picked').forEach(c => c.classList.remove('pl-picked'));
+  syncPicklistSelection_();
+}
+
+/** Refreshes the kept shipments from the latest load (an edit since) and the button's state. */
+function syncPicklistSelection_() {
+  (savedShipments || []).forEach(s => {
+    const id = String(s.id);
+    if (picklistSelected_.has(id)) {
+      if (s.isDummy || !(s.boxes || []).length) picklistSelected_.delete(id);
+      else picklistSelected_.set(id, s);
+    }
+  });
+  const n = picklistSelected_.size;
+  const btn = document.getElementById('picklistSelBtn');
+  const clr = document.getElementById('picklistSelClearBtn');
+  if (btn) {
+    btn.disabled = !n;
+    btn.innerHTML = '📋 Picklist' + (n ? ' (' + n + ')' : '');
+    btn.title = n ? 'Download the picklist of the ' + n + ' selected shipment(s)' : 'Tick one or more shipments below first';
+    btn.style.cssText = n
+      ? 'background:#7c3aed;border-color:#6d28d9;color:#fff'
+      : 'background:#e2e8f0;border-color:#cbd5e1;color:#94a3b8;cursor:not-allowed';
+  }
+  if (clr) clr.style.display = n ? '' : 'none';
+}
+
+function picklistShipments_() {
+  return Array.from(picklistSelected_.values());
+}
+
+function picklistIsAccessory_(sku, set) {
+  const key = String(sku || '').trim().toUpperCase();
+  if (!key) return false;
+  if (set.has(key)) return true;
+  const row = (skuData || []).find(r => String(r.sku || '').trim().toUpperCase() === key);
+  return !!(row && row.inventorySku && set.has(String(row.inventorySku).trim().toUpperCase()));
+}
+
+/** Lines of one category: [{ sku, upc, qty }], qty summed over every box of every given shipment, by SKU. */
+function picklistLines_(shipments, category) {
+  const set = new Set((picklistAccessories_ || []).map(v => String(v).trim().toUpperCase()));
+  const bySku = {};
+  (shipments || []).forEach(s => (s.boxes || []).forEach(box => (box.items || []).forEach(item => {
+    const sku = String(item.sku || '').trim();
+    const qty = parseInt(item.qty, 10) || 0;
+    if (!sku || qty <= 0) return;
+    const isAcc = picklistIsAccessory_(sku, set);
+    if ((category === 'accessories') !== isAcc) return;
+    const k = sku.toUpperCase();
+    if (!bySku[k]) bySku[k] = { sku, upc: '', qty: 0 };
+    if (!bySku[k].upc) bySku[k].upc = liveUpc_(sku, s.platform, item.upc) || '';
+    bySku[k].qty += qty;
+  })));
+  return Object.keys(bySku).map(k => bySku[k]).sort((a, b) => a.sku.localeCompare(b.sku));
+}
+
+function openPicklistModal_() {
+  const list = picklistShipments_();
+  if (!list.length) { alert('Tick one or more shipments in the list first.'); return; }
+  picklistOpen_ = true;
+  picklistDraft_ = null;
+  document.getElementById('picklistModalTitle').textContent = list.length === 1
+    ? '📋 Picklist  -  ' + (list[0].platform || '') + (list[0].city ? '  -  ' + list[0].city : '') + (list[0].poNumber ? '  -  PO ' + list[0].poNumber : '')
+    : '📋 Picklist  -  ' + list.length + ' shipments';
+  document.getElementById('picklistModalBody').innerHTML = '<div class="spinner"></div> Loading…';
+  document.getElementById('picklistModal').style.display = 'flex';
+  if (picklistAccessories_) { renderPicklistModal_(); return; }
+  google.script.run
+    .withSuccessHandler(res => {
+      picklistAccessories_ = (res && res.skus) || [];
+      if (picklistOpen_) renderPicklistModal_();
+    })
+    .withFailureHandler(err => {
+      document.getElementById('picklistModalBody').innerHTML = '<div style="color:#b91c1c">Could not load the Accessories list: ' + picklistEsc_(err.message) + '</div>';
+    })
+    .getPicklistAccessories();
+}
+
+function closePicklistModal_() {
+  document.getElementById('picklistModal').style.display = 'none';
+  picklistOpen_ = false;
+  picklistDraft_ = null;
+}
+
+function renderPicklistModal_() {
+  const list = picklistShipments_();
+  const body = document.getElementById('picklistModalBody');
+  if (!list.length) { closePicklistModal_(); return; }
+  const btn = (category, label, color) => {
+    const lines = picklistLines_(list, category);
+    const units = lines.reduce((t, l) => t + l.qty, 0);
+    return `<button class="btn" style="flex:1;min-width:180px;padding:14px 10px;background:${lines.length ? color : '#e2e8f0'};border-color:transparent;color:${lines.length ? '#fff' : '#94a3b8'};display:flex;flex-direction:column;align-items:center;gap:4px"
+      ${lines.length ? '' : 'disabled'} onclick="downloadPicklist_('${category}', this)">
+      <span style="font-size:15px;font-weight:700">📥 ${label}</span>
+      <span style="font-size:11.5px;opacity:.9">${lines.length ? lines.length + ' SKU(s) · ' + units + ' unit(s)' : 'Nothing in ' + (list.length === 1 ? 'this shipment' : 'these shipments')}</span>
+    </button>`;
+  };
+  let html = `<div style="font-size:12px;color:#64748b;margin-bottom:8px">${list.length === 1 ? 'For the selected shipment.' : 'Quantities are added up across the <b>' + list.length + '</b> selected shipments.'} Pick one to download it as a JPG.</div>
+    ${list.length > 1 ? `<div style="font-size:11.5px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;margin-bottom:12px;max-height:90px;overflow:auto">${list.map(s => picklistEsc_((s.platform || '').toUpperCase() + (s.city ? ' - ' + s.city : '') + (s.poNumber ? ' | PO ' + s.poNumber : '') + (s.date ? ' | ' + formatDDMMYYYY_(s.date) : ''))).join('<br>')}</div>` : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${btn('general', 'General', '#2563eb')}${btn('accessories', 'Accessories', '#7c3aed')}</div>`;
+  if (currentUser && currentUser.role === 'admin') {
+    if (!picklistDraft_) {
+      html += `<div style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px;color:#64748b">Accessories list: <b>${(picklistAccessories_ || []).length}</b> SKU(s). Everything else is General.</span>
+        <button class="btn btn-secondary btn-sm" onclick="startPicklistListEdit_()">⚙️ Edit Accessories list</button>
+      </div>`;
+    } else {
+      const options = {};
+      (skuData || []).forEach(r => { if (r.sku) options[String(r.sku).trim()] = 1; if (r.inventorySku) options[String(r.inventorySku).trim()] = 1; });
+      html += `<div style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px">⚙️ Accessories list <span style="font-weight:400;color:#64748b;font-size:12px">(admins only)</span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+          ${picklistDraft_.length ? picklistDraft_.map((v, k) => `<span style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;border-radius:999px;padding:3px 4px 3px 10px;font-size:12px;display:inline-flex;align-items:center;gap:4px">${picklistEsc_(v)}<button title="Remove" onclick="removePicklistAccessory_(${k})" style="border:none;background:transparent;color:#7c3aed;cursor:pointer;font-size:13px;padding:0 4px">✕</button></span>`).join('') : '<span style="font-size:12px;color:#94a3b8">Empty: every product is General.</span>'}
+        </div>
+        <div style="display:flex;gap:6px">
+          <input id="picklistAddInput" list="picklistSkuOptions" placeholder="SKU to add (pick from the list or type)" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault();addPicklistAccessory_();}">
+          <datalist id="picklistSkuOptions">${Object.keys(options).sort().map(v => `<option value="${picklistEsc_(v)}">`).join('')}</datalist>
+          <button class="btn btn-secondary btn-sm" onclick="addPicklistAccessory_()">➕ Add</button>
+        </div>
+        <div id="picklistListError" style="display:none;color:#b91c1c;font-size:12px;margin-top:8px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+          <button class="btn btn-secondary btn-sm" onclick="picklistDraft_=null;renderPicklistModal_()">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="picklistSaveBtn" onclick="savePicklistAccessories_()">💾 Save list</button>
+        </div>
+      </div>`;
+    }
+  }
+  body.innerHTML = html;
+}
+
+function startPicklistListEdit_() {
+  picklistDraft_ = (picklistAccessories_ || []).slice();
+  renderPicklistModal_();
+}
+
+function addPicklistAccessory_() {
+  const input = document.getElementById('picklistAddInput');
+  const v = String(input && input.value || '').trim();
+  if (!v || !picklistDraft_) return;
+  if (!picklistDraft_.some(x => x.toUpperCase() === v.toUpperCase())) picklistDraft_.push(v);
+  picklistDraft_.sort((a, b) => a.localeCompare(b));
+  renderPicklistModal_();
+  const again = document.getElementById('picklistAddInput');
+  if (again) again.focus();
+}
+
+function removePicklistAccessory_(k) {
+  if (!picklistDraft_) return;
+  picklistDraft_.splice(k, 1);
+  renderPicklistModal_();
+}
+
+function savePicklistAccessories_() {
+  if (!picklistDraft_) return;
+  const btn = document.getElementById('picklistSaveBtn');
+  const errEl = document.getElementById('picklistListError');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  google.script.run
+    .withSuccessHandler(res => {
+      if (!res || !res.success) {
+        btn.disabled = false; btn.innerHTML = '💾 Save list';
+        errEl.textContent = (res && res.message) || 'Could not save the list.'; errEl.style.display = 'block';
+        return;
+      }
+      picklistAccessories_ = res.skus || [];
+      picklistDraft_ = null;
+      if (picklistOpen_) renderPicklistModal_();
+    })
+    .withFailureHandler(err => {
+      btn.disabled = false; btn.innerHTML = '💾 Save list';
+      errEl.textContent = 'Server error: ' + err.message; errEl.style.display = 'block';
+    })
+    .savePicklistAccessories(currentUser ? currentUser.name : '', currentUser ? currentUser.role : '', picklistDraft_);
+}
+
+function picklistHtml_(list, category, lines) {
+  const title = category === 'accessories' ? 'ACCESSORIES' : 'GENERAL';
+  const units = lines.reduce((t, l) => t + l.qty, 0);
+  const metaOf = s => [
+    (s.platform || '').toUpperCase() + (s.city ? ' - ' + s.city : ''),
+    s.poNumber ? 'PO: ' + s.poNumber : '',
+    s.invoiceNumber ? 'INV: ' + s.invoiceNumber : '',
+    s.date ? 'Date: ' + formatDDMMYYYY_(s.date) : '',
+    (s.boxes || []).length + ' box(es)'
+  ].filter(Boolean).map(picklistEsc_).join('&nbsp;&nbsp;|&nbsp;&nbsp;');
+  const meta = list.length === 1
+    ? metaOf(list[0])
+    : '<div style="margin-bottom:4px">' + list.length + ' shipments (quantities added up):</div>'
+      + '<ol style="margin:0;padding-left:22px;font-weight:400;font-size:12.5px;line-height:1.5">' + list.map(s => '<li>' + metaOf(s) + '</li>').join('') + '</ol>';
+  const td = 'border:1px solid #000;padding:7px 8px;font-size:14px';
+  return `<div class="pl-page" style="width:760px;padding:26px;background:#fff;font-family:Arial,sans-serif;color:#000">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:8px">
+      <div style="font-size:26px;font-weight:700">PICKLIST — ${title}</div>
+      <div style="font-size:12px;color:#444">Printed ${picklistEsc_(new Date().toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div>
+    </div>
+    <div style="font-size:13.5px;font-weight:600;margin-bottom:14px">${meta}</div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr style="background:#e5e7eb">
+        <th style="${td};width:40px">#</th>
+        <th style="${td};text-align:left">SKU</th>
+        <th style="${td};text-align:left;width:150px">UPC</th>
+        <th style="${td};width:70px">Qty</th>
+        <th style="${td};width:60px">✓</th>
+      </tr></thead>
+      <tbody>
+        ${lines.map((l, k) => `<tr>
+          <td style="${td};text-align:center">${k + 1}</td>
+          <td style="${td};font-weight:700">${picklistEsc_(l.sku)}</td>
+          <td style="${td}">${picklistEsc_(l.upc)}</td>
+          <td style="${td};text-align:center;font-weight:700;font-size:16px">${l.qty}</td>
+          <td style="${td}"></td>
+        </tr>`).join('')}
+        <tr style="background:#f3f4f6">
+          <td style="${td};font-weight:700;text-align:right" colspan="3">TOTAL  (${lines.length} SKU${lines.length === 1 ? '' : 's'})</td>
+          <td style="${td};text-align:center;font-weight:700;font-size:16px">${units}</td>
+          <td style="${td}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="display:flex;justify-content:space-between;margin-top:34px;font-size:13px">
+      <span>Picked by: ______________________</span>
+      <span>Checked by: ______________________</span>
+    </div>
+  </div>`;
+}
+
+function downloadPicklist_(category, btnEl) {
+  const list = picklistShipments_();
+  if (!list.length) return;
+  const lines = picklistLines_(list, category);
+  if (!lines.length) { alert('The selected shipment(s) have no ' + (category === 'accessories' ? 'Accessories' : 'General') + ' products.'); return; }
+  if (typeof html2canvas === 'undefined') { alert('JPG export library failed to load. Please check your internet connection and try again.'); return; }
+  let stage = document.getElementById('picklistExportStage');
+  if (!stage) {
+    stage = document.createElement('div');
+    stage.id = 'picklistExportStage';
+    stage.style.cssText = 'position:fixed;left:-99999px;top:0;z-index:-1;background:#fff';
+    document.body.appendChild(stage);
+  }
+  stage.innerHTML = picklistHtml_(list, category, lines);
+  const pageEl = stage.querySelector('.pl-page');
+  const oldHtml = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spinner"></span> Preparing…'; }
+  const finish = () => { stage.innerHTML = ''; if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = oldHtml; } };
+  setTimeout(() => {
+    html2canvas(pageEl, { scale: 2, backgroundColor: '#ffffff', useCORS: true }).then(canvas => {
+      const link = document.createElement('a');
+      link.download = (list.length === 1
+        ? buildShipmentFilename_(list[0].platform, list[0].poNumber)
+        : 'Picklist-' + list.length + '-shipments-' + new Date().toISOString().slice(0, 10)) + '-picklist-' + category + '.jpg';
+      link.href = canvas.toDataURL('image/jpeg', 0.95);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      finish();
+    }).catch(err => { alert('Could not generate the Picklist JPG: ' + err.message); finish(); });
+  }, 50);
+}
+
 // -- ADJUSTMENT BLOCK (Blinkit, Zepto, Swiggy  -  any PO-driven platform) --
 // Lets an employee record a shortage discovered AFTER a shipment (and
 // possibly its RO Invoice) was already created  -  reduces what's shown
@@ -10867,6 +11176,7 @@ const SAVE_GUARDS_ = {
   submitEditRoDetails: [() => 'Save the changes to the RO details?', 'Save changes'],
   saveDnReturn_: [b => dnReturnConfirmText_(b), 'Save & add to inventory'],
   retryDnReturn_: [b => 'Send this receipt\'s failed lines to Travalate Inventory again?\n\nDN ' + b.getAttribute('data-dn'), 'Send again'],
+  savePicklistAccessories_: [() => 'Save the Accessories list?\n\nEvery Picklist uses it from now on.', 'Save'],
   submitAdjustment_: [() => {
     const inc = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjInc-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
     const red = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjRow-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
