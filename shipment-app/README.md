@@ -92,12 +92,16 @@ All three PO parsers name any item code they saw on the PDF but could not read a
 warning in the upload preview and after saving), instead of dropping it silently.
 
 ## 📋 Picklist (General / Accessories)
-Every shipment card that has boxes has a **📋 Picklist** button, for everyone who can see the Shipments tab. It opens a
-choice of **General** or **Accessories**, each showing how many SKUs and units it holds. Clicking one downloads a JPG:
+Each shipment card that has boxes has a tick box. Next to **Show All Dates** is a **📋 Picklist** button, grey until at
+least one shipment is ticked, which then shows how many are ticked (**✕ Clear selection** unticks them all). The ticks
+stay through page, date and platform filter changes, until cleared or logout. The button opens a choice of **General**
+or **Accessories**, each showing how many SKUs and units it holds, and clicking one downloads a JPG:
 - **What the JPG shows:**
-  - one line per SKU: UPC and its total quantity over all boxes (no box-wise split);
+  - the ticked shipments listed at the top;
+  - one line per SKU: UPC and its quantity added up over every box of every ticked shipment (no box-wise split);
   - a ✓ column to tick and a total;
   - *Picked by* / *Checked by* lines at the bottom.
+- **Who sees it:** everyone who can see the Shipments tab.
 - **Accessories:** SKUs on the Accessories list. A line counts when its own SKU, or the `INVENTORY_SKU` it maps to in
   SKU Master, is on the list (any case).
 - **General:** everything else.
