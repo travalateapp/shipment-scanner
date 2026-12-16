@@ -91,6 +91,23 @@ Since this change the same pop-up also asks for **Zepto** and **Swiggy** shipmen
 All three PO parsers name any item code they saw on the PDF but could not read a quantity for (the amber
 warning in the upload preview and after saving), instead of dropping it silently.
 
+## 📋 Picklist (General / Accessories)
+Every shipment card that has boxes has a **📋 Picklist** button, for everyone who can see the Shipments tab. It opens a
+choice of **General** or **Accessories**, each showing how many SKUs and units it holds. Clicking one downloads a JPG:
+- **What the JPG shows:**
+  - one line per SKU: UPC, the box numbers it is packed in, and the total quantity;
+  - a ✓ column to tick and a total;
+  - *Picked by* / *Checked by* lines at the bottom.
+- **Accessories:** SKUs on the Accessories list. A line counts when its own SKU, or the `INVENTORY_SKU` it maps to in
+  SKU Master, is on the list (any case).
+- **General:** everything else.
+- **The list:** kept in Script Property `PICKLIST_ACCESSORIES` (a JSON array). Until it is first saved it is:
+  TR-Belt, TR-Belt-1(Push), TR-Belt-2(Double-D), TR-Belt-2, TR-Belt-Wallet-Combo, TR-Stretch-Belt-Black, TR-Belt-3,
+  TR-Wallet-Black, TR-Wallet-Brown, TR-PP-Wallet, TR-Wallet-3.
+- **Changing it (admins only):** **⚙️ Edit Accessories list** in the Picklist popup. Remove a SKU with ✕, add one from
+  the SKU Master suggestions (or type it), then **💾 Save list**. The server checks that the user is an enabled admin
+  in EMPLOYEES.
+
 ## 🔧 Adjustment: Increase By (admins only)
 The Adjustment popup (Blinkit, Zepto, Swiggy shipments) has a **Reduce By** box for every SKU. For admins it also has
 an **Increase By** box, which takes back a reduction made earlier for that SKU.
