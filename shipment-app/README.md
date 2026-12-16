@@ -95,7 +95,7 @@ warning in the upload preview and after saving), instead of dropping it silently
 Every shipment card that has boxes has a **📋 Picklist** button, for everyone who can see the Shipments tab. It opens a
 choice of **General** or **Accessories**, each showing how many SKUs and units it holds. Clicking one downloads a JPG:
 - **What the JPG shows:**
-  - one line per SKU: UPC, the box numbers it is packed in, and the total quantity;
+  - one line per SKU: UPC and its total quantity over all boxes (no box-wise split);
   - a ✓ column to tick and a total;
   - *Picked by* / *Checked by* lines at the bottom.
 - **Accessories:** SKUs on the Accessories list. A line counts when its own SKU, or the `INVENTORY_SKU` it maps to in
