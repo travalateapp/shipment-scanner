@@ -34,6 +34,15 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
 - **Count 2 can be paused** (super admins: Staff & permissions → **⏸ Pause count 2 / ▶ Resume count 2**; setting
   "Count 2", default **Paused**). While paused, **count 1 is the final count**: the batch is locked, pay and inventory
   are updated and a machine job is marked completed at count 1. Batches already waiting for count 2 can still be finished.
+- **Several SKUs on one machine** (Dec 2026): a karigar can be given more than one SKU at once. **Start a job** has
+  **+ Add another SKU** (each line: item, qty, optional special rate); a running machine has **+ Add another SKU for
+  <karigar>** (same karigar only; an SKU already running there → use ± change quantity). Each SKU is its own work order
+  on the machine, with its own material confirmation, count, part count, ± change quantity, complete short and hold. The
+  card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
+  are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
+  resumed while the same karigar is running other SKUs on its machine.
+- **No sideways scrolling on a phone** (Dec 2026): tables that are not inside a scroll box get one by themselves, long
+  SKU codes wrap, grids and rows can shrink, and the hidden list behind a searchable dropdown can no longer widen the page.
 - **Esc** closes any pop-up (like ×), after first closing an open dropdown.
 - **Starting a job** (Machine Dashboard) shows the **raw material to give** with **Confirm & start job** (also for
   "Start now" of a next job and "+ more pieces given"). Each material is **Given** or **Pending**: materials not
