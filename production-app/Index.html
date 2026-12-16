@@ -156,7 +156,7 @@ tr.saving td,.mcard.saving{opacity:.6}
 .mcard .mtop{display:flex;gap:8px;align-items:flex-start}.mcard .mtop b{flex:1;font-size:15px}
 .mcard .cost{font-size:18px;font-weight:800;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;z-index:60;display:none;max-width:90%;pointer-events:none}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}.kv div:nth-child(odd){color:var(--muted)}
+.kv{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:4px 14px;font-size:14px}.kv>div{min-width:0;overflow-wrap:anywhere}.kv div:nth-child(odd){color:var(--muted)}
 .chk{display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:600;font-size:14px}.chk input{width:auto}
 .slip{border:1px solid var(--line);border-radius:10px;padding:16px}
 .slip .sh{display:flex;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:10px}
@@ -165,6 +165,20 @@ tr.saving td,.mcard.saving{opacity:.6}
 .tabs a.on{background:var(--blue);color:#fff}
 .blind{background:#fff7ed;border:1px dashed #fb923c;color:#9a3412;padding:8px 10px;border-radius:9px;font-size:13px;font-weight:600;margin-bottom:8px}
 @media print{.top,.side,.no-print,#toast{display:none!important}body{background:#fff}.main{padding:0;max-width:none}.card{box-shadow:none}}
+/* No sideways scrolling on a phone: grids and flex rows may shrink, long SKU codes wrap, wide tables scroll inside
+   their own box (tables not written inside a .scroll box get one by themselves, see wrapTables), and anything
+   still too wide is clipped at the screen edge instead of moving the whole page. */
+.main,.sheet{overflow-x:clip}
+select,input,textarea,img{max-width:100%}
+.lines .ln>*,.mrk>div,.row>*,.mstep .grow,.mc,.mgrid>*{min-width:0}
+.mrk>div,.mc .mj,.mc .mk,.mstep .grow,.msg{overflow-wrap:anywhere}
+.mrk{grid-template-columns:minmax(0,170px) minmax(0,1fr)}
+.combo>select{width:100%!important;max-width:100%}.mstep .grow{flex:1 1 180px}
+@media(max-width:699px){.mrk{grid-template-columns:minmax(0,38%) minmax(0,1fr)}.mrk select{width:100%!important}
+  .mstep{flex-wrap:wrap}.mstep>.btn,.mstep>.pill{margin-left:auto}}
+.mjob{border-top:1px dashed #e2e8f0;margin-top:6px;padding-top:4px}.mjob:first-of-type{border-top:none;margin-top:2px;padding-top:0}
+.mwjob{border:1px solid #c7d2fe;border-radius:12px;padding:10px 12px;margin-top:12px;background:#fbfcff}.mwjob>h2{margin-top:0!important}
+.skul{border:1px solid #e2e8f0;border-radius:10px;padding:4px 10px 10px;margin-top:8px;position:relative}.skul .x{position:absolute;right:6px;top:2px}
 </style>
 </head>
 <body>
@@ -446,6 +460,17 @@ function go(view, arg, isBack) {
   NAVG.gen++; NAVG.cur = NAVG.gen; // this screen's loads; a later go() makes them stale
   try { v(arg); } finally { NAVG.cur = 0; }
 }
+/* A table that is not inside a .scroll box gets one, so a wide table scrolls inside its card and never widens the page. */
+function wrapTables(root) {
+  Array.prototype.forEach.call((root || document).querySelectorAll('table'), function (t) {
+    if (t.parentNode.closest && t.parentNode.closest('.scroll')) return;
+    var w = document.createElement('div'); w.className = 'scroll';
+    t.parentNode.insertBefore(w, t); w.appendChild(t);
+  });
+}
+if (typeof MutationObserver !== 'undefined') new MutationObserver(function (ms) {
+  for (var i = 0; i < ms.length; i++) if (ms[i].addedNodes.length) { wrapTables(document.body); return; }
+}).observe(document.documentElement, { childList: true, subtree: true });
 function render(html) {
   var f = document.activeElement && document.activeElement.id === 'findQ';
   $('main').innerHTML = html; S.html[S.view + '|' + S.arg] = html; loading(false);
@@ -1072,56 +1097,68 @@ function machFixSave(id, btn) {
   api('setMachineKarigar', S.token, id, val('mfK')).then(function (r) { toast(val('mfK') ? 'Karigar fixed' : 'Not fixed any more'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
 /* ---------- machine dashboard ---------- */
-// A machine runs one job (work order) at a time; one karigar per machine. 'Complete job' = count 1 of the job (the
-// machine is free at once); the job is marked completed at its final count. The next job is a 'Next' work order.
-function mState(m) { return m.job && m.job.late ? 'late' : m.pending.length ? 'c2' : m.job ? 'run' : 'idle'; }
+// A machine runs one or more jobs (several SKUs given to the same karigar at once); one karigar per machine.
+// 'Complete job' = count 1 of a job; the machine is free when no job is left on it. The next job is a 'Next' work order.
+function mJobs(m) { return m.jobs || (m.job ? [m.job] : []); }
+function mLate(m) { return mJobs(m).some(function (j) { return j.late; }); }
+/* The job a machine-window button works on (several SKUs on one machine): set by the button, else the first. */
+function mj(id, wo) { if (wo) S.data.mj = wo; var js = mJobs(machOf(id)); return js.filter(function (x) { return x.id === S.data.mj; })[0] || js[0]; }
+function mState(m) { return mLate(m) ? 'late' : m.pending.length ? 'c2' : m.job ? 'run' : 'idle'; }
 VIEWS.machines = function (f) {
   f = /^(run|c2|late|idle)$/.test(f || '') ? f : '';
   load('machineView', S.token).then(function (r) {
     S.data.mv = r;
     c2Set(r);
-    var has = { run: function (m) { return !!m.job; }, c2: function (m) { return m.pending.length > 0; }, late: function (m) { return !!(m.job && m.job.late); }, idle: function (m) { return !m.job && !m.pending.length; } };
+    var has = { run: function (m) { return !!m.job; }, c2: function (m) { return m.pending.length > 0; }, late: mLate, idle: function (m) { return !m.job && !m.pending.length; } };
     var n = function (k) { return r.list.filter(has[k]).length; };
     var tab = function (k, label) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'machines\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + '</a>'; };
     var list = f ? r.list.filter(has[f]) : r.list;
     var lab = { late: 'LATE', c2: 'COUNT 2 PENDING', run: 'RUNNING', idle: 'IDLE' };
     var card = function (m) {
-      var st = mState(m), j = m.job || m.pending[0];
+      var st = mState(m), j = m.job || m.pending[0], js = mJobs(m);
       var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
       var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
       var hl = m.hold && m.hold.length ? '<div class="ms" style="color:#7c3aed;margin-top:4px">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item) + ' (' + p.remaining + ' to make)'; }).join(', ') + '</div>' : '';
       var fk = machFixed(m);
       if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
       if (!j) return '<div class="mc idle" onclick="machWin(\'' + m.id + '\')">' + head + (m.next ? '<div class="ms" style="margin-top:20px">Next job waiting to start</div>' + nx : '<div class="mhint">Tap to start a job</div>') + hl + '</div>';
-      var pct = Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty)));
-      var ms = m.job && m.job.matShort && m.job.matShort.length;
+      var ms = js.some(function (x) { return x.matShort && x.matShort.length; });
+      // one block per SKU running on the machine
+      var jobHtml = function (x) {
+        var pct = Math.min(100, Math.round(100 * x.received / Math.max(1, x.qty)));
+        return '<div class="mjob"><div class="mj"><b>' + esc(x.item) + '</b> × ' + x.qty + ' <span class="muted" style="font-size:11.5px">' + esc(x.id) + '</span></div>' +
+          '<div class="ms">Started ' + d(x.date) + (x.target ? ' · ' + (x.late ? '<b style="color:var(--err)">due ' + d(x.target) + '</b>' : 'due ' + d(x.target)) : '') + (x.received ? ' · received ' + x.received : '') + '</div>' +
+          '<div class="mbar"><i style="width:' + pct + '%"></i></div>' +
+          (x.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + x.qtyReq.oldQty + ' → ' + x.qtyReq.newQty + ' waiting for approval</div>' : '') +
+          (x.matShort && x.matShort.length ? '<div class="mshortl">⚠ Material pending: ' + x.matShort.map(function (y) { return esc(y.name) + ' ' + num(y.short) + ' ' + esc(y.unit); }).join(', ') + '</div>' : '') + '</div>';
+      };
       return '<div class="mc' + (ms ? ' mshort' : st === 'c2' ? ' c2b' : st === 'late' ? ' lateb' : '') + '" onclick="machWin(\'' + m.id + '\')">' + head +
-        '<div class="mk">' + esc(j.karigar) + '</div><div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>' +
-        (m.job ? '<div class="ms">Started ' + d(j.date) + (j.target ? ' · ' + (j.late ? '<b style="color:var(--err)">due ' + d(j.target) + '</b>' : 'due ' + d(j.target)) : '') + (j.received ? ' · received ' + j.received : '') + '</div>' +
-          '<div class="mbar"><i style="width:' + pct + '%"></i></div>' : '') +
-        (m.job && m.job.qtyReq ? '<div class="mshortl" style="color:#b45309">± qty change ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
-        (ms ? '<div class="mshortl">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
+        '<div class="mk">' + esc(j.karigar) + (js.length > 1 ? ' <span class="pill info" style="font-size:11px">' + js.length + ' SKUs</span>' : '') + '</div>' +
+        (js.length ? js.map(jobHtml).join('') : '<div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>') +
         m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + hl + '</div>';
     };
     // Laid out like Projections: a summary card, then one card with the filter tabs and a row per machine (cards on a phone).
     var row = function (m) {
-      var st = mState(m), j = m.job || m.pending[0], fk = machFixed(m), ms = m.job && m.job.matShort && m.job.matShort.length;
-      var pct = j ? Math.min(100, Math.round(100 * j.received / Math.max(1, j.qty))) : 0;
-      var notes = (m.job && m.job.qtyReq ? '<div class="muted" style="color:#b45309">± qty ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + ' waiting for approval</div>' : '') +
-        (ms ? '<div class="muted" style="color:var(--err)">⚠ Material pending: ' + m.job.matShort.map(function (x) { return esc(x.name) + ' ' + num(x.short) + ' ' + esc(x.unit); }).join(', ') + '</div>' : '') +
+      var st = mState(m), j = m.job || m.pending[0], fk = machFixed(m), js = mJobs(m).length ? mJobs(m) : j ? [j] : [];
+      var per = function (f) { return js.map(function (x) { return '<div' + (js.length > 1 ? ' style="min-height:38px"' : '') + '>' + f(x) + '</div>'; }).join(''); };
+      var bar = function (x) { var pct = Math.min(100, Math.round(100 * x.received / Math.max(1, x.qty))); return '<div style="display:flex;gap:6px;align-items:center"><div class="mbar" style="flex:1;margin:0"><i style="width:' + pct + '%"></i></div><span class="muted">' + x.received + '/' + x.qty + '</span></div>'; };
+      var notes = mJobs(m).map(function (x) {
+        return (x.qtyReq ? '<div class="muted" style="color:#b45309">' + (js.length > 1 ? esc(x.item) + ': ' : '') + '± qty ' + x.qtyReq.oldQty + ' → ' + x.qtyReq.newQty + ' waiting for approval</div>' : '') +
+          (x.matShort && x.matShort.length ? '<div class="muted" style="color:var(--err)">⚠ Material pending' + (js.length > 1 ? ' (' + esc(x.item) + ')' : '') + ': ' + x.matShort.map(function (y) { return esc(y.name) + ' ' + num(y.short) + ' ' + esc(y.unit); }).join(', ') + '</div>' : '');
+      }).join('') +
         m.pending.map(function (p) { return '<div class="muted" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again') + '</div>'; }).join('') +
         (m.hold && m.hold.length ? '<div class="muted" style="color:#7c3aed">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item); }).join(', ') + '</div>' : '');
       return '<tr class="mrow" onclick="machWin(\'' + m.id + '\')"><td><b style="color:#3730a3">' + esc(m.name) + '</b>' + (fk ? '<div class="muted">📌 fixed</div>' : '') + '</td>' +
         '<td>' + (j ? '<b>' + esc(j.karigar) + '</b>' : fk ? esc(fk.name) : '<span class="muted">–</span>') + (fk ? '<div class="muted">' + esc(teamText(fk).replace(/^ \+ /, '+ ')) + '</div>' : '') + '</td>' +
-        '<td>' + (j ? '<b>' + esc(j.item) + '</b><div class="muted">' + esc(j.id) + '</div>' : '<span class="muted">Tap to start a job</span>') + '</td>' +
-        '<td class="r">' + (j ? j.qty : '<span class="muted">–</span>') + '</td>' +
-        '<td style="min-width:110px">' + (j ? '<div style="display:flex;gap:6px;align-items:center"><div class="mbar" style="flex:1;margin:0"><i style="width:' + pct + '%"></i></div><span class="muted">' + j.received + '/' + j.qty + '</span></div>' : '') + '</td>' +
-        '<td style="white-space:nowrap">' + (m.job ? d(j.date) : '<span class="muted">–</span>') + '</td>' +
-        '<td style="white-space:nowrap">' + (m.job && j.target ? (j.late ? '<b style="color:var(--err)">' + d(j.target) + '</b>' : d(j.target)) : '<span class="muted">–</span>') + '</td>' +
+        '<td style="min-width:200px">' + (j ? per(function (x) { return '<b>' + esc(x.item) + '</b><div class="muted">' + esc(x.id) + '</div>'; }) : '<span class="muted">Tap to start a job</span>') + '</td>' +
+        '<td class="r">' + (j ? per(function (x) { return x.qty; }) : '<span class="muted">–</span>') + '</td>' +
+        '<td style="min-width:110px">' + (j ? per(bar) : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return d(x.date); }) : '<span class="muted">–</span>') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return x.target ? (x.late ? '<b style="color:var(--err)">' + d(x.target) + '</b>' : d(x.target)) : '<span class="muted">–</span>'; }) : '<span class="muted">–</span>') + '</td>' +
         '<td><span class="mst ' + st + '">● ' + lab[st] + '</span>' + notes + '</td>' +
         '<td>' + (m.next ? '<span class="muted">' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</span>' : '<span class="muted">–</span>') + '</td></tr>';
     };
-    var toMake = r.list.reduce(function (s, m) { return s + (m.job ? Math.max(0, m.job.qty - m.job.received) : 0); }, 0);
+    var toMake = r.list.reduce(function (s, m) { return s + mJobs(m).reduce(function (t, x) { return t + Math.max(0, x.qty - x.received); }, 0); }, 0);
     render('<h1 class="page">🏭 Machine Dashboard <small>tap a machine to start a job, count the goods or plan the next job</small></h1>' +
       '<div class="card"><h2>🏭 Machines today</h2><div class="mrk">' +
         '<div>Machines</div><div><b>' + r.list.length + '</b> · ' + n('run') + ' working, ' + n('idle') + ' idle</div>' +
@@ -1131,7 +1168,7 @@ VIEWS.machines = function (f) {
         '<div>Next job starts at</div><div>' +
         (r.canSetup ? '<select class="fix" style="width:auto;display:inline-block;margin:0" onchange="machSetting(this.value)"><option value="COUNT2"' + (r.nextAt === 'COUNT2' ? ' selected' : '') + '>Count 2 (final count) of the job before</option><option value="COUNT1"' + (r.nextAt === 'COUNT1' ? ' selected' : '') + '>Count 1 of the job before</option></select>' +
           ' <button class="btn sec sm" onclick="machAdd(this)">+ Add machine</button>' : '<b>' + (r.nextAt === 'COUNT2' ? 'Count 2 (final count)' : 'Count 1') + '</b> of the job before') + '</div></div></div>' +
-      (function () { var w = r.list.filter(function (m) { return m.job && m.job.qtyReq; }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">± Quantity changes waiting for approval: ' + w.map(function (m) { return '<a class="lnk" onclick="machWin(\'' + m.id + '\')">' + esc(m.name) + ' ' + m.job.qtyReq.oldQty + ' → ' + m.job.qtyReq.newQty + '</a>'; }).join(' · ') + '</div>' : ''; })() +
+      (function () { var w = []; r.list.forEach(function (m) { mJobs(m).forEach(function (x) { if (x.qtyReq) w.push({ m: m, x: x }); }); }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">± Quantity changes waiting for approval: ' + w.map(function (p) { return '<a class="lnk" onclick="machWin(\'' + p.m.id + '\')">' + esc(p.m.name) + (mJobs(p.m).length > 1 ? ' ' + esc(p.x.item) : '') + ' ' + p.x.qtyReq.oldQty + ' → ' + p.x.qtyReq.newQty + '</a>'; }).join(' · ') + '</div>' : ''; })() +
       '<div class="card"><h2>Machines</h2>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All (' + r.list.length + ')') + tab('run', 'Running (' + n('run') + ')') + (c2On() || n('c2') ? tab('c2', 'Count 2 pending (' + n('c2') + ')') : '') + tab('late', 'Late (' + n('late') + ')') + tab('idle', 'Idle (' + n('idle') + ')') + '</div>' +
       (list.length ? '<div class="only-desk scroll"><table class="tbl"><tr><th>Machine</th><th>Karigar</th><th>Job</th><th class="r">Qty</th><th>Received</th><th>Started</th><th>Due</th><th>Status</th><th>Next job</th></tr>' + list.map(row).join('') + '</table></div>' +
@@ -1140,11 +1177,11 @@ VIEWS.machines = function (f) {
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* Special rate on a machine job (staff with 'masters'): blank = the karigar's own or the standard rate. */
-function machRateHtml(pre, val) {
+function machRateHtml(pre, val, noNote) {
   if (!S.data.mv.canRate) return '';
   return '<div class="row"><div><label class="f">Special rate ₹ / piece (optional)</label><input id="' + pre + 'R" type="number" step="any" inputmode="decimal" placeholder="blank = normal rate" value="' + (val === null || val === undefined ? '' : val) + '"' +
     ' oninput="var c=$(\'' + pre + 'Fw\');if(c)c.style.display=this.value!==\'\'?\'flex\':\'none\'"></div>' +
-    (pre === 'mne' ? '' : '<div><label class="f">Note (optional)</label><input id="' + pre + 'N"></div>') + '</div>' +
+    (pre === 'mne' || noNote ? '' : '<div><label class="f">Note (optional)</label><input id="' + pre + 'N"></div>') + '</div>' +
     (pre === 'mne' ? '' : '<div class="chk" id="' + pre + 'Fw" style="display:none;margin-top:6px"><input type="checkbox" id="' + pre + 'F"> Also use this rate for this karigar\'s future lots of this item</div>');
 }
 function machRateVals(pre) { return { lotRate: $(pre + 'R') ? val(pre + 'R') : '', futureToo: $(pre + 'F') ? $(pre + 'F').checked : false, note: $(pre + 'N') ? val(pre + 'N') : '' }; }
@@ -1156,7 +1193,7 @@ function machPartBtn(wo, karigarId) {
 }
 function machCountBtn(wo, karigarId, remaining, label) {
   if (!S.data.mv.canCount) return '';
-  var jb = null; (S.data.mv.list || []).forEach(function (m) { [m.job].concat(m.pending).forEach(function (x) { if (x && x.id === wo) jb = x; }); });
+  var jb = null; (S.data.mv.list || []).forEach(function (m) { mJobs(m).concat(m.pending).forEach(function (x) { if (x && x.id === wo) jb = x; }); });
   if (jb && jb.matShort && jb.matShort.length) return '<span class="pill err" style="white-space:nowrap" title="All raw material must be given before the count">Give all material first</span>';
   return isMobile() ? '<button class="btn sm ok" onclick="machComplete(\'' + wo + '\',\'' + karigarId + '\',' + remaining + ')">' + (label || 'Start count') + '</button>'
     : '<span class="pill" style="white-space:nowrap" title="Count 1 needs the phone camera">Open app on phone</span>';
@@ -1175,26 +1212,29 @@ function machKarOpts(m, sel, forStart) {
 }
 function machWin(id) {
   var r = S.data.mv, m = machOf(id); if (!m) return;
-  var j = m.job, h = '';
-  if (j) {
+  var js = mJobs(m), j = js[0], h = '', multi = js.length > 1;
+  if (multi) h += '<div class="msg info" style="margin-bottom:4px"><b>' + js.length + ' SKUs</b> on ' + esc(m.name) + ' with ' + esc(j.karigar) + ': count, change or finish each one below. ' + esc(m.name) + ' is free when all of them are done.</div>';
+  js.forEach(function (j, ix) {
+    var h0 = h; h = '';
     h += '<div class="kv"><div>Karigar</div><div><b>' + esc(j.karigar) + '</b></div><div>Job</div><div><b>' + esc(j.id) + '</b> · ' + esc(j.item) + ' × ' + j.qty + (j.rate !== null && j.rate !== undefined ? ' · ' + money(j.rate) + ' / piece' : '') + '</div>' +
       '<div>Started</div><div>' + d(j.date) + '</div><div>Target date</div><div>' + (j.target ? (j.late ? '<b style="color:var(--err)">' + d(j.target) + ' · late</b>' : d(j.target)) : '<span class="muted">none</span>') + ' <a class="lnk" onclick="machTarget(\'' + j.id + '\',\'' + (j.target || '') + '\',\'' + m.id + '\')">change</a></div>' +
-      '<div>Received so far</div><div>' + j.received + ' of ' + j.qty + (j.extra ? ' <span class="pill warn">+' + j.extra + ' extra</span>' : '') + (j.qtyReq ? '' : ' <a class="lnk" onclick="machQty(\'' + m.id + '\')">± change quantity</a>') + '</div></div>' +
+      '<div>Received so far</div><div>' + j.received + ' of ' + j.qty + (j.extra ? ' <span class="pill warn">+' + j.extra + ' extra</span>' : '') + (j.qtyReq ? '' : ' <a class="lnk" onclick="machQty(\'' + m.id + '\',\'' + j.id + '\')">± change quantity</a>') + '</div></div>' +
       (j.qtyReq ? machQtyReqHtml(j, r) : '') +
-      (j.matShort && j.matShort.length ? '<div class="msg err" style="margin-top:12px"><b>⚠ Raw material pending for ' + esc(j.id) + '</b>: give it before the count.' +
+      (j.matShort && j.matShort.length ? '<div class="msg err mibox" id="msh_' + j.id + '" style="margin-top:12px"><b>⚠ Raw material pending for ' + esc(j.id) + '</b>: give it before the count.' +
         '<div class="scroll"><table class="tbl" style="margin-top:6px"><tr><th>Raw material · Given / Pending</th></tr>' + j.matShort.slice().sort(function (a, b) { return (a.cr ? 1 : 0) - (b.cr ? 1 : 0); }).map(function (x) {
           return matRowHtml(x, x.short, (r.store || {})[x.code], 'mir').replace('<div class="muted" style="font-size:12px">', '<div class="muted" style="font-size:12px">' + (x.given ? '<b>partial</b>: ' + num(x.given) + ' of ' + num(x.need) + ' given · ' : '<b>pending</b> · ') + 'still ');
-        }).join('') + '</table></div><div id="miNote" class="muted"></div><button class="btn ok" onclick="machGiveShort(\'' + j.id + '\',this)">✔ Save given material</button></div>' : '') +
+        }).join('') + '</table></div><div class="minote muted"></div><button class="btn ok" onclick="machGiveShort(\'' + j.id + '\',this)">✔ Save given material</button></div>' : '') +
       '<h2 style="margin-top:14px">Goods ready? Count them</h2>' +
       '<div class="mstep"><div class="n">½</div><div class="grow"><b>Part count</b> <span class="muted">(some pieces ready, photo with the phone camera)</span><div class="muted">Counts the pieces ready now; the job stays on ' + esc(m.name) + ' (' + j.received + ' of ' + j.qty + ' received so far) and the next count opens with the rest.</div></div>' +
       machPartBtn(j.id, j.karigarId) + '</div>' +
       '<div class="mstep"><div class="n">1</div><div class="grow"><b>' + (c2On() ? 'Count 1' : 'Count &amp; complete') + '</b> <span class="muted">(all the rest, photo)</span><div class="muted">Opens with ' + esc(j.id) + ' and ' + j.remaining + ' filled in.' +
-      (c2On() ? '' : ' The job is completed even if fewer pieces came; then the next job starts (or the machine is idle).') + '</div></div>' +
+      (c2On() ? '' : ' The job is completed even if fewer pieces came' + (multi ? '; the other SKUs stay on ' + esc(m.name) + '.' : '; then the next job starts (or the machine is idle).')) + '</div></div>' +
       machCountBtn(j.id, j.karigarId, j.remaining, c2On() ? '' : 'Count & complete') + '</div>' +
       (c2On() ? '<div class="mstep"><div class="n">2</div><div class="grow"><b>Count 2</b> <span class="muted">(another person, blind)</span><div class="muted">The final count: pay and inventory are updated and the job is marked completed, even if fewer pieces came. ' +
       (r.nextAt === 'COUNT1' ? 'The next job starts at count 1.' : 'Then the next job starts by itself; with no next job the machine is idle and the karigar is free.') + '</div></div></div>' : '');
     h += machEndHtml(m, j);
-  }
+    h = h0 + (multi ? '<div class="mwjob"><h2>SKU ' + (ix + 1) + ' of ' + js.length + ' · ' + esc(j.item) + '</h2>' + h + '</div>' : h);
+  });
   m.pending.forEach(function (p) {
     var can2 = r.canCount2 && p.batch && p.count1By !== r.me;
     h += '<div class="mstep wait"><div class="n">2</div><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
@@ -1203,18 +1243,12 @@ function machWin(id) {
         machCountBtn(p.id, p.karigarId, p.remaining, 'Count 1 again')) + '</div>';
   });
   h += machHoldHtml(m, j);
-  if (!j && !m.next) {
-    h += '<div id="mwForm"><h2 style="margin-top:' + (h ? 16 : 0) + 'px">Start a job on ' + esc(m.name) + '</h2>' +
-      '<div class="row"><div><label class="f">Karigar</label><select id="mwK">' + machKarOpts(m, '', true) + '</select></div><div><label class="f">Item</label><select id="mwI">' + itemOpts(r.items, '') + '</select></div></div>' +
-      '<div class="row"><div><label class="f">Qty</label><input id="mwQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="mwD" type="date" value="' + todayIso() + '" max="' + todayIso() + '"></div><div><label class="f">Target date (optional)</label><input id="mwT" type="date"></div></div>' +
-      machRateHtml('mw') +
-      '<div class="muted" style="margin-top:6px">A work order is made for this machine. Next you see the raw material to give the karigar (you can change the quantities; what is short can be given later). Its rate: the special rate if you type one, otherwise the karigar\'s own rate, otherwise the standard rate.</div>' +
-      '<button class="btn block" onclick="machStart(\'' + m.id + '\',this)">▶ Start job</button></div><div id="mwMat" style="display:none"></div>';
-  }
+  if (!j && !m.next) h += machStartForm(m, null, h ? 16 : 0);
+  else if (j) h += '<button class="btn sec block" id="mwAddB" onclick="this.style.display=\'none\';$(\'mwForm\').style.display=\'\'">+ Add another SKU for ' + esc(j.karigar) + '</button>' + machStartForm(m, j, 16);
   if (m.next) {
     var nx = m.next;
     h += '<h2 style="margin-top:16px">Next job on ' + esc(m.name) + '</h2><div class="mstep"><div class="grow"><b>' + esc(nx.id) + '</b> · ' + esc(nx.karigar) + ' · ' + esc(nx.item) + ' × ' + nx.qty + (nx.rate !== null && nx.rate !== undefined ? ' · special rate ' + money(nx.rate) : '') + (nx.target ? ' · target ' + d(nx.target) : '') +
-      '<div class="muted">' + (j ? 'Starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of ' + esc(j.id) + '.' : m.pending.length ? 'Starts by itself at ' + (c2On() ? 'count 2' : 'the count') + ' of ' + esc(m.pending[0].id) + ', or start it now.' : 'Waiting to start' + (nx.karigarId && S.data.mv.karigars.some(function (k) { return k.id === nx.karigarId && k.on && k.on !== m.name; }) ? ': ' + esc(nx.karigar) + ' is still on another machine' : '') + '.') + '</div></div>' +
+      '<div class="muted">' + (j ? 'Starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of ' + (multi ? 'the last of its ' + js.length + ' jobs' : esc(j.id)) + '.' : m.pending.length ? 'Starts by itself at ' + (c2On() ? 'count 2' : 'the count') + ' of ' + esc(m.pending[0].id) + ', or start it now.' : 'Waiting to start' + (nx.karigarId && S.data.mv.karigars.some(function (k) { return k.id === nx.karigarId && k.on && k.on !== m.name; }) ? ': ' + esc(nx.karigar) + ' is still on another machine' : '') + '.') + '</div></div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + (!j ? '<button class="btn sm" onclick="machNextStart(\'' + nx.id + '\',this)">▶ Start now</button>' : '') +
       '<button class="btn sec sm" onclick="machNextEdit(\'' + m.id + '\')">Edit</button><button class="btn sec sm" onclick="machNextRemove(\'' + nx.id + '\',this)">Remove</button></div></div>';
   } else if (j || m.pending.length) {
@@ -1232,7 +1266,37 @@ function machWin(id) {
     (!j && !m.pending.length && !m.next ? ' · <a class="lnk" onclick="machRemove(\'' + m.id + '\')">Remove machine</a>' : '') + '</div>';
   modal(m.name + (j ? ' · ' + j.karigar : ''), h);
   var sh = document.querySelector('#modal .sheet'); if (sh) sh.classList.add('wide');
-  if ($('miNote')) matIssueNote();
+  matIssueNote();
+}
+/*
+ * Start a job, or (add = the running job) give the same karigar more SKUs on this machine. Several SKUs at once: each
+ * line becomes its own work order on the machine (own rate, own material), counted and completed on its own.
+ */
+function machStartForm(m, add, top) {
+  var r = S.data.mv;
+  return '<div id="mwForm"' + (add ? ' style="display:none"' : '') + '><h2 style="margin-top:' + (top || 0) + 'px">' + (add ? 'Add another SKU for ' + esc(add.karigar) + ' on ' + esc(m.name) : 'Start a job on ' + esc(m.name)) + '</h2>' +
+    (add ? '<input type="hidden" id="mwK" value="' + esc(add.karigarId) + '">' : '<div class="row"><div><label class="f">Karigar</label><select id="mwK">' + machKarOpts(m, '', true) + '</select></div></div>') +
+    '<div id="mwL">' + machSkuLine(0) + '</div>' +
+    '<button class="btn sec sm" style="margin-top:8px" onclick="machSkuAdd()">+ Add another SKU</button>' +
+    '<div class="row"><div><label class="f">Date</label><input id="mwD" type="date" value="' + todayIso() + '" max="' + todayIso() + '"></div><div><label class="f">Target date (optional)</label><input id="mwT" type="date"></div></div>' +
+    '<label class="f">Note (optional)</label><input id="mwN">' +
+    '<div class="muted" style="margin-top:6px">Each SKU becomes its own work order on ' + esc(m.name) + ' with the same karigar; each is counted and completed on its own. Next you see the raw material to give (you can change the quantities; what is short can be given later). Rate: the special rate if you type one, otherwise the karigar\'s own rate, otherwise the standard rate.</div>' +
+    '<button class="btn block" onclick="machStart(\'' + m.id + '\',this)">' + (add ? '+ Add SKU' : '▶ Start job') + '</button></div><div id="mwMat" style="display:none"></div>';
+}
+function machSkuLine(i) {
+  return '<div class="skul" data-i="' + i + '">' + (i ? '<button class="x" title="Remove this SKU" onclick="this.parentNode.remove()">×</button>' : '') +
+    '<div class="row"><div style="flex:2 1 180px"><label class="f">Item' + (i ? ' ' + (i + 1) : '') + '</label><select id="mwI' + i + '">' + itemOpts(S.data.mv.items, '') + '</select></div>' +
+    '<div style="flex:1 1 90px"><label class="f">Qty</label><input id="mwQ' + i + '" type="number" inputmode="numeric"></div></div>' + machRateHtml('mw' + i, '', true) + '</div>';
+}
+function machSkuAdd() {
+  var n = 0; Array.prototype.forEach.call(document.querySelectorAll('#mwL .skul'), function (x) { n = Math.max(n, Number(x.dataset.i) + 1); });
+  $('mwL').insertAdjacentHTML('beforeend', machSkuLine(n));
+}
+function machSkuLines() {
+  return Array.prototype.map.call(document.querySelectorAll('#mwL .skul'), function (x) {
+    var i = x.dataset.i, rv = machRateVals('mw' + i);
+    return { i: i, item: val('mwI' + i), qty: val('mwQ' + i), lotRate: rv.lotRate, futureToo: rv.futureToo };
+  });
 }
 function machReload(r) { if (r && r.list) preload('machineView', r); closeModal(); go('machines', S.arg); }
 /*
@@ -1248,20 +1312,20 @@ function matRowHtml(x, need, store, cls) {
     '<div class="muted" style="font-size:12px">needed ' + num(need) + ' ' + esc(x.unit) + ' · in store ' + st + '</div></div>' +
     '<div style="display:flex;gap:6px;align-items:center;white-space:nowrap"><select class="mis" onchange="matRowSel(this)" style="width:auto;margin:0"><option value="G">Given</option><option value="P">Pending</option></select>' +
     (x.cr ? '<span class="muted mia">all ' + num(need) + ' ' + esc(x.unit) + '</span>' :
-      '<input class="miq" type="number" step="any" min="0" inputmode="decimal" style="width:96px;display:inline-block;margin:0" value="' + need + '" oninput="matIssueNote()"> ' + esc(x.unit)) + '</div></div></td></tr>';
+      '<input class="miq" type="number" step="any" min="0" inputmode="decimal" style="width:96px;display:inline-block;margin:0" value="' + need + '" oninput="matIssueNote(this)"> ' + esc(x.unit)) + '</div></div></td></tr>';
 }
 function matIssueHtml(item, pieces) {
   var r = S.data.mv, bom = ((r.bom || {})[item] || []).slice().sort(function (a, b) { return (a.cr ? 1 : 0) - (b.cr ? 1 : 0); });
   if (!bom.length) return '<div class="msg warn">' + esc(item) + ' has no material per piece (BOM): nothing to give.</div>';
-  return '<div class="scroll"><table class="tbl"><tr><th>Raw material · Given / Pending</th></tr>' + bom.map(function (x) {
+  return '<div class="mibox"><div class="scroll"><table class="tbl"><tr><th>Raw material · Given / Pending</th></tr>' + bom.map(function (x) {
     return matRowHtml(x, Math.round(x.perPiece * pieces * 1000) / 1000, (r.store || {})[x.code], 'mir');
-  }).join('') + '</table></div><div id="miNote" class="muted" style="margin-top:4px"></div>';
+  }).join('') + '</table></div><div class="minote muted" style="margin-top:4px"></div></div>';
 }
 function matRowSel(sel) {
   var tr = sel.closest('tr'), g = sel.value === 'G', i = tr.querySelector('.miq'), a = tr.querySelector('.mia');
   if (i) { i.disabled = !g; i.style.opacity = g ? '' : '.35'; if (g && !(Number(i.value) > 0)) i.value = tr.dataset.need; }
   if (a) a.style.visibility = g ? '' : 'hidden';
-  matIssueNote();
+  matIssueNote(sel);
 }
 function matRowVal(tr) {
   if (tr.querySelector('.mis').value !== 'G') return 0;
@@ -1273,26 +1337,43 @@ function matIssueVals(box) {
   Array.prototype.forEach.call((box || document).querySelectorAll('.mir'), function (tr) { out[tr.dataset.code] = matRowVal(tr); });
   return out;
 }
-function matIssueNote() {
+/* The Given / Pending note under each material box (el = a changed row: only its box; none = every box). */
+function matIssueNote(el) {
+  var one = el && el.closest && el.closest('.mibox');
+  Array.prototype.forEach.call(one ? [one] : document.querySelectorAll('.mibox'), function (box) { matBoxNote(box, box.querySelector('.minote')); });
+}
+function matBoxNote(box, note) {
   var pend = 0, part = 0;
-  Array.prototype.forEach.call(document.querySelectorAll('.mir'), function (tr) { var v = matRowVal(tr), n = Number(tr.dataset.need); if (v <= 0) pend++; else if (v < n - 1e-9) part++; });
-  if ($('miNote')) $('miNote').innerHTML = pend || part ? '<b style="color:var(--err)">' + [pend ? pend + ' pending' : '', part ? part + ' partial' : ''].filter(String).join(' · ') + '</b>: the machine is marked; give the rest from the machine window before the count.' : 'All marked as Given.';
+  Array.prototype.forEach.call(box.querySelectorAll('.mir'), function (tr) { var v = matRowVal(tr), n = Number(tr.dataset.need); if (v <= 0) pend++; else if (v < n - 1e-9) part++; });
+  if (note) note.innerHTML = pend || part ? '<b style="color:var(--err)">' + [pend ? pend + ' pending' : '', part ? part + ' partial' : ''].filter(String).join(' · ') + '</b>: the machine is marked; give the rest from the machine window before the count.' : 'All marked as Given.';
 }
 function machStart(id, btn) {
   if (!val('mwK')) return toast('Choose the karigar.');
-  if (!val('mwI')) return toast('Choose the item.');
-  if (!(Number(val('mwQ')) > 0)) return toast('Enter the quantity.');
-  $('mwMat').innerHTML = '<h2>Raw material to give · ' + esc(val('mwI')) + ' × ' + Number(val('mwQ')) + '</h2>' + matIssueHtml(val('mwI'), Number(val('mwQ'))) +
+  var ls = machSkuLines(), m = machOf(id), seen = {};
+  if (!ls.length) return toast('Add an item.');
+  for (var i = 0; i < ls.length; i++) {
+    var l = ls[i];
+    if (!l.item) return toast('Choose the item' + (ls.length > 1 ? ' on every line' : '') + '.');
+    if (!(Number(l.qty) > 0) || Number(l.qty) % 1) return toast('Enter the quantity for ' + l.item + '.');
+    if (seen[l.item]) return toast(l.item + ' is on two lines: put it once with the total quantity.');
+    if (mJobs(m).some(function (x) { return x.item === l.item; })) return toast(l.item + ' is already running on ' + m.name + ': use ± change quantity on that job.');
+    seen[l.item] = 1;
+  }
+  $('mwMat').innerHTML = ls.map(function (l) {
+    return '<div class="mwm" data-i="' + l.i + '"><h2 style="margin-top:10px">Raw material to give · ' + esc(l.item) + ' × ' + Number(l.qty) + '</h2>' + matIssueHtml(l.item, Number(l.qty)) + '</div>';
+  }).join('') +
     '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn sec" onclick="$(\'mwMat\').style.display=\'none\';$(\'mwForm\').style.display=\'\'">← Back</button>' +
-    '<button class="btn ok grow" onclick="machStartGo(\'' + id + '\',this)">✔ Confirm &amp; start job</button></div>';
+    '<button class="btn ok grow" onclick="machStartGo(\'' + id + '\',this)">✔ Confirm &amp; ' + (mJobs(m).length ? 'add' : 'start') + (ls.length > 1 ? ' ' + ls.length + ' jobs' : ' job') + '</button></div>';
   $('mwForm').style.display = 'none'; $('mwMat').style.display = '';
   matIssueNote();
 }
 function machStartGo(id, btn) {
   busy(btn, true);
-  var rv = machRateVals('mw');
-  api('saveOrders', S.token, { karigarId: val('mwK'), machine: id, date: val('mwD') !== todayIso() ? val('mwD') : '', target: val('mwT'), note: rv.note, issue: matIssueVals($('mwMat')), lines: [{ item: val('mwI'), qty: val('mwQ'), lotRate: rv.lotRate, futureToo: rv.futureToo }] }).then(function (r) {
-    toast((r.added && r.added[0] ? r.added[0].id + ' started' : 'Job started') + ': its material is given to the karigar');
+  var ls = machSkuLines().map(function (l) {
+    return { item: l.item, qty: l.qty, lotRate: l.lotRate, futureToo: l.futureToo, issue: matIssueVals(document.querySelector('#mwMat .mwm[data-i="' + l.i + '"]')) };
+  });
+  api('saveOrders', S.token, { karigarId: val('mwK'), machine: id, date: val('mwD') !== todayIso() ? val('mwD') : '', target: val('mwT'), note: val('mwN'), issue: ls.length === 1 ? ls[0].issue : null, lines: ls }).then(function (r) {
+    toast((r.added && r.added.length ? r.added.map(function (a) { return a.id; }).join(', ') + ' started' : 'Job started') + ': the material is given to the karigar');
     machReload(r);
   }).catch(function (e) { fail(e, btn); });
 }
@@ -1307,8 +1388,8 @@ function machQtyReqHtml(j, r) {
     '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">' + (can ? '<button class="btn sm ok" onclick="machQtyDecide(\'' + q.id + '\',true,this)">✔ Approve</button>' : '<span class="muted">Waiting for another person to approve.</span>') +
     '<button class="btn sec sm" onclick="machQtyDecide(\'' + q.id + '\',false,this)">' + (mine ? 'Withdraw' : 'Reject') + '</button></div></div>';
 }
-function machQty(id) {
-  var m = machOf(id), j = m.job;
+function machQty(id, wo) {
+  var m = machOf(id), j = mj(id, wo);
   modal('Change quantity · ' + j.id, '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> · ' + esc(j.karigar) + '</div><div>Given now</div><div><b>' + j.qty + '</b> pieces</div><div>Received so far</div><div>' + j.received + '</div></div>' +
     '<div class="row"><div><label class="f">New quantity (pieces)</label><input id="mqQ" type="number" inputmode="numeric" min="' + Math.max(1, j.received) + '" oninput="machQtyCalc(\'' + id + '\')"></div>' +
     '<div><label class="f">Reason</label><input id="mqR" placeholder="e.g. 20 more pieces cut / fabric short"></div></div>' +
@@ -1318,7 +1399,7 @@ function machQty(id) {
   modalBack(function () { machWin(id); });
 }
 function machQtyCalc(id) {
-  var j = machOf(id).job, n = Number(val('mqQ')) || 0, bom = (S.data.mv.bom || {})[j.item] || [];
+  var j = mj(id), n = Number(val('mqQ')) || 0, bom = (S.data.mv.bom || {})[j.item] || [];
   if (!n || n === j.qty) { $('mqM').innerHTML = ''; return; }
   if (n < j.received) { $('mqM').innerHTML = '<b style="color:var(--err)">' + j.received + ' pieces are already received: not less than that.</b>'; return; }
   var dlt = n - j.qty;
@@ -1326,7 +1407,7 @@ function machQtyCalc(id) {
     bom.map(function (x) { return esc(x.name) + ' ' + num(Math.round(Math.abs(dlt) * x.perPiece * 1000) / 1000) + ' ' + esc(x.unit); }).join(' · ');
 }
 function machQtySave(id, btn) {
-  var j = machOf(id).job, n = Number(val('mqQ'));
+  var j = mj(id), n = Number(val('mqQ'));
   if (!(n > 0) || n % 1) return toast('Enter the new quantity.');
   if (n === j.qty) return toast('That is the quantity now.');
   if (val('mqR').trim().length < 3) return toast('Write the reason.');
@@ -1338,8 +1419,8 @@ function machQtyDecide(qid, ok, btn) {
   busy(btn, true);
   api('decideQtyChange', S.token, qid, ok).then(function (r) { toast(ok ? 'Quantity changed' : 'Request closed'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
-function machMore(id) {
-  var m = machOf(id), j = m.job;
+function machMore(id, wo) {
+  var m = machOf(id), j = mj(id, wo);
   modal('More pieces · ' + j.id, '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> × ' + j.qty + ' · ' + esc(j.karigar) + '</div></div>' +
     '<label class="f">How many more pieces?</label><input id="mmQ" type="number" inputmode="numeric" min="1" oninput="machMoreMat(\'' + id + '\')">' +
     '<div id="mmM" style="margin-top:8px"></div><button class="btn block ok" onclick="machMoreGo(\'' + id + '\',this)">✔ Confirm: add pieces &amp; give material</button>');
@@ -1347,18 +1428,18 @@ function machMore(id) {
   machMoreMat(id);
 }
 function machMoreMat(id) {
-  var j = machOf(id).job, n = Number(val('mmQ')) || 0;
+  var j = mj(id), n = Number(val('mmQ')) || 0;
   $('mmM').innerHTML = n > 0 ? '<b>Raw material for ' + n + ' more</b>' + matIssueHtml(j.item, n) : '<div class="muted">Type the pieces: the raw material to give shows here.</div>';
   if (n > 0) matIssueNote();
 }
 function machMoreGo(id, btn) {
-  var j = machOf(id).job, n = Number(val('mmQ'));
+  var j = mj(id), n = Number(val('mmQ'));
   if (!(n > 0) || n % 1) return toast('Enter how many more pieces.');
   busy(btn, true);
   api('addOrderQty', S.token, j.id, n, matIssueVals($('mmM'))).then(function (r) { toast(j.id + ': now ' + (j.qty + n) + ' pieces'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function machGiveShort(wo, btn) {
-  var lines = {}, all = matIssueVals($('modal'));
+  var lines = {}, all = matIssueVals($('msh_' + wo) || $('modal'));
   Object.keys(all).forEach(function (c) { if (all[c] > 0) lines[c] = all[c]; });
   if (!Object.keys(lines).length) return toast('Mark at least one material as Given.');
   busy(btn, true);
@@ -1420,12 +1501,14 @@ function saveTarget(wo, btn) {
  * from what the Machine Dashboard already has; the batch is made on the server meanwhile (Save waits for it if needed).
  */
 function machComplete(wo, karigarId, remaining, part) {
-  var j = null; (S.data.mv.list || []).forEach(function (m) { [m.job].concat(m.pending).forEach(function (x) { if (x && x.id === wo) j = x; }); });
+  var j = null, others = [];
+  (S.data.mv.list || []).forEach(function (m) { mJobs(m).concat(m.pending).forEach(function (x) { if (x && x.id === wo) j = x; }); });
+  (S.data.mv.list || []).forEach(function (m) { mJobs(m).forEach(function (x) { if (x.id !== wo && x.karigarId === karigarId) others.push({ id: x.id, item: x.item, qty: x.qty, received: x.received, remaining: x.remaining, inBatch: '' }); }); });
   if (!j) return toast('Job not found: refresh the screen.');
   var tmp = 'NEW-' + karigarId;
   S.data.cq = S.data.cq || {}; S.data.cq.wos = S.data.cq.wos || {};
   var kb = (S.data.mv.karigars || []).filter(function (k) { return k.id === karigarId; })[0] || {};
-  S.data.cq.wos[karigarId] = [{ id: wo, item: j.item, qty: j.qty, received: j.received, remaining: j.remaining, inBatch: '' }].concat(kb.balances || []);
+  S.data.cq.wos[karigarId] = [{ id: wo, item: j.item, qty: j.qty, received: j.received, remaining: j.remaining, inBatch: '' }].concat(others, kb.balances || []);
   S.data.cq.list = (S.data.cq.list || []).filter(function (x) { return x.id !== tmp; }).concat([{ id: tmp, karigarId: karigarId, karigar: j.karigar, claim: [], status: 'COUNT1', items: [] }]);
   var p = S.data.batchP = api('startBatch', S.token, karigarId).then(function (b) { return b.id; });
   p.catch(function (e) { if (S.data.batchP === p && $('modal')) { toast(e.message); } });
@@ -2110,24 +2193,24 @@ function machEndHtml(m, j) {
   return '<h2 style="margin-top:14px">Can\'t finish this job now?</h2>' +
     '<div class="mstep"><div class="n">✔</div><div class="grow"><b>Complete short</b> <span class="muted">(fewer pieces came back)</span><div class="muted">Ends the job at ' + j.received + ' of ' + j.qty +
     '; the ' + sh + ' missing piece' + (sh === 1 ? ' stays' : 's stay') + ' with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
-    '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\')">Complete short</button></div>' +
+    '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\',\'' + j.id + '\')">Complete short</button></div>' +
     '<div class="mstep"><div class="n">⏸</div><div class="grow"><b>Put on hold</b> <span class="muted">(switch to another product)</span><div class="muted">The job goes on the wait list with its material; resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + '.</div></div>' +
-    '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\')">Put on hold</button></div>';
+    '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\',\'' + j.id + '\')">Put on hold</button></div>';
 }
 function machHoldHtml(m, j) {
   if (!m.hold || !m.hold.length) return '';
   return '<h2 style="margin-top:16px">⏸ On hold on ' + esc(m.name) + ' (wait list)</h2>' + m.hold.map(function (p) {
     return '<div class="mstep"><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
       '<div class="muted">' + p.received + ' received · <b>' + p.remaining + ' still to make</b> · on hold since ' + d(p.heldOn) + '</div></div>' +
-      (j ? '<span class="muted" style="max-width:150px;text-align:right">Resume when ' + esc(m.name) + ' is free</span>' : '<button class="btn sm" onclick="machResume(\'' + p.id + '\',this)">▶ Resume</button>') + '</div>';
+      (j && j.karigarId !== p.karigarId ? '<span class="muted" style="max-width:150px;text-align:right">Resume when ' + esc(m.name) + ' is free</span>' : '<button class="btn sm" onclick="machResume(\'' + p.id + '\',this)">▶ Resume</button>') + '</div>';
   }).join('');
 }
 function machEndKv(j) {
   return '<div class="kv"><div>Job</div><div><b>' + esc(j.item) + '</b> · ' + esc(j.id) + '</div><div>Karigar</div><div>' + esc(j.karigar) + '</div>' +
     '<div>Given</div><div>' + j.qty + ' pieces</div><div>Received</div><div>' + j.received + '</div></div>';
 }
-function machShort(id) {
-  var m = machOf(id), j = m.job, sh = j.qty - j.received;
+function machShort(id, wo) {
+  var m = machOf(id), j = mj(id, wo), sh = j.qty - j.received;
   modal('Complete short · ' + j.id, machEndKv(j) +
     '<div class="msg warn" style="margin-top:10px"><b>' + sh + ' piece' + (sh === 1 ? '' : 's') + ' short</b>' + (j.received ? '' : ': nothing received yet, so all ' + sh + ' stay with the karigar') + '</div>' +
     '<label class="f">Reason</label><input id="msR" placeholder="e.g. 1 piece damaged, he will bring it later">' +
@@ -2138,13 +2221,13 @@ function machShort(id) {
   modalBack(function () { machWin(id); });
 }
 function machShortSave(id, btn) {
-  var j = machOf(id).job, sh = j.qty - j.received, why = val('msR').trim();
+  var j = mj(id), sh = j.qty - j.received, why = val('msR').trim();
   if (why.length < 3) return toast('Write the reason.');
   busy(btn, true);
   api('completeShort', S.token, j.id, why).then(function (r) { toast(j.id + ' completed, ' + sh + ' short: a balance with ' + j.karigar); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
-function machHold(id) {
-  var m = machOf(id), j = m.job;
+function machHold(id, wo) {
+  var m = machOf(id), j = mj(id, wo);
   modal('Put on hold · ' + j.id, machEndKv(j) +
     '<label class="f">Reason</label><input id="mhR" placeholder="e.g. machine needed for another product / fabric not available">' +
     '<div class="muted" style="margin-top:8px">' + esc(j.id) + ' leaves ' + esc(m.name) + ' and goes on the <b>wait list</b> (Work orders → On hold). It keeps its quantity, rate and the material given; the <b>' + j.remaining +
@@ -2154,7 +2237,7 @@ function machHold(id) {
   modalBack(function () { machWin(id); });
 }
 function machHoldSave(id, btn) {
-  var j = machOf(id).job, why = val('mhR').trim();
+  var j = mj(id), why = val('mhR').trim();
   if (why.length < 3) return toast('Write the reason.');
   busy(btn, true);
   api('holdJob', S.token, j.id, why).then(function (r) { toast(j.id + ' is on hold: ' + machOf(id).name + ' is free'); machReload(r); }).catch(function (e) { fail(e, btn); });

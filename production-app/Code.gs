@@ -573,7 +573,7 @@ function cancelBatch(token, id) {
     const st = machineState_(), osh = sheet_(SHEET.ORDERS);
     readOrders_().filter(o => wos.indexOf(o.id) >= 0 && o.offMachine && o.status === 'OPEN').forEach(o => {
       const m = st.filter(x => x.id === o.machine)[0];
-      if (m && !m.job) osh.getRange(o.row, 15).setValue('');
+      if (m && (!m.job || m.job.karigarId === o.karigarId)) osh.getRange(o.row, 15).setValue('');
     });
     forget_('orders');
   }
@@ -1220,7 +1220,7 @@ function materialBalance(token) {
 /* ------------------------------------------------------------------ */
 /* Machines (Machine Dashboard)                                        */
 /* ------------------------------------------------------------------ */
-// A machine runs one job (work order) at a time; one karigar works on one machine. 'Complete job' = count 1 of
+// A machine runs one or more jobs (work orders, several SKUs given to the same karigar); one karigar works on one machine. 'Complete job' = count 1 of
 // that work order: the machine is free at once and the job is marked completed at its final count (count 2),
 // even with fewer pieces. A machine's next job is a work order with status NEXT (no rate, no material, not
 // "in production"); it starts by itself when the machine is free, at count 1 (default) or count 2 (setting).
@@ -1291,7 +1291,8 @@ function machineState_() {
     return readMachines_().map(m => {
       const mine = prog.filter(o => o.machine === m.id);
       const jobs = mine.filter(o => o.open && !o.offMachine), next = mine.filter(o => o.next)[0];
-      return { id: m.id, name: m.name, active: m.active, job: jobs[0] ? view(jobs[0]) : null, also: jobs.slice(1).map(o => o.id),
+      const jv = jobs.map(view); // several SKUs can run on one machine at once (same karigar); job = the first
+      return { id: m.id, name: m.name, active: m.active, job: jv[0] || null, jobs: jv, also: jobs.slice(1).map(o => o.id),
         pending: mine.filter(o => o.open && o.offMachine).map(view), next: next ? view(next) : null,
         hold: mine.filter(o => o.hold).map(o => Object.assign(view(o), { heldOn: o.heldOn, note: o.note })) };
     });
@@ -1479,7 +1480,7 @@ function resumeJob(token, id) {
     if (!o || o.status !== 'HOLD') throw new Error('This job is not on hold.');
     const m = machineState_().filter(x => x.id === o.machine)[0];
     if (!m || !m.active) throw new Error((o.machine || 'Its machine') + ' is not in use any more.');
-    if (m.job) throw new Error(m.name + ' is running ' + m.job.id + ' (' + m.job.item + '): complete it or put it on hold first.');
+    if (m.job && m.job.karigarId !== o.karigarId) throw new Error(m.name + ' is running ' + m.job.id + ' (' + m.job.item + ') with ' + m.job.karigar + ': complete it or put it on hold first.');
     const k = readKarigars_().filter(x => x.id === o.karigarId)[0];
     if (!k || !k.active) throw new Error((k ? k.name : o.karigarId) + ' is not active.');
     const on = karigarMachine_(o.karigarId);
@@ -1549,7 +1550,7 @@ function karigarMachine_(karigarId) {
 function machineSummary_() {
   const st = machineState_().filter(m => m.active);
   return { total: st.length, running: st.filter(m => m.job).length, count2: st.filter(m => m.pending.length).length,
-    late: st.filter(m => m.job && m.job.late).length, idle: st.filter(m => !m.job && !m.pending.length).length };
+    late: st.filter(m => m.jobs.some(j => j.late)).length, idle: st.filter(m => !m.job && !m.pending.length).length };
 }
 
 /** Starts the next job of every free machine (count 1 or count 2 of the job before, per the setting). */
@@ -2983,14 +2984,16 @@ function saveOrders(token, data) {
     ensureMachines_(u);
     const st = machineState_().filter(m => m.id === machine)[0];
     if (!st || !st.active) throw new Error('Machine not found.');
-    if (lines.length > 1) throw new Error('One item per machine job.');
     const fx = fixedMap_(), fixedK = fx.byMachine[machine], fixedM = fx.byKarigar[k.id];
     if (fixedK && fixedK !== k.id) throw new Error(st.name + ' is fixed to ' + (karigarNames_()[fixedK] || fixedK) + '.');
     if (fixedM && fixedM !== machine) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fixedM] || fixedM) + '.');
     if (data.next) {
       if (st.next) throw new Error(st.name + ' already has a next job (' + st.next.id + '). Change that one.');
     } else {
-      if (st.job) throw new Error(st.name + ' is already running ' + st.job.id + '.');
+      // More SKUs on a running machine: only for the karigar already on it (several SKUs given to him at once).
+      if (st.job && st.job.karigarId !== k.id) throw new Error(st.name + ' is running ' + st.job.id + ' with ' + st.job.karigar + '. Add more SKUs for ' + st.job.karigar + ', or complete that job first.');
+      const dup = lines.map(l => l.item).filter((it, i, a) => a.indexOf(it) !== i || st.jobs.some(j => j.item === it))[0];
+      if (dup) throw new Error(dup + ' is already running on ' + st.name + ': use "+ more pieces" on that job instead.');
       const on = karigarMachine_(k.id);
       if (on && on !== machine) throw new Error(k.name + ' is already working on ' + (machineNames_()[on] || on) + '. One karigar, one machine.');
     }
@@ -3001,7 +3004,8 @@ function saveOrders(token, data) {
     return machine ? machineView(token) : orderList(token, 'NEXT');
   }
   const storeBefore = storeStockMap_();
-  const added = lines.map(l => createOrder_(u, k, l, data.note, day, { machine: machine, target: target, issue: machine ? data.issue : null }));
+  // Material typed in the confirmation: per line (several SKUs) or one map for a single line (older pages).
+  const added = lines.map(l => createOrder_(u, k, l, data.note, day, { machine: machine, target: l.target ? toDateStr_(l.target) || target : target, issue: machine ? (l.issue || (lines.length === 1 ? data.issue : null)) : null }));
   // Store: what each lot needs against what is in the store (before these lots took it).
   const need = {};
   added.forEach(a => a.issueCodes.forEach(x => { need[x.material] = (need[x.material] || 0) + x.qty; }));
@@ -3121,7 +3125,7 @@ function setOrderStatus(token, id, status) {
   // Reopened on a machine that is running another job: it stays a work order without the machine.
   if (status === 'OPEN' && o.machine) {
     const st = machineState_().filter(m => m.id === o.machine)[0];
-    if (st && st.job && st.job.id !== id) sh.getRange(o.row, 13).setValue('');
+    if (st && st.job && st.job.id !== id && st.job.karigarId !== o.karigarId) sh.getRange(o.row, 13).setValue('');
   }
   forget_('orders');
   log_(u, 'ORDER_' + status, id, o.status + ' → ' + status);
