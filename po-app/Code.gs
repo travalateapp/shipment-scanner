@@ -143,7 +143,7 @@ function initData_() {
  * Checks the form data and works out the totals. Used by savePO and updatePO.
  * Adds or updates the vendor (as before), so call it inside the script lock.
  */
-function buildPo_(po, s) {
+function buildPo_(po, s, dry) {
   const poNumber = String(po.poNumber || '').trim();
   if (!poNumber) throw new Error('PO # is required.');
   if (!po.date) throw new Error('Date is required.');
@@ -160,7 +160,7 @@ function buildPo_(po, s) {
   if (!items.length) throw new Error('Add at least one item.');
   items.forEach(it => { it.total = round2_(it.qty * it.price); });
 
-  const vendor = upsertVendor_(po.vendor || {});
+  const vendor = dry ? previewVendor_(po.vendor || {}) : upsertVendor_(po.vendor || {});
 
   const subtotal = round2_(items.reduce((a, it) => a + it.total, 0));
   const taxPct = Number(po.taxPct) || 0;
@@ -251,6 +251,9 @@ function savePO_(po) {
 /** Everything about a saved PO, to open it on the New PO screen for editing. */
 function getPo(poNumber, pin) {
   checkPin_(pin);
+  return getPo_(poNumber);
+}
+function getPo_(poNumber) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.POS);
   const r = sh.getDataRange().getValues().find((x, k) => k > 0 && String(x[0]) === String(poNumber));
   if (!r) throw new Error('PO # ' + poNumber + ' not found.');
@@ -263,8 +266,16 @@ function getPo(poNumber, pin) {
     taxPct: r[9] === '' ? '' : Number(r[9]) || 0,
     shipping: Number(r[11]) || '', other: Number(r[12]) || '',
     comments: String(r[14]), contactName: String(r[19] || ''), contactPhone: String(r[20] || ''),
-    items: getPoItems(poNumber, pin),
+    status: String(r[21] || 'Open'),
+    items: poItems_(poNumber),
   };
+}
+function poItems_(poNumber) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ITEMS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, ITEM_HEADERS.length).getValues()
+    .filter(r => String(r[0]) === String(poNumber))
+    .map(r => ({ item: String(r[2]), description: String(r[3]), qty: Number(r[4]) || 0, price: Number(r[5]) || 0, ref: String(r[7] || '') }));
 }
 
 /**
@@ -276,6 +287,14 @@ function updatePO(po, pin) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    return updatePO_(po);
+  } finally {
+    lock.releaseLock();
+  }
+}
+/** updatePO inside the script lock (also used by addToPO). */
+function updatePO_(po) {
+  {
     const ss = SpreadsheetApp.getActive();
     const sh = ss.getSheetByName(SHEET.POS);
     const vals = sh.getDataRange().getValues();
@@ -309,9 +328,7 @@ function updatePO(po, pin) {
 
     try { upsertProducts_(d.vendor.id, d.items, d.date); } catch (e) { console.error('upsertProducts_: ' + e); }
 
-    return Object.assign(pdfResult_(file), { poNumber: d.poNumber, total: d.total, init: initData_() });
-  } finally {
-    lock.releaseLock();
+    return Object.assign(pdfResult_(file), { poNumber: d.poNumber, total: d.total, items: d.items, init: initData_() });
   }
 }
 
@@ -387,6 +404,10 @@ function doPost(e) {
     else if (req.action === 'getPdf') out = getPdf_(String(req.poNumber || ''));
     else if (req.action === 'poStatus') out = apiPoStatus_(req.poNumbers || []);
     else if (req.action === 'poReceipt') out = apiPoReceipt_(req.updates || []);
+    else if (req.action === 'poForm') out = apiPoForm_();
+    else if (req.action === 'previewPO') out = apiPreviewPo_(req.po || {});
+    else if (req.action === 'vendorPOs') out = apiVendorPos_(req.vendor);
+    else if (req.action === 'addToPO') out = apiAddToPo_(req);
     else throw new Error('Unknown action.');
     out = Object.assign({ success: true }, out);
   } catch (err) {
@@ -412,6 +433,7 @@ function apiVendorInfo_(name) {
  */
 function apiCreatePo_(p) {
   const s = getSettings_();
+  if (p.form && p.form.vendor && p.form.vendor.name) p.vendor = p.form.vendor.name;
   const k = String(p.vendor || '').trim().toLowerCase();
   const v = getVendors_().find(x => x.name.trim().toLowerCase() === k);
   const extra = { company: s['Company Name'] || '', whatsapp: v ? v.whatsapp : '', phone: v ? v.phone : '' };
@@ -421,6 +443,16 @@ function apiCreatePo_(p) {
 }
 function apiCreatePoNow_(p, s, v, ref) {
   const contacts = getContacts_(s);
+  if (p.form) { // everything typed in the Production App's PO form; the vendor's details are saved (added when new)
+    const f = p.form;
+    const r = savePO_({ sourceRef: ref, poNumber: String(f.poNumber || '').trim(), date: f.date || p.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+      vendor: Object.assign({}, f.vendor, { id: v ? v.id : '' }), items: p.items || [],
+      taxPct: f.taxPct === '' || f.taxPct === undefined ? Number(s['Default Tax %']) || 0 : f.taxPct, shipping: f.shipping, other: f.other,
+      comments: f.comments === undefined ? s['Default Comments'] || '' : f.comments,
+      contactName: f.contactName || '', contactPhone: f.contactPhone || '', requisitioner: f.requisitioner || 'Production App',
+      shipVia: f.shipVia || '', fob: f.fob || '', terms: f.terms || '' });
+    return { poNumber: r.poNumber, total: r.total, fileName: r.fileName, pdfBase64: r.pdfBase64, existing: !!r.existing };
+  }
   const r = savePO_({ sourceRef: ref,
     poNumber: '', date: p.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
     vendor: v ? { id: v.id, name: v.name, contact: v.contact, address: v.address, city: v.city, phone: v.phone, email: v.email, gstin: v.gstin } : { name: String(p.vendor || '').trim() },
@@ -466,6 +498,90 @@ function apiPoReceipt_(updates) {
       n++;
     });
     return { updated: n, missing: missing };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Everything the Production App's PO form needs: the vendors with their details and products (Item # = HSN, rate),
+ * the next PO #, default tax and comments, our contacts and the ship-to block.
+ */
+function apiPoForm_() {
+  const s = getSettings_();
+  return { vendors: getVendors_(), nextPoNumber: nextPoNumber_(s), taxPct: Number(s['Default Tax %']) || 0, comments: s['Default Comments'] || '',
+    contacts: getContacts_(s), shipTo: shipTo_(s), company: { name: s['Company Name'] || '', address: s['Company Address'] || '',
+      city: s['Company City / State'] || '', phone: s['Company Phone'] || '', gstin: s['Company GSTIN'] || '' },
+    today: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') };
+}
+
+/** A vendor as typed in a preview: nothing is saved. A saved vendor's details fill what was left empty. */
+function previewVendor_(v) {
+  const name = String(v.name || '').trim();
+  if (!name) throw new Error('Vendor name is required.');
+  const had = getVendors_().find(x => x.name.trim().toLowerCase() === name.toLowerCase()) || {};
+  const out = { id: had.id || '', name: name };
+  ['contact', 'address', 'city', 'phone', 'email', 'gstin'].forEach(k => { out[k] = v[k] === undefined ? String(had[k] || '') : String(v[k] || '').trim(); });
+  return out;
+}
+
+/**
+ * The PO as it will look, before it is saved: po = the same fields as createPO's form plus items. Nothing is saved and
+ * no PO # is used up. pdf = true: the PDF too (else only the HTML the PDF is made from, quicker to show on a phone).
+ */
+function apiPreviewPo_(p) {
+  const s = getSettings_();
+  const d = buildPo_(Object.assign({}, p, { poNumber: String(p.poNumber || '').trim() || String(nextPoNumber_(s)),
+    date: p.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') }), s, true);
+  const out = { poNumber: d.poNumber, total: d.total, html: poHtml_(d), taken: poExists_(d.poNumber) };
+  if (p.pdf) { const b = pdfBlob_(d); out.fileName = b.getName(); out.pdfBase64 = Utilities.base64Encode(b.getBytes()); }
+  return out;
+}
+
+/** A vendor's POs (newest first, at most 40) with their items, to add an order to one of them. */
+function apiVendorPos_(name) {
+  const k = String(name || '').trim().toLowerCase();
+  if (!k) throw new Error('Choose the vendor.');
+  const v = getVendors_().find(x => x.name.trim().toLowerCase() === k);
+  const ss = SpreadsheetApp.getActive(), tz = Session.getScriptTimeZone();
+  const rows = ss.getSheetByName(SHEET.POS).getDataRange().getValues().slice(1)
+    .filter(r => r[0] !== '' && ((v && String(r[2]) === v.id) || String(r[3]).trim().toLowerCase() === k));
+  const items = ss.getSheetByName(SHEET.ITEMS).getDataRange().getValues().slice(1);
+  return { vendor: v ? v.name : String(name).trim(), pos: rows.slice(-40).reverse().map(r => ({
+    poNumber: String(r[0]), date: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') : String(r[1]), total: Number(r[13]) || 0,
+    status: String(r[21] || 'Open'), statusNote: String(r[22] || ''),
+    items: items.filter(x => String(x[0]) === String(r[0])).map(x => ({ item: String(x[2]), description: String(x[3]), qty: Number(x[4]) || 0, price: Number(x[5]) || 0, ref: String(x[7] || '') })),
+  })) };
+}
+
+/**
+ * Adds Production App orders to a PO that already exists: req = { poNumber, vendor, items: [{ item, description, qty,
+ * price, ref, newLine }] }. A line of the PO with the same description and no Ref yet is linked to the order (its quantity
+ * and rate stay) unless newLine; otherwise the line is added. A ref already on the PO is skipped (a retry). The PO gets a new PDF (same PO #).
+ */
+function apiAddToPo_(req) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const po = getPo_(String(req.poNumber || '').trim());
+    if (req.vendor && po.vendorName.trim().toLowerCase() !== String(req.vendor).trim().toLowerCase()) throw new Error('PO # ' + po.poNumber + ' is a PO of ' + po.vendorName + '.');
+    if (po.status === 'Closed' || po.status === 'Received') throw new Error('PO # ' + po.poNumber + ' is ' + po.status.toLowerCase() + ': make a new PO.');
+    const linked = [], added = [];
+    (req.items || []).forEach(it => {
+      const ref = String(it.ref || '').trim(), desc = String(it.description || '').trim();
+      if (!desc) throw new Error('Item description is required.');
+      if (ref && po.items.some(x => x.ref === ref)) return;
+      const same = it.newLine ? null : po.items.filter(x => !x.ref && x.description.trim().toLowerCase() === desc.toLowerCase())[0];
+      if (same) { same.ref = ref; linked.push(ref); return; }
+      if (!(Number(it.price) > 0)) throw new Error('Enter the rate of ' + desc + '.');
+      po.items.push({ item: String(it.item || '').trim() || desc, description: desc, qty: Number(it.qty) || 0, price: Number(it.price) || 0, ref: ref });
+      added.push(ref);
+    });
+    const vendor = getVendors_().find(x => x.id === po.vendorId) || { name: po.vendorName };
+    const r = updatePO_(Object.assign({}, po, { vendor: vendor }));
+    return { poNumber: r.poNumber, total: r.total, fileName: r.fileName, pdfBase64: r.pdfBase64, linked: linked, added: added,
+      items: r.items.map(x => ({ item: x.item, description: x.description, qty: x.qty, price: x.price, ref: x.ref })),
+      company: getSettings_()['Company Name'] || '', whatsapp: vendor.whatsapp || '', phone: vendor.phone || '' };
   } finally {
     lock.releaseLock();
   }
@@ -720,10 +836,11 @@ function nextPoNumber_(s) {
 // ---------------------------------------------------------------- PDF
 
 function createPdf_(d) {
-  const html = poHtml_(d);
+  return pdfFolder_().createFile(pdfBlob_(d));
+}
+function pdfBlob_(d) {
   const name = 'PO ' + d.poNumber + ' - ' + d.vendor.name + '.pdf';
-  const blob = Utilities.newBlob(html, 'text/html', 'po.html').getAs(MimeType.PDF).setName(name);
-  return pdfFolder_().createFile(blob);
+  return Utilities.newBlob(poHtml_(d), 'text/html', 'po.html').getAs(MimeType.PDF).setName(name);
 }
 
 /** Same layout as the Vertex42 purchase order template the company uses. */

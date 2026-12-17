@@ -170,10 +170,28 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     Other vendors.
   - **Source** per product: **Jaipur Factory** (only for items of this app) or **Other vendor**. Sheet **Products** (also
     the **man minutes per piece**).
-    - Jaipur Factory → **Plan in Jaipur**: quantity (suggested), man minutes per piece → man hours needed and, after the
-      work already planned (running + next jobs) at the factory's man hours a day (teams in Karigars & rates), the date it
-      can be done; saved as the machine's **Next job** (an idle machine starts it at once) with that target date.
-    - Other vendor → **Order**: vendor (saved or new), quantity, date, note; "received" / "remove". Sheet **Product Orders**.
+    - **Plan** (every product, Dec 2026): one pop-up splits what is still to plan (e.g. 11,600 pcs of TR-1323-Black)
+      between **several karigars in Jaipur** and **several vendor orders**; the bar at the bottom shows Jaipur + vendors
+      and what is still to plan (a new line starts with what is left).
+      - 🏭 **Jaipur factory** (items of this app): one line per machine + karigar + pieces + target date (**+ Add a
+        karigar**); man minutes per piece → man hours and, after the work already planned (running + next jobs) at the
+        factory's man hours a day, the date it can be done. Each line is that machine's **Next job** (an idle machine
+        starts it at once); all lines are checked before any is saved (one next job per machine).
+      - 🚚 **Vendors**: one line per vendor order, pieces + deliver by (**+ Add a vendor order**). After **Save plan** each
+        vendor order opens in turn with three choices:
+        - **📄 New PO**: the **PO form**, laid out like the PO: PO # (next) and date, the **vendor** (PO App vendors,
+          vendors known only here, or + new) with its details (contact, address, city, phone, WhatsApp, email, GSTIN,
+          filled in from the PO App and saved back there), our contact, requisitioner, ship via, F.O.B., terms, the line
+          (HSN, rate from the PO App, else the last finished goods bill), tax %, shipping, other, totals, comments.
+          **👁 Preview PO** shows the PO exactly as the PO App prints it (nothing saved; ⬇ PDF downloads that preview).
+          **✔ Make PO & place order** saves both, downloads the PDF and offers 💬 Send.
+        - **🔗 Existing PO**: the vendor's open POs in the PO App (with their lines). The order is **added as a line** (rate,
+          HSN; same PO #, new PDF), or, when the PO already has this SKU on a line without an order, **linked to that
+          line** (the order takes its quantity; asked when the quantities differ).
+        - **Without PO**: vendor, order date, note (as before).
+    - **🔗 PO** next to an open vendor order without a PO: the same **New PO** form or **Existing PO** for that order.
+    "received" / "remove" as before. Sheet **Product Orders**. (Material Room and Stock & bills → Create PO keep the
+    quick PO, rate and HSN only.)
   - **Jaipur factory capacity:** man hours a month / a day, hours already planned and when the factory is free; products
     without man minutes are listed.
 - **Material Room** (menu; replaces Available Cuttings): every active raw material in two sections, **CR-tagged** and

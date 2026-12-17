@@ -21,6 +21,13 @@ read them back. A PO edited here (quantity, rate) changes its orders there too, 
 - Actions: `vendorInfo` (a vendor's products: Item # = HSN, and rate), `createPO` (next PO #; a new vendor is added by
   name, fill in its details on the Vendors screen), `getPdf`, `poStatus`, `poReceipt` (the Production App sends each
   PO's status: Open, Part received, Received, Closed).
+- Production App **PO form** (Projections → Plan, Dec 2026): `poForm` (vendors with details and products, next PO #,
+  default tax and comments, contacts, ship-to, company), `previewPO` (the PO's HTML, and its PDF when asked, made from
+  the form: **nothing is saved**, no PO # used, the vendor not added), `createPO` with `form` (vendor details, PO #,
+  date, contact, requisitioner, ship via, F.O.B., terms, tax, shipping, other, comments: the vendor is added or updated
+  like on the New PO screen), `vendorPOs` (a vendor's last 40 POs with items) and `addToPO` (an order onto a PO already
+  here: a line of the same description without a Ref is linked to it, unless `newLine`; else the line is added; the PO
+  gets a new PDF, same PO #; refused for Closed / Received POs; a Ref already on the PO is skipped, so a retry is safe).
 - POs can carry raw material and finished goods. `createPO` takes a `ref` (the Production order ids, sheet POs column
   **Source Ref**): a retry with the same ref gets the PO already made, never a second one. Each line keeps its order id
   (sheet PO Items column **Ref**), so edits here match the right order there.

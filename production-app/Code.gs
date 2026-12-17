@@ -201,7 +201,7 @@ const API_FUNCTIONS = {
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
   setAdvanceStatus, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
   materialList, addUnit, saveMaterial, setMaterialPrice, changeToMeters, setMaterialCheck, saveBom, staffList, saveStaff, changeLog,
-  poAppShare, setOrderExpected, vendorReport, materialSuggest,
+  poAppShare, setOrderExpected, vendorReport, materialSuggest, planProduct, poFormData, poPreview, vendorPos, linkOrderPo,
 };
 
 function doPost(e) {
@@ -1930,6 +1930,7 @@ function poAppPrefill(token, supplier, codes, skus) {
  * Returns the PO #, its PDF and what the WhatsApp share needs (the vendor's WhatsApp number from the PO App, the text).
  */
 function createPoForOrders_(u, data) {
+  const form = data.form ? cleanPoForm_(data.form) : null;
   const sup = cleanSupplier_(data.supplier), mats = materialMap_(), pos = poState_(), fgs = fgState_();
   const lines = (data.lines || []).map(l => {
     const fg = /^FO-/i.test(String(l.orderId || ''));
@@ -1947,7 +1948,7 @@ function createPoForOrders_(u, data) {
   if (!lines.length) throw new Error('Choose the orders for the PO.');
   ensurePoLinkCols_();
   const ref = 'PROD:' + lines.map(l => l.o.id).sort().join(',');
-  const r = poApp_({ action: 'createPO', po: { vendor: sup, date: toDateStr_(data.date) || todayStr_(), ref: ref,
+  const r = poApp_({ action: 'createPO', po: { vendor: sup, date: (form && form.date) || toDateStr_(data.date) || todayStr_(), ref: ref, form: form,
     items: lines.map(l => ({ item: l.hsn, description: l.label, qty: l.qty, price: l.rate, ref: l.o.id })) } });
   const rm = sheet_(SHEET.PORDERS), fo = sheet_(SHEET.PROD_ORDERS);
   lines.forEach(l => (l.fg ? fo.getRange(l.o.row, 12, 1, 2) : rm.getRange(l.o.row, 15, 1, 2)).setValues([["'" + r.poNumber, l.rate]]));
@@ -2735,7 +2736,10 @@ function setProduct(token, sku, data) {
 function productOrder(token, data) {
   const u = authStaff_(token, 'projections');
   data = data || {};
+  if (data.poForm && data.poForm.vendor) data.vendor = data.poForm.vendor.name;
   const sku = String(data.sku || '').trim(), vendor = cleanSupplier_(data.vendor), q = Number(data.qty), day = toDateStr_(data.date) || todayStr_();
+  if (data.poForm && !(Number(data.poForm.rate) > 0)) throw new Error('Enter the rate for the PO.');
+  if (data.poMap && !String(data.poMap.poNumber || '').trim()) throw new Error('Choose the PO.');
   if (!sku) throw new Error('Product not found.');
   if (!vendor) throw new Error('Choose or add the vendor.');
   if (!(q > 0) || q % 1) throw new Error('Enter the quantity.');
@@ -2749,6 +2753,13 @@ function productOrder(token, data) {
     return id;
   });
   log_(u, 'PRODUCT_ORDER', id, sku + ' × ' + q + ' from ' + name + ' on ' + day + ', expected by ' + exp);
+  if (data.poForm || data.poMap) { // the PO form (a new PO) or a PO that is already there
+    try {
+      const po = data.poForm ? createPoForOrders_(u, { supplier: name, date: day, form: data.poForm, lines: [{ orderId: id, hsn: data.poForm.hsn, rate: data.poForm.rate }] })
+        : mapOrderPo_(u, id, data.poMap);
+      return Object.assign(projectionView(token), { po: po, orderId: id });
+    } catch (e) { return Object.assign(projectionView(token), { orderId: id, poError: id + ' is saved, but ' + (data.poMap ? 'it could not be added to PO ' + data.poMap.poNumber : 'its PO could not be made') + ': ' + (e.message || e) + ' (tap 🔗 PO next to the order to try again)' }); }
+  }
   if (data.po) { // also a PO in the PO App, with its PDF
     try {
       const po = createPoForOrders_(u, { supplier: name, date: day, lines: [{ orderId: id, hsn: data.po.hsn, rate: data.po.rate }] });
@@ -2756,6 +2767,146 @@ function productOrder(token, data) {
     } catch (e) { return Object.assign(projectionView(token), { poError: id + ' is saved, but its PO could not be made: ' + (e.message || e) + ' (Stock & bills → Orders → Create PO)' }); }
   }
   return projectionView(token);
+}
+
+/**
+ * The PO form's fields, as the PO App takes them: vendor (name and details, saved there), PO # (empty = its next),
+ * date, our contact, requisitioner, ship via, F.O.B., terms, tax %, shipping, other, comments.
+ */
+function cleanPoForm_(f) {
+  const t = (x, n) => String(x === undefined || x === null ? '' : x).trim().slice(0, n || 200);
+  const v = f.vendor || {};
+  const out = { vendor: { name: cleanSupplier_(v.name), contact: t(v.contact), address: t(v.address, 300), city: t(v.city), phone: t(v.phone, 40),
+      email: t(v.email), gstin: t(v.gstin, 20).toUpperCase(), whatsapp: t(v.whatsapp, 20) },
+    poNumber: t(f.poNumber, 20), date: toDateStr_(f.date) || todayStr_(), contactName: t(f.contactName), contactPhone: t(f.contactPhone, 40),
+    requisitioner: t(f.requisitioner), shipVia: t(f.shipVia), fob: t(f.fob), terms: t(f.terms),
+    taxPct: f.taxPct === '' || f.taxPct === undefined || f.taxPct === null ? '' : Number(f.taxPct) || 0,
+    shipping: Number(f.shipping) || 0, other: Number(f.other) || 0, comments: t(f.comments, 1000) };
+  if (!out.vendor.name) throw new Error('Choose or add the vendor.');
+  if (out.poNumber && !/^\d{1,10}$/.test(out.poNumber)) throw new Error('PO # must be a number.');
+  return out;
+}
+
+/**
+ * A finished goods order onto a PO that is already in the PO App: m = { poNumber, hsn, rate, newLine }. When the PO has a
+ * line of this SKU not linked to an order yet, the order follows that line (its quantity and rate), unless newLine; else
+ * a line is added (rate needed). The order keeps the PO # and the rate. Returns what the WhatsApp share needs, like a new PO.
+ */
+function mapOrderPo_(u, orderId, m) {
+  const o = fgState_().filter(x => x.id === orderId)[0];
+  if (!o || o.done) throw new Error(orderId + ' is not an open order.');
+  if (o.poNo) throw new Error(o.id + ' is already on PO ' + o.poNo + '.');
+  const no = String(m.poNumber || '').trim();
+  if (!no) throw new Error('Choose the PO.');
+  ensurePoLinkCols_();
+  const r = poApp_({ action: 'addToPO', poNumber: no, vendor: o.vendor,
+    items: [{ item: String(m.hsn || '').trim().slice(0, 30), description: o.sku, qty: o.qty, price: Number(m.rate) || 0, ref: o.id, newLine: !!m.newLine }] });
+  const line = (r.items || []).filter(x => x.ref === o.id)[0];
+  if (!line) throw new Error('PO ' + no + ' did not take ' + o.sku + '.');
+  const fsh = sheet_(SHEET.PROD_ORDERS), qty = Math.round(line.qty);
+  fsh.getRange(o.row, 12, 1, 2).setValues([["'" + r.poNumber, line.price]]);
+  if (qty > 0 && qty !== o.qty) fsh.getRange(o.row, 5).setValue(qty);
+  forget_('prodorders');
+  const how = r.linked.indexOf(o.id) >= 0 ? 'linked to its line ' + o.sku + ' × ' + line.qty + ' @ ' + line.price + (qty !== o.qty ? ' (order ' + o.qty + ' → ' + qty + ' pcs)' : '') : 'added ' + o.sku + ' × ' + line.qty + ' @ ' + line.price;
+  log_(u, 'PO_APP_MAP', o.id, 'PO ' + r.poNumber + ' (' + o.vendor + '): ' + how);
+  return { poNumber: r.poNumber, fileName: r.fileName, pdfBase64: r.pdfBase64, vendor: o.vendor, how: how,
+    wa: poWhatsApp_(r.poNumber, r.company, (r.items || []).map(x => ({ label: x.description || x.item, qty: x.qty, unit: 'pcs' })), o.expected || '', r.whatsapp || '') };
+}
+
+/** 🔗 PO next to an order without one: a new PO from the PO form (form = …) or onto a PO already there (map = …). */
+function linkOrderPo(token, orderId, data) {
+  const u = authStaff_(token, 'projections');
+  data = data || {};
+  const o = fgState_().filter(x => x.id === orderId)[0];
+  if (!o || o.done) throw new Error(orderId + ' is not an open order.');
+  let po;
+  if (data.form) {
+    if (cleanSupplier_((data.form.vendor || {}).name).toLowerCase() !== o.vendor.toLowerCase()) throw new Error(o.id + ' is an order of ' + o.vendor + '.');
+    po = createPoForOrders_(u, { supplier: o.vendor, date: data.form.date, form: data.form, lines: [{ orderId: o.id, hsn: data.form.hsn, rate: data.form.rate }] });
+  } else po = mapOrderPo_(u, o.id, data.map || {});
+  return Object.assign(projectionView(token), { po: po });
+}
+
+/**
+ * For the PO form: the PO App's vendors (details and products), next PO #, defaults, our contacts and ship-to, plus
+ * the vendors only known here and, for the SKU, the last finished goods bill price per vendor (to start the rate).
+ */
+function poFormData(token, sku) {
+  authStaff_(token, 'projections|store');
+  const r = poApp_({ action: 'poForm' });
+  const k = String(sku || '').trim().toUpperCase(), fgLast = {};
+  let any = null;
+  if (k) readFgBills_().slice().sort((a, b) => (a.date + a.at).localeCompare(b.date + b.at)).forEach(b => b.lines.forEach(l => {
+    if (String(l.sku).toUpperCase() !== k || !(Number(l.price) > 0)) return;
+    fgLast[b.supplier.toLowerCase()] = Number(l.price); any = Number(l.price);
+  }));
+  const known = {};
+  (r.vendors || []).forEach(v => { known[v.name.trim().toLowerCase()] = 1; });
+  return { vendors: r.vendors || [], others: supplierList_().map(x => x.name).filter(n => !known[n.trim().toLowerCase()]), nextPoNumber: r.nextPoNumber,
+    taxPct: r.taxPct, comments: r.comments, contacts: r.contacts || [], shipTo: r.shipTo || {}, company: r.company || {}, today: todayStr_(),
+    fgLast: fgLast, fgAny: any };
+}
+
+/** The PO as it will look (HTML of the PDF; pdf = the PDF too), before it is saved: nothing is saved. */
+function poPreview(token, form, line, pdf) {
+  authStaff_(token, 'projections|store');
+  const f = cleanPoForm_(form || {});
+  line = line || {};
+  return poApp_({ action: 'previewPO', po: Object.assign({}, f, { pdf: !!pdf,
+    items: [{ item: String(line.hsn || '').trim(), description: String(line.description || ''), qty: Number(line.qty) || 0, price: Number(line.rate) || 0 }] }) });
+}
+
+/** A vendor's POs in the PO App (newest first), to add an order to one of them. */
+function vendorPos(token, vendor) {
+  authStaff_(token, 'projections|store');
+  const r = poApp_({ action: 'vendorPOs', vendor: cleanSupplier_(vendor) });
+  return { vendor: r.vendor, pos: r.pos || [] };
+}
+
+/**
+ * Plan a product in the Jaipur factory on several machines / karigars at once: data = { sku, manMinutes,
+ * jobs: [{ machine, karigarId, qty, target }] }. Every line becomes that machine's Next job (an idle machine starts
+ * it at once). All lines are checked before any is saved.
+ */
+function planProduct(token, data) {
+  const u = authStaff_(token, 'projections');
+  if (!can_(u, 'machines')) throw new Error('Planning in Jaipur needs the "machines" permission too.');
+  data = data || {};
+  const sku = String(data.sku || '').trim();
+  if (!itemMap_()[sku]) throw new Error(sku + ' is not made in the Jaipur factory (not an item of this app).');
+  const jobs = (data.jobs || []).filter(j => j && (j.machine || j.karigarId || j.qty));
+  if (!jobs.length) throw new Error('Add at least one machine with its karigar and quantity.');
+  ensureMachines_(u);
+  const st = {}, ks = {}, fx = fixedMap_(), seenM = {}, seenK = {};
+  machineState_().forEach(m => { st[m.id] = m; });
+  readKarigars_().filter(k => k.active).forEach(k => { ks[k.id] = k; });
+  const rows = jobs.map((j, i) => {
+    const n = 'Line ' + (i + 1) + ': ';
+    const m = st[String(j.machine || '').trim().toUpperCase()], k = ks[String(j.karigarId || '').trim().toUpperCase()], q = Number(j.qty);
+    if (!m || !m.active) throw new Error(n + 'choose the machine.');
+    if (!k) throw new Error(n + 'choose the karigar.');
+    if (!(q > 0) || q % 1) throw new Error(n + 'enter the quantity.');
+    if (m.next) throw new Error(m.name + ' already has a next job (' + m.next.id + '). Change that one.');
+    if (seenM[m.id]) throw new Error(m.name + ' is on two lines: one next job per machine.');
+    if (seenK[k.id]) throw new Error(k.name + ' is on two lines.');
+    seenM[m.id] = 1; seenK[k.id] = 1;
+    const fixedK = fx.byMachine[m.id], fixedM = fx.byKarigar[k.id];
+    if (fixedK && fixedK !== k.id) throw new Error(m.name + ' is fixed to ' + (karigarNames_()[fixedK] || fixedK) + '.');
+    if (fixedM && fixedM !== m.id) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fixedM] || fixedM) + '.');
+    const target = j.target ? toDateStr_(j.target) : '';
+    if (j.target && !target) throw new Error(n + 'enter a valid target date.');
+    return { m: m, k: k, qty: q, target: target };
+  });
+  if (data.manMinutes !== undefined && data.manMinutes !== '' && data.manMinutes !== null) {
+    const mm = Number(data.manMinutes), ex = readProducts_()[sku.toUpperCase()] || {};
+    if (!(mm > 0)) throw new Error('Enter the man minutes per piece.');
+    if (mm !== ex.manMinutes) setProduct(token, sku, { manMinutes: mm, quick: true });
+  }
+  const made = rows.map(r => ({ id: createOrder_(u, r.k, { item: sku, qty: r.qty }, 'Projections', todayStr_(), { machine: r.m.id, target: r.target, next: true }).id,
+    machine: r.m.name, karigar: r.k.name, qty: r.qty }));
+  machineAdvance_(u);
+  log_(u, 'PLAN', sku, made.map(x => x.id + ' ' + x.machine + ' (' + x.karigar + ') × ' + x.qty).join(', '));
+  return Object.assign(projectionView(token), { planned: made });
 }
 
 /**
