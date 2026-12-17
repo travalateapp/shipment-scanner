@@ -1047,7 +1047,38 @@ function syncInventory() {
   }
   try { syncPoApp_(true); } catch (e) { /* the PO App can wait */ }
   try { poStatusPush_(); } catch (e) { /* next run */ }
+  try { sendPipelineToPlanner_(false); } catch (e) { /* next run */ }
   cleanSessions_();
+}
+
+/**
+ * Per inventory SKU, what is still to come into Travalate Inventory: Karigar jobs (open, on hold and Next work orders:
+ * pieces still to make) and vendor orders (finished goods orders not done: ordered − what their bills brought).
+ * The shipment planner shows them under TI in its TI hover card.
+ */
+function pipelineForPlanner_() {
+  const items = itemMap_(), jobs = {}, vendor = {};
+  ordersWithProgress_().filter(o => (o.live || o.next) && (items[o.item] || {}).type === 'SKU').forEach(o => {
+    const q = o.next ? Math.max(0, o.qty - (o.received || 0) - (o.half || 0)) : o.remaining;
+    if (q > 0) jobs[o.item] = (jobs[o.item] || 0) + q;
+  });
+  fgState_().filter(o => !o.done).forEach(o => { const q = Math.max(0, o.qty - o.received); if (q > 0 && o.sku) vendor[o.sku] = (vendor[o.sku] || 0) + q; });
+  return { jobs: jobs, vendor: vendor };
+}
+
+/** Sends pipelineForPlanner_ to the shipment planner (Settings → Blinkit Planner URL) when it changed, else hourly. */
+function sendPipelineToPlanner_(force) {
+  const s = getSettings_(), url = String(s.blinkitUrl || '').trim();
+  if (!url || !s.inventorySecret) return false;
+  const pipe = pipelineForPlanner_(), body = JSON.stringify(pipe);
+  const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, body));
+  if (!force && pGet_('pipe_hash') === hash && Date.now() - Number(pGet_('pipe_at') || 0) < 3600000) return true;
+  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify({ action: 'productionPipeline', secret: s.inventorySecret, jobs: pipe.jobs, vendor: pipe.vendor }) });
+  let r = null; try { r = JSON.parse(res.getContentText()); } catch (e) { r = null; }
+  if (!r || !r.success) return false;
+  pSet_('pipe_hash', hash); pSet_('pipe_at', String(Date.now()));
+  return true;
 }
 
 /** Inventory SKUs for the Items screen (cached 10 minutes). */

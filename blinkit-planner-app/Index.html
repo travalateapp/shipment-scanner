@@ -2292,7 +2292,12 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var d = dispatchOf(x);
       return '<tr><td>' + esc(String(x.wh).replace(/ - Feeder( Warehouse)?| Feeder$/, '')) + '</td><td>' + esc(x.roNo || '—') + '</td><td>' + esc(stLabel(x.status, x.shippedOn)) + '</td><td>' + (d ? prettyDate(d) : '—') + '</td><td class="r">' + fmt(x.qty) + '</td></tr>';
     }).join('') + '<tr><th colspan="4">On open ROs</th><th class="r">' + fmt(res) + '</th></tr></table>' : '<div class="muted" style="margin-top:6px">No open RO not shipped yet for this SKU.</div>';
-    h += '<div style="margin-top:6px">Free: ' + fmt(ti) + (res ? ' − ' + fmt(res) : '') + ' = <b>' + fmt(ti - res) + '</b>' + (send ? ' · this plan sends ' + fmt(send) + ' (all warehouses) → <b>' + fmt(ti - res - send) + '</b> left' : '') + '</div>';
+    h += '<div style="margin-top:6px">TI: ' + fmt(ti) + (res ? ' − ' + fmt(res) : '') + ' = <b>' + fmt(ti - res) + '</b>' + (send ? ' · this plan sends ' + fmt(send) + ' (all warehouses) → <b>' + fmt(ti - res - send) + '</b> left' : '') + '</div>';
+    // Still to come into TI, from the Production App: Karigar jobs (pieces still to make) and vendor orders.
+    var pp = S.ti && S.ti.pipe, pk = tiKey(r.item, r.sku);
+    var pv = function (g) { return pp ? fmt((pk && pp[g][pk]) || 0) : '<span class="muted" title="The Production App has not sent its jobs and orders yet">–</span>'; };
+    h += '<div style="margin-top:4px">Karigar Job - <b>' + pv('jobs') + '</b></div><div>Vendor Order - <b>' + pv('vendor') + '</b></div>' +
+      (pp && pp.at ? '<div class="small muted">From the Production App, ' + esc(new Date(pp.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</div>' : '');
     return h;
   }
   function tiCell(r) {
@@ -2316,7 +2321,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       res = res || { ok: false, error: 'Travalate Inventory did not answer.' };
       var map = {};
       (res.stocks || []).forEach(function (x) { map[tiNorm(x.sku)] = (map[tiNorm(x.sku)] || 0) + (Number(x.qty) || 0); });
-      S.ti = { ok: !!res.ok, map: map, names: (res.stocks || []).map(function (x) { return String(x.sku); }), updatedAt: res.updatedAt, monthLabel: res.monthLabel, error: res.error, setup: res.setup };
+      // Karigar jobs and vendor orders per SKU, from the Production App (null until it has sent them).
+      var pipe = null;
+      if (res.pipe) { pipe = { at: res.pipe.at, jobs: {}, vendor: {} }; ['jobs', 'vendor'].forEach(function (g) { Object.keys(res.pipe[g] || {}).forEach(function (k) { pipe[g][tiNorm(k)] = (pipe[g][tiNorm(k)] || 0) + (Number(res.pipe[g][k]) || 0); }); }); }
+      S.ti = { pipe: pipe, ok: !!res.ok, map: map, names: (res.stocks || []).map(function (x) { return String(x.sku); }), updatedAt: res.updatedAt, monthLabel: res.monthLabel, error: res.error, setup: res.setup };
       if (S.ti.ok) cachePut('bp_cache_ti', S.ti);
     }, function (e) { if (!S.ti || !S.ti.cached) S.ti = { ok: false, map: {}, error: e.message }; else S.ti.cached = false; /* keep the last read, no retry loop */ })
       .then(function () { S.tiLoading = false; if (S.tab === 'plan' && S.plan) renderPlanOut(); if (S.tab === 'proj') drawProj(); if (qcTabOn()) drawQc(); if (S.tab === 'log' && S.qlDraw) S.qlDraw(); });
