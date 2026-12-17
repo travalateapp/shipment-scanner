@@ -114,6 +114,8 @@ function doPost(e) {
     // The Production App's Projections ask for Blinkit's sales with the shared secret (no login).
     if (req.action === 'productionSales') return ContentService.createTextOutput(JSON.stringify(productionSales_(req.secret))).setMimeType(ContentService.MimeType.JSON);
     if (req.action === 'productionProjection') return ContentService.createTextOutput(JSON.stringify(productionProjection_(req.secret))).setMimeType(ContentService.MimeType.JSON);
+    // The Production App sends its Karigar jobs and vendor orders per SKU (for the TI hover card).
+    if (req.action === 'productionPipeline') return ContentService.createTextOutput(JSON.stringify(productionPipeline_(req))).setMimeType(ContentService.MimeType.JSON);
     // A retried request carries the same id and gets the first answer, so an RO is never logged twice.
     rid = /^[\w-]{8,64}$/.test(String(req.rid || '')) ? 'rid_' + req.rid : '';
     const done = rid ? CacheService.getScriptCache().get(rid) : null;
@@ -2916,12 +2918,13 @@ function getTiStock(token) {
   if (!secret) return { ok: false, setup: true, error: 'Travalate Inventory is not connected yet. An admin enters its shared secret in Settings → Travalate Inventory.' };
   const cache = CacheService.getScriptCache();
   const hit = cache.get('ti_stock');
-  if (hit) return JSON.parse(hit);
+  if (hit) { const o = JSON.parse(hit); o.pipe = productionPipelineNow_(); return o; }
   const res = tiCall_(p.getProperty('TI_URL') || TI_DEFAULT_URL, secret);
   const out = { ok: true, updatedAt: res.updatedAt, monthLabel: res.monthLabel,
     stocks: (res.stocks || []).map(x => ({ sku: String(x.sku), qty: Number(x.qty) || 0, asOf: String(x.asOf || '') })) };
   const json = JSON.stringify(out);
   if (json.length < 90000) cache.put('ti_stock', json, 120); // 2 minutes: quick reloads don't call Inventory again
+  out.pipe = productionPipelineNow_(); // Karigar jobs + vendor orders from the Production App (not cached here)
   return out;
 }
 
@@ -3009,6 +3012,23 @@ function saveProdProjection(token, rows, meta) {
       invAt: String((meta && meta.invAt) || '').slice(0, 60) }));
   } finally { lock.releaseLock(); }
   return { saved: out.length, at: now.getTime() };
+}
+
+/**
+ * Karigar jobs (pieces still to make) and vendor orders (still to come) per inventory SKU, sent by the Production App
+ * every few minutes when they change (same shared secret as Travalate Inventory). Shown under TI in the TI hover card.
+ */
+function productionPipeline_(req) {
+  const p = PropertiesService.getScriptProperties(), s = p.getProperty('TI_SECRET');
+  if (!s || String(req.secret || '') !== s) return { success: false, error: 'Unauthorized.' };
+  const clean = o => { const out = {}; Object.keys(o || {}).forEach(k => { const q = Number(o[k]) || 0; if (String(k).trim() && q > 0) out[String(k).trim()] = q; }); return out; };
+  const json = JSON.stringify({ at: Date.now(), jobs: clean(req.jobs), vendor: clean(req.vendor) });
+  if (json.length > 8500) return { success: false, error: 'Too much data.' };
+  p.setProperty('PROD_PIPE', json);
+  return { success: true };
+}
+function productionPipelineNow_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PROD_PIPE') || 'null'); } catch (e) { return null; }
 }
 
 /** The last saved projection, for the Production App (same shared secret as Travalate Inventory). */
