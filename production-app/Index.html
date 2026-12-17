@@ -178,6 +178,23 @@ select,input,textarea,img{max-width:100%}
   .mstep{flex-wrap:wrap}.mstep>.btn,.mstep>.pill{margin-left:auto}}
 .mjob{border-top:1px dashed #e2e8f0;margin-top:6px;padding-top:4px}.mjob:first-of-type{border-top:none;margin-top:2px;padding-top:0}
 .mwjob{border:1px solid #c7d2fe;border-radius:12px;padding:10px 12px;margin-top:12px;background:#fbfcff}.mwjob>h2{margin-top:0!important}
+.plh{font-size:15px;margin:14px 0 4px}.plh small{font-weight:400;color:var(--muted);font-size:12px}
+.plrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 100px 150px 28px;gap:8px;align-items:end;border:1px solid var(--line);border-radius:10px;padding:2px 8px 8px;margin-bottom:8px}
+.plrow.plv{grid-template-columns:minmax(0,1fr) 120px 160px 28px}.plvn{font-weight:700;font-size:13.5px;padding-bottom:12px}.plrow .x{padding-bottom:10px}
+@media(max-width:699px){.plrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}.plrow .plm,.plrow .plk{grid-column:span 1}.plrow.plj .x{grid-row:1;grid-column:3}.plrow.plv{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}.plrow.plv .plvn{grid-column:1/-1;padding:6px 0 0}}
+.plsum{position:sticky;bottom:-16px;background:#f8fafc;border-top:1px solid var(--line);padding:10px 4px;margin-top:12px;font-size:14px;z-index:2}
+.pof{border:1px solid #c7cede;border-radius:10px;padding:12px;background:#fff}.pofh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pofr{text-align:right;margin-left:auto}.poft{font-size:22px;font-weight:800;color:#7189c4;letter-spacing:.5px}.pofn{display:grid;grid-template-columns:auto 150px;gap:4px 8px;align-items:center;margin-top:4px}
+.pofn label{font-size:12px;font-weight:700;color:var(--muted)}.pofn input{margin:0}
+.pofb{background:#3b4e87;color:#fff;font-weight:700;font-size:12px;padding:4px 8px;margin:12px 0 6px;letter-spacing:.3px}
+.pof2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.pof4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.pof4 .pofb{text-align:center}
+.pofg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px}.pofg .span2{grid-column:1/-1}.pofg label.f{margin-top:6px}
+.pofi input{margin:0;min-width:80px}.pofi td{vertical-align:middle}
+.poftot>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #eef0f5}.poftot input{width:110px;margin:0;text-align:right}.poftot .grand{background:#b4c0e4;padding:6px;font-size:16px;border-top:2px solid #000}
+.pofbtn{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.pofbtn .btn{flex:1 1 160px;margin:0}
+.pfpv{width:100%;overflow:hidden;border:1px solid var(--line);background:#fff}.pfpv iframe{width:794px;height:1123px;border:0;transform-origin:0 0;display:block}
+.pmpo{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.pmpo input{width:auto;margin-top:4px}
+@media(max-width:699px){.pof2,.pof4{grid-template-columns:minmax(0,1fr)}.pof4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pofr{text-align:left;margin-left:0}}
 .skul{border:1px solid #e2e8f0;border-radius:10px;padding:4px 10px 10px;margin-top:8px;position:relative}.skul .x{position:absolute;right:6px;top:2px}
 </style>
 </head>
@@ -1812,12 +1829,12 @@ function pjTable(list, r) {
   };
   var act = function (x, desk) {
     if (!r.canEdit) return '';
-    return x.source === 'JAIPUR' ? (r.canPlan ? '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')"' + (desk ? ' title="Plan in Jaipur">Plan' : '>Plan in Jaipur') + '</button>' : '') : '<button class="btn sm" onclick="pjOrder(\'' + q(x.sku) + '\')">Order</button>';
+    return '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')" title="Plan in Jaipur (several karigars) and / or order from vendors">' + (desk ? 'Plan' : 'Plan / Order') + '</button>';
   };
   var pipe = function (x) {
     return x.nextJobs.map(function (j) { return '<div class="muted" style="font-size:12px">next ' + esc(j.id) + (j.machine ? ' ' + esc(j.machine) : '') + ' × ' + j.qty + (j.target ? ' · by ' + d(j.target) : '') + '</div>'; }).join('') +
       x.orders.map(function (o) { return '<div class="muted" style="font-size:12px;white-space:normal">' + esc(o.id) + ' ' + esc(o.vendor) + ' × ' + o.qty + (o.received ? ' (' + o.received + ' came)' : '') + ' · ' + d(o.date) + ' · ' + dueHtml(o, r.canEdit) +
-        (o.poNo ? ' · ' + poLink(o.poNo) : '') + (r.canEdit ? ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' + (o.received ? '' : ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>') : '') + '</div>'; }).join('');
+        (o.poNo ? ' · ' + poLink(o.poNo) : r.canEdit && r.poApp ? ' · <a class="lnk" title="Make its PO, or add it to a PO already in the PO App" onclick="pjLinkPo(\'' + o.id + '\')">🔗 PO</a>' : '') + (r.canEdit ? ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' + (o.received ? '' : ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>') : '') + '</div>'; }).join('');
   };
   var cov = function (x) { return x.cover === null ? '<span class="muted">–</span>' : '<b class="' + (x.cover < S.data.pj.projDays / 2 ? 'neg' : '') + '">' + x.cover + ' d</b>'; };
   var phone = '<div class="only-phone">' + list.map(function (x) {
@@ -1869,85 +1886,313 @@ function pjClose(id, st, el) {
   el.style.pointerEvents = 'none';
   api('closeProductOrder', S.token, id, st).then(function (r) { toast(id + (st === 'RECEIVED' ? ' received' : ' removed')); pjReload(r); }).catch(function (e) { el.style.pointerEvents = ''; toast(e.message); });
 }
-/* Order from another vendor: vendor, pieces, order date, expected by and (PO App connected) the tick to also make the PO
-   there. Several products for one vendor on one PO: place them without the tick, then Stock & bills → Orders → Create PO. */
-function pjOrder(sku) {
-  var x = pjItem(sku), r = S.data.pj;
-  modal('Order · ' + sku, '<label class="f">Vendor</label><select id="poS" onchange="mrVendor();pjPoReset()"><option value="">Choose vendor…</option>' + r.suppliers.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '<option value="__new">+ Add a new vendor…</option></select>' +
-    '<input id="poSN" style="display:none;margin-top:6px" placeholder="New vendor name" oninput="pjPoReset()">' +
-    '<div class="row"><div><label class="f">Quantity (pcs)</label><input id="pjQ" type="number" inputmode="numeric" value="' + (x.suggest || '') + '"></div><div><label class="f">Order date</label><input id="pjOD" type="date" value="' + todayIso() + '" onchange="$(\'pjE\').value=plusDays(this.value,7)"></div></div>' +
-    '<label class="f">Expected by (the vendor should deliver by)</label><input id="pjE" type="date" value="' + plusDays(todayIso(), 7) + '">' +
-    '<label class="f">Note (optional)</label><input id="pjN">' +
-    (r.poApp ? '<div class="chk" style="margin-top:8px"><input type="checkbox" id="pjMk" checked onchange="pjPoReset()"> 📄 Also make the PO in the PO App (next PO #, PDF, send on WhatsApp)</div>' : '') +
-    '<div id="pjStep"></div><button class="btn block ok" id="pjGo" onclick="pjOrderSave(\'' + q(sku) + '\',this)">✔ Place order</button>' +
-    '<div class="muted" style="margin-top:6px">Its finished goods bills fill this order by themselves (same vendor and SKU). Several products for one vendor on one PO: place them without the tick, then Stock &amp; bills → Orders → Create PO.</div>');
+/* ---------- Plan a product (Projections): several karigars in Jaipur and / or several vendor orders ----------
+   Jaipur lines become Next jobs (one per machine). Vendor lines (pieces, deliver by) are then placed one at a time:
+   📄 New PO (the PO form, laid out like the PO: vendor and its details, terms, tax … with a preview), 🔗 Existing PO
+   (a PO of that vendor already in the PO App) or Without PO. */
+function pjPlan(sku) {
+  var x = pjItem(sku), r = S.data.pj, jp = x.jaipur && r.canPlan;
+  S.data.pl = { sku: sku, need: x.suggest };
+  modal('Plan · ' + sku,
+    '<div class="mrk"><div>Needed (30 d)</div><div><b>' + num(x.total) + '</b> pcs</div><div>Have / coming</div><div>' + pjNum(x.stock) + ' stock + ' + x.inProd + ' in production + ' + x.next + ' next + ' + x.onOrder + ' on order</div>' +
+    '<div>Still to plan</div><div><b>' + num(x.suggest) + '</b> pcs</div></div>' +
+    (jp ? '<h3 class="plh">🏭 Jaipur factory <small>next job on each machine</small></h3>' +
+      '<label class="f">Man minutes per piece</label><input id="plM" type="number" step="any" inputmode="decimal" value="' + (x.manMinutes || '') + '" placeholder="e.g. 25" oninput="plCalc()">' +
+      '<div id="plJ"></div><button class="btn sm sec" onclick="plAddJ()">+ Add a karigar</button><div class="msg info" id="plR" style="margin-top:8px"></div>'
+      : x.jaipur ? '' : '<div class="muted" style="margin-top:8px">Not made in the Jaipur factory: order it from vendors.</div>') +
+    '<h3 class="plh">🚚 Vendors <small>vendor, rate and PO come next</small></h3><div id="plV"></div><button class="btn sm sec" onclick="plAddV()">+ Add a vendor order</button>' +
+    '<div class="plsum" id="plS"></div><button class="btn block ok" onclick="plSave(this)">✔ Save plan</button>');
+  if (jp && x.source === 'JAIPUR') plAddJ(); else plAddV();
+  plCalc();
 }
-function pjPoReset() { var st = $('pjStep'); if (st && st.dataset.ready) { st.innerHTML = ''; delete st.dataset.ready; $('pjGo').textContent = '✔ Place order'; } }
-function pjOrderSave(sku, btn) {
-  var v = val('poS') === '__new' ? val('poSN').trim() : val('poS');
-  if (!v) return toast('Choose or add the vendor.');
-  if (!(Number(val('pjQ')) > 0)) return toast('Enter the quantity.');
-  if (val('pjE') && val('pjE') < val('pjOD')) return toast('Expected by cannot be before the order date.');
-  var data = { sku: sku, vendor: v, qty: Number(val('pjQ')), date: val('pjOD'), note: val('pjN'), expected: val('pjE') };
-  var send = function () {
-    busy(btn, true);
-    api('productOrder', S.token, data).then(function (r) {
-      pjReload(r);
-      if (r.po) setTimeout(function () { poDone(r.po, 'Order placed'); }, 400);
-      else if (r.poError) alert(r.poError); else toast('Order placed');
-    }).catch(function (e) { fail(e, btn); });
-  };
-  if (!$('pjMk') || !$('pjMk').checked) return send();
-  if ($('pjStep').dataset.ready) { // second tap: the rate (and HSN) checked
-    var l = poRowsVals()[0];
-    if (!(Number(l.rate) > 0)) return toast('Enter the rate for the PO.');
-    data.po = { rate: l.rate, hsn: l.hsn }; return send();
-  }
-  // first tap: the rate from the PO App (this vendor's product with this SKU), else the last finished goods bill price
+function plRows(cls) { return Array.prototype.slice.call(document.querySelectorAll('#modal .' + cls)); }
+function plPlanned() { return plRows('plq').reduce(function (n, i) { return n + (Number(i.value) || 0); }, 0); }
+function plAddJ() {
+  var r = S.data.pj, left = Math.max(0, S.data.pl.need - plPlanned());
+  var div = document.createElement('div'); div.className = 'plrow plj';
+  div.innerHTML = '<div class="plm"><label class="f">Machine</label><select class="plMa" onchange="plMachine(this)"><option value="">Choose machine…</option>' + r.machines.filter(function (m) { return !m.next; }).map(function (m) {
+      return '<option value="' + m.id + '">' + esc(m.name) + (m.job ? ' · running ' + esc(m.job.item) + ' (' + esc(m.job.karigar) + ', ' + m.job.remaining + ' to make)' : m.idle ? ' · idle: starts at once' : '') + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="plk"><label class="f">Karigar</label><select class="plK"><option value="">Karigar…</option>' + r.karigars.map(function (k) { return '<option value="' + k.id + '">' + esc(k.name) + '</option>'; }).join('') + '</select></div>' +
+    '<div><label class="f">Pieces</label><input class="plq" type="number" inputmode="numeric" value="' + (left || '') + '" oninput="plCalc()"></div>' +
+    '<div><label class="f">Target date</label><input class="plT" type="date" onchange="this.dataset.touched=1"></div>' +
+    '<button class="x" title="Remove this line" onclick="plDel(this)">×</button>';
+  $('plJ').appendChild(div); plCalc();
+}
+function plAddV() {
+  var left = Math.max(0, S.data.pl.need - plPlanned());
+  var div = document.createElement('div'); div.className = 'plrow plv';
+  div.innerHTML = '<div class="plvn"></div><div><label class="f">Pieces</label><input class="plq" type="number" inputmode="numeric" value="' + (left || '') + '" oninput="plCalc()"></div>' +
+    '<div><label class="f">Deliver by</label><input class="plE" type="date" value="' + plusDays(todayIso(), 7) + '"></div>' +
+    '<button class="x" title="Remove this line" onclick="plDel(this)">×</button>';
+  $('plV').appendChild(div); plCalc();
+}
+function plDel(b) { b.closest('.plrow').remove(); plCalc(); }
+function plMachine(sel) { var m = S.data.pj.machines.filter(function (x) { return x.id === sel.value; })[0], k = sel.closest('.plrow').querySelector('.plK'); if (m && m.job && k) { k.value = m.job.karigarId; k.dispatchEvent(new Event('change')); } }
+function plCalc() {
+  if (!$('plS')) return;
+  var pl = S.data.pl, jq = 0, vq = 0;
+  plRows('plj').forEach(function (rw) { jq += Number(rw.querySelector('.plq').value) || 0; });
+  plRows('plv').forEach(function (rw, i) { vq += Number(rw.querySelector('.plq').value) || 0; rw.querySelector('.plvn').textContent = 'Vendor order ' + (i + 1); });
+  var left = pl.need - jq - vq;
+  $('plS').innerHTML = (jq ? 'Jaipur <b>' + num(jq) + '</b>' : '') + (jq && vq ? ' + ' : '') + (vq ? 'vendors <b>' + num(vq) + '</b>' : '') + (jq || vq ? ' = <b>' + num(jq + vq) + '</b> pcs · ' : '') +
+    (left > 0 ? '<span class="neg"><b>' + num(left) + '</b> still to plan</span>' : left < 0 ? '<b>' + num(-left) + '</b> more than suggested' : '<span style="color:var(--ok)">all ' + num(pl.need) + ' planned ✔</span>');
+  if (!$('plR')) return;
+  var mm = Number(val('plM')) || 0, c = S.data.pj.capacity;
+  if (!jq || !mm) { $('plR').innerHTML = 'Enter the pieces and the man minutes per piece to see when Jaipur can finish them.'; return; }
+  var h = Math.round(jq * mm / 60 * 10) / 10, fin = pjFinish(jq * mm / 60);
+  $('plR').innerHTML = num(jq) + ' pcs × ' + mm + ' min = <b>' + num(h) + ' man hours</b> (' + (c.dailyManHours ? Math.round(h / c.dailyManHours * 10) / 10 + ' factory days' : 'no man hours: set the teams in Karigars & rates') + ').' +
+    (fin ? ' After the ' + num(c.loadHours) + ' h already planned: done by about <b>' + d(fin) + '</b>.' : '');
+  if (fin) plRows('plT').forEach(function (t) { if (!t.dataset.touched) t.value = fin; });
+}
+function plSave(btn) {
+  var pl = S.data.pl, jobs = [], vs = [], err = '', seenM = {}, seenK = {};
+  plRows('plj').forEach(function (rw, i) {
+    var j = { machine: rw.querySelector('.plMa').value, karigarId: rw.querySelector('.plK').value, qty: Number(rw.querySelector('.plq').value) || 0, target: rw.querySelector('.plT').value };
+    if (!j.machine && !j.karigarId && !j.qty) return;
+    var n = 'Jaipur line ' + (i + 1) + ': ';
+    if (!j.machine) err = err || n + 'choose the machine.'; else if (!j.karigarId) err = err || n + 'choose the karigar.'; else if (!(j.qty > 0) || j.qty % 1) err = err || n + 'enter the pieces.';
+    else if (seenM[j.machine]) err = err || 'The same machine is on two lines (one next job per machine).'; else if (seenK[j.karigarId]) err = err || 'The same karigar is on two lines.';
+    seenM[j.machine] = 1; seenK[j.karigarId] = 1; jobs.push(j);
+  });
+  plRows('plv').forEach(function (rw, i) {
+    var v = { qty: Number(rw.querySelector('.plq').value) || 0, expected: rw.querySelector('.plE').value };
+    if (!v.qty) return;
+    if (v.qty % 1 || v.qty < 0) err = err || 'Vendor order ' + (i + 1) + ': enter the pieces.';
+    vs.push(v);
+  });
+  if (err) return toast(err);
+  if (!jobs.length && !vs.length) return toast('Add a karigar or a vendor order with its pieces.');
+  if (jobs.length && $('plM') && val('plM') !== '' && !(Number(val('plM')) > 0)) return toast('Enter the man minutes per piece.');
   busy(btn, true);
-  api('poAppPrefill', S.token, v, [], [sku]).then(function (p) {
-    busy(btn, false);
-    var o = { id: 'new order', poQty: Number(val('pjQ')), poUnit: 'pcs' };
-    $('pjStep').innerHTML = '<div class="msg info" style="margin-top:8px"><b>For PO # ' + esc(p.nextPoNumber) + (p.vendorKnown ? '' : ' (' + esc(v) + ' is new in the PO App)') + '</b>' + poRowsHtml(p, [o]) +
-      '<div class="muted" style="font-size:12px">' + (p.lines[0].rateKnown ? 'Rate from the PO App.' : p.lines[0].rate ? 'Rate from the last finished goods bill: check it.' : 'No rate yet for ' + esc(sku) + ': type it.') + '</div></div>';
-    $('pjStep').dataset.ready = '1'; btn.textContent = '✔ Place order & make PO';
+  (jobs.length ? api('planProduct', S.token, { sku: pl.sku, manMinutes: $('plM') ? val('plM') : '', jobs: jobs }) : Promise.resolve(null)).then(function (r) {
+    pl.planned = r ? r.planned : []; pl.vrows = vs; pl.i = 0;
+    if (r) { S.data.pjLast = r; S.data.pj = r; }
+    if (!vs.length) { toast('Next jobs saved: ' + pl.planned.map(function (x) { return x.machine + ' × ' + x.qty; }).join(', ')); return pjReload(r); }
+    plStep();
   }).catch(function (e) { fail(e, btn); });
 }
-/* Plan in the Jaipur factory: a Next job on a machine; the man hours say when it can be done. */
-function pjPlan(sku) {
-  var x = pjItem(sku), r = S.data.pj;
-  var free = r.machines.filter(function (m) { return !m.next; });
-  modal('Plan in Jaipur · ' + sku, '<div class="mrk"><div>Needed a day</div><div>' + num(x.daily) + '</div><div>Cover now</div><div>' + (x.cover === null ? '–' : x.cover + ' days') + '</div><div>Suggested</div><div><b>' + x.suggest + '</b> pcs</div></div>' +
-    '<div class="row"><div><label class="f">Quantity (pcs)</label><input id="ppQ" type="number" inputmode="numeric" value="' + (x.suggest || '') + '" oninput="pjCalc(\'' + q(sku) + '\')"></div>' +
-    '<div><label class="f">Man minutes per piece</label><input id="ppM" type="number" step="any" inputmode="decimal" value="' + (x.manMinutes || '') + '" placeholder="e.g. 25" oninput="pjCalc(\'' + q(sku) + '\')"></div></div>' +
-    '<div class="msg info" id="ppR" style="margin-top:8px"></div>' +
-    '<label class="f">Machine (its next job)</label><select id="ppMa" onchange="pjMachine()"><option value="">Choose machine…</option>' + free.map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.name) + (m.job ? ' · running ' + esc(m.job.item) + ' (' + esc(m.job.karigar) + ', ' + m.job.remaining + ' to make)' : m.idle ? ' · idle: starts at once' : '') + '</option>';
-    }).join('') + '</select>' +
-    '<label class="f">Karigar</label><select id="ppK"><option value="">Karigar…</option>' + r.karigars.map(function (k) { return '<option value="' + k.id + '">' + esc(k.name) + '</option>'; }).join('') + '</select>' +
-    '<label class="f">Target date</label><input id="ppT" type="date">' +
-    '<button class="btn block ok" onclick="pjPlanSave(\'' + q(sku) + '\',this)">✔ Save as next job</button>');
-  pjCalc(sku);
+/* One vendor order of the plan, or 🔗 PO for an order placed without one (ctx.orderId). */
+function plStep() {
+  var pl = S.data.pl, v = pl.vrows[pl.i];
+  plCtx({ sku: pl.sku, qty: v.qty, expected: v.expected, title: 'Vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' · ' + pl.sku,
+    head: (pl.i === 0 && pl.planned && pl.planned.length ? '<div class="msg ok">Jaipur next jobs saved: ' + pl.planned.map(function (x) { return esc(x.id) + ' ' + esc(x.machine) + ' (' + esc(x.karigar) + ') × ' + x.qty; }).join(', ') + '</div>' : '') });
 }
-function pjMachine() { var m = S.data.pj.machines.filter(function (x) { return x.id === val('ppMa'); })[0]; if (m && m.job) $('ppK').value = m.job.karigarId; }
-function pjCalc(sku) {
-  var qn = Number(val('ppQ')) || 0, mm = Number(val('ppM')) || 0, c = S.data.pj.capacity;
-  if (!qn || !mm) { $('ppR').innerHTML = 'Enter the quantity and the man minutes per piece to see when it can be done.'; return; }
-  var h = Math.round(qn * mm / 60 * 10) / 10, fin = pjFinish(qn * mm / 60);
-  $('ppR').innerHTML = qn + ' pcs × ' + mm + ' min = <b>' + num(h) + ' man hours</b> (' + (c.dailyManHours ? Math.round(h / c.dailyManHours * 10) / 10 + ' factory days' : 'no man hours: set the teams in Karigars & rates') + ').' +
-    (fin ? ' After the ' + num(c.loadHours) + ' h already planned: done by about <b>' + d(fin) + '</b>.' : '');
-  if (fin && $('ppT') && !$('ppT').dataset.touched) $('ppT').value = fin;
+function pjLinkPo(id) {
+  var o = null;
+  S.data.pj.list.forEach(function (x) { x.orders.forEach(function (y) { if (y.id === id) o = Object.assign({ sku: x.sku }, y); }); });
+  if (!o) return;
+  S.data.pl = null;
+  plCtx({ orderId: o.id, sku: o.sku, qty: o.qty, expected: o.expected, vendor: o.vendor, title: 'PO for ' + o.id + ' · ' + o.sku + ' × ' + o.qty });
 }
-function pjPlanSave(sku, btn) {
-  var qn = Number(val('ppQ')), mm = val('ppM');
-  if (!(qn > 0)) return toast('Enter the quantity.');
-  if (!val('ppMa')) return toast('Choose the machine.');
-  if (!val('ppK')) return toast('Choose the karigar.');
+function plCtx(ctx) {
+  S.data.pc = ctx;
+  var poApp = S.data.pj.poApp, t = function (k, l) { return '<a data-k="' + k + '" onclick="plTab(\'' + k + '\')">' + l + '</a>'; };
+  modal(ctx.title, (ctx.head || '') + '<div class="muted" style="margin-bottom:8px">' + esc(ctx.sku) + ' × <b>' + num(ctx.qty) + '</b> pcs' + (ctx.expected ? ' · deliver by ' + d(ctx.expected) : '') + (ctx.vendor ? ' · ' + esc(ctx.vendor) : '') + '</div>' +
+    (poApp ? '<div class="tabs" id="plTabs">' + t('new', '📄 New PO') + t('map', '🔗 Existing PO') + (ctx.orderId ? '' : t('none', 'Without PO')) + '</div>'
+      : '<div class="msg warn">The PO App is not connected (Stock &amp; bills → Orders → connect): the order is placed without a PO.</div>') + '<div id="plBody"></div>');
+  $('modal').querySelector('.sheet').classList.add('wide');
+  if (S.data.pl) modalBack(function () { pjReload(S.data.pjLast || S.data.pj); });
+  plTab(poApp ? 'new' : 'none');
+}
+function plTab(k) {
+  Array.prototype.forEach.call(document.querySelectorAll('#plTabs a'), function (a) { a.className = a.dataset.k === k ? 'on' : ''; });
+  var ctx = S.data.pc, body = $('plBody');
+  if (k === 'none') {
+    body.innerHTML = '<label class="f">Vendor</label><select id="poS" onchange="mrVendor()"><option value="">Choose vendor…</option>' + S.data.pj.suppliers.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '<option value="__new">+ Add a new vendor…</option></select>' +
+      '<input id="poSN" style="display:none;margin-top:6px" placeholder="New vendor name">' +
+      '<label class="f">Order date</label><input id="pjOD" type="date" value="' + todayIso() + '"><label class="f">Note (optional)</label><input id="pjN">' +
+      '<button class="btn block ok" onclick="plNoPo(this)">✔ Place order</button><div class="muted" style="margin-top:6px">Its PO can be made later: 🔗 PO next to the order, or Stock &amp; bills → Orders → Create PO.</div>';
+    return;
+  }
+  body.innerHTML = '<div class="muted" style="padding:18px 0;text-align:center"><span class="spinner dark"></span> Loading the PO App…</div>';
+  var have = S.data.pf && S.data.pf.sku === ctx.sku ? Promise.resolve(S.data.pf) : api('poFormData', S.token, ctx.sku);
+  have.then(function (f) { f.sku = ctx.sku; S.data.pf = f; if (S.data.pc !== ctx || !$('plBody')) return; if (k === 'new') pfRender(); else pmRender(); })
+    .catch(function (e) { if ($('plBody')) $('plBody').innerHTML = '<div class="msg err">' + esc(e.message || String(e)) + '</div>'; });
+}
+/* The vendor's rate for this SKU: its product in the PO App (Item # = HSN), else its last finished goods bill, else any. */
+function pfRateOf(vname) {
+  var f = S.data.pf, k = String(vname || '').trim().toLowerCase(), sku = S.data.pc.sku.toLowerCase();
+  var v = f.vendors.filter(function (x) { return x.name.trim().toLowerCase() === k; })[0];
+  var ps = v ? v.products.filter(function (p) { return String(p.description || '').trim().toLowerCase() === sku; }) : [];
+  var hsnOf = function (p) { return p.item && p.item.trim().toLowerCase() !== String(p.description || '').trim().toLowerCase() ? p.item.trim() : ''; };
+  var p = ps.filter(hsnOf)[0] || ps[0];
+  if (p && p.rate > 0) return { rate: p.rate, hsn: hsnOf(p), from: 'the PO App (' + v.name + ')' };
+  if (f.fgLast[k]) return { rate: f.fgLast[k], hsn: p ? hsnOf(p) : '', from: 'the last finished goods bill of this vendor: check it' };
+  if (f.fgAny) return { rate: f.fgAny, hsn: p ? hsnOf(p) : '', from: 'the last finished goods bill (another vendor): check it' };
+  return { rate: '', hsn: p ? hsnOf(p) : '', from: '' };
+}
+function pfVendorOpts(fixed) {
+  var f = S.data.pf, sel = function (n) { return fixed && n.trim().toLowerCase() === fixed.trim().toLowerCase() ? ' selected' : ''; };
+  var inApp = f.vendors.map(function (v) { return '<option value="' + esc(v.name) + '"' + sel(v.name) + '>' + esc(v.name) + '</option>'; }).join('');
+  var others = f.others.map(function (n) { return '<option value="' + esc(n) + '"' + sel(n) + '>' + esc(n) + ' (new in the PO App)</option>'; }).join('');
+  var miss = fixed && !f.vendors.concat(f.others.map(function (n) { return { name: n }; })).some(function (v) { return v.name.trim().toLowerCase() === fixed.trim().toLowerCase(); });
+  return '<option value="">Choose vendor…</option>' + (miss ? '<option value="' + esc(fixed) + '" selected>' + esc(fixed) + '</option>' : '') + inApp + others;
+}
+var PF_V = [['contact', 'Contact person'], ['address', 'Address'], ['city', 'City / State'], ['phone', 'Phone', 'tel'], ['whatsapp', 'WhatsApp', 'tel'], ['email', 'Email', 'email'], ['gstin', 'GSTIN']];
+function pfRender() {
+  var f = S.data.pf, ctx = S.data.pc, c0 = f.contacts[0] || {}, co = f.company || {}, st = f.shipTo || {};
+  var inp = function (id, v, extra) { return '<input id="' + id + '" value="' + esc(v === undefined || v === null ? '' : v) + '"' + (extra || '') + '>'; };
+  $('plBody').innerHTML = '<div class="pof">' +
+    '<div class="pofh"><div><b style="font-size:17px">' + esc(co.name) + '</b><div class="muted" style="font-size:12.5px">' + esc([co.address, co.city].filter(String).join(', ')) + (co.phone ? ' · ' + esc(co.phone) : '') + (co.gstin ? ' · GSTIN ' + esc(co.gstin) : '') + '</div></div>' +
+    '<div class="pofr"><div class="poft">PURCHASE ORDER</div><div class="pofn"><label>Date</label><input id="pfD" type="date" value="' + esc(todayIso()) + '"><label>PO #</label>' + inp('pfN', f.nextPoNumber, ' inputmode="numeric"') + '</div></div></div>' +
+    '<div class="pof2"><div><div class="pofb">VENDOR</div><select id="pfV" onchange="pfVendor()"' + (ctx.vendor ? ' disabled' : '') + '>' + pfVendorOpts(ctx.vendor) + (ctx.vendor ? '' : '<option value="__new">+ Add a new vendor…</option>') + '</select>' +
+    '<input id="pfVN" style="display:none;margin-top:6px" placeholder="New vendor name">' +
+    '<div class="pofg">' + PF_V.map(function (x) { return '<div' + (x[0] === 'address' ? ' class="span2"' : '') + '><label class="f">' + x[1] + '</label><input id="pfV_' + x[0] + '"' + (x[2] ? ' type="' + x[2] + '"' : '') + '></div>'; }).join('') + '</div>' +
+    '<div class="muted" id="pfVnote" style="font-size:12px"></div></div>' +
+    '<div><div class="pofb">SHIP TO</div><div style="font-size:13.5px;line-height:1.5">' + [st.name, st.contact, st.address, st.city, st.phone].filter(function (x) { return x; }).map(esc).join('<br>') + '</div>' +
+    '<div class="pofg"><div><label class="f">Our contact (printed)</label>' + inp('pfC', c0.name, ' list="pfCl" onchange="pfContact()"') + '<datalist id="pfCl">' + f.contacts.map(function (c) { return '<option value="' + esc(c.name) + '">'; }).join('') + '</datalist></div>' +
+    '<div><label class="f">Contact phone</label>' + inp('pfCP', c0.phone, ' type="tel"') + '</div></div></div></div>' +
+    '<div class="pof4"><div><div class="pofb">REQUISITIONER</div>' + inp('pfR', 'Production App') + '</div><div><div class="pofb">SHIP VIA</div>' + inp('pfSV', '', ' placeholder="Transport / By hand"') + '</div>' +
+    '<div><div class="pofb">F.O.B.</div>' + inp('pfF', '') + '</div><div><div class="pofb">SHIPPING TERMS</div>' + inp('pfST', '') + '</div></div>' +
+    '<div class="scroll" style="margin-top:12px"><table class="tbl pofi"><tr><th>Item # (HSN)</th><th>Description</th><th class="r">Qty (pcs)</th><th class="r">Unit price ₹</th><th class="r">Total</th></tr>' +
+    '<tr><td>' + inp('pfH', '', ' placeholder="HSN"') + '</td><td><b>' + esc(ctx.sku) + '</b></td><td class="r">' + inp('pfQ', ctx.qty, ' type="number" inputmode="numeric" oninput="pfCalc()"' + (ctx.orderId ? ' disabled' : '')) + '</td>' +
+    '<td class="r">' + inp('pfP', '', ' type="number" step="any" inputmode="decimal" oninput="this.dataset.touched=1;pfCalc()"') + '</td><td class="r" id="pfLT">–</td></tr></table></div>' +
+    '<div class="muted" id="pfRn" style="font-size:12px"></div>' +
+    '<div class="pof2" style="margin-top:10px"><div><label class="f">Comments or special instructions</label><textarea id="pfCm" rows="3">' + esc(f.comments || '') + '</textarea>' +
+    (ctx.orderId ? '' : '<label class="f">Note on the order (optional, not on the PO)</label><input id="pfNo">') + '</div>' +
+    '<div class="poftot"><div><span>Subtotal</span><b id="pfSub">0</b></div><div><span>Tax %</span>' + inp('pfTx', f.taxPct, ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
+    '<div><span>Tax</span><span id="pfTxA">0</span></div><div><span>Shipping</span>' + inp('pfSh', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
+    '<div><span>Other</span>' + inp('pfOt', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div><div class="grand"><span>Total</span><b id="pfTot">0</b></div></div></div></div>' +
+    '<div class="muted" style="font-size:12.5px;margin-top:6px">The vendor\'s details, the HSN and the rate are saved in the PO App (Vendors) for next time.</div>' +
+    '<div class="pofbtn"><button class="btn sec" onclick="pfPreview(this)">👁 Preview PO</button><button class="btn ok" onclick="pfSave(this)">✔ ' + (ctx.orderId ? 'Make PO' : 'Make PO &amp; place order') + '</button></div>';
+  pfVendor();
+}
+function pfContact() { var c = S.data.pf.contacts.filter(function (x) { return x.name === val('pfC'); })[0]; if (c) $('pfCP').value = c.phone; }
+function pfVendor() {
+  var f = S.data.pf, n = val('pfV'), isNew = n === '__new';
+  $('pfVN').style.display = isNew ? '' : 'none';
+  var v = isNew ? null : f.vendors.filter(function (x) { return x.name.trim().toLowerCase() === n.trim().toLowerCase(); })[0];
+  PF_V.forEach(function (x) { $('pfV_' + x[0]).value = v ? v[x[0]] || '' : ''; });
+  $('pfVnote').textContent = !n ? '' : isNew || !v ? 'New in the PO App: fill in its details, they are saved there with the PO.' : v.lastPo ? 'Last PO ' + v.lastPo + '. Changes here are saved to the vendor in the PO App.' : '';
+  if (isNew) $('pfVN').focus();
+  var rt = n && !isNew ? pfRateOf(n) : { rate: '', hsn: '', from: '' };
+  if (!$('pfP').dataset.touched) $('pfP').value = rt.rate || '';
+  if (!$('pfH').value || !$('pfH').dataset.touched) { $('pfH').value = rt.hsn || ''; }
+  $('pfRn').textContent = rt.from ? 'Rate from ' + rt.from + '.' : n ? 'No rate yet for ' + S.data.pc.sku + ' from this vendor: type it.' : '';
+  pfCalc();
+}
+function pfCalc() {
+  if (!$('pfQ')) return;
+  var q = Number(val('pfQ')) || 0, p = Number(val('pfP')) || 0, sub = Math.round(q * p * 100) / 100, tx = Math.round(sub * (Number(val('pfTx')) || 0)) / 100;
+  var tot = sub + tx + (Number(val('pfSh')) || 0) + (Number(val('pfOt')) || 0);
+  $('pfLT').textContent = sub ? money(sub) : '–'; $('pfSub').textContent = money(sub); $('pfTxA').textContent = money(tx); $('pfTot').textContent = money(tot);
+}
+function money(n) { return '₹' + (Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function pfVals() {
+  var name = val('pfV') === '__new' ? val('pfVN').trim() : val('pfV'), vd = { name: name };
+  PF_V.forEach(function (x) { vd[x[0]] = val('pfV_' + x[0]).trim(); });
+  return { vendor: vd, poNumber: val('pfN').trim(), date: val('pfD'), contactName: val('pfC').trim(), contactPhone: val('pfCP').trim(), requisitioner: val('pfR').trim(),
+    shipVia: val('pfSV').trim(), fob: val('pfF').trim(), terms: val('pfST').trim(), taxPct: val('pfTx'), shipping: val('pfSh'), other: val('pfOt'), comments: val('pfCm'),
+    rate: val('pfP'), hsn: val('pfH').trim(), qty: Number(val('pfQ')) || 0 };
+}
+function pfCheck(f) {
+  if (!f.vendor.name) return 'Choose or add the vendor.';
+  if (!(f.qty > 0) || f.qty % 1) return 'Enter the quantity.';
+  if (!(Number(f.rate) > 0)) return 'Enter the unit price.';
+  if (f.poNumber && !/^\d+$/.test(f.poNumber)) return 'PO # must be a number.';
+  return '';
+}
+/* The PO exactly as the PO App will print it (its own layout), before anything is saved; ⬇ PDF downloads that preview. */
+function pfPreview(btn) {
+  var f = pfVals(), e = pfCheck(f);
+  if (e && !(e.indexOf('unit price') > 0)) return toast(e);
   busy(btn, true);
-  var x = pjItem(sku), save = mm !== '' && Number(mm) !== x.manMinutes ? api('setProduct', S.token, sku, { manMinutes: mm }) : Promise.resolve();
-  save.then(function () {
-    return api('saveOrders', S.token, { karigarId: val('ppK'), machine: val('ppMa'), next: true, target: val('ppT'), note: 'Projections', lines: [{ item: sku, qty: qn }] });
-  }).then(function () { return api('projectionView', S.token); }).then(function (r) { toast('Next job saved on ' + $('ppMa').selectedOptions[0].text.split(' · ')[0]); pjReload(r); }).catch(function (e) { fail(e, btn); });
+  var line = { hsn: f.hsn, description: S.data.pc.sku, qty: f.qty, rate: f.rate };
+  api('poPreview', S.token, f, line, false).then(function (r) {
+    busy(btn, false);
+    var o = document.createElement('div'); o.className = 'overlay'; o.id = 'pfPv'; o.style.zIndex = 70;
+    o.innerHTML = '<div class="sheet wide" style="max-width:860px"><div class="hd"><b>Preview · PO # ' + esc(r.poNumber) + '</b><button class="x" onclick="$(\'pfPv\').remove()">×</button></div>' +
+      (r.taken ? '<div class="msg err">PO # ' + esc(r.poNumber) + ' is already used in the PO App: change the PO # (or leave it as the next number).</div>' : '') +
+      '<div class="msg info" style="margin:0 0 8px">Nothing is saved yet. Close this to change anything in the form.</div><div class="pfpv"><iframe id="pfIf" sandbox=""></iframe></div>' +
+      '<div class="pofbtn"><button class="btn sec" onclick="pfPreviewPdf(this)">⬇ PDF</button><button class="btn sec" onclick="$(\'pfPv\').remove()">← Back to the form</button></div></div>';
+    document.body.appendChild(o);
+    var fr = $('pfIf'); fr.srcdoc = r.html;
+    var fit = function () { var w = fr.parentNode.clientWidth, s = Math.min(1, w / 794); fr.style.transform = 'scale(' + s + ')'; fr.parentNode.style.height = Math.ceil(1123 * s) + 'px'; };
+    fit(); setTimeout(fit, 60);
+  }).catch(function (er) { fail(er, btn); });
+}
+function pfPreviewPdf(btn) {
+  var f = pfVals(); busy(btn, true);
+  api('poPreview', S.token, f, { hsn: f.hsn, description: S.data.pc.sku, qty: f.qty, rate: f.rate }, true).then(function (r) { busy(btn, false); dlPdf('PREVIEW ' + r.fileName, r.pdfBase64); })
+    .catch(function (e) { fail(e, btn); });
+}
+function pfSave(btn) {
+  var f = pfVals(), e = pfCheck(f), ctx = S.data.pc;
+  if (e) return toast(e);
+  busy(btn, true);
+  var p = ctx.orderId ? api('linkOrderPo', S.token, ctx.orderId, { form: f })
+    : api('productOrder', S.token, { sku: ctx.sku, vendor: f.vendor.name, qty: f.qty, date: f.date, expected: ctx.expected, note: $('pfNo') ? val('pfNo') : '', poForm: f });
+  p.then(function (r) { S.data.pf = null; plAfter(r); }).catch(function (er) { fail(er, btn); });
+}
+/* 🔗 Existing PO: the vendor's POs in the PO App; the order joins the line of this SKU, or a line is added. */
+function pmRender() {
+  var ctx = S.data.pc;
+  $('plBody').innerHTML = '<label class="f">Vendor</label><select id="pmV" onchange="pmLoad()"' + (ctx.vendor ? ' disabled' : '') + '>' + pfVendorOpts(ctx.vendor) + '</select><div id="pmL"></div>';
+  if (ctx.vendor) pmLoad();
+}
+function pmLoad() {
+  var v = val('pmV'), box = $('pmL');
+  if (!v) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="muted" style="padding:12px 0"><span class="spinner dark"></span> Loading the POs of ' + esc(v) + '…</div>';
+  api('vendorPos', S.token, v).then(function (r) {
+    if (val('pmV') !== v) return;
+    var open = r.pos.filter(function (p) { return p.status !== 'Closed' && p.status !== 'Received'; });
+    S.data.pm = open;
+    box.innerHTML = !open.length ? '<div class="msg warn">No open PO of ' + esc(v) + ' in the PO App' + (r.pos.length ? ' (' + r.pos.length + ' received or closed)' : '') + ': use 📄 New PO.</div>' :
+      '<label class="f">Choose the PO</label>' + open.slice(0, 20).map(function (p, i) {
+        return '<label class="pmpo"><input type="radio" name="pmP" value="' + i + '" onchange="pmPick(' + i + ')"><div><b>PO ' + esc(p.poNumber) + '</b> · ' + d(p.date) + ' · ' + esc(p.status) + ' · ' + money(p.total) +
+          '<div class="muted" style="font-size:12.5px">' + p.items.map(function (x) { return esc(x.description || x.item) + ' × ' + num(x.qty) + ' @ ₹' + num(x.price) + (x.ref ? ' (' + esc(x.ref) + ')' : ''); }).join(' · ') + '</div></div></label>';
+      }).join('') + '<div id="pmD"></div>';
+  }).catch(function (e) { if (val('pmV') === v) box.innerHTML = '<div class="msg err">' + esc(e.message || String(e)) + '</div>'; });
+}
+function pmPick(i) {
+  var p = S.data.pm[i], ctx = S.data.pc, sku = ctx.sku.toLowerCase();
+  var same = p.items.filter(function (x) { return !x.ref && String(x.description || '').trim().toLowerCase() === sku; })[0];
+  var rt = pfRateOf(val('pmV')), sameQ = same && same.qty === ctx.qty;
+  S.data.pmNew = !!same && !sameQ && !ctx.orderId; // a plan's pieces: by default added as their own line
+  var add = '<div class="msg info">' + esc(ctx.sku) + ' × ' + num(ctx.qty) + ' pcs is added to PO ' + esc(p.poNumber) + ' (same PO #, a new PDF).</div>' +
+      '<div class="row"><div><label class="f">Unit price ₹</label><input id="pmR" type="number" step="any" inputmode="decimal" value="' + (rt.rate || (same ? same.price : '') || '') + '"></div><div><label class="f">HSN (optional)</label><input id="pmH" value="' + esc(rt.hsn || (same ? same.item : '') || '') + '"></div></div>' +
+      (rt.from ? '<div class="muted" style="font-size:12px">Rate from ' + esc(rt.from) + '.</div>' : '') +
+      '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Add' : 'Place order &amp; add') + ' to PO ' + esc(p.poNumber) + '</button>';
+  if (same && !sameQ) {
+    var opt = function (nw, t) { return '<label class="pmpo"><input type="radio" name="pmH2" ' + (S.data.pmNew === nw ? 'checked ' : '') + 'onchange="S.data.pmNew=' + nw + ';pmPick(' + i + ')"><div>' + t + '</div></label>'; };
+    $('pmD').innerHTML = '<div class="msg warn" style="margin-top:8px">PO ' + esc(p.poNumber) + ' already has <b>' + esc(same.description) + ' × ' + num(same.qty) + ' @ ₹' + num(same.price) + '</b> (not linked to an order).</div>' +
+      opt(true, 'Add <b>' + num(ctx.qty) + ' pcs</b> as another line on PO ' + esc(p.poNumber)) + opt(false, 'This order <b>is</b> that line: it becomes <b>' + num(same.qty) + ' pcs</b> (the PO is not changed)') + '<div id="pmD2"></div>';
+    $('pmD2').innerHTML = S.data.pmNew ? add : '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Link' : 'Place order &amp; link') + ' to PO ' + esc(p.poNumber) + '</button>';
+    return;
+  }
+  S.data.pmNew = false;
+  $('pmD').innerHTML = same ? '<div class="msg info">PO ' + esc(p.poNumber) + ' already has <b>' + esc(same.description) + ' × ' + num(same.qty) + ' @ ₹' + num(same.price) + '</b>: this order is linked to that line. The PO is not changed.</div>' +
+      '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Link' : 'Place order &amp; link') + ' to PO ' + esc(p.poNumber) + '</button>'
+    : add;
+}
+function pmSave(i, btn) {
+  var p = S.data.pm[i], ctx = S.data.pc, m = { poNumber: p.poNumber, rate: $('pmR') ? val('pmR') : '', hsn: $('pmH') ? val('pmH').trim() : '', newLine: !!S.data.pmNew };
+  if ($('pmR') && !(Number(m.rate) > 0)) return toast('Enter the unit price.');
+  busy(btn, true);
+  var pr = ctx.orderId ? api('linkOrderPo', S.token, ctx.orderId, { map: m })
+    : api('productOrder', S.token, { sku: ctx.sku, vendor: val('pmV'), qty: ctx.qty, date: todayIso(), expected: ctx.expected, note: '', poMap: m });
+  pr.then(plAfter).catch(function (e) { fail(e, btn); });
+}
+function plNoPo(btn) {
+  var ctx = S.data.pc, v = val('poS') === '__new' ? val('poSN').trim() : val('poS');
+  if (!v) return toast('Choose or add the vendor.');
+  busy(btn, true);
+  api('productOrder', S.token, { sku: ctx.sku, vendor: v, qty: ctx.qty, date: val('pjOD'), expected: ctx.expected, note: val('pjN') }).then(plAfter).catch(function (e) { fail(e, btn); });
+}
+/* After a vendor order (or its PO): the PO's PDF and WhatsApp, then the next vendor order of the plan, or back to Projections. */
+function plAfter(r) {
+  S.data.pjLast = r; S.data.pj = r;
+  var pl = S.data.pl, more = pl && pl.vrows && pl.i + 1 < pl.vrows.length;
+  if (pl && pl.vrows) pl.i++;
+  var next = more ? function () { plStep(); } : function () { pjReload(r); };
+  if (r.poError) { alert(r.poError); return next(); }
+  if (r.po) {
+    preload('projectionView', r);
+    return poDone(r.po, (r.orderId ? r.orderId + ' placed' : 'Order linked') + (r.po.how ? ': ' + r.po.how : ''), more ? { label: 'Next: vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' →', fn: next } : { label: 'Done', fn: next });
+  }
+  toast('Order placed'); next();
 }
 /* A cutting's status: On table (default) · Planned (date) · Completed (date) · Remove (asks first). */
 var CUT_ST = [['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];
@@ -3406,13 +3651,14 @@ function poPdf(no, el) {
 }
 function poLink(no) { return '<a class="lnk" style="white-space:nowrap" onclick="event.stopPropagation();poPdf(\'' + esc(no) + '\',this)">📄 PO ' + esc(no) + '</a> <a class="lnk" style="white-space:nowrap" title="Send the PO to the vendor on WhatsApp" onclick="event.stopPropagation();poShare(\'' + esc(no) + '\',this)">💬 Send</a>'; }
 /* After a PO is made: its PDF is downloaded; then send it to the vendor on WhatsApp. */
-function poDone(po, note) {
+function poDone(po, note, next) {
   dlPdf(po.fileName, po.pdfBase64);
-  S.data.poLast = po;
-  modal('PO ' + po.poNumber + ' made', (note ? '<div class="msg ok">' + esc(note) + '</div>' : '') + '<div class="muted">The PDF is downloaded. Send it to ' + esc(po.vendor || 'the vendor') + ' on WhatsApp:</div>' +
+  S.data.poLast = po; S.data.poNext = next ? next.fn : null;
+  modal(po.how ? 'Order on PO ' + po.poNumber : 'PO ' + po.poNumber + ' made', (note ? '<div class="msg ok">' + esc(note) + '</div>' : '') + '<div class="muted">The PDF is downloaded. Send it to ' + esc(po.vendor || 'the vendor') + ' on WhatsApp:</div>' +
     '<pre style="white-space:pre-wrap;background:#f6f7fb;border-radius:8px;padding:10px;font:inherit;font-size:13.5px;margin:8px 0">' + esc(po.wa.text) + '</pre>' +
     (po.wa.number ? '<div class="muted" style="font-size:12.5px">To ' + esc(po.vendor) + ' on +' + esc(po.wa.number) + ' (Vendors in the PO App).</div>' : '<div class="muted" style="font-size:12.5px">' + esc(po.vendor || 'This vendor') + ' has no WhatsApp number in the PO App (Vendors), so WhatsApp asks whom to send it to.</div>') +
-    '<button class="btn block ok" onclick="poWa(S.data.poLast)">💬 Send on WhatsApp</button><button class="btn block sec" onclick="closeModalByUser()">Later</button>');
+    '<button class="btn block ok" onclick="poWa(S.data.poLast)">💬 Send on WhatsApp</button><button class="btn block sec" onclick="closeModalByUser()">' + (next ? esc(next.label) : 'Later') + '</button>');
+  if (next) modalBack(next.fn);
 }
 /* WhatsApp: the phone's share sheet with the PDF attached where it can; else the PDF is downloaded and WhatsApp opens with
    the message (to the vendor's number, or WhatsApp's own list to pick the contact when the PO App has none). */
