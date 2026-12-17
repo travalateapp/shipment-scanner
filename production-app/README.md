@@ -41,6 +41,9 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
+- **🗑 Delete an item** (Items & rates, super admin): shown on an **inactive** item. It deletes the item for good with
+  its rates, BOM, product settings and SKU mappings (the Change log keeps a note). An item used in any work order, count,
+  repair, cutting or product order cannot be deleted: it stays inactive.
 - **No sideways scrolling on a phone** (Dec 2026): tables that are not inside a scroll box get one by themselves, long
   SKU codes wrap, grids and rows can shrink, and the hidden list behind a searchable dropdown can no longer widen the page.
 - **Esc** closes any pop-up (like ×), after first closing an open dropdown.
