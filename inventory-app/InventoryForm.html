@@ -236,6 +236,21 @@
   .snapshot-table tbody tr:hover td { background: #eaf1fd; }
   .snapshot-table tbody tr:hover td.sku-cell { background: #dbe8fb; }
   .snapshot-table td.neg-val { color: #c0392b; font-weight: 700; }
+  /* Tap popup for a cell's note on phones (no hover there, so the
+     native title tooltip never shows). See showSnapTip_(). */
+  .snap-tip {
+    position: fixed; z-index: 10000; display: none;
+    max-width: min(340px, 88vw); max-height: 50vh; overflow-y: auto;
+    background: #fff; color: #222; border: 1px solid #d0d7de; border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 10px 30px 10px 12px;
+    font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+  }
+  .snap-tip.open { display: block; }
+  .snap-tip-close {
+    position: absolute; top: 4px; right: 6px; border: none; background: none;
+    font-size: 16px; color: #888; cursor: pointer; padding: 2px 4px;
+  }
+  .snapshot-table td.tip-open { outline: 2px solid #1a73e8; outline-offset: -2px; }
   .snapshot-table td.has-note {
     background: #fff9e6; cursor: help;
     box-shadow: inset 0 0 0 1px #f2d98a;
@@ -1885,7 +1900,7 @@ function renderInventorySnapshot_(scope) {
       const prodTip = prodQty ? ["On machines with karigars: " + prodQty].concat((prodParts[skuKey] || []).map(p => partLine(p, "done by"))).join("\n") : "";
       const repTip = repQty ? ["Open repairs: " + repQty].concat((repParts[skuKey] || []).map(p => partLine(p, "due"))).join("\n") : "";
       const tip = [hasNote ? note : "", prodTip, repTip].filter(Boolean).join("\n\n");
-      const titleAttr = tip ? ` title="${escapeHtml_(tip)}"` : "";
+      const titleAttr = tip ? ` title="${escapeHtml_(tip)}" data-tip="${escapeHtml_(tip)}"` : "";
       const prodHtml = (prodQty ? `<span class="in-prod">${prodQty}</span>` : "") + (repQty ? `<span class="in-rep">${repQty}</span>` : "");
       return `<td class="${classes.join(" ")}" tabindex="-1" data-sku="${escapeHtml_(row.sku)}" data-date="${escapeHtml_(dates[i])}"${titleAttr}>${prodHtml}${v === "" || v === null || v === undefined ? "" : v}</td>`;
     }).join("");
@@ -1933,9 +1948,72 @@ function filterSnapshotRows(scope) {
 // normal hover tooltip — focusing a cell via keyboard shows that same
 // tooltip, so there's no separate custom comment display to keep in sync.
 document.addEventListener("click", function (e) {
+  if (e.target.closest && e.target.closest(".snap-tip")) return; // taps inside the popup
   const td = e.target.closest && e.target.closest(".snapshot-table tbody td[tabindex]");
   if (td) td.focus();
+  // Phones / the Android app have no hover, so the title tooltip never
+  // appears there: show the same text in a popup on tap instead.
+  if (td && td.dataset.tip && snapNoHover_()) {
+    if (snapTipCell_ === td) hideSnapTip_();
+    else showSnapTip_(td);
+  } else {
+    hideSnapTip_();
+  }
 });
+
+let snapTipCell_ = null;
+
+function snapNoHover_() {
+  try { return window.matchMedia("(hover: none)").matches || window.matchMedia("(pointer: coarse)").matches; }
+  catch (e) { return "ontouchstart" in window; }
+}
+
+function showSnapTip_(td) {
+  let box = document.getElementById("snapTip");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "snapTip";
+    box.className = "snap-tip";
+    box.innerHTML = '<button type="button" class="snap-tip-close" aria-label="Close">✕</button><div class="snap-tip-text"></div>';
+    box.querySelector(".snap-tip-close").addEventListener("click", hideSnapTip_);
+    document.body.appendChild(box);
+  }
+  if (snapTipCell_) snapTipCell_.classList.remove("tip-open");
+  snapTipCell_ = td;
+  td.classList.add("tip-open");
+  const sku = td.getAttribute("data-sku") || "", date = td.getAttribute("data-date") || "";
+  box.querySelector(".snap-tip-text").textContent = (sku ? sku + (date ? " · " + date : "") + "\n\n" : "") + td.dataset.tip;
+  box.scrollTop = 0;
+  box.classList.add("open");
+
+  // Below the cell if it fits, else above; kept inside the screen.
+  const r = td.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight, gap = 6;
+  const bw = box.offsetWidth, bh = box.offsetHeight;
+  let top = r.bottom + gap;
+  if (top + bh > vh - 8 && r.top - gap - bh >= 8) top = r.top - gap - bh;
+  top = Math.max(8, Math.min(top, vh - bh - 8));
+  let left = r.left + r.width / 2 - bw / 2;
+  left = Math.max(8, Math.min(left, vw - bw - 8));
+  box.style.top = top + "px";
+  box.style.left = left + "px";
+}
+
+function hideSnapTip_() {
+  const box = document.getElementById("snapTip");
+  if (box) box.classList.remove("open");
+  if (snapTipCell_) snapTipCell_.classList.remove("tip-open");
+  snapTipCell_ = null;
+}
+
+// The popup is placed on screen, so close it when the table scrolls
+// underneath it (but not when the popup itself is scrolled).
+document.addEventListener("scroll", function (e) {
+  if (!snapTipCell_) return;
+  if (e.target && e.target.closest && e.target.closest(".snap-tip")) return;
+  hideSnapTip_();
+}, true);
+window.addEventListener("resize", hideSnapTip_);
 
 document.addEventListener("keydown", function (e) {
   if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
