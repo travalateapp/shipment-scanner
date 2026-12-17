@@ -2551,7 +2551,7 @@ function bomToggle(code) { S.data.bomOpen = S.data.bomOpen || {}; S.data.bomOpen
 function itemTable() {
   var r = S.data.il, t = $('itemTable'); if (!t) return;
   var mats = {}; r.materials.forEach(function (m) { mats[m.code] = m; });
-  var btns = function (i) { return r.canEdit ? '<button class="btn sm" onclick="stdRate(\'' + q(i.code) + '\')">Change rate</button><button class="btn sec sm" onclick="bomForm(\'' + q(i.code) + '\')">BOM</button><button class="btn sec sm" onclick="toggleItem(\'' + q(i.code) + '\')">' + (i.active ? 'Deactivate' : 'Activate') + '</button>' : ''; };
+  var btns = function (i) { return r.canEdit ? '<button class="btn sm" onclick="stdRate(\'' + q(i.code) + '\')">Change rate</button><button class="btn sec sm" onclick="bomForm(\'' + q(i.code) + '\')">BOM</button><button class="btn sec sm" onclick="toggleItem(\'' + q(i.code) + '\')">' + (i.active ? 'Deactivate' : 'Activate') + '</button>' + itemDelBtn(i) : ''; };
   var pills = function (i) { return (i.type === 'SKU' ? '<span class="pill info">Inventory SKU</span>' : '<span class="pill">Part</span>') + (i.active ? '' : ' <span class="pill err">inactive</span>'); };
   var phone = '<div class="only-phone">' + r.list.map(function (i) {
     return '<div class="mcard"><div class="mtop"><b>' + esc(i.code) + '</b><span style="text-align:right">' + costCell(i.cost, 'itemCost(\'' + q(i.code) + '\')') + profitCell(i) + '</span></div>' +
@@ -2565,7 +2565,7 @@ function itemTable() {
           '<td class="r">' + costCell(i.cost, 'itemCost(\'' + q(i.code) + '\')') + profitCell(i) + '</td>' +
           '<td class="muted" style="white-space:nowrap">' + (i.karigarRates.map(function (k) { return esc(k.name) + ' ' + money(k.rate); }).join('<br>') || '<span style="color:#cbd5e1">—</span>') + '</td>' +
           '<td>' + bomCell(i, mats) + '</td>' +
-          '<td>' + (r.canEdit ? '<div style="display:flex;flex-direction:column;gap:5px;min-width:104px"><button class="btn sm" onclick="stdRate(\'' + q(i.code) + '\')">Change rate</button><button class="btn sec sm" onclick="bomForm(\'' + q(i.code) + '\')">BOM</button><button class="btn sec sm" onclick="toggleItem(\'' + q(i.code) + '\')">' + (i.active ? 'Deactivate' : 'Activate') + '</button></div>' : '') + '</td></tr>';
+          '<td>' + (r.canEdit ? '<div style="display:flex;flex-direction:column;gap:5px;min-width:104px"><button class="btn sm" onclick="stdRate(\'' + q(i.code) + '\')">Change rate</button><button class="btn sec sm" onclick="bomForm(\'' + q(i.code) + '\')">BOM</button><button class="btn sec sm" onclick="toggleItem(\'' + q(i.code) + '\')">' + (i.active ? 'Deactivate' : 'Activate') + '</button>' + itemDelBtn(i) + '</div>' : '') + '</td></tr>';
       }).join('') + '</table></div>';
   S.html[S.view + '|' + S.arg] = $('main').innerHTML;
 }
@@ -3207,6 +3207,13 @@ function skuPick(k) { var i = $('itC'); i.value = k; i.dataset.idx = '-1'; skuHi
 function skuHide() { var b = $('itS'); if (b) b.style.display = 'none'; }
 function itType() { skuHide(); $('itC').placeholder = val('itT') === 'SKU' ? 'SKU from the Inventory App' : 'Part name (e.g. Shoulder Belt)'; }
 function addItem(btn) { busy(btn, true); api('saveItem', S.token, { code: val('itC'), name: val('itN'), type: val('itT'), rate: val('itR') }).then(function (r) { toast('Item added'); preload('itemList', r); go('items'); }).catch(function (e) { fail(e, btn); }); }
+/* Delete for good (super admin): only an inactive item; the server refuses one that is used in any record. */
+function itemDelBtn(i) { return isSuper() && !i.active && !(i.running || []).length ? '<button class="btn sm" style="background:var(--errbg);color:var(--err)" onclick="deleteItem(\'' + q(i.code) + '\',this)">🗑 Delete</button>' : ''; }
+function deleteItem(code, btn) {
+  if (!confirm('Delete ' + code + ' for good?\n\nIts rates and BOM are deleted too. This cannot be undone (the Change log keeps a note).\nAn item used in a work order, count, repair, cutting or product order cannot be deleted: keep it inactive.')) return;
+  busy(btn, true);
+  api('deleteItem', S.token, code).then(function (r) { toast(code + ' deleted'); preload('itemList', r); go('items'); }).catch(function (e) { fail(e, btn); });
+}
 function toggleItem(code) { var i = S.data.il.list.filter(function (x) { return x.code === code; })[0]; api('saveItem', S.token, { code: i.code, name: i.name, type: i.type, active: !i.active, checkInventory: false }).then(function (r) { preload('itemList', r); go('items'); }).catch(function (e) { toast(e.message); }); }
 function stdRate(code) {
   var i = S.data.il.list.filter(function (x) { return x.code === code; })[0];

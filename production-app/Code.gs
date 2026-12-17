@@ -199,7 +199,7 @@ const API_FUNCTIONS = {
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
-  setAdvanceStatus, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, inventorySkus,
+  setAdvanceStatus, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
   materialList, addUnit, saveMaterial, setMaterialPrice, changeToMeters, setMaterialCheck, saveBom, staffList, saveStaff, changeLog,
   poAppShare, setOrderExpected, vendorReport, materialSuggest,
 };
@@ -3544,6 +3544,41 @@ function saveItem(token, data) {
   if (ex) sheet_(SHEET.ITEMS).getRange(ex.row, 1, 1, 4).setValues([row]); else sheet_(SHEET.ITEMS).appendRow(row);
   forget_('items');
   log_(u, ex ? 'EDIT_ITEM' : 'ADD_ITEM', code, type + (data.active === false ? ' inactive' : ''));
+  return itemList(token);
+}
+
+/**
+ * Deletes an item for good (super admin): only an INACTIVE item that was never used, i.e. no work order (any status),
+ * count, repair, cutting or product order has it. Its rates, BOM, product settings and SKU mappings go with it; the
+ * Change log keeps what was deleted. An item with history is only deactivated (its records need the code).
+ */
+function deleteItem(token, code) {
+  const u = authStaff_(token, 'masters');
+  if (u.role !== 'SUPER') throw new Error('Only a super admin can delete an item.');
+  const it = readItems_().filter(i => i.code === String(code || '').trim())[0];
+  if (!it) throw new Error('Item not found.');
+  if (it.active) throw new Error('Deactivate ' + it.code + ' first.');
+  const c = it.code, used = [];
+  const wo = readOrders_().filter(o => o.item === c).length;
+  if (wo) used.push(wo + ' work order(s)');
+  const counted = readBatches_().filter(b => (b.lines || []).concat(b.count1 || [], b.count2 || []).some(l => l && l.item === c)).length +
+    rows_(SHEET.LINES).filter(r => String(r[4]).trim() === c).length;
+  if (counted) used.push('counts');
+  if (readRepairs_().some(r => r.item === c)) used.push('repairs');
+  if (readCuttings_().some(x => x.item === c)) used.push('cuttings');
+  if (readProdOrders_().some(x => x.sku === c)) used.push('product orders');
+  if (used.length) throw new Error(c + ' cannot be deleted: it is used in ' + used.join(', ') + '. Keep it inactive.');
+  const rates = readRates_().filter(r => r.item === c), bom = (bomMap_()[c] || []);
+  withLock_(() => {
+    deleteRowsWhere_(SHEET.RATES, r => String(r[1]).trim() === c);
+    deleteRowsWhere_(SHEET.BOM, r => String(r[0]).trim() === c);
+    deleteRowsWhere_(SHEET.PRODUCTS, r => String(r[0]).trim() === c);
+    deleteRowsWhere_(SHEET.SKU_MAP, r => String(r[2]).trim() === c);
+    deleteRowsWhere_(SHEET.ITEMS, r => String(r[0]).trim() === c);
+    forget_('items', 'rates', 'bom', 'products', 'skumap');
+  });
+  log_(u, 'DELETE_ITEM', c, (it.name ? it.name + ', ' : '') + it.type + '; deleted with ' + rates.length + ' rate row(s) (' +
+    rates.map(r => (r.karigarId === '*' ? 'standard' : r.karigarId) + ' ' + r.rate + ' from ' + r.from).join(', ') + ') and ' + bom.length + ' BOM line(s)');
   return itemList(token);
 }
 
