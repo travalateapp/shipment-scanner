@@ -42,7 +42,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
 - **✂️ Cutting priority (Cutting Room, Dec 2026):** the page order is **New cutting**, then the **Cutting priority** list (all
-  cuttings to cut, On table / Planned), then **Next jobs & cuttings**, then Completed. Drag ⠿
+  cuttings to cut, On table / Planned), then **Available and Planned**, then Completed. Drag ⠿
   (mouse or finger) to set the order: 1 is cut first (saved at once, column Priority in Cuttings; a new cutting goes
   to the end). Each line is one simple SKU line (SKU × pieces, status) with what it is for, walking the priority:
   per SKU the Next jobs need minus completed cutting not yet used; a cutting covers what is still short, the rest is
@@ -50,6 +50,15 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Any SKU in New cutting; Available and Planned (Cutting Room, Dec 2026):** New cutting lists every SKU (the Inventory
+  App's SKUs and the Production App's active SKU items). A SKU whose BOM has no cutting-room (CR) material yet is
+  marked ⚠ (not in Items & rates / no BOM / no CR material in it): the cutting can still be added, and in the Cutting
+  priority it shows a **yellow ⚠ "Update the BOM before completing"**. It cannot be marked Completed until the BOM is
+  set (Items & rates → BOM, with CR materials); its materials are then taken from the BOM. Opening stock cuttings
+  take any SKU too. **Available and Planned** (was Next jobs & cuttings, here and on the Dashboard) has only SKU,
+  Available, **Next-1, Next-2, Next-3**: the SKU's Next jobs in order (date, then ID; "+N more" after 3), each with
+  its pieces, work order, karigar and machine; green ✔ = covered by the available cut (after the ones before it),
+  amber = partly, red = still to cut. SKUs with any cutting show even without CR materials.
 - **Simple New cutting; rolls on completion (Cutting Room, Dec 2026):** New cutting asks only the SKU, the pieces and
   the date (the calculation per CR material is still saved). The rolls / actual cut are entered when the cutting is
   marked **Completed** in the Cutting priority: choosing Completed opens a window with the completed date and, per CR
