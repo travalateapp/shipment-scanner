@@ -7706,22 +7706,31 @@ const SHEET_PO_NOTES = "PO_NOTES";
 const PO_NOTE_MAX_LEN_ = 1000;
 const GRN_DN_DASH_DAYS_ = 120;
 
+// Only saving a note creates the tab. Loads run side by side (the login
+// prefetch and the Shipments tab's GRN load), and two of them creating it at
+// once failed with "A sheet with the name PO_NOTES already exists".
 function ensurePoNotesSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(SHEET_PO_NOTES);
-  if (!sh) {
+  if (sh) return sh;
+  try {
     sh = ss.insertSheet(SHEET_PO_NOTES);
-    sh.appendRow(["PLATFORM", "PO_NUMBER", "TEXT", "BY", "AT"]);
-    sh.setFrozenRows(1);
+  } catch (e) {
+    sh = ss.getSheetByName(SHEET_PO_NOTES); // made by another request a moment ago
+    if (!sh) throw e;
+    return sh;
   }
+  sh.appendRow(["PLATFORM", "PO_NUMBER", "TEXT", "BY", "AT"]);
+  sh.setFrozenRows(1);
   return sh;
 }
 
 /** "platform|PO" → {text, by, at}: the latest note of each PO that has one (cleared notes left out). */
 function poNotesIndex_() {
-  const sh = ensurePoNotesSheet_();
-  const n = sh.getLastRow() - 1;
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PO_NOTES);
   const map = {};
+  if (!sh) return map; // no note saved yet
+  const n = sh.getLastRow() - 1;
   if (n < 1) return map;
   sh.getRange(2, 1, n, 5).getValues().forEach(r => {
     if (!r[1]) return;
