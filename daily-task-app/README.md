@@ -53,18 +53,23 @@ editor when you need to run it, then remove it again.
 
 ## Task steps and who sees a task
 
-- **Who sees it:** admins see every task. A task an admin gives to one person is seen only by that person (and
-  admins). A task an admin gives to a department is seen by that department. Other tasks are seen by their
-  department, as before. The creator and the assignee always see their task.
-- **Steps:** every task starts as **To acknowledge**. The assignee (or, with no assignee, anyone in the department)
-  presses **Acknowledge** and chooses **Start now** (→ In Progress) or **Schedule** for a date and time
-  (→ Scheduled, then **Start** when it is time). In progress they add **progress pointers** (one per line) and
-  finally **Complete** it. The creator or an admin can **Reopen** a completed task.
+- **Who sees it:** admins see every task. A task an admin gives to people is seen only by those people (and
+  admins). A task given to a department is seen by that department. The creator and the tagged people always see it.
+- **Who works it:** tagged to one or more people → **only those people** (not their department, not admins).
+  Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
+  makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
+- **Steps:** every task starts as **To acknowledge**. The people working it press **Acknowledge** and choose
+  **Start now** (→ In Progress) or **Schedule** (→ Scheduled, then **Start**). Once **In Progress**, and also after
+  **Complete**, they add **progress steps** (one per line, each timestamped). Each person can **✎ edit** or
+  **🗑 delete** their own steps; the step then shows "edited" or "deleted" with that time. The creator or an admin
+  can **Reopen** a completed task.
+- **Details:** the people working a task can add, edit, tick and remove its details (subtasks). Only the creator
+  or an admin can rename it, change its deadline or change who it is tagged to. Anyone else can do nothing.
 - Every step and change (acknowledged, scheduled, started, each progress pointer, completed, assignee/deadline/
   priority changes, subtask ticks) is kept with who and when in the task's **History** (🕘). Stored in the Tasks
   sheet's new `ScheduledFor` and `Log` columns.
-- **Editing a task's text:** the name and each subtask are read-only. The creator or an admin taps **✎** to edit,
-  then **Save** (or Enter) or **Cancel** (or Esc). An empty name is refused.
+- **Editing text:** names, subtasks and steps are read-only until you tap **✎**, then **Save** (or Enter) or
+  **Cancel** (or Esc).
 
 ## Today's list, sorting and passwords
 
