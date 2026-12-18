@@ -671,6 +671,7 @@ tr.task-row:hover .quick-status{display:flex}
           <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin settings</button>
           <button class="nav-item" id="notifBtn" style="display:none"><span class="ic">🔔</span> <span id="notifLbl">Turn on notifications</span></button>
           <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
+          <button class="nav-item" id="updateBtn"><span class="ic">⬆</span> Update app <span id="appVer" class="c-hint"></span></button>
           <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
         </div>
       </div>
@@ -1107,6 +1108,19 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   google.script.run.logout(t); // best-effort; UI has already moved on
 });
 /* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
+/* Update app: the Android app checks GitHub for a newer version and installs it; elsewhere the page reloads fresh. */
+(function () {
+  const app = window.DailyTaskApp, v = document.getElementById('appVer');
+  try { if (app && app.version) v.textContent = 'v' + app.version(); } catch (e) { /* older app */ }
+  document.getElementById('updateBtn').addEventListener('click', async () => {
+    document.getElementById('meMenu').classList.remove('show');
+    if (app && app.checkUpdate) { showToast('Checking for a new version…', 'info'); app.checkUpdate(); return; }
+    showToast('Getting the newest version…', 'info');
+    try { const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : []; await Promise.all(regs.map(r => r.update())); } catch (e) { /* fine */ }
+    try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch (e) { /* fine */ }
+    setTimeout(() => location.reload(), 400);
+  });
+})();
 document.getElementById('pwBtn').addEventListener('click', () => {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
