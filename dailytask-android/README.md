@@ -43,3 +43,10 @@ apps check every time they are opened (at most once per 3 minutes) and every 10 
 - Repository secret `DAILY_TASK_DEPLOYMENT_ID` (the same secret the auto-deploy uses): built into the app so nobody
   has to paste the link. Without it, the app asks once.
 - The web app must be deployed with **Who has access: Anyone** so the app can reach it.
+
+## Push notifications
+
+Firebase Cloud Messaging (`PushService`, `Push`, `App`). Firebase is started at run time with the settings the
+Daily Task Sheet hands out after login (Admin → Push notifications), so the build has no `google-services.json`
+and no Google Services plugin. The phone's push ID is sent to the sheet (`registerDevice`) and removed on logout.
+Notifications use the "Tasks" channel and show on the lock screen.

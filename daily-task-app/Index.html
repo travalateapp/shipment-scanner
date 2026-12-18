@@ -800,6 +800,7 @@ tr.task-row:hover .quick-status{display:flex}
       <button class="modal-tab active" data-admin-tab="departments">Departments</button>
       <button class="modal-tab" data-admin-tab="employees">Employees</button>
       <button class="modal-tab" data-admin-tab="production">Production app</button>
+      <button class="modal-tab" data-admin-tab="push">Push notifications</button>
     </div>
     <div class="modal-body" id="adminBody"></div>
   </div>
@@ -1100,7 +1101,7 @@ function enterApp(t, employee, pre) {
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
   document.getElementById('addDeptBtn').style.display = me.role === 'admin' ? 'block' : 'none';
 
-  const start = () => { chatStart(); switchView('feed'); };
+  const start = () => { chatStart(); switchView('feed'); pushStart(); };
   if (pre && pre.departments) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
@@ -1157,6 +1158,8 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   const t = token;
   localStorage.removeItem(TOKEN_KEY);
   returnToLogin();
+  // This phone stops getting pushes for this account.
+  try { const pt = window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken(); if (pt) google.script.run.unregisterDevice(t, pt); } catch (e) { /* older app */ }
   google.script.run.logout(t); // best-effort; UI has already moved on
 });
 /* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
@@ -2135,6 +2138,7 @@ function openAdmin(tab) {
 function renderAdminBody() {
   if (adminTab === 'departments') renderAdminDepartments();
   else if (adminTab === 'production') renderAdminProduction();
+  else if (adminTab === 'push') renderAdminPush();
   else renderAdminEmployees();
 }
 
@@ -2162,6 +2166,40 @@ function renderAdminProduction() {
     const clr = document.getElementById('prodClear');
     if (clr) clr.addEventListener('click', () => google.script.run.withSuccessHandler(() => renderAdminProduction()).withFailureHandler(handleServerError).setProductionLink(token, '', ''));
   }).withFailureHandler(handleServerError).getProductionLink(token);
+}
+
+/** Admin → Push notifications: the two Firebase files (picked on this phone or computer). */
+function renderAdminPush() {
+  const body = document.getElementById('adminBody');
+  body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
+  srv('getPushSettings', token).then(info => {
+    if (adminTab !== 'push') return;
+    const ok = info.client && info.server;
+    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.55">Phone notifications (also on the lock screen, with the app closed) for new tasks, acknowledgements, progress, completion and comments. Free, through Google Firebase.<br>
+      Status: ${ok ? `<b style="color:#16a34a">On</b> — project <b>${escapeHtml(info.project)}</b>, ${info.phones} phone${info.phones === 1 ? '' : 's'} (${info.people} people) signed up` : '<b style="color:#b91c1c">Not set up</b>'}</div>
+      <div class="admin-form">
+        <label class="c-hint">1. <b>google-services.json</b> — Firebase → Project settings → Your apps → Android app <b>com.travalate.dailytask</b> ${info.client ? '✅ saved' : ''}</label>
+        <input type="file" id="pushGs" accept=".json,application/json">
+        <label class="c-hint">2. <b>Service-account key</b> (.json) — Firebase → Project settings → Service accounts → Generate new private key ${info.server ? '✅ saved' : ''}</label>
+        <input type="file" id="pushSa" accept=".json,application/json">
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn primary" id="pushSave">Save</button>
+          ${ok ? '<button class="mini-btn" id="pushTest">Send a test to my phone</button><button class="mini-btn danger" id="pushClear">Turn off</button>' : ''}</div>
+        <div class="c-hint">The key is kept only in this script's settings, never in the app or on GitHub. After saving, everyone opens the newest Android app once (and allows notifications) to sign their phone up.</div>
+      </div>`;
+    const read = id => new Promise((res, rej) => { const f = document.getElementById(id).files[0]; if (!f) return res(''); if (f.size > 100000) return rej(new Error('That file is too big to be a Firebase .json file.')); const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Could not read the file.')); r.readAsText(f); });
+    document.getElementById('pushSave').addEventListener('click', async () => {
+      const btn = document.getElementById('pushSave');
+      let gs, sa;
+      try { gs = await read('pushGs'); sa = await read('pushSa'); } catch (e) { return showToast(e.message, 'error'); }
+      if (!gs && !sa) return showToast('Pick one or both files first.', 'error');
+      const done = startButtonBusy(btn, 'Checking…');
+      srv('savePushSettings', token, gs, sa, false).then(() => { done(); showToast('Saved.', 'success'); pushStart(); renderAdminPush(); }).catch(err => { done(); handleServerError(err); });
+    });
+    const test = document.getElementById('pushTest');
+    if (test) test.addEventListener('click', () => { const done = startButtonBusy(test, 'Sending…'); srv('testPush', token).then(r => { done(); showToast(`Sent to ${r.sent} of ${r.phones} phone${r.phones === 1 ? '' : 's'}.`, r.sent ? 'success' : 'error'); }).catch(err => { done(); handleServerError(err); }); });
+    const clr = document.getElementById('pushClear');
+    if (clr) clr.addEventListener('click', async () => { if (!await showDialog({ title: 'Turn off push notifications?', message: 'Both Firebase files are removed from the app settings.', confirmLabel: 'Turn off', danger: true })) return; srv('savePushSettings', token, '', '', true).then(renderAdminPush).catch(handleServerError); });
+  }).catch(handleServerError);
 }
 
 function renderAdminDepartments() {
@@ -2480,8 +2518,47 @@ function notifyNew(list) {
 /** Called by the Android app when a notification is tapped. */
 window.openChatFromNotification = function (convId) {
   if (!me) return;
+  if (/^task:/.test(convId)) return openTaskFromPush(convId.slice(5));
   if (convId === 'feed') switchView('feed'); else { CH.open = convId; switchView('chats'); }
 };
+
+/* ── Push notifications (Android app + Firebase): sign this phone up, and react to pushes ── */
+function pushStart() {
+  if (!window.DailyTaskApp || !window.DailyTaskApp.pushSetup) return; // web version, or an older app
+  srv('pushConfig', token).then(cfg => { if (cfg) window.DailyTaskApp.pushSetup(JSON.stringify(cfg)); }).catch(() => {});
+}
+/** The app hands over this phone's push ID (at start, and whenever Firebase changes it). */
+window.onPushToken = function (pt) {
+  if (!me || !token || !pt) return;
+  srv('registerDevice', token, pt).catch(() => {});
+};
+/** A push arrived while the app is on screen: no phone notification, just refresh and a short note. */
+window.onPushEvent = function (json) {
+  if (!me) return;
+  let d = {}; try { d = JSON.parse(json); } catch (e) { /* ignore */ }
+  wbTasksAt = 0;
+  if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table' || currentView === 'board') reloadCurrentView();
+  if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
+};
+let pushFocus = null;
+/** A tapped task notification ("task:<id>:<kind>"): the Whiteboard, scrolled to that task, its progress or comments open. */
+function openTaskFromPush(ref) {
+  const [id, kind] = ref.split(':');
+  pushFocus = id;
+  if (kind === 'comment') wbCmt[id] = true; else wbOpen[id] = true;
+  if (currentView !== 'feed') switchView('feed'); else { wbTasksAt = 0; loadWbTasks(); }
+}
+function focusPushedTask() {
+  if (!pushFocus) return;
+  const id = pushFocus;
+  const find = () => document.querySelector(`[data-tpost="${id}"]`) || (document.querySelector(`[data-tlive="${id}"]`) || { closest: () => null }).closest('.post');
+  let el = find();
+  if (!el && wbTasks.some(t => t.id === id) && wbFilter !== 'all') { wbFilter = 'all'; renderFeed(true); el = find(); }
+  pushFocus = null;
+  if (!el) return showToast('That task is not on today\'s list — find it on the Tasks screen.', 'info');
+  el.scrollIntoView({ block: 'start' });
+  el.style.boxShadow = '0 0 0 3px #93c5fd'; setTimeout(() => { el.style.boxShadow = ''; }, 2500);
+}
 function markConvRead(convId) {
   if (document.hidden || !convId) return;
   const list = convMsgs(convId).filter(m => !m.pending);
@@ -2575,7 +2652,7 @@ function extrasHtml(m) {
 let wbTasks = [], wbTasksAt = 0, wbOpen = {}, wbCmt = {}, wbDraft = {}, wbFilter = localStorage.getItem('dtt_wb_tasks') || 'open';
 function loadWbTasks() {
   wbTasksAt = Date.now();
-  srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); }).catch(() => { wbTasksAt = 0; });
+  srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); focusPushedTask(); }).catch(() => { wbTasksAt = 0; });
 }
 function renderWbTasks() { if (currentView === 'feed') renderFeed(true); }
 function taskActivityAt(t) { const l = t.log || []; return (l.length && l[l.length - 1].at) || (t.createdAt ? t.createdAt + 'T00:00' : ''); }
@@ -2706,7 +2783,7 @@ function postHtml(m) {
     ${m.pending ? '' : `<div class="post-actions">
       <button data-quick-react="${m.id}">${myReact || '👍'} ${myReact ? 'Reacted' : 'Like'}</button>
       <button data-reply="${m.id}">↩ Reply</button>
-      <button data-make-task="${m.id}">✅ Make task</button>
+      ${(m.taskIds || []).length ? '' : `<button data-make-task="${m.id}">✅ Make task</button>`}
     </div>`}
   </div>`;
 }
@@ -2925,7 +3002,7 @@ function openMsgMenu(anchor, id) {
   menu.innerHTML = `<div class="emoji-row">${CHAT_REACTIONS.map(e => `<span data-e="${e}">${e}</span>`).join('')}</div>
     <div class="opt" data-a="reply">↩ Reply</div>
     ${m.text ? `<div class="opt" data-a="copy">📋 Copy text</div>` : ''}
-    <div class="opt" data-a="task">✅ Make task</div>
+    ${(m.taskIds || []).length ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
     ${canPin ? `<div class="opt" data-a="pin">📌 ${m.pinned ? 'Unpin' : 'Pin'}</div>` : ''}
     ${canDel ? `<div class="opt danger" data-a="del">🗑 Delete</div>` : ''}`;
   positionMenu(menu, anchor);
@@ -3135,6 +3212,16 @@ function renderComposerParts(st) {
 function liveMentions(st) {
   const people = [], depts = [];
   st.mentions.forEach(mk => { if (st.text.indexOf('@' + mk.name) !== -1) (mk.type === 'dept' ? depts : people).push(mk.id); });
+  // Also "@Name" typed by hand (not picked from the list): a full name or department, or a first name only one person has.
+  if (st.text.indexOf('@') !== -1) {
+    const low = st.text.toLowerCase(), plist = (CH.people.length ? CH.people : [me].concat(taggable)).filter(p => p.id !== me.id);
+    const at = name => { const n = '@' + name.toLowerCase(); let i = low.indexOf(n); while (i !== -1) { const nx = low.charAt(i + n.length); if (!nx || !/[a-z0-9]/.test(nx)) return true; i = low.indexOf(n, i + 1); } return false; };
+    plist.forEach(p => { if (p.name && at(p.name)) people.push(p.id); });
+    (CH.depts.length ? CH.depts : departments).forEach(d => { if (d.name && at(d.name)) depts.push(d.id); });
+    const firsts = {};
+    plist.forEach(p => { const f = String(p.name || '').split(' ')[0].toLowerCase(); if (f) (firsts[f] = firsts[f] || []).push(p.id); });
+    Object.keys(firsts).forEach(f => { if (firsts[f].length === 1 && at(f)) people.push(firsts[f][0]); });
+  }
   return { people: people.filter((x, i, a) => a.indexOf(x) === i), depts: depts.filter((x, i, a) => a.indexOf(x) === i) };
 }
 let simTimer = null;
