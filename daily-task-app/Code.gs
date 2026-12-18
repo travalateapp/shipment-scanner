@@ -29,16 +29,14 @@
 ══════════════════════════════════════════════ */
 
 const SCHEMAS = {
-  // DesktopOnly/Monitored appended at the END on purpose — migrateSheetHeaders_() back-fills
-  // them onto the already-live sheet without touching/reordering any existing column, so
+  // DesktopOnly appended at the END on purpose — migrateSheetHeaders_() back-fills
+  // it onto the already-live sheet without touching/reordering any existing column, so
   // every row already written stays exactly aligned.
-  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly', 'Monitored'],
+  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly'],
   Departments: ['ID', 'Name', 'CreatedAt'],
   Tasks:       ['ID', 'DepartmentId', 'Date', 'Status', 'SortOrder', 'Name', 'Priority', 'Tags', 'Labels', 'Subtasks', 'AssignedTo', 'CreatedBy', 'StartDate', 'DueDate', 'CreatedAt', 'UpdatedAt'],
   Sessions:    ['Token', 'EmployeeId', 'CreatedAt', 'ExpiresAt'],
   Messages:    ['ID', 'FromEmployeeId', 'ToEmployeeId', 'TaskId', 'Text', 'CreatedAt', 'Read'],
-  // Simple global key/value store — currently holds 'WorkingHours' (JSON) and 'Holidays' (JSON array).
-  Settings:    ['Key', 'Value'],
 };
 // Columns that MUST stay plain "YYYY-MM-DD" text — Sheets' auto-detection (especially on
 // non-US locales) otherwise silently converts a freshly-appended "2026-08-25" string into a
@@ -76,7 +74,7 @@ function getSheet_(name) {
 /** Appends any SCHEMAS column missing from an already-live sheet's header row, at the END —
  *  never reorders or removes a column, so every row already written stays perfectly aligned.
  *  A newly-added column just reads back blank/undefined on old rows until something writes it.
- *  This is what lets us add fields like Employees.DesktopOnly/Monitored without a manual
+ *  This is what lets us add fields like Employees.DesktopOnly without a manual
  *  migration step or risking the existing production sheet's data. */
 function migrateSheetHeaders_(sh, headers) {
   const lastCol = Math.max(sh.getLastColumn(), 1);
@@ -187,10 +185,8 @@ function publicEmployee_(emp) {
     role: emp.Role,
     departments: safeParseArray_(emp.Departments),
     active: emp.Active !== false && emp.Active !== 'FALSE',
-    // Device/monitoring flags — meaningless (and always false) for admins, who always get
-    // full access on every device and are never screenshotted.
+    // Device flag — meaningless (and always false) for admins, who always get full access on every device.
     desktopOnly: emp.Role !== 'admin' && boolCell_(emp.DesktopOnly),
-    monitored: emp.Role !== 'admin' && boolCell_(emp.Monitored),
   };
 }
 
@@ -400,9 +396,6 @@ function updateEmployee(token, employeeId, patch) {
     sh.getRange(emp.__row, headers.indexOf('Active') + 1).setValue(nextActive);
     if (typeof patch.desktopOnly === 'boolean') {
       sh.getRange(emp.__row, headers.indexOf('DesktopOnly') + 1).setValue(patch.desktopOnly);
-    }
-    if (typeof patch.monitored === 'boolean') {
-      sh.getRange(emp.__row, headers.indexOf('Monitored') + 1).setValue(patch.monitored);
     }
 
     const updated = findById_('Employees', employeeId);
@@ -829,199 +822,44 @@ function getUnreadCount(token) {
   return rows.filter(r => String(r.ToEmployeeId) === String(emp.ID) && r.Read !== true && r.Read !== 'TRUE').length;
 }
 
-/* ────────────────────────────────────────────
-   Monitoring.gs
-──────────────────────────────────────────── */
-/* ══════════════════════════════════════════════
-   MONITORING — admin-configured working hours / holidays, and the
-   server side of the separate Windows desktop agent (see the
-   desktop-agent/ folder): per-employee screenshot capture, gated by
-   those working hours and by the Employees.Monitored flag.
-   ------------------------------------------------------------
-   DEFAULT_WORKING_HOURS.days uses ISO weekday numbers: 1=Mon..7=Sun.
-══════════════════════════════════════════════ */
-
-const DEFAULT_WORKING_HOURS = { start: '09:00', end: '18:00', days: [1, 2, 3, 4, 5] };
-
-function getSettings_() {
-  const { rows } = readAllObjects_('Settings');
-  const map = {};
-  rows.forEach(r => { map[r.Key] = r.Value; });
-  return map;
-}
-
-function setSetting_(key, value) {
-  const { sh, headers, rows } = readAllObjects_('Settings');
-  const row = rows.find(r => r.Key === key);
-  if (row) {
-    sh.getRange(row.__row, headers.indexOf('Value') + 1).setValue(value);
-  } else {
-    sh.appendRow([key, value]);
-  }
-}
-
-/** Any signed-in user may read working hours/holidays (needed by both the web app, if it ever
- *  wants to show them, and the desktop agent) — only an admin may change them. */
-function getWorkingHours(token) {
-  requireSession_(token);
-  const s = getSettings_();
-  return s.WorkingHours ? JSON.parse(s.WorkingHours) : DEFAULT_WORKING_HOURS;
-}
-
-function setWorkingHours(token, hours) {
-  return withLock_(() => {
-    requireAdmin_(token);
-    if (!hours || !/^\d{2}:\d{2}$/.test(hours.start) || !/^\d{2}:\d{2}$/.test(hours.end)) {
-      throw new Error('Start and end time are required, as HH:MM.');
-    }
-    const days = Array.isArray(hours.days) ? hours.days.filter(d => d >= 1 && d <= 7) : DEFAULT_WORKING_HOURS.days;
-    setSetting_('WorkingHours', JSON.stringify({ start: hours.start, end: hours.end, days }));
-    return { start: hours.start, end: hours.end, days };
-  });
-}
-
-function listHolidays(token) {
-  requireSession_(token);
-  const s = getSettings_();
-  return s.Holidays ? JSON.parse(s.Holidays) : [];
-}
-
-function addHoliday(token, dateStr) {
-  return withLock_(() => {
-    requireAdmin_(token);
-    const normalized = normalizeDateStr_(dateStr);
-    if (!normalized) throw new Error('A valid date is required.');
-    const list = listHolidays(token);
-    if (list.indexOf(normalized) === -1) { list.push(normalized); list.sort(); }
-    setSetting_('Holidays', JSON.stringify(list));
-    return list;
-  });
-}
-
-function removeHoliday(token, dateStr) {
-  return withLock_(() => {
-    requireAdmin_(token);
-    const normalized = normalizeDateStr_(dateStr);
-    const list = listHolidays(token).filter(d => d !== normalized);
-    setSetting_('Holidays', JSON.stringify(list));
-    return list;
-  });
-}
-
-const SCREENSHOT_INTERVAL_MINUTES = 30;
-const SCREENSHOTS_ROOT_FOLDER_NAME = 'Travalate Monitoring Screenshots';
-
-function getOrCreateFolder_(parent, name) {
-  const it = parent.getFoldersByName(name);
-  return it.hasNext() ? it.next() : parent.createFolder(name);
-}
-
-/** What the desktop agent polls every run: am I supposed to be monitored right now, and
- *  under what rules. The agent decides locally whether "now" falls inside workingHours and
- *  isn't a holiday — kept server-side too (see uploadScreenshot) so a tampered/old client
- *  can't just claim it's within hours to force an upload. */
-function getAgentConfig(token) {
-  const emp = requireSession_(token);
-  const s = getSettings_();
-  return {
-    employeeId: emp.ID,
-    name: emp.Name,
-    role: emp.Role,
-    monitored: emp.Role !== 'admin' && boolCell_(emp.Monitored),
-    workingHours: s.WorkingHours ? JSON.parse(s.WorkingHours) : DEFAULT_WORKING_HOURS,
-    holidays: s.Holidays ? JSON.parse(s.Holidays) : [],
-    screenshotIntervalMinutes: SCREENSHOT_INTERVAL_MINUTES,
-  };
-}
-
-/** True if `dateStr`/`hhmm` (the agent's own local clock) falls inside the configured working
- *  window and isn't a configured holiday. Re-checked server-side on every upload — the agent
- *  is a normal, inspectable program on someone's own PC, so nothing it claims about "I'm
- *  inside working hours" is trusted without this independent check. */
-function isWithinWorkingWindow_(workingHours, holidays, dateStr, hhmm, isoWeekday) {
-  if (holidays.indexOf(dateStr) !== -1) return false;
-  if (workingHours.days.indexOf(isoWeekday) === -1) return false;
-  return hhmm >= workingHours.start && hhmm <= workingHours.end;
-}
-
-/** Stores one screenshot for the calling employee in Drive, under a per-employee subfolder of
- *  SCREENSHOTS_ROOT_FOLDER_NAME. Rejects the upload (instead of silently accepting it) unless
- *  the employee is actually flagged Monitored AND the agent-supplied local timestamp falls
- *  inside the admin-configured working window and isn't a holiday — this is the server-side
- *  enforcement of "only during working hours, not on holidays", not just a client-side rule. */
-function uploadScreenshot(token, imageBase64, takenAtIso, isoWeekday) {
-  const emp = requireSession_(token);
-  if (emp.Role === 'admin') throw new Error('Admins are never monitored.');
-  if (!boolCell_(emp.Monitored)) throw new Error('This account is not flagged for screen monitoring.');
-  if (!imageBase64) throw new Error('Image data is required.');
-  const takenAt = takenAtIso ? new Date(takenAtIso) : new Date();
-  const dateStr = normalizeDateStr_(takenAt);
-  const hhmm = Utilities.formatDate(takenAt, Session.getScriptTimeZone(), 'HH:mm');
-  const weekday = isoWeekday || (takenAt.getDay() === 0 ? 7 : takenAt.getDay());
-  const s = getSettings_();
-  const workingHours = s.WorkingHours ? JSON.parse(s.WorkingHours) : DEFAULT_WORKING_HOURS;
-  const holidays = s.Holidays ? JSON.parse(s.Holidays) : [];
-  if (!isWithinWorkingWindow_(workingHours, holidays, dateStr, hhmm, weekday)) {
-    throw new Error('Outside configured working hours — screenshot rejected.');
-  }
-  return withLock_(() => {
-    const root = getOrCreateFolder_(DriveApp.getRootFolder(), SCREENSHOTS_ROOT_FOLDER_NAME);
-    const empFolder = getOrCreateFolder_(root, emp.Name + ' (' + String(emp.ID).slice(0, 8) + ')');
-    const raw = imageBase64.replace(/^data:image\/\w+;base64,/, '');
-    const bytes = Utilities.base64Decode(raw);
-    const fileName = Utilities.formatDate(takenAt, Session.getScriptTimeZone(), 'yyyy-MM-dd_HH-mm-ss') + '.png';
-    const blob = Utilities.newBlob(bytes, 'image/png', fileName);
-    empFolder.createFile(blob);
-    return { success: true };
-  });
-}
-
-/** Admin-only convenience link to open the screenshots root folder in Drive. */
-function getScreenshotsFolderUrl(token) {
-  requireAdmin_(token);
-  const root = getOrCreateFolder_(DriveApp.getRootFolder(), SCREENSHOTS_ROOT_FOLDER_NAME);
-  return root.getUrl();
-}
-
 /* ════════════════════════════════════════════
-   doPost — JSON API for the external Windows agent
+   doPost — JSON API for the Android app
    ------------------------------------------------------------
-   google.script.run (used everywhere above) only works from inside
-   this project's own HtmlService page running in a browser — it has
-   no meaning to an external process. The desktop agent is a plain
-   Python program, so it instead POSTs JSON to this Web App's
-   published URL and gets JSON back. Login reuses the exact same
-   Employees-sheet email/password check as the web app; nothing here
-   is a separate, weaker auth path.
-   Deploying this requires the Web App's access to be set to
-   "Anyone" (not "Only myself") — see the desktop-agent README.
+   google.script.run only works inside this project's own page. The
+   Android app carries Index.html inside the APK, so the page instead
+   POSTs {fn, args, rid} here (see the google.script.run stand-in at the
+   top of Index.html). Only the functions listed below can be called, and
+   each one still checks the login token itself. A retried request (same
+   rid) gets the first answer back, so nothing is saved twice on a bad
+   connection. Needs the Web App deployed with access "Anyone".
 ══════════════════════════════════════════════ */
 
-function jsonOut_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}
+const API_FUNCTIONS = {
+  needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
+  listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
+  listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
+  getTasksForDate, createTask, saveTask, deleteTask, getTaskCountsForMonth, carryOverOpenTasks, getDashboardSummary,
+  sendMessage, listInbox, listSent, markMessageRead, getUnreadCount,
+};
 
 function doPost(e) {
-  let body;
+  let json, rid = '';
   try {
-    body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    rid = /^[\w-]{8,64}$/.test(String(req.rid || '')) ? 'rid_' + req.rid : '';
+    const done = rid ? CacheService.getScriptCache().get(rid) : null;
+    if (done) return ContentService.createTextOutput(done).setMimeType(ContentService.MimeType.JSON);
+    const fn = Object.prototype.hasOwnProperty.call(API_FUNCTIONS, req.fn) ? API_FUNCTIONS[req.fn] : null;
+    if (!fn) throw new Error('Unknown action.');
+    const result = fn.apply(null, Array.isArray(req.args) ? req.args : []);
+    json = JSON.stringify({ ok: true, result: result === undefined ? null : result });
   } catch (err) {
-    return jsonOut_({ error: 'Invalid JSON body.' });
+    json = JSON.stringify({ ok: false, error: String((err && err.message) || err) });
   }
-  try {
-    switch (body.action) {
-      case 'login':
-        return jsonOut_(login(body.email, body.password));
-      case 'getAgentConfig':
-        return jsonOut_(getAgentConfig(body.token));
-      case 'uploadScreenshot':
-        return jsonOut_(uploadScreenshot(body.token, body.imageBase64, body.takenAt, body.isoWeekday));
-      default:
-        return jsonOut_({ error: 'Unknown action: ' + body.action });
-    }
-  } catch (err) {
-    return jsonOut_({ error: err.message || String(err) });
+  if (rid && json.length < 95000) {
+    try { CacheService.getScriptCache().put(rid, json, 600); } catch (err) { /* ignore */ }
   }
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
 function emergencyResetMyPassword() {

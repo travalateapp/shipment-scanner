@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#0F3460</item>
+        <item name="android:colorPrimaryDark">#0F3460</item>
+        <item name="android:colorAccent">#0C2A4E</item>
+        <item name="android:statusBarColor">#0F3460</item>
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+    <color name="bg">#F4F6FA</color>
+    <!-- Light navy behind the Travalate logo (Cash Book is indigo, Planner yellow, Attendance white). -->
+    <color name="icon_bg">#DCE6F2</color>
+</resources>
