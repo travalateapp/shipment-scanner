@@ -5,7 +5,7 @@
 | 1 | Travalate Inventory App | `inventory-app/` (+ Android app `inventory-android/`) | Yes, once set up (`deploy-inventory.yml`); Android APK: `inventory-apk.yml` |
 | 2 | Travalate Shipment Manager App | `shipment-app/` (+ Box Scanner page `index.html` at the top, + Android app `shipment-android/`) | Yes, once set up (`deploy-shipment.yml`); Box Scanner: GitHub Pages; Android APK: `shipment-apk.yml` |
 | 3 | Travalate Attendance App | `attendance-app/` (+ hosted copy `attendance/`) | Yes (`deploy-apps-script.yml`) |
-| 4 | Travalate Daily Task Sheet | `daily-task-app/` | Yes, once set up (`deploy-daily-task.yml`) |
+| 4 | Travalate Daily Task Sheet | `daily-task-app/` (+ Android app `dailytask-android/`) | Yes, once set up (`deploy-daily-task.yml`); Android APK: `dailytask-apk.yml` |
 | 5 | PO Web App with Vendor Autofill | `po-app/` | Yes, once set up (`deploy-po.yml`) |
 | 6 | Machine Production App (Karigar Production) | `production-app/` (+ hosted copy `production/`) | Yes (`deploy-production-apps-script.yml`) |
 | 7 | Blinkit Shipment Planner | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |

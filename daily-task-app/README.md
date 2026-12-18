@@ -1,9 +1,9 @@
 # Travalate Daily Task Sheet (Google Apps Script)
 
 Daily task sheet per department: To do / In progress / Complete, subtasks, deadlines, calendar, dashboard,
-inbox messages, employee logins (email + password, stored hashed) and admin settings. `doPost` also serves a
-separate Windows desktop agent (screenshots during working hours for employees marked "Monitored"); that agent's
-code is not in this repo yet.
+inbox messages, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
+Android app ([`dailytask-android/`](../dailytask-android/README.md)), so the web app must be deployed with
+**Who has access: Anyone**.
 
 | File in Apps Script | File here |
 |---|---|

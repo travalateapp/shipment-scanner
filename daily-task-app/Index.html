@@ -461,7 +461,6 @@ tr.task-row:hover .quick-status{display:flex}
     <div class="modal-tabs">
       <button class="modal-tab active" data-admin-tab="departments">Departments</button>
       <button class="modal-tab" data-admin-tab="employees">Employees</button>
-      <button class="modal-tab" data-admin-tab="monitoring">Monitoring</button>
     </div>
     <div class="modal-body" id="adminBody"></div>
   </div>
@@ -478,6 +477,66 @@ tr.task-row:hover .quick-status{display:flex}
    the server re-validates that token on every privileged call,
    this page never assumes its own claims about who's logged in.
 ══════════════════════════════════════════════ */
+
+/* ══ Android app: stand-in for google.script.run ══
+   Inside Apps Script this does nothing. In the Android app (this page bundled in the APK) google.script.run
+   does not exist, so the same calls are POSTed as {fn, args, rid} to the web app's /exec link (doPost in
+   Code.gs), retried on a bad connection with the same request id so nothing is saved twice. */
+(function () {
+  if (typeof google !== 'undefined' && google.script && google.script.run) return;
+  const API_KEY = 'dtt_api';
+  function apiUrl() {
+    let id = null, built = false;
+    try { id = new URLSearchParams(location.search).get('id'); built = !!id; } catch (e) { /* old browser */ }
+    try { if (!id) id = localStorage.getItem(API_KEY); } catch (e) { /* no storage */ }
+    if (!id) {
+      const v = (window.prompt('Paste the Daily Task Sheet web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in /exec):') || '').trim();
+      const m = v.match(/\/macros\/s\/([A-Za-z0-9_-]+)/);
+      id = m ? m[1] : v;
+      if (!/^[A-Za-z0-9_-]{40,}$/.test(id)) return null;
+      try { localStorage.setItem(API_KEY, id); } catch (e) { /* no storage */ }
+    }
+    return { url: 'https://script.google.com/macros/s/' + id + '/exec', built };
+  }
+  function call(fn, args, ok, fail) {
+    const onFail = err => { if (fail) fail(err); else console.error(err); };
+    const api = apiUrl();
+    if (!api) return onFail(new Error('The app is not connected to the Daily Task Sheet yet. Close and reopen the app to paste the link.'));
+    const body = JSON.stringify({ fn, args, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
+    const attempt = n => fetch(api.url, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
+      .then(r => {
+        if (!r.ok) throw Object.assign(new Error('The server is busy (' + r.status + '). Try again.'), { retry: true });
+        return r.text().then(t => {
+          try { return JSON.parse(t); } catch (e) {
+            if (!api.built) { try { localStorage.removeItem(API_KEY); } catch (e2) {} } // wrong pasted link: ask again next time
+            throw new Error('The Daily Task Sheet link did not answer correctly.');
+          }
+        });
+      }, () => { throw Object.assign(new Error('No internet connection, or the server could not be reached.'), { retry: true }); })
+      .catch(e => { if (!e.retry || n >= 3) throw e; return new Promise(r => setTimeout(r, [700, 1500, 3000][n])).then(() => attempt(n + 1)); });
+    attempt(0).then(res => {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Something went wrong.');
+      if (ok) ok(res.result);
+    }).catch(onFail);
+  }
+  function runner(ok, fail) {
+    return new Proxy({}, { get(_, name) {
+      if (name === 'withSuccessHandler') return h => runner(h, fail);
+      if (name === 'withFailureHandler') return h => runner(ok, h);
+      if (name === 'withUserObject') return () => runner(ok, fail);
+      return (...args) => call(String(name), args, ok, fail);
+    } });
+  }
+  window.google = { script: { run: runner(null, null) } };
+})();
+
+/* Android Back button (MainActivity calls this): closes an open pop-up first. */
+window.appBack = function () {
+  const open = document.querySelectorAll('.overlay.show');
+  if (!open.length) return '';
+  open[open.length - 1].classList.remove('show');
+  return 'handled';
+};
 
 const TOKEN_KEY = 'dtt_session_token';
 const STATUSES = ['todo', 'progress', 'complete'];
@@ -1565,7 +1624,6 @@ function openAdmin(tab) {
 }
 function renderAdminBody() {
   if (adminTab === 'departments') renderAdminDepartments();
-  else if (adminTab === 'monitoring') renderAdminMonitoring();
   else renderAdminEmployees();
 }
 
@@ -1636,10 +1694,9 @@ function renderAdminEmployees() {
           <button class="mini-btn ${e.active ? 'danger' : ''}" data-toggle-active="${e.id}">${e.active ? 'Deactivate' : 'Reactivate'}</button>
           <button class="mini-btn" data-reset-pw="${e.id}">Reset password</button>
           <div class="dept-checks" style="width:100%">${depts.map(d => `<label class="dept-check"><input type="checkbox" data-emp-dept="${e.id}" value="${d.id}" ${e.departments.includes(d.id)?'checked':''}> ${escapeHtml(d.name)}</label>`).join('')}</div>
-          ${e.role === 'admin' ? `<div style="width:100%;font-size:11.5px;color:#9aa0ae">Admin — always full desktop + mobile access, never monitored.</div>` : `
+          ${e.role === 'admin' ? `<div style="width:100%;font-size:11.5px;color:#9aa0ae">Admin — always full desktop + mobile access.</div>` : `
           <div class="dept-checks" style="width:100%">
             <label class="dept-check"><input type="checkbox" data-desktop-only="${e.id}" ${e.desktopOnly?'checked':''}> Desktop only (blocked on phone)</label>
-            <label class="dept-check"><input type="checkbox" data-monitored="${e.id}" ${e.monitored?'checked':''}> Screen monitoring (desktop agent)</label>
           </div>`}
         </div>`).join('');
 
@@ -1664,10 +1721,6 @@ function renderAdminEmployees() {
       document.querySelectorAll('[data-desktop-only]').forEach(cb => cb.addEventListener('change', () => {
         const id = cb.getAttribute('data-desktop-only');
         google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, id, { desktopOnly: cb.checked });
-      }));
-      document.querySelectorAll('[data-monitored]').forEach(cb => cb.addEventListener('change', () => {
-        const id = cb.getAttribute('data-monitored');
-        google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, id, { monitored: cb.checked });
       }));
     }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
   }).withFailureHandler(handleServerError).listEmployees(token);
@@ -1694,85 +1747,6 @@ function renderAdminEmployees() {
       })
       .withFailureHandler(err => { done(); handleServerError(err); })
       .addEmployee(token, { name, email, password, role, departments: depts });
-  });
-}
-
-const WEEKDAY_LABELS = [null, 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function renderAdminMonitoring() {
-  const body = document.getElementById('adminBody');
-  body.innerHTML = `
-    <div style="font-size:12px;color:#6b7080;background:#f7f8fa;border-radius:8px;padding:9px 11px;margin-bottom:14px">
-      Screen monitoring is done by a separate small desktop program installed on an employee's PC (not this web page) — see the Monitoring setup guide you were given. It shows a visible tray icon whenever it's capturing, and it only runs during the hours below.
-    </div>
-    <div style="font-weight:700;font-size:12.5px;margin-bottom:8px">Working hours</div>
-    <div class="admin-form">
-      <div class="grid2">
-        <div><label style="font-size:11px;font-weight:700;color:#6b7080;display:block;margin-bottom:3px">Start time</label><input type="time" id="whStart"></div>
-        <div><label style="font-size:11px;font-weight:700;color:#6b7080;display:block;margin-bottom:3px">End time</label><input type="time" id="whEnd"></div>
-      </div>
-      <div style="font-size:11px;font-weight:700;color:#6b7080;margin-top:4px">Working days</div>
-      <div class="dept-checks" id="whDays">${[1,2,3,4,5,6,7].map(d => `<label class="dept-check"><input type="checkbox" data-wh-day="${d}"> ${WEEKDAY_LABELS[d]}</label>`).join('')}</div>
-      <button class="mini-btn primary" id="saveWorkingHoursBtn" style="align-self:flex-start">Save working hours</button>
-    </div>
-
-    <div style="font-weight:700;font-size:12.5px;margin:18px 0 8px">Holidays (no monitoring on these dates)</div>
-    <div id="holidayList"></div>
-    <div class="admin-form">
-      <input type="date" id="newHolidayDate">
-      <button class="mini-btn primary" id="addHolidayBtn" style="align-self:flex-start">+ Add holiday</button>
-    </div>
-
-    <div style="margin-top:18px">
-      <button class="mini-btn" id="openScreenshotsBtn">Open screenshots folder in Drive ↗</button>
-    </div>`;
-
-  google.script.run.withSuccessHandler(wh => {
-    document.getElementById('whStart').value = wh.start;
-    document.getElementById('whEnd').value = wh.end;
-    document.querySelectorAll('[data-wh-day]').forEach(cb => { cb.checked = wh.days.indexOf(Number(cb.getAttribute('data-wh-day'))) !== -1; });
-  }).withFailureHandler(handleServerError).getWorkingHours(token);
-
-  function renderHolidays(list) {
-    document.getElementById('holidayList').innerHTML = list.map(d => `
-      <div class="admin-row">
-        <div style="flex:1">${escapeHtml(d)}</div>
-        <button class="mini-btn danger" data-rm-holiday="${d}">Remove</button>
-      </div>`).join('') || '<div class="empty-day">No holidays added.</div>';
-    document.querySelectorAll('[data-rm-holiday]').forEach(btn => btn.addEventListener('click', () => {
-      const done = startButtonBusy(btn, 'Removing…');
-      google.script.run.withSuccessHandler(list2 => { done(); renderHolidays(list2); }).withFailureHandler(err => { done(); handleServerError(err); }).removeHoliday(token, btn.getAttribute('data-rm-holiday'));
-    }));
-  }
-  google.script.run.withSuccessHandler(renderHolidays).withFailureHandler(handleServerError).listHolidays(token);
-
-  document.getElementById('saveWorkingHoursBtn').addEventListener('click', () => {
-    const btn = document.getElementById('saveWorkingHoursBtn');
-    if (btn.disabled) return;
-    const start = document.getElementById('whStart').value;
-    const end = document.getElementById('whEnd').value;
-    const days = Array.from(document.querySelectorAll('[data-wh-day]:checked')).map(cb => Number(cb.getAttribute('data-wh-day')));
-    if (!start || !end) { showToast('Set both a start and end time.', 'error'); return; }
-    const done = startButtonBusy(btn, 'Saving…');
-    google.script.run
-      .withSuccessHandler(() => { done(); showToast('Working hours saved.', 'success'); })
-      .withFailureHandler(err => { done(); handleServerError(err); })
-      .setWorkingHours(token, { start, end, days });
-  });
-
-  document.getElementById('addHolidayBtn').addEventListener('click', () => {
-    const btn = document.getElementById('addHolidayBtn');
-    if (btn.disabled) return;
-    const dateStr = document.getElementById('newHolidayDate').value;
-    if (!dateStr) { showToast('Pick a date first.', 'error'); return; }
-    const done = startButtonBusy(btn, 'Adding…');
-    google.script.run
-      .withSuccessHandler(list => { done(); document.getElementById('newHolidayDate').value = ''; renderHolidays(list); })
-      .withFailureHandler(err => { done(); handleServerError(err); })
-      .addHoliday(token, dateStr);
-  });
-
-  document.getElementById('openScreenshotsBtn').addEventListener('click', () => {
-    google.script.run.withSuccessHandler(url => window.open(url, '_blank')).withFailureHandler(handleServerError).getScreenshotsFolderUrl(token);
   });
 }
 
