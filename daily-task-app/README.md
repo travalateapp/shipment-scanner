@@ -128,6 +128,15 @@ manifest and icons). Admin → Push notifications shows the **iPhone link**
 
 iPhone notifications always show, even with the app open, because iOS requires it.
 
+## Settings PIN
+
+In **Admin settings**, the **Production app** and **Push notifications** tabs are hidden behind **🔒 More**, which
+asks for the settings PIN (4–8 digits). The first time, an admin sets the PIN there. It is stored hashed in Script
+Properties (`SETTINGS_PIN`) and checked by the server, not only the screen. The tabs lock again when Admin settings
+is closed (or after 15 minutes). Five wrong PINs lock it for 15 minutes. **Change settings PIN** is at the bottom of
+the Production app tab (needs the current PIN). **Forgot the PIN:** in the Apps Script editor open **Project
+settings → Script properties**, delete `SETTINGS_PIN`, then set a new one in the app.
+
 ## Tags on the Whiteboard
 
 Tagging someone with `@` makes their task when the post is sent, with no extra step. A tag counts whether it is

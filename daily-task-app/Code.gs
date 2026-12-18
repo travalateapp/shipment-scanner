@@ -1496,14 +1496,59 @@ function chatSkus(token) {
   try { cache.put('prod_skus', JSON.stringify(skus), 600); } catch (e) { /* too big */ }
   return skus;
 }
-function getProductionLink(token) {
+/* ── Settings PIN ──
+   Admin → Production app and Push notifications open only after this PIN. It is kept hashed in Script Properties
+   (SETTINGS_PIN). Forgot it: in the Apps Script editor, Project settings → Script properties, delete SETTINGS_PIN,
+   then set a new one in the app. An unlock lasts while Admin settings stays open (at most 15 minutes). */
+function pinKey_(token) { return 'pinok_' + String(token).slice(0, 200); }
+function requireSettingsPin_(token) {
+  const emp = requireAdmin_(token);
+  if (!CacheService.getScriptCache().get(pinKey_(token))) throw new Error('Enter the settings PIN first.');
+  return emp;
+}
+function settingsPinStatus(token) {
   requireAdmin_(token);
+  return { set: !!PropertiesService.getScriptProperties().getProperty('SETTINGS_PIN'), unlocked: !!CacheService.getScriptCache().get(pinKey_(token)) };
+}
+function pinMatches_(pin) {
+  const saved = PropertiesService.getScriptProperties().getProperty('SETTINGS_PIN') || '';
+  const i = saved.indexOf(':');
+  return i > 0 && hashPassword_(String(pin || ''), saved.slice(0, i)) === saved.slice(i + 1);
+}
+function unlockSettings(token, pin) {
+  requireAdmin_(token);
+  const cache = CacheService.getScriptCache(), triesKey = 'pintries_' + String(token).slice(0, 200);
+  const tries = Number(cache.get(triesKey)) || 0;
+  if (tries >= 5) throw new Error('Too many wrong PINs. Try again in 15 minutes.');
+  if (!pinMatches_(pin)) { cache.put(triesKey, String(tries + 1), 900); throw new Error('Wrong PIN.' + (tries + 1 >= 5 ? ' Locked for 15 minutes.' : '')); }
+  cache.remove(triesKey);
+  cache.put(pinKey_(token), '1', 900);
+  return settingsPinStatus(token);
+}
+/** First time: any admin sets it (oldPin ignored). After that the current PIN is needed to change it. */
+function setSettingsPin(token, oldPin, newPin) {
+  requireAdmin_(token);
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SETTINGS_PIN') && !pinMatches_(oldPin)) throw new Error('The current PIN is wrong.');
+  if (!/^\d{4,8}$/.test(String(newPin || ''))) throw new Error('The PIN must be 4 to 8 digits.');
+  const salt = newId_();
+  props.setProperty('SETTINGS_PIN', salt + ':' + hashPassword_(String(newPin), salt));
+  CacheService.getScriptCache().put(pinKey_(token), '1', 900);
+  return settingsPinStatus(token);
+}
+function lockSettings(token) {
+  CacheService.getScriptCache().remove(pinKey_(token));
+  return true;
+}
+
+function getProductionLink(token) {
+  requireSettingsPin_(token);
   const props = PropertiesService.getScriptProperties();
   return { url: props.getProperty('PROD_URL') || '', connected: !!(props.getProperty('PROD_URL') && props.getProperty('PROD_SECRET')) };
 }
 /** Connects the Production app: its web-app link (/exec) and the same secret as its Settings → Daily Task Secret. */
 function setProductionLink(token, url, secret) {
-  requireAdmin_(token);
+  requireSettingsPin_(token);
   url = String(url || '').trim();
   const props = PropertiesService.getScriptProperties();
   if (!url) { props.deleteProperty('PROD_URL'); props.deleteProperty('PROD_SECRET'); return getProductionLink(token); }
@@ -1581,7 +1626,7 @@ function removeDevices_(tokens) {
 }
 
 function getPushSettings(token) {
-  requireAdmin_(token);
+  requireSettingsPin_(token);
   const props = PropertiesService.getScriptProperties();
   const client = props.getProperty('PUSH_CLIENT'), sa = props.getProperty('PUSH_SA');
   const { rows } = readAllObjects_('Devices');
@@ -1592,7 +1637,7 @@ function getPushSettings(token) {
 }
 /** Saves either or both Firebase files (their text). Empty = keep what is saved; clear = remove both. */
 function savePushSettings(token, googleServicesText, serviceAccountText, clear, webConfigText, vapidKey) {
-  requireAdmin_(token);
+  requireSettingsPin_(token);
   const props = PropertiesService.getScriptProperties();
   if (clear) { props.deleteProperty('PUSH_CLIENT'); props.deleteProperty('PUSH_SA'); props.deleteProperty('PUSH_WEB'); CacheService.getScriptCache().remove('push_at'); return getPushSettings(token); }
   const parse = (txt, what) => { try { return JSON.parse(txt); } catch (e) { throw new Error('That is not the ' + what + ' file (it must be a .json file).'); } };
@@ -1634,7 +1679,7 @@ function savePushSettings(token, googleServicesText, serviceAccountText, clear, 
   return getPushSettings(token);
 }
 function testPush(token) {
-  const emp = requireAdmin_(token);
+  const emp = requireSettingsPin_(token);
   const res = pushNow_([String(emp.ID)], '🔔 Test notification', 'Push notifications work on this phone.', { kind: 'test' });
   if (!res.phones) throw new Error('Your account has no phone signed up for pushes yet. Open the Daily Tasks Android app (newest version), allow notifications, then try again.');
   return res;
@@ -1760,11 +1805,12 @@ const API_FUNCTIONS = {
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
   pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
+  settingsPinStatus, unlockSettings, setSettingsPin, lockSettings,
 };
 
 const READ_ONLY_FNS_ = { chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
   getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
-  listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1 };
+  listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1 };
 
 function doPost(e) {
   let json, rid = '';
