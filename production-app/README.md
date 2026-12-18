@@ -41,6 +41,10 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
+- **＋ Add a SKU to the Inventory App (any SKU box, Dec 2026):** typing a SKU that is not in the Inventory App shows
+  "＋ Add “…” to the Inventory App" under the list (staff with store or masters). After a confirm it is added there as a
+  new single SKU with 0 stock (the Inventory App's `addSku` action, same as its New SKU screen) and picked here. A SKU
+  that is already there (any case) is just picked. Logged as INVENTORY_SKU.
 - **✏️ Change batch / add work orders (Batches → a locked batch, super admin, Dec 2026):** one line per work order of the
   karigar (or an item without a work order): change good / half made / rejected, remove a line, or **+ Add a work
   order** (open ones, finished ones of the last 90 days; one line each). Each line shows the work order (given, received

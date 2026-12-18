@@ -2,7 +2,8 @@
 
 Stock register per month (Inward / Outward per SKU per day), combos, low-stock alerts and a weekly email report.
 Other apps send stock to it through its `doPost`: the Shipment Manager (shipments out) and the Machine Production
-App (`productionIn`, `setInProduction`, see `production-app/inventory-app-addon.gs`).
+App (`productionIn`, `setInProduction`, see `production-app/inventory-app-addon.gs`; `addSku` adds a SKU typed in
+the Production App as a new single SKU with 0 stock, as the New SKU screen does).
 
 | File in Apps Script | File here |
 |---|---|
