@@ -543,18 +543,24 @@ function adminIds_() {
 /** Who sees a task: admins see everything; a task an admin gave to one person is seen only by that person
  *  (and admins); a task an admin gave to a department is seen by that department; other tasks by their
  *  department as before. The creator and the assignee always see it. */
+/** The people a task is tagged to: AssignedTo holds one id, or several ids joined by commas. */
+function assigneesOf_(t) {
+  return String((t && t.assignedTo) || '').split(',').map(x => x.trim()).filter(String);
+}
 function canSeeTask_(emp, t, admins) {
   const me = String(emp.ID);
-  if (emp.Role === 'admin' || String(t.createdBy) === me || String(t.assignedTo) === me) return true;
+  if (emp.Role === 'admin' || String(t.createdBy) === me || assigneesOf_(t).indexOf(me) !== -1) return true;
   if (safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) === -1) return false;
   if (t.assignedTo && (admins || adminIds_()).indexOf(String(t.createdBy)) !== -1) return false;
   return true;
 }
 
 /** The people who must acknowledge and work a task: its assignee, or (no assignee) its department. */
+/** Who works a task: tagged to people → only those people; tagged to a department → anyone in it, or an admin. */
 function canActOnTask_(emp, t) {
-  if (t.assignedTo) return String(t.assignedTo) === String(emp.ID);
-  return safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
+  const a = assigneesOf_(t);
+  if (a.length) return a.indexOf(String(emp.ID)) !== -1;
+  return emp.Role === 'admin' || safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
 }
 
 function logEntry_(emp, type, text, extra) {
@@ -683,12 +689,15 @@ function saveTask(token, task) {
     // Only the task's creator and admins may change a task. Anyone else who can see it may only move it in the
     // list and tick its subtasks done / not done. The status only moves through taskAction (acknowledge, …).
     const canEditCreatorOnly = emp.Role === 'admin' || String(existing.createdBy) === String(emp.ID);
+    // The people working it (canActOnTask_) may also add, edit, tick and remove its details (subtasks), but not
+    // rename it or change its deadline or people. Everyone else may only move it in their list.
     if (!canEditCreatorOnly) {
-      const ticks = {};
-      (Array.isArray(task.subtasks) ? task.subtasks : []).forEach(s => { if (s && s.id) ticks[s.id] = !!s.done; });
+      const worker = canActOnTask_(emp, existing);
       task = {
         sortOrder: Number(task.sortOrder) || existing.sortOrder,
-        subtasks: existing.subtasks.map(s => Object.assign({}, s, s.id in ticks ? { done: ticks[s.id] } : {})),
+        subtasks: worker && Array.isArray(task.subtasks)
+          ? task.subtasks.filter(x => x && x.id).slice(0, 100).map(x => ({ id: String(x.id).slice(0, 64), text: String(x.text || '').slice(0, 300), done: !!x.done }))
+          : existing.subtasks,
       };
     }
     const newName = typeof task.name === 'string' ? task.name.trim().slice(0, 500) : '';
@@ -703,11 +712,15 @@ function saveTask(token, task) {
       scheduledFor: existing.scheduledFor,
       log: existing.log.slice(),
     });
-    if (merged.assignedTo && !chatPeople_().some(p => p.id === String(merged.assignedTo))) merged.assignedTo = existing.assignedTo;
+    if (merged.assignedTo) {
+      const ids = chatPeople_().map(p => p.id);
+      if (assigneesOf_(merged).some(id => ids.indexOf(id) === -1)) merged.assignedTo = existing.assignedTo;
+      else merged.assignedTo = assigneesOf_(merged).join(',');
+    }
     // Every change gets a timestamped line in the task's history.
     const L = (type, text) => merged.log.push(logEntry_(emp, type, text));
     if (merged.name !== existing.name) L('edit', 'Renamed to “' + merged.name + '”');
-    if (String(merged.assignedTo || '') !== String(existing.assignedTo || '')) L('assign', merged.assignedTo ? 'Assigned to ' + resolveEmployeeName_(merged.assignedTo) : 'Removed the assignee');
+    if (String(merged.assignedTo || '') !== String(existing.assignedTo || '')) L('assign', merged.assignedTo ? 'Assigned to ' + assigneesOf_(merged).map(resolveEmployeeName_).join(', ') : 'Removed the assignee');
     if (String(merged.deadline || '') !== String(existing.deadline || '')) L('deadline', merged.deadline ? 'Deadline set to ' + merged.deadline : 'Deadline removed');
     if (String(merged.priority || '') !== String(existing.priority || '')) L('priority', merged.priority ? 'Priority: ' + merged.priority : 'Priority removed');
     const before = {};
@@ -769,7 +782,7 @@ function taskAction(token, id, action, data) {
     if (!canSeeTask_(emp, t)) throw new Error('You do not have access to that task.');
     const actor = canActOnTask_(emp, t);
     const owner = emp.Role === 'admin' || String(t.createdBy) === String(emp.ID);
-    const who = t.assignedTo ? 'the person it is assigned to' : 'the people in its department';
+    const who = t.assignedTo ? 'the people it is tagged to' : 'the people in its department (or an admin)';
     const need = (ok, from) => {
       if (!ok) throw new Error('Only ' + who + ' can do this.');
       if (from.indexOf(t.status) === -1) throw new Error('This task has moved on already — refresh to see where it is.');
@@ -793,9 +806,16 @@ function taskAction(token, id, action, data) {
       need(actor, ['scheduled']);
       t.status = 'progress'; L('start', 'Started — in progress');
     } else if (action === 'note') {
-      need(actor, ['progress']);
+      need(actor, ['progress', 'complete']);
       if (!text) throw new Error('Write the progress first.');
       L('note', text);
+    } else if (action === 'editnote' || action === 'delnote') {
+      // Only your own step, only while you still work the task. The change keeps its own time.
+      const e = t.log.find(x => x.type === 'note' && x.at === String(data.at || '') && String(x.by) === String(emp.ID));
+      if (!e || e.deleted) throw new Error('You can only change your own steps.');
+      if (!actor) throw new Error('Only ' + who + ' can do this.');
+      if (action === 'editnote') { if (!text) throw new Error('Write the step first.'); e.text = text; e.editedAt = nowIso_(); }
+      else { e.deleted = true; e.deletedAt = nowIso_(); e.text = ''; }
     } else if (action === 'comment') {
       // Anyone who can see the task may comment on it, at any step.
       if (!text) throw new Error('Write the comment first.');
@@ -810,7 +830,7 @@ function taskAction(token, id, action, data) {
       throw new Error('Unknown step.');
     }
     found.sh.getRange(found.row.__row, 1, 1, found.headers.length).setValues([taskToRow_(found.headers, t, found.row.CreatedAt)]);
-    queueTaskPush_(emp, t, action, text);
+    if (action !== 'editnote' && action !== 'delnote') queueTaskPush_(emp, t, action, text);
     return t;
   });
   flushPush_();
@@ -1188,18 +1208,19 @@ function postTaskName_(text, mentions) {
   name = name.replace(/\s+/g, ' ').replace(/^[\s,:;-]+|[\s,:;-]+$/g, '').trim();
   return (name || String(text || '').trim() || 'Task from the whiteboard').slice(0, 500);
 }
-/** Which tasks a post makes: one per tagged person (in a tagged department they are in, else their own), or one per department. */
+/** Which tasks a post makes: one task for all the tagged people (in a tagged department of the first, else their own), or one per department. */
 function postTargets_(emp, mentions) {
   const people = chatPeople_();
   const own = safeParseArray_(emp.Departments).map(String);
   const out = [];
   if (mentions.people.length) {
-    mentions.people.forEach(pid => {
-      const p = people.find(x => x.id === pid);
-      if (!p) return;
+    // All tagged people share ONE task, and only they can work it.
+    const tagged = mentions.people.map(pid => people.find(x => x.id === pid)).filter(Boolean);
+    if (tagged.length) {
+      const p = tagged[0];
       const dept = mentions.depts.find(d => p.departments.indexOf(d) !== -1) || mentions.depts[0] || p.departments[0] || own[0] || (chatDepts_()[0] || {}).id;
-      if (dept) out.push({ dept: dept, assignee: pid });
-    });
+      if (dept) out.push({ dept: dept, assignee: tagged.map(x => x.id).join(',') });
+    }
   } else {
     mentions.depts.forEach(d => out.push({ dept: d, assignee: null }));
   }
@@ -1436,7 +1457,7 @@ function dailySummary(token) {
   const emp = requireSession_(token);
   const me = String(emp.ID), today = todayStr_();
   const all = allTasks_();
-  const mine = all.filter(t => String(t.assignedTo) === me);
+  const mine = all.filter(t => assigneesOf_(t).indexOf(me) !== -1);
   const todays = mine.filter(t => t.date === today);
   const count = st => todays.filter(t => t.status === st).length;
   return {
@@ -1444,7 +1465,7 @@ function dailySummary(token) {
     // Given to me (or my department) and still waiting for an acknowledgement, any day.
     toAck: all.filter(t => t.status === 'todo' && String(t.createdBy) !== me && canActOnTask_(emp, t) && canSeeTask_(emp, t)).slice(0, 20).map(taskBrief_),
     overdue: mine.filter(t => t.status !== 'complete' && t.deadline && t.deadline < today).slice(0, 20).map(taskBrief_),
-    givenOpen: all.filter(t => String(t.createdBy) === me && t.date === today && t.status !== 'complete' && t.assignedTo && String(t.assignedTo) !== me).length,
+    givenOpen: all.filter(t => String(t.createdBy) === me && t.date === today && t.status !== 'complete' && t.assignedTo && assigneesOf_(t).indexOf(me) === -1).length,
   };
 }
 
@@ -1646,7 +1667,7 @@ function queueTaskPush_(emp, t, action, text) {
     const who = String(emp.Name || 'Someone').split(' ')[0];
     const name = String(t.name || 'Task').slice(0, 120);
     const deptPeople = () => chatPeople_().filter(p => p.departments.indexOf(String(t.departmentId)) !== -1).map(p => p.id);
-    const workers = () => t.assignedTo ? [String(t.assignedTo)] : deptPeople();
+    const workers = () => t.assignedTo ? assigneesOf_(t) : deptPeople();
     let to = [], title = '', body = name;
     if (action === 'new') { to = workers(); title = '📋 New task from ' + who; }
     else if (action === 'comment') {
@@ -1656,7 +1677,7 @@ function queueTaskPush_(emp, t, action, text) {
       const titles = { ack: '✓ ' + who + ' acknowledged', schedule: '🕒 ' + who + ' scheduled', start: '▶ ' + who + ' started',
         note: '📝 ' + who + ' added progress', complete: '✔ ' + who + ' completed', reopen: '↺ ' + who + ' reopened' };
       title = titles[action]; if (!title) return;
-      to = [String(t.createdBy)].concat(t.assignedTo ? [String(t.assignedTo)] : []);
+      to = [String(t.createdBy)].concat(assigneesOf_(t));
       if (action === 'note' && text) body = name + ': ' + text;
       if (action === 'schedule' && t.scheduledFor) body = name + ' — ' + String(t.scheduledFor).replace('T', ' ');
     }

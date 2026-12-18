@@ -1307,7 +1307,7 @@ function passesFilters(t) {
   const q = searchQuery.trim().toLowerCase();
   if (q && !t.name.toLowerCase().includes(q)) return false;
   if (priFilter && t.priority !== priFilter) return false;
-  if (assigneeFilter && t.assignedTo !== assigneeFilter) return false;
+  if (assigneeFilter && assigneeIds(t).indexOf(assigneeFilter) === -1) return false;
   return true;
 }
 function dragHandle(t) { return sortBy === 'manual' ? `<span class="drag-h" data-drag="${t.id}" title="Drag to reorder">⠿</span>` : ''; }
@@ -1413,11 +1413,17 @@ function renderTable() {
   attachRowHandlers();
 }
 
+/** The people a task is tagged to (AssignedTo is one id, or several joined by commas). */
+function assigneeIds(t) { return String((t && t.assignedTo) || '').split(',').map(x => x.trim()).filter(String); }
+function assigneeNames(t) { return assigneeIds(t).map(personLabel).join(', '); }
 function assigneeLabel(task) {
-  if (!task.assignedTo) return `<span class="placeholder">+ Assign</span>`;
-  const person = task.assignedTo === me.id ? me : taggableById[task.assignedTo];
-  const name = person ? person.name : 'Unknown';
-  return `<div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(task.assignedTo)}">${initials(name)}</div> ${escapeHtml(name)}`;
+  const ids = assigneeIds(task);
+  if (!ids.length) return `<span class="placeholder">+ Assign</span>`;
+  return ids.map(id => {
+    const person = id === me.id ? me : taggableById[id];
+    const name = person ? person.name : 'Unknown';
+    return `<div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(id)}">${initials(name)}</div> ${escapeHtml(name)}`;
+  }).join(' ');
 }
 function deadlineLabel(task) {
   if (!task.deadline) return `<span class="placeholder">+ Set deadline</span>`;
@@ -1480,7 +1486,7 @@ function renderTaskRow(task, rowNum, group) {
 
 function renderSubtaskPanel(task) {
   const subs = task.subtasks || [];
-  const own = isCreatorOrAdmin(task); // others may only tick subtasks
+  const own = isCreatorOrAdmin(task) || canActOn(task); // the giver, admins and the people working it
   const items = subs.map(s => `
     <div class="subtask-item ${s.done ? 'done' : ''}">
       <div class="chk ${s.done ? 'checked' : ''}" data-sub-toggle="${task.id}" data-sub-id="${s.id}">${s.done ? '✓' : ''}</div>
@@ -1507,9 +1513,11 @@ async function deleteTaskLocal(id) {
 }
 /* ── Task steps: acknowledge → schedule or start → progress updates → complete (all timestamped) ──
    The server (taskAction in Code.gs) checks every step again; these helpers only decide what to show. */
-/** The assignee, or with no assignee the department's people, acknowledge and work the task. */
+/** Tagged to people → only they work it. Tagged to a department → anyone in it, or an admin. */
 function canActOn(t) {
-  return t.assignedTo ? t.assignedTo === me.id : (me.departments || []).indexOf(t.departmentId) !== -1;
+  const a = assigneeIds(t);
+  if (a.length) return a.indexOf(me.id) !== -1;
+  return me.role === 'admin' || (me.departments || []).indexOf(t.departmentId) !== -1;
 }
 function givenByOther(t) { return !!t.createdBy && t.createdBy !== me.id; }
 function fmtWhen(w) {
@@ -1530,6 +1538,43 @@ function personLabel(id) {
   const p = taggableById[id] || (typeof personById === 'function' ? personById(id) : null);
   return p ? p.name : 'Someone';
 }
+/** One line of a task's history. Your own progress steps get ✎ / 🗑 while you still work the task. */
+function logItemHtml(e, t) {
+  const note = e.type === 'note', mine = note && !e.deleted && e.by === me.id && canActOn(t);
+  const head = note ? (e.deleted ? 'deleted a step' : 'added progress') : e.type === 'comment' ? 'commented' : escapeHtml(e.text);
+  const edited = note && e.deleted ? ` <span class="c-hint">(deleted ${escapeHtml(fmtStamp(e.deletedAt))})</span>`
+    : note && e.editedAt ? ` <span class="c-hint">(edited ${escapeHtml(fmtStamp(e.editedAt))})</span>` : '';
+  const editing = mine && editingNote === t.id + '|' + e.at;
+  const body = (note && !e.deleted) || e.type === 'comment'
+    ? (editing ? `<div class="edit-box"><textarea class="edit-in" data-note-in rows="2" maxlength="1000">${escapeHtml(e.text)}</textarea>
+        <button class="mini-btn primary" data-note-save="${t.id}" data-at="${escapeHtml(e.at)}">Save</button><button class="mini-btn" data-note-cancel>Cancel</button></div>`
+      : `<div class="txt">${escapeHtml(e.text)}${mine ? ` <button class="edit-pen" data-note-edit="${t.id}" data-at="${escapeHtml(e.at)}" title="Edit">✎</button><button class="edit-pen" data-note-del="${t.id}" data-at="${escapeHtml(e.at)}" title="Delete">🗑</button>` : ''}</div>`)
+    : '';
+  return `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
+    ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${head}${edited}${body}</li>`;
+}
+let editingNote = null;
+function redrawTaskViews(t) {
+  const open = document.getElementById('taskDetail');
+  if (open && open.getAttribute('data-id') === t.id) renderTaskDetail(t);
+  if (currentView === 'feed') renderFeed(true);
+}
+document.addEventListener('click', async e => {
+  const ed = e.target.closest('[data-note-edit]'), del = e.target.closest('[data-note-del]'), sv = e.target.closest('[data-note-save]'), cn = e.target.closest('[data-note-cancel]');
+  if (!ed && !del && !sv && !cn) return;
+  e.stopPropagation();
+  const id = (ed || del || sv || {}).getAttribute ? (ed || del || sv).getAttribute(ed ? 'data-note-edit' : del ? 'data-note-del' : 'data-note-save') : null;
+  const t = id ? findTask(id) : null;
+  if (cn) { const was = editingNote; editingNote = null; const wt = was && findTask(was.split('|')[0]); if (wt) redrawTaskViews(wt); return; }
+  if (!t) return;
+  const at = (ed || del || sv).getAttribute('data-at');
+  if (ed) { editingNote = t.id + '|' + at; redrawTaskViews(t); const box = document.querySelector('[data-note-in]'); if (box) box.focus(); return; }
+  if (del) { if (!confirm('Delete this step? It will show as "deleted" with the time.')) return; editingNote = null; await runTaskAction(t.id, 'delnote', { at: at }); return; }
+  const box = sv.parentElement.querySelector('[data-note-in]'), text = box ? box.value.trim() : '';
+  if (!text) return showToast('Write the step first.', 'error');
+  editingNote = null; await runTaskAction(t.id, 'editnote', { at: at, text: text });
+}, true);
+
 function wfHtml(t) {
   const a = canActOn(t), id = t.id;
   const b = (cls, act, label) => `<button class="qs-btn ${cls}" data-wf="${act}" data-id="${id}">${label}</button>`;
@@ -1544,9 +1589,10 @@ function wfHtml(t) {
   } else if (t.status === 'progress') {
     if (a) h += b('qs-plain', 'note', '+ Update') + b('qs-complete', 'complete', '✔ Complete');
   } else if (t.status === 'complete') {
+    if (a) h += b('qs-plain', 'note', '+ Update');
     if (a || isCreatorOrAdmin(t)) h += b('qs-plain', 'reopen', 'Reopen');
   }
-  const n = (t.log || []).filter(e => e.type === 'note').length;
+  const n = (t.log || []).filter(e => e.type === 'note' && !e.deleted).length;
   h += b('qs-hist', 'history', `🕘${n ? ' ' + n : ''}`).replace('<button', '<button title="History and progress"');
   return `<div class="wf">${h}</div>`;
 }
@@ -1641,13 +1687,13 @@ function renderTaskDetail(t) {
   const draft = overlay.querySelector('#tdNote') ? overlay.querySelector('#tdNote').value : '';
   const dept = (departments.find(d => d.id === t.departmentId) || {}).name || '';
   const log = (t.log || []).slice().reverse();
-  const canNote = t.status === 'progress' && canActOn(t);
+  const canNote = (t.status === 'progress' || t.status === 'complete') && canActOn(t);
   overlay.innerHTML = `<div class="modal" style="width:560px"><div class="modal-header"><h2>${escapeHtml(t.name)}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body">
       <div class="td-meta">
         <span class="k">Status</span><span><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${STATUS_META[t.status].dot}"></span> ${STATUS_META[t.status].label}${t.status === 'scheduled' ? ' — ' + escapeHtml(fmtWhen(t.scheduledFor)) : ''}</span>
         <span class="k">Department</span><span>${escapeHtml(dept)}</span>
-        <span class="k">Assigned to</span><span>${t.assignedTo ? escapeHtml(personLabel(t.assignedTo)) : 'Whole department'}</span>
+        <span class="k">Assigned to</span><span>${t.assignedTo ? escapeHtml(assigneeNames(t)) : 'Whole department'}</span>
         <span class="k">Given by</span><span>${escapeHtml(personLabel(t.createdBy))}</span>
         ${t.deadline ? `<span class="k">Deadline</span><span>${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
       </div>
@@ -1655,9 +1701,7 @@ function renderTaskDetail(t) {
       ${canNote ? `<div class="td-note"><textarea id="tdNote" placeholder="What was done? One step per line — each line is saved as its own pointer with the time."></textarea>
         <button class="mini-btn primary" id="tdAdd" style="align-self:flex-start">+ Add progress</button></div>` : ''}
       <div class="dash-section-title" style="margin-top:0">History</div>
-      <ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
-        ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : e.type === 'comment' ? 'commented' : escapeHtml(e.text)}
-        ${e.type === 'note' || e.type === 'comment' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
+      <ul class="tl">${log.map(e => logItemHtml(e, t)).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
     </div></div>`;
   overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
   bindWf(overlay);
@@ -1795,6 +1839,7 @@ function attachRowHandlers() {
   }));
   body.querySelectorAll('[data-sub-toggle]').forEach(el => el.addEventListener('click', () => {
     const task = findTask(el.getAttribute('data-sub-toggle'));
+    if (task && !isCreatorOrAdmin(task) && !canActOn(task)) return showToast('Only the people working this task can tick it.', 'error');
     const sub = task && task.subtasks.find(s => s.id === el.getAttribute('data-sub-id'));
     if (sub) { sub.done = !sub.done; renderCurrent(); persistTask(task); }
   }));
@@ -2453,7 +2498,7 @@ function taskChip(id) {
   if (b.gone) return `<span class="task-chip"><span class="st gone">Deleted</span><span class="tname">Task</span></span>`;
   if (b.private) return `<span class="task-chip"><span class="st gone">🔒</span><span class="tname">Private task</span></span>`;
   const st = STATUS_META[b.status] ? b.status : 'todo';
-  const who = b.assignedTo ? personName(b.assignedTo) : deptName(b.departmentId);
+  const who = b.assignedTo ? assigneeIds(b).map(personName).join(', ') : deptName(b.departmentId);
   return `<span class="task-chip" data-goto-task="${b.id}"><span class="st ${st}">${STATUS_META[st].label}</span><span class="tname">${escapeHtml(b.name)}</span><span class="c-hint">${escapeHtml(who)}</span></span>`;
 }
 function gotoTask(id) {
@@ -2519,7 +2564,7 @@ function renderWbTasks() { if (currentView === 'feed') renderFeed(true); }
 function taskActivityAt(t) { const l = t.log || []; return (l.length && l[l.length - 1].at) || (t.createdAt ? t.createdAt + 'T00:00' : ''); }
 function wbShownTasks() {
   if (wbFilter === 'off') return [];
-  if (wbFilter === 'mine') return wbTasks.filter(t => t.assignedTo === me.id || t.createdBy === me.id);
+  if (wbFilter === 'mine') return wbTasks.filter(t => assigneeIds(t).indexOf(me.id) !== -1 || t.createdBy === me.id);
   if (wbFilter === 'all') return wbTasks;
   return wbTasks.filter(t => t.status !== 'complete');
 }
@@ -2528,7 +2573,7 @@ function taskLiveHtml(t) {
   const st = STATUS_META[t.status] || STATUS_META.todo;
   const log = (t.log || []).filter(e => e.type !== 'comment').reverse();
   const cmts = (t.log || []).filter(e => e.type === 'comment');
-  const notes = (t.log || []).filter(e => e.type === 'note').length;
+  const notes = (t.log || []).filter(e => e.type === 'note' && !e.deleted).length;
   return `<div class="tlive" data-tlive="${t.id}">
     <div class="tlive-meta"><span class="st-chip"><i style="background:${st.dot}"></i>${st.label}</span>
       ${t.priority && PRIORITIES[t.priority] ? `<span style="color:${PRIORITIES[t.priority].color};font-weight:600">⚑ ${PRIORITIES[t.priority].label}</span>` : ''}
@@ -2537,9 +2582,7 @@ function taskLiveHtml(t) {
     ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
     <div class="tact"><button data-tprog="${t.id}" class="${wbOpen[t.id] ? 'on' : ''}">📈 Progress${notes ? ' (' + notes + ')' : ''}</button>
       <button data-tcmt="${t.id}" class="${wbCmt[t.id] ? 'on' : ''}">💬 Comment${cmts.length ? ' (' + cmts.length + ')' : ''}</button></div>
-    ${wbOpen[t.id] ? `<div class="tprog"><ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
-      ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
-      ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No progress yet.</li>'}</ul></div>` : ''}
+    ${wbOpen[t.id] ? `<div class="tprog"><ul class="tl">${log.map(e => logItemHtml(e, t)).join('') || '<li>No progress yet.</li>'}</ul></div>` : ''}
     ${cmts.length || wbCmt[t.id] ? `<div class="tcmts">${(wbCmt[t.id] ? cmts : cmts.slice(-2)).map(e => { const p = personById(e.by) || { id: e.by, name: personLabel(e.by) };
         return `<div class="tcmt"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(personLabel(e.by) === 'You' ? me.name : p.name)}</div><div style="min-width:0"><div class="bub"><b>${escapeHtml(personLabel(e.by))}</b>${escapeHtml(e.text)}</div><div class="ct">${escapeHtml(timeLabel(e.at))}</div></div></div>`; }).join('')}
       ${!wbCmt[t.id] && cmts.length > 2 ? `<button class="tprog-btn" style="border:0;margin:6px 0 0;padding:0" data-tcmt="${t.id}">View all ${cmts.length} comments</button>` : ''}
@@ -2549,7 +2592,7 @@ function taskLiveHtml(t) {
 function taskPostHtml(t) {
   const giver = t.createdBy || '';
   const p = personById(giver) || { id: giver, name: personLabel(giver) || 'Someone' };
-  const to = t.assignedTo ? personLabel(t.assignedTo) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'the department');
+  const to = t.assignedTo ? assigneeNames(t) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'the department');
   return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''}" data-tpost="${t.id}">
     <div class="post-head"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div>
       <div class="who"><div class="nm">${escapeHtml(personLabel(giver) || p.name)} ▸ ${escapeHtml(to)}</div><div class="tm"><span class="tk">📋 Task</span> · ${escapeHtml(timeLabel(taskActivityAt(t)))}</div></div></div>
