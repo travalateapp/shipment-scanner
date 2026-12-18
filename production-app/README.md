@@ -50,6 +50,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **📦 Already cut (opening stock) (Cutting Room → New cutting, Dec 2026):** cut pieces that were already there before
+  the app: many SKUs at once (SKU + pieces, an "as of" date, note). Saved as completed cuttings marked Opening
+  (Cuttings → column Opening = YES): available for the jobs at once (Next jobs, a job takes them when it starts), and
+  they never take fabric from the store. Shown in Completed as "📦 Opening stock"; they can only be removed (not
+  undone), and not once a job has used them.
 - **✏️ Change a running job's product / quantity (Machine Dashboard → machine, Dec 2026):** a super admin changes
   it at once (with a reason); anyone else (machines / orders staff) sends a request: 🔔 alert, a notice on the
   dashboard and in the machine window, and only a super admin approves or rejects it (the person who asked can

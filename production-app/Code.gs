@@ -72,7 +72,7 @@ HEADERS[SHEET.ORDERS] = ['ID', 'Date', 'Karigar ID', 'Item Code', 'Qty', 'Status
 // Cutting Room: cuttings of an SKU in pieces; its CR-tagged materials (BOM × pieces) are listed. Status TODO → DONE
 // (cutting completed) or CANCELLED. Completed cutting is used up when a job of that SKU starts ('Cut Used').
 // Status: TODO (on the table) → PLANNED (Planned Date) → DONE (completed on 'Done At'), or CANCELLED (removed: not cut).
-HEADERS[SHEET.CUTTINGS] = ['ID', 'Date', 'Item Code', 'Qty', 'Materials', 'Status', 'Note', 'By', 'At', 'Done By', 'Done At', 'Planned Date', 'Priority'];
+HEADERS[SHEET.CUTTINGS] = ['ID', 'Date', 'Item Code', 'Qty', 'Materials', 'Status', 'Note', 'By', 'At', 'Done By', 'Done At', 'Planned Date', 'Priority', 'Opening'];
 // Material Room: an order placed with a supplier for a material (date + quantity). The newest row of a material counts;
 // Status CLEARED = no order now.
 HEADERS[SHEET.MAT_ORDERS] = ['Material Code', 'Status', 'Order Date', 'Qty', 'By', 'At']; // first version: no longer used
@@ -200,7 +200,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, karigarLedger, setMachineKarigar, poAppSync,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
@@ -1862,7 +1862,7 @@ function readCuttings_() {
   return memo_('cuttings', () => rows_(SHEET.CUTTINGS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), item: String(r[2]).trim(),
     qty: Number(r[3]) || 0, materials: parseJson_(r[4], []), status: (x => (['DONE', 'CANCELLED', 'PLANNED'].indexOf(x) >= 0 ? x : 'TODO'))(String(r[5]).trim().toUpperCase()),
     note: String(r[6] || ''), by: String(r[7] || ''), at: String(r[8] || ''), doneBy: String(r[9] || ''), doneAt: String(r[10] || ''),
-    planned: toDateStr_(r[11]), priority: Number(r[12]) || 0 })).filter(c => c.id && c.item));
+    planned: toDateStr_(r[11]), priority: Number(r[12]) || 0, opening: String(r[13] || '').trim().toUpperCase() === 'YES' })).filter(c => c.id && c.item));
 }
 
 /** The CR-tagged materials of an item's BOM (per piece). */
@@ -2584,6 +2584,37 @@ function saveCutting(token, data) {
 }
 
 /**
+ * Cut pieces that were already there before the app (Dec 2026): saved as completed cuttings marked Opening, so they
+ * are available for the jobs at once and never take fabric from the store. lines = [{ item, qty }].
+ */
+function saveOpeningCuttings(token, data) {
+  const u = authStaff_(token, 'cutting');
+  data = data || {};
+  const items = itemMap_(), date = data.date ? toDateStr_(data.date) : todayStr_(), note = String(data.note || '').trim().slice(0, 200);
+  if (!date) throw new Error('Enter a valid date.');
+  const lines = (data.lines || []).map(l => ({ item: String(l.item || '').trim(), qty: Number(l.qty) })).filter(l => l.item || l.qty);
+  if (!lines.length) throw new Error('Add at least one SKU with its pieces.');
+  lines.forEach(l => {
+    if (!items[l.item]) throw new Error('Unknown SKU: ' + l.item);
+    if (!crMaterials_(l.item).length) throw new Error(l.item + ' has no CR-tagged material in its BOM.');
+    if (!(l.qty > 0) || l.qty % 1) throw new Error('Enter the pieces for ' + l.item + '.');
+  });
+  const ids = withLock_(() => {
+    const sh = sheet_(SHEET.CUTTINGS);
+    ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
+    return lines.map(l => {
+      const id = nextId_(SHEET.CUTTINGS, 'C-');
+      const mats = crMaterials_(l.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * l.qty) }));
+      sh.appendRow([id, "'" + date, l.item, l.qty, JSON.stringify(mats), 'DONE', note || 'Opening stock (cut before the app)', u.id, nowStr_(), u.id, nowStr_(), '', '', 'YES']);
+      forget_('cuttings');
+      return id;
+    });
+  });
+  log_(u, 'CUTTING_OPENING', ids.join(','), lines.map(l => l.item + ' × ' + l.qty).join(', ') + ' (cut before the app, as of ' + date + ')');
+  return cuttingView(token);
+}
+
+/**
  * The cutting priority (Dec 2026): ids = the cuttings to cut in order (dragged in the Cutting Room); 1 = cut first.
  * Cuttings left out keep no priority (after the others).
  */
@@ -2639,6 +2670,7 @@ function setCuttingStatus(token, id, status, date) {
   status = String(status || '').toUpperCase();
   if (['TODO', 'PLANNED', 'DONE', 'CANCELLED'].indexOf(status) < 0) throw new Error('Choose the status.');
   if (c.status === 'CANCELLED') throw new Error('This cutting was removed.');
+  if (c.opening && status !== 'CANCELLED' && status !== 'DONE') throw new Error(c.id + ' is opening stock (cut before the app): it can only be removed.');
   const day = date ? toDateStr_(date) : '';
   if (date && !day) throw new Error('Enter a valid date.');
   if (status === 'PLANNED' && !day) throw new Error('Choose the planned date.');
@@ -4343,7 +4375,8 @@ function storeStockCalc_() {
       get(code).issued += Math.max(0, net[k] - covered);
     });
   }
-  readCuttings_().filter(c => c.status === 'TODO' || c.status === 'DONE').forEach(c => cutActual_(c).forEach(x => {
+  // Opening cuttings (cut before the app) never take fabric from the store.
+  readCuttings_().filter(c => (c.status === 'TODO' || c.status === 'DONE') && !c.opening).forEach(c => cutActual_(c).forEach(x => {
     const code = String(x.code || '').toUpperCase();
     if (!(code in start) || String(c.at) < start[code]) return;
     get(code).cut += x.actual !== null && x.actual !== undefined ? x.actual : Number(x.qty) || 0;
