@@ -1510,6 +1510,20 @@ function pushConfig(token) {
   const c = PropertiesService.getScriptProperties().getProperty('PUSH_CLIENT');
   return c ? JSON.parse(c) : null;
 }
+/** iPhone / browser version (GitHub Pages): the Firebase web-app settings and the Web Push key, or null. */
+function webPushConfig(token) {
+  requireSession_(token);
+  const w = PropertiesService.getScriptProperties().getProperty('PUSH_WEB');
+  return w ? JSON.parse(w) : null;
+}
+const PAGES_URL = 'https://travalateapp.github.io/shipment-scanner/dailytask/';
+/** The link to open on an iPhone (and add to the Home Screen): the hosted page with this web app's deployment ID. */
+function iphoneLink_() {
+  try {
+    const m = /\/macros\/s\/([A-Za-z0-9_-]+)\//.exec(ScriptApp.getService().getUrl() || '');
+    return m ? PAGES_URL + '?id=' + m[1] : '';
+  } catch (e) { return ''; }
+}
 function registerDevice(token, fcmToken) {
   const emp = requireSession_(token);
   fcmToken = String(fcmToken || '').trim();
@@ -1545,15 +1559,15 @@ function getPushSettings(token) {
   const client = props.getProperty('PUSH_CLIENT'), sa = props.getProperty('PUSH_SA');
   const { rows } = readAllObjects_('Devices');
   return {
-    client: !!client, server: !!sa, project: client ? JSON.parse(client).projectId : (sa ? JSON.parse(sa).project_id : ''),
+    client: !!client, server: !!sa, web: !!props.getProperty('PUSH_WEB'), iphoneLink: iphoneLink_(), project: client ? JSON.parse(client).projectId : (sa ? JSON.parse(sa).project_id : ''),
     phones: rows.length, people: Object.keys(rows.reduce((o, r) => (o[r.EmployeeId] = 1, o), {})).length,
   };
 }
 /** Saves either or both Firebase files (their text). Empty = keep what is saved; clear = remove both. */
-function savePushSettings(token, googleServicesText, serviceAccountText, clear) {
+function savePushSettings(token, googleServicesText, serviceAccountText, clear, webConfigText, vapidKey) {
   requireAdmin_(token);
   const props = PropertiesService.getScriptProperties();
-  if (clear) { props.deleteProperty('PUSH_CLIENT'); props.deleteProperty('PUSH_SA'); CacheService.getScriptCache().remove('push_at'); return getPushSettings(token); }
+  if (clear) { props.deleteProperty('PUSH_CLIENT'); props.deleteProperty('PUSH_SA'); props.deleteProperty('PUSH_WEB'); CacheService.getScriptCache().remove('push_at'); return getPushSettings(token); }
   const parse = (txt, what) => { try { return JSON.parse(txt); } catch (e) { throw new Error('That is not the ' + what + ' file (it must be a .json file).'); } };
   if (String(googleServicesText || '').trim()) {
     const g = parse(googleServicesText, 'google-services.json');
@@ -1572,7 +1586,23 @@ function savePushSettings(token, googleServicesText, serviceAccountText, clear) 
     CacheService.getScriptCache().remove('push_at');
     pushAccessToken_(); // fails here, with a clear message, if the key does not work
   }
+  // iPhone / browser: Firebase → Project settings → Your apps → Web app (the firebaseConfig = { … } it shows),
+  // and Project settings → Cloud Messaging → Web Push certificates → the key pair.
+  if (String(webConfigText || '').trim() || String(vapidKey || '').trim()) {
+    const old = JSON.parse(props.getProperty('PUSH_WEB') || '{}');
+    let cfg = old.config || null;
+    if (String(webConfigText || '').trim()) {
+      const txt = String(webConfigText), pick = k => { const m = new RegExp('["\']?' + k + '["\']?\\s*:\\s*["\']([^"\']+)["\']').exec(txt); return m ? m[1] : ''; };
+      cfg = { apiKey: pick('apiKey'), authDomain: pick('authDomain'), projectId: pick('projectId'), storageBucket: pick('storageBucket'), messagingSenderId: pick('messagingSenderId'), appId: pick('appId') };
+      if (!cfg.apiKey || !cfg.projectId || !cfg.messagingSenderId || !/:web:/.test(cfg.appId)) throw new Error('Paste the whole firebaseConfig = { … } of a Firebase *Web* app (its appId contains ":web:").');
+    }
+    const key = String(vapidKey || '').trim() || old.vapidKey || '';
+    if (key && !/^[A-Za-z0-9_-]{80,100}$/.test(key)) throw new Error('The Web Push key should be the long "Key pair" text from Cloud Messaging → Web Push certificates.');
+    props.setProperty('PUSH_WEB', JSON.stringify({ config: cfg, vapidKey: key }));
+  }
+  const w = JSON.parse(props.getProperty('PUSH_WEB') || 'null');
   const c = props.getProperty('PUSH_CLIENT'), sa = props.getProperty('PUSH_SA');
+  if (w && w.config && sa && w.config.projectId !== JSON.parse(sa).project_id) throw new Error('The web-app settings are from a different Firebase project (' + w.config.projectId + ') than the service-account key (' + JSON.parse(sa).project_id + ').');
   if (c && sa && JSON.parse(c).projectId !== JSON.parse(sa).project_id) throw new Error('The two files are from different Firebase projects (' + JSON.parse(c).projectId + ' and ' + JSON.parse(sa).project_id + '). Use files from the same project.');
   return getPushSettings(token);
 }
@@ -1648,7 +1678,8 @@ function pushNow_(empIds, title, body, data) {
     url: 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/messages:send',
     method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + at },
     // Data only, high priority: the app shows it itself, also when it is closed and the phone is locked.
-    payload: JSON.stringify({ message: { token: String(d.Token), data: msg, android: { priority: 'HIGH', ttl: '86400s' } } }),
+    payload: JSON.stringify({ message: { token: String(d.Token), data: msg, android: { priority: 'HIGH', ttl: '86400s' },
+      webpush: { headers: { Urgency: 'high', TTL: '86400' } } } }),
   }));
   const res = UrlFetchApp.fetchAll(reqs);
   const dead = [];
@@ -1701,7 +1732,7 @@ const API_FUNCTIONS = {
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
-  pushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
+  pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
 };
 
 function doPost(e) {

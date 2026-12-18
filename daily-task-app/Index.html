@@ -6,6 +6,14 @@
 <base target="_top">
 <title>Daily Task Sheet Tracker — Travalate</title>
 <link rel="icon" id="favicon" type="image/png">
+<!-- iPhone / browser version (GitHub Pages copy in dailytask/): add to the Home Screen as an app, with notifications. -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Daily Tasks">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0f3460">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#f7f8fa;color:#1a1a2e;height:100vh;height:100dvh;overflow:hidden}
@@ -123,8 +131,11 @@ tr.task-row:hover .trash-btn{display:block}
 .task-cell{display:flex;align-items:center;gap:9px}
 .chk{width:16px;height:16px;border-radius:5px;border:1.6px solid #cbd0da;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
 .chk.checked{background:#16a34a;border-color:#16a34a}
-.task-name{outline:none;flex:1;min-width:0;padding:2px 4px;border-radius:5px;cursor:text}
-.task-name:focus{background:#f0f4ff;box-shadow:0 0 0 2px #c7d7ff}
+.task-name{flex:1;min-width:0;padding:2px 4px;border-radius:5px;word-wrap:break-word}
+.edit-pen{border:none;background:none;color:#9aa0ae;font-size:14px;cursor:pointer;padding:2px 6px;border-radius:6px;flex:none}
+.edit-pen:hover{background:#f0f1f5;color:#0f3460}
+.edit-box{display:flex;gap:6px;align-items:flex-start;flex:1 1 100%;min-width:0;flex-wrap:wrap}
+.edit-in{flex:1 1 180px;min-width:0;border:1px solid #c7d7ff;box-shadow:0 0 0 2px #e0e9ff;border-radius:7px;padding:6px 8px;font:inherit;font-size:13.5px;resize:none;overflow:hidden;line-height:1.4}
 .drag-h{cursor:grab;color:#b6bac4;font-size:15px;line-height:1;padding:2px 3px;touch-action:none;user-select:none;flex:none}
 .drag-h:hover{color:#43465a}
 .dragging{opacity:.45}
@@ -275,7 +286,7 @@ tr.task-row:hover .quick-status{display:flex}
 
 /* ── Logo and the menu behind the initials (top right) ── */
 .tb-logo{width:30px;height:30px;border-radius:8px;background:#eaf6ff;display:flex;align-items:center;justify-content:center;flex:none}
-.tb-logo img{width:22px;height:22px}
+.tb-logo img{max-width:24px;max-height:24px;width:auto;height:auto;object-fit:contain;display:block}
 .me-wrap{position:relative;flex:none}
 #topAvatar{border:none;cursor:pointer;font:inherit;font-weight:700;color:#fff}
 .me-menu{display:none;position:absolute;right:0;top:calc(100% + 8px);width:240px;background:#fff;border:1px solid #eceef2;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:6px;z-index:130}
@@ -657,6 +668,7 @@ tr.task-row:hover .quick-status{display:flex}
             <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div></div>
           </div>
           <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin settings</button>
+          <button class="nav-item" id="notifBtn" style="display:none"><span class="ic">🔔</span> <span id="notifLbl">Turn on notifications</span></button>
           <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
           <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
         </div>
@@ -758,7 +770,7 @@ tr.task-row:hover .quick-status{display:flex}
   function apiUrl() {
     let id = null, built = false;
     try { id = new URLSearchParams(location.search).get('id'); built = !!id; } catch (e) { /* old browser */ }
-    try { if (!id) id = localStorage.getItem(API_KEY); } catch (e) { /* no storage */ }
+    try { if (id) localStorage.setItem(API_KEY, id); else id = localStorage.getItem(API_KEY); } catch (e) { /* no storage */ }
     if (!id) {
       const v = (window.prompt('Paste the Daily Task Sheet web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in /exec):') || '').trim();
       const m = v.match(/\/macros\/s\/([A-Za-z0-9_-]+)/);
@@ -848,6 +860,7 @@ let departments = [];       // [{id,name}] scoped to current user
 let taggable = [];          // employees selectable as assignee / message recipient
 let taggableById = {};
 let currentView = 'table';
+let editingName = null, editingSub = null; // the task name / subtask open for editing (✎), else read-only
 let currentDepartmentId = null; // null = "All Departments"
 let currentDate = todayStr();
 let tasks = [];
@@ -1030,7 +1043,7 @@ function enterApp(t, employee, pre) {
   document.getElementById('meRole').textContent = me.role;
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
 
-  const start = () => { chatStart(); switchView('feed'); pushStart(); };
+  const start = () => { chatStart(); switchView('feed'); pushStart(); if (openOnStart) setTimeout(() => window.openChatFromNotification(openOnStart), 300); };
   if (pre && pre.departments) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
@@ -1088,7 +1101,7 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   localStorage.removeItem(TOKEN_KEY);
   returnToLogin();
   // This phone stops getting pushes for this account.
-  try { const pt = window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken(); if (pt) google.script.run.unregisterDevice(t, pt); } catch (e) { /* older app */ }
+  try { const pt = (window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken()) || localStorage.getItem('dtt_webpush'); if (pt) google.script.run.unregisterDevice(t, pt); } catch (e) { /* older app */ }
   google.script.run.logout(t); // best-effort; UI has already moved on
 });
 /* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
@@ -1449,7 +1462,10 @@ function renderTaskRow(task, rowNum, group) {
     <td>
       <div class="task-cell">
         ${dragHandle(task)}${sincePill(task)}${deptPill}
-        <div class="task-name" contenteditable="${canEditCreatorOnly}" style="${canEditCreatorOnly ? '' : 'cursor:default'}" data-edit-name="${task.id}">${escapeHtml(task.name)}</div>
+        ${editingName === task.id
+          ? `<div class="edit-box"><textarea class="edit-in" data-name-in="${task.id}" rows="1" maxlength="500">${escapeHtml(task.name)}</textarea>
+              <button class="mini-btn primary" data-name-save="${task.id}">Save</button><button class="mini-btn" data-name-cancel="${task.id}">Cancel</button></div>`
+          : `<div class="task-name">${escapeHtml(task.name)}</div>${canEditCreatorOnly ? `<button class="edit-pen" data-name-edit="${task.id}" title="Edit task">✎</button>` : ''}`}
         ${quickStatusHtml}
       </div>
     </td>
@@ -1468,8 +1484,11 @@ function renderSubtaskPanel(task) {
   const items = subs.map(s => `
     <div class="subtask-item ${s.done ? 'done' : ''}">
       <div class="chk ${s.done ? 'checked' : ''}" data-sub-toggle="${task.id}" data-sub-id="${s.id}">${s.done ? '✓' : ''}</div>
-      ${own ? `<span class="stx" contenteditable="true" data-sub-edit="${task.id}" data-sub-id="${s.id}">${escapeHtml(s.text)}</span>
-      <span class="rm" data-sub-del="${task.id}" data-sub-id="${s.id}">✕</span>` : `<span class="stx">${escapeHtml(s.text)}</span>`}
+      ${own && editingSub === task.id + ':' + s.id
+        ? `<div class="edit-box" style="flex:1"><textarea class="edit-in" data-sub-in="${task.id}" data-sub-id="${s.id}" rows="1" maxlength="300">${escapeHtml(s.text)}</textarea>
+            <button class="mini-btn primary" data-sub-save="${task.id}" data-sub-id="${s.id}">Save</button><button class="mini-btn" data-sub-cancel="1">Cancel</button></div>`
+        : `<span class="stx">${escapeHtml(s.text)}</span>${own ? `<button class="edit-pen" data-sub-edit="${task.id}" data-sub-id="${s.id}" title="Edit">✎</button>
+      <span class="rm" data-sub-del="${task.id}" data-sub-id="${s.id}">✕</span>` : ''}`}
     </div>`).join('');
   return `<tr class="subtask-panel"><td colspan="8">
     <div class="subtask-list">${items || (own ? '' : '<div class="sub-none">No subtasks.</div>')}</div>
@@ -1745,19 +1764,26 @@ function attachRowHandlers() {
   bindWf(body);
   bindSortDrag(body);
   body.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
-  body.querySelectorAll('[data-edit-name]').forEach(el => {
-    el.addEventListener('blur', () => {
-      const id = el.getAttribute('data-edit-name'); const task = findTask(id);
-      const val = el.textContent.trim() || 'Untitled task';
-      if (task && task.name !== val) { task.name = val; persistTask(task); }
-      // Only re-render if the on-screen text actually needs fixing up (trimmed/empty-fallback) —
-      // re-rendering on every blur (even a no-op one) tears down the row mid-click whenever this
-      // field loses focus because the user clicked something ELSE in the same row right after —
-      // e.g. a newly-created task is auto-focused with its name selected, and clicking a
-      // quick-status button immediately would otherwise blur-rerender out from under that click.
-      else if (el.textContent !== val) { renderCurrent(); }
+  // Task name: read-only until ✎ Edit; then Save / Cancel (Enter saves, Esc cancels).
+  body.querySelectorAll('[data-name-edit]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingName = el.getAttribute('data-name-edit'); editingSub = null; renderTable(); }));
+  const saveName = id => {
+    const ta = body.querySelector(`[data-name-in="${id}"]`), task = findTask(id);
+    const val = ta ? ta.value.replace(/\s+/g, ' ').trim() : '';
+    if (!val) return showToast('The task needs a name.', 'error');
+    editingName = null;
+    if (task && task.name !== val) { task.name = val; persistTask(task); }
+    renderTable();
+  };
+  body.querySelectorAll('[data-name-save]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); saveName(el.getAttribute('data-name-save')); }));
+  body.querySelectorAll('[data-name-cancel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingName = null; renderTable(); }));
+  body.querySelectorAll('[data-name-in]').forEach(ta => {
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+    fit(); ta.addEventListener('input', fit);
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveName(ta.getAttribute('data-name-in')); }
+      else if (e.key === 'Escape') { editingName = null; renderTable(); }
     });
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); el.blur(); } });
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   });
   body.querySelectorAll('[data-pri]').forEach(el => el.addEventListener('click', () => openPriorityMenu(el, el.getAttribute('data-pri'))));
   body.querySelectorAll('[data-assignee]').forEach(el => el.addEventListener('click', () => openAssigneeMenu(el, el.getAttribute('data-assignee'))));
@@ -1772,15 +1798,24 @@ function attachRowHandlers() {
     const sub = task && task.subtasks.find(s => s.id === el.getAttribute('data-sub-id'));
     if (sub) { sub.done = !sub.done; renderCurrent(); persistTask(task); }
   }));
-  body.querySelectorAll('[data-sub-edit]').forEach(el => {
-    el.addEventListener('blur', () => {
-      const task = findTask(el.getAttribute('data-sub-edit'));
-      const sub = task && task.subtasks.find(s => s.id === el.getAttribute('data-sub-id'));
-      const val = el.textContent.trim();
-      if (sub && val && sub.text !== val) { sub.text = val; persistTask(task); }
-      else if (sub && el.textContent !== sub.text) { renderTable(); } // only fix up stray whitespace, not every blur
+  // Subtasks: the same ✎ Edit → Save / Cancel.
+  body.querySelectorAll('[data-sub-edit]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingSub = el.getAttribute('data-sub-edit') + ':' + el.getAttribute('data-sub-id'); editingName = null; renderTable(); }));
+  const saveSub = (tid, sid) => {
+    const ta = body.querySelector(`[data-sub-in="${tid}"][data-sub-id="${sid}"]`), task = findTask(tid);
+    const sub = task && task.subtasks.find(x => x.id === sid), val = ta ? ta.value.replace(/\s+/g, ' ').trim() : '';
+    if (!val) return showToast('Write the subtask, or delete it with ✕.', 'error');
+    editingSub = null;
+    if (sub && sub.text !== val) { sub.text = val; persistTask(task); }
+    renderTable();
+  };
+  body.querySelectorAll('[data-sub-save]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); saveSub(el.getAttribute('data-sub-save'), el.getAttribute('data-sub-id')); }));
+  body.querySelectorAll('[data-sub-cancel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingSub = null; renderTable(); }));
+  body.querySelectorAll('[data-sub-in]').forEach(ta => {
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveSub(ta.getAttribute('data-sub-in'), ta.getAttribute('data-sub-id')); }
+      else if (e.key === 'Escape') { editingSub = null; renderTable(); }
     });
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); el.blur(); } });
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   });
   body.querySelectorAll('[data-sub-del]').forEach(el => el.addEventListener('click', () => {
     const task = findTask(el.getAttribute('data-sub-del'));
@@ -1930,12 +1965,19 @@ function renderAdminPush() {
     if (adminTab !== 'push') return;
     const ok = info.client && info.server;
     body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.55">Phone notifications (also on the lock screen, with the app closed) for new tasks, acknowledgements, progress, completion and comments. Free, through Google Firebase.<br>
-      Status: ${ok ? `<b style="color:#16a34a">On</b> — project <b>${escapeHtml(info.project)}</b>, ${info.phones} phone${info.phones === 1 ? '' : 's'} (${info.people} people) signed up` : '<b style="color:#b91c1c">Not set up</b>'}</div>
+      Status: ${ok ? `<b style="color:#16a34a">On</b>${info.web ? ' (Android and iPhone)' : ' (Android)'} — project <b>${escapeHtml(info.project)}</b>, ${info.phones} phone${info.phones === 1 ? '' : 's'} (${info.people} people) signed up` : '<b style="color:#b91c1c">Not set up</b>'}</div>
       <div class="admin-form">
         <label class="c-hint">1. <b>google-services.json</b> — Firebase → Project settings → Your apps → Android app <b>com.travalate.dailytask</b> ${info.client ? '✅ saved' : ''}</label>
         <input type="file" id="pushGs" accept=".json,application/json">
         <label class="c-hint">2. <b>Service-account key</b> (.json) — Firebase → Project settings → Service accounts → Generate new private key ${info.server ? '✅ saved' : ''}</label>
         <input type="file" id="pushSa" accept=".json,application/json">
+        <div class="c-hint" style="margin-top:6px"><b>iPhone</b> (Home Screen app) ${info.web ? '✅ saved' : ''}</div>
+        <label class="c-hint">3. Firebase → Project settings → Your apps → <b>Web app</b> → paste its whole <b>firebaseConfig = { … }</b></label>
+        <textarea id="pushWeb" rows="4" style="padding:7px 9px;border:1px solid #dfe2e8;border-radius:7px;font:12px monospace" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, … };"></textarea>
+        <label class="c-hint">4. Firebase → Project settings → Cloud Messaging → <b>Web Push certificates</b> → Generate key pair → paste the key</label>
+        <input id="pushVapid" placeholder="${info.web ? 'Saved — leave empty to keep it' : 'B…'}" autocomplete="off">
+        ${info.iphoneLink ? `<label class="c-hint">iPhone link — open it in Safari, then Share → Add to Home Screen:</label>
+        <div style="display:flex;gap:6px"><input id="iphoneLink" readonly value="${escapeHtml(info.iphoneLink)}" style="flex:1;min-width:0"><button class="mini-btn" id="copyIphone">Copy</button></div>` : ''}
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn primary" id="pushSave">Save</button>
           ${ok ? '<button class="mini-btn" id="pushTest">Send a test to my phone</button><button class="mini-btn danger" id="pushClear">Turn off</button>' : ''}</div>
         <div class="c-hint">The key is kept only in this script's settings, never in the app or on GitHub. After saving, everyone opens the newest Android app once (and allows notifications) to sign their phone up.</div>
@@ -1945,10 +1987,13 @@ function renderAdminPush() {
       const btn = document.getElementById('pushSave');
       let gs, sa;
       try { gs = await read('pushGs'); sa = await read('pushSa'); } catch (e) { return showToast(e.message, 'error'); }
-      if (!gs && !sa) return showToast('Pick one or both files first.', 'error');
+      const web = document.getElementById('pushWeb').value, vapid = document.getElementById('pushVapid').value;
+      if (!gs && !sa && !web.trim() && !vapid.trim()) return showToast('Pick a file or paste the iPhone settings first.', 'error');
       const done = startButtonBusy(btn, 'Checking…');
-      srv('savePushSettings', token, gs, sa, false).then(() => { done(); showToast('Saved.', 'success'); pushStart(); renderAdminPush(); }).catch(err => { done(); handleServerError(err); });
+      srv('savePushSettings', token, gs, sa, false, web, vapid).then(() => { done(); showToast('Saved.', 'success'); pushStart(); renderAdminPush(); }).catch(err => { done(); handleServerError(err); });
     });
+    const cp = document.getElementById('copyIphone');
+    if (cp) cp.addEventListener('click', async () => { const el = document.getElementById('iphoneLink'); try { await navigator.clipboard.writeText(el.value); showToast('Link copied — send it to the iPhone users.', 'success'); } catch (e) { el.select(); showToast('Select the link and copy it.', 'info'); } });
     const test = document.getElementById('pushTest');
     if (test) test.addEventListener('click', () => { const done = startButtonBusy(test, 'Sending…'); srv('testPush', token).then(r => { done(); showToast(`Sent to ${r.sent} of ${r.phones} phone${r.phones === 1 ? '' : 's'}.`, r.sent ? 'success' : 'error'); }).catch(err => { done(); handleServerError(err); }); });
     const clr = document.getElementById('pushClear');
@@ -1965,6 +2010,7 @@ function renderAdminDepartments() {
       <button class="mini-btn primary" id="createDeptBtn" style="align-self:flex-start">+ Create department</button>
     </div>`;
   google.script.run.withSuccessHandler(list => {
+    if (!document.getElementById('adminDeptList')) return; // admin tab changed while loading
     document.getElementById('adminDeptList').innerHTML = list.map(d => `
       <div class="admin-row">
         <input type="text" value="${escapeHtml(d.name)}" data-rename-dept="${d.id}" style="flex:1">
@@ -2007,12 +2053,14 @@ function renderAdminEmployees() {
       <button class="mini-btn primary" id="createEmpBtn" style="align-self:flex-start">+ Add employee</button>
     </div>`;
   google.script.run.withSuccessHandler(depts => {
+    if (!document.getElementById('newEmpDepts')) return;
     document.getElementById('newEmpDepts').innerHTML = depts.map(d => `<label class="dept-check"><input type="checkbox" value="${d.id}"> ${escapeHtml(d.name)}</label>`).join('') || '<span style="color:#9aa0ae;font-size:12px">Create a department first.</span>';
   }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
 
   google.script.run.withSuccessHandler(emps => {
     google.script.run.withSuccessHandler(depts => {
       const deptName = id => (depts.find(d => d.id === id) || {}).name || '?';
+      if (!document.getElementById('adminEmpList')) return;
       document.getElementById('adminEmpList').innerHTML = emps.map(e => `
         <div class="admin-row" style="flex-wrap:wrap">
           <div style="flex:1;min-width:160px">
@@ -2278,6 +2326,7 @@ window.openChatFromNotification = function (convId) {
 
 /* ── Push notifications (Android app + Firebase): sign this phone up, and react to pushes ── */
 function pushStart() {
+  webPushStart();
   if (!window.DailyTaskApp || !window.DailyTaskApp.pushSetup) return; // web version, or an older app
   srv('pushConfig', token).then(cfg => { if (cfg) window.DailyTaskApp.pushSetup(JSON.stringify(cfg)); }).catch(() => {});
 }
@@ -2294,6 +2343,64 @@ window.onPushEvent = function (json) {
   if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table') reloadCurrentView();
   if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
 };
+/* ── iPhone / browser version (the GitHub Pages copy): notifications through a service worker + Firebase ── */
+const WEBPUSH_FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
+function webPushPossible() {
+  return !window.DailyTaskApp && location.protocol === 'https:' && 'serviceWorker' in navigator && /github\.io$/.test(location.hostname);
+}
+function isIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function isHomeScreenApp() { return window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches); }
+function loadScript(src) { return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(sc); }); }
+function updateNotifBtn() {
+  const b = document.getElementById('notifBtn'); if (!b) return;
+  b.style.display = webPushPossible() ? 'flex' : 'none';
+  const on = typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('dtt_webpush');
+  document.getElementById('notifLbl').textContent = on ? 'Notifications are on' : 'Turn on notifications';
+}
+/** Gets this phone's push ID from Firebase and signs it up for the logged-in person. */
+async function webPushRegister(quiet) {
+  const cfg = await srv('webPushConfig', token);
+  if (!cfg || !cfg.config || !cfg.vapidKey) { if (!quiet) showToast('An admin still has to set up iPhone notifications (Admin settings → Push notifications).', 'error'); return; }
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  await loadScript(WEBPUSH_FB + 'firebase-app-compat.js');
+  await loadScript(WEBPUSH_FB + 'firebase-messaging-compat.js');
+  if (!firebase.apps.length) firebase.initializeApp(cfg.config);
+  const pt = await firebase.messaging().getToken({ vapidKey: cfg.vapidKey, serviceWorkerRegistration: reg });
+  if (!pt) throw new Error('No push ID was given.');
+  const old = localStorage.getItem('dtt_webpush');
+  localStorage.setItem('dtt_webpush', pt);
+  if (old && old !== pt) srv('unregisterDevice', token, old).catch(() => {});
+  await srv('registerDevice', token, pt);
+  updateNotifBtn();
+  if (!quiet) showToast('Notifications are on for this phone.', 'success');
+}
+/** After login: refresh the sign-up quietly when notifications were already allowed. */
+function webPushStart() {
+  updateNotifBtn();
+  if (!webPushPossible() || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  webPushRegister(true).catch(() => {});
+}
+document.getElementById('notifBtn').addEventListener('click', async () => {
+  if (isIos() && !isHomeScreenApp()) {
+    return showDialog({ title: 'Add to Home Screen first', message: 'On iPhone, notifications work in the Home Screen app: tap Share (the square with the arrow ⬆) → "Add to Home Screen" → Add. Open Daily Tasks from the Home Screen, log in, then tap your initials → Turn on notifications. (iPhone needs iOS 16.4 or newer.)', confirmLabel: 'OK', hideCancel: true });
+  }
+  if (!('PushManager' in window) || typeof Notification === 'undefined') return showToast('This browser cannot show notifications. On iPhone, update to iOS 16.4 or newer.', 'error');
+  // Asked straight away: iPhone only shows the question in direct answer to a tap.
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return showToast('Notifications are blocked. Allow them for Daily Tasks in the phone Settings → Notifications.', 'error');
+  try { await webPushRegister(false); } catch (e) { showToast('Could not turn on notifications: ' + (e.message || e), 'error'); }
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', ev => {
+    const m = ev.data || {};
+    if (m.type === 'push' && window.onPushEvent) window.onPushEvent(JSON.stringify(m.data || {}));
+    if (m.type === 'open' && m.ref) window.openChatFromNotification(m.ref);
+  });
+}
+/** A tapped notification that opened a new window carries ?open=task:<id>:<kind>. */
+const openOnStart = (() => { try { return new URLSearchParams(location.search).get('open'); } catch (e) { return null; } })();
+
 let pushFocus = null;
 /** A tapped task notification ("task:<id>:<kind>"): the Whiteboard, scrolled to that task, its progress or comments open. */
 function openTaskFromPush(ref) {
@@ -2690,7 +2797,8 @@ function renderChatPane(keepScroll) {
   });
   box.innerHTML = html || `<div class="chat-empty">No messages yet. Say hello 👋</div>`;
   const pinned = msgs.filter(m => m.pinned && !m.deleted);
-  document.getElementById('chatPinned').innerHTML = pinned.length ? `<div class="chat-pinned" data-jump="${pinned[pinned.length - 1].id}">📌 ${escapeHtml(previewText(pinned[pinned.length - 1]).slice(0, 120))}</div>` : '';
+  const cpin = document.getElementById('chatPinned');
+  if (cpin) cpin.innerHTML = pinned.length ? `<div class="chat-pinned" data-jump="${pinned[pinned.length - 1].id}">📌 ${escapeHtml(previewText(pinned[pinned.length - 1]).slice(0, 120))}</div>` : '';
   bindMsgActions(pane);
   const older = box.querySelector('[data-older]');
   if (older) older.addEventListener('click', () => loadOlder(c.id));
