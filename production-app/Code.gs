@@ -2641,6 +2641,12 @@ function setCuttingActual(token, id, lines) {
   const u = authStaff_(token, 'cutting');
   const c = readCuttings_().filter(x => x.id === id)[0];
   if (!c || c.status === 'CANCELLED') throw new Error('Cutting not found.');
+  writeCuttingActual_(u, c, lines);
+  return cuttingView(token);
+}
+
+function writeCuttingActual_(u, c, lines) {
+  const id = c.id;
   lines = lines || {};
   const mats = materialMap_();
   const num = v => (v === '' || v === null || v === undefined ? null : Number(v));
@@ -2656,14 +2662,13 @@ function setCuttingActual(token, id, lines) {
   sheet_(SHEET.CUTTINGS).getRange(c.row, 5).setValue(JSON.stringify(out));
   forget_('cuttings');
   log_(u, 'CUTTING_ACTUAL', id, c.item + ' × ' + c.qty + ': ' + out.map(m => m.name + ' ' + (m.actual !== undefined ? m.actual + ' ' + m.unit : m.rolls ? m.rolls + ' rolls' : '–')).join(', '));
-  return cuttingView(token);
 }
 
 /**
  * TODO = on the table, PLANNED (date = planned date), DONE = completed (date = completed on), CANCELLED = removed (not
  * getting cut). A completed cutting can only change back while it is not used by a job.
  */
-function setCuttingStatus(token, id, status, date) {
+function setCuttingStatus(token, id, status, date, lines) {
   const u = authStaff_(token, 'cutting');
   const c = readCuttings_().filter(x => x.id === id)[0];
   if (!c) throw new Error('Cutting not found.');
@@ -2675,6 +2680,7 @@ function setCuttingStatus(token, id, status, date) {
   if (date && !day) throw new Error('Enter a valid date.');
   if (status === 'PLANNED' && !day) throw new Error('Choose the planned date.');
   if (c.status === 'DONE' && status !== 'DONE' && (cutAvailable_()[c.item] || 0) < c.qty) throw new Error('This cutting is already used by a job; it cannot be changed.');
+  if (status === 'DONE' && lines) writeCuttingActual_(u, c, lines); // rolls / actual cut entered when it is completed (Dec 2026)
   const sh = sheet_(SHEET.CUTTINGS);
   if (String(sh.getRange(1, 12).getValues()[0][0] || '') === '') sh.getRange(1, 12).setValue('Planned Date').setFontWeight('bold').setBackground('#e8eefc');
   const doneDay = day || todayStr_();

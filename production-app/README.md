@@ -50,6 +50,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Simple New cutting; rolls on completion (Cutting Room, Dec 2026):** New cutting asks only the SKU, the pieces and
+  the date (the calculation per CR material is still saved). The rolls / actual cut are entered when the cutting is
+  marked **Completed** in the Cutting priority: choosing Completed opens a window with the completed date and, per CR
+  material, the rolls (× roll size fills in the amount) or the amount, with the difference; blank = not known.
+  ✏️ Edit actual cut (under details) still changes them later.
 - **📦 Already cut (opening stock) (Cutting Room → New cutting, Dec 2026):** cut pieces that were already there before
   the app: many SKUs at once (SKU + pieces, an "as of" date, note). Saved as completed cuttings marked Opening
   (Cuttings → column Opening = YES): available for the jobs at once (Next jobs, a job takes them when it starts), and
