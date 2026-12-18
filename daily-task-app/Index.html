@@ -2002,6 +2002,7 @@ function renderAdminPush() {
 }
 
 function renderAdminDepartments() {
+  if (adminTab !== 'departments' || !document.getElementById('adminOverlay').classList.contains('show')) return; // a late reply after switching tabs or closing
   const body = document.getElementById('adminBody');
   body.innerHTML = `<div id="adminDeptList"></div>
     <div class="admin-form">
@@ -2033,13 +2034,14 @@ function renderAdminDepartments() {
     if (!name) { showToast('Enter a department name first.', 'error'); return; }
     const done = startButtonBusy(btn, 'Creating…');
     google.script.run
-      .withSuccessHandler(() => { done(); document.getElementById('newDeptName').value = ''; refreshDirectory(() => {}); renderAdminDepartments(); })
+      .withSuccessHandler(() => { done(); const nd = document.getElementById('newDeptName'); if (nd) nd.value = ''; refreshDirectory(() => {}); if (adminTab === 'departments' && nd) renderAdminDepartments(); })
       .withFailureHandler(err => { done(); handleServerError(err); })
       .createDepartment(token, name);
   });
 }
 
 function renderAdminEmployees() {
+  if (adminTab !== 'employees' || !document.getElementById('adminOverlay').classList.contains('show')) return; // a late reply after switching tabs or closing
   const body = document.getElementById('adminBody');
   body.innerHTML = `<div id="adminEmpList"></div>
     <div class="admin-form">
@@ -2115,11 +2117,8 @@ function renderAdminEmployees() {
     google.script.run
       .withSuccessHandler(() => {
         done();
-        document.getElementById('newEmpName').value = '';
-        document.getElementById('newEmpEmail').value = '';
-        document.getElementById('newEmpPassword').value = '';
         refreshDirectory(() => {});
-        renderAdminEmployees();
+        if (adminTab === 'employees' && document.getElementById('newEmpName')) renderAdminEmployees(); // redraw clears the form
       })
       .withFailureHandler(err => { done(); handleServerError(err); })
       .addEmployee(token, { name, email, password, role, departments: depts });
@@ -2441,9 +2440,11 @@ function loadBriefs(force) {
   CH.briefsAt = Date.now();
   srv('chatTaskBriefs', token, ids.slice(0, 300)).then(list => {
     const found = {};
-    list.forEach(b => { CH.briefs[b.id] = b; found[b.id] = 1; });
-    ids.forEach(id => { if (!found[id]) CH.briefs[id] = { id: id, gone: true }; });
-    refreshChatScreens();
+    let changed = false;
+    const put = (id, v) => { if (JSON.stringify(CH.briefs[id]) !== JSON.stringify(v)) { CH.briefs[id] = v; changed = true; } };
+    list.forEach(b => { put(b.id, b); found[b.id] = 1; });
+    ids.forEach(id => { if (!found[id]) put(id, { id: id, gone: true }); });
+    if (changed) refreshChatScreens(); // speed: no redraw (and no lost scroll/typing) when nothing changed
   }).catch(() => {});
 }
 function taskChip(id) {

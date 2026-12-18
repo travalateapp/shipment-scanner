@@ -57,7 +57,11 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+// Speed: a sheet is looked up once per request, and its header check runs at most every 6 hours
+// (it used to read the header row again on every single access).
+const SHEET_MEMO_ = {};
 function getSheet_(name) {
+  if (SHEET_MEMO_[name]) return SHEET_MEMO_[name];
   const headers = SCHEMAS[name];
   if (!headers) throw new Error('Unknown sheet: ' + name);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -71,8 +75,10 @@ function getSheet_(name) {
       if (c > 0) sh.getRange(1, c, sh.getMaxRows(), 1).setNumberFormat('@');
     });
   } else {
-    migrateSheetHeaders_(sh, headers);
+    const cache = CacheService.getScriptCache(), key = 'hdr_' + name + '_' + headers.length;
+    if (!cache.get(key)) { migrateSheetHeaders_(sh, headers); cache.put(key, '1', 21600); }
   }
+  SHEET_MEMO_[name] = sh;
   return sh;
 }
 
@@ -203,8 +209,7 @@ function findEmployeeByEmail_(email) {
 
 /** True when no employees exist yet — the client uses this to show a one-time "create the first admin" screen instead of the login form. */
 function needsBootstrap() {
-  const { rows } = readAllObjects_('Employees');
-  return rows.length === 0;
+  return getSheet_('Employees').getLastRow() < 2; // speed: no need to read every employee row
 }
 
 function createSession_(employeeId) {
@@ -1735,11 +1740,16 @@ const API_FUNCTIONS = {
   pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
 };
 
+const READ_ONLY_FNS_ = { chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
+  getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
+  listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1 };
+
 function doPost(e) {
   let json, rid = '';
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     rid = /^[\w-]{8,64}$/.test(String(req.rid || '')) ? 'rid_' + req.rid : '';
+    if (READ_ONLY_FNS_[req.fn]) rid = ''; // reads are safe to repeat: skip the retry cache (saves two cache calls per poll)
     const done = rid ? CacheService.getScriptCache().get(rid) : null;
     if (done) return ContentService.createTextOutput(done).setMimeType(ContentService.MimeType.JSON);
     const fn = Object.prototype.hasOwnProperty.call(API_FUNCTIONS, req.fn) ? API_FUNCTIONS[req.fn] : null;
