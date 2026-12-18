@@ -94,6 +94,7 @@ Lock-screen notifications, also with the app closed:
 | A new task (tagged on the Whiteboard, made from a post, or given a new assignee on the Tasks screen) | The assignee, or the whole department when there is none |
 | Acknowledged, scheduled, started, progress added, completed, reopened | The person who gave the task (and the assignee, if someone else did it) |
 | A comment | The giver, the assignee (or the department) and everyone who commented before |
+| An admin's 📢 Announcement on the Whiteboard | Everyone, except the admin who posted it |
 
 Nobody gets a push for their own action. Tapping a notification opens the task on the Whiteboard. With the app on
 screen there is no phone notification; the page refreshes and shows a short note instead (except **Send a test**,

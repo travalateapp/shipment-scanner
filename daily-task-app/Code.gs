@@ -1326,6 +1326,12 @@ function chatSend(token, convId, p) {
       pinned: kind === 'announcement', deleted: false, at: nowIso_(),
     };
     chatSheet_().appendRow(msgToRow_(m));
+    // An announcement reaches every active person's phone (lock screen too), except the sender.
+    if (kind === 'announcement') {
+      const to = chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID));
+      const body = text || (att.length ? '📎 ' + (att[0].name || 'Attachment') : '');
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: '📢 Announcement from ' + String(emp.Name || 'Admin').split(' ')[0], body: body.slice(0, 300), data: { kind: 'announcement', taskId: '' } });
+    }
     return msgOut_(m);
   });
   flushPush_();
