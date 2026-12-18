@@ -2324,6 +2324,7 @@ function doLogout() {
   shipmentsPage_ = 0;
   endGrnDnSession_(); // the next person starts without the previous person's GRN & DN check
   Object.assign(grnDnDash_, { rows: [], loadedAt: null, loading: false, error: '', editKey: null });
+  stopGrnDnNotesSync_();
   { const sb = document.getElementById('side-tab-grndn'); if (sb) sb.classList.add('hidden'); }
   warehouseListCache_ = null;
   editWarehouseListCache_ = null;
@@ -2407,6 +2408,7 @@ function showApp() {
       // Load the GRN & DN data in the background right after login, so the Shipments tab chips
       // and the dashboard show it at once instead of waiting when they are opened.
       setTimeout(() => { if (currentUser && !grnDnDash_.loadedAt) loadGrnDnDashboard_(true); }, 1500);
+      startGrnDnNotesSync_();
     }
     // Warehouses tab: admins always; WAREHOUSES module for others.
     if (hasModule_('WAREHOUSES')) {
@@ -2596,6 +2598,7 @@ document.addEventListener('visibilitychange', function () {
   if (currentUser) {
     refreshCurrentTab_(false);
     startTabAutoRefresh_();
+    syncGrnDnNotes_(); // notes others wrote while this page was in the background
   }
 });
 
@@ -10009,6 +10012,85 @@ function savePoNote_(key, text, done) {
     .setPoNote(currentUser.name, currentUser.role, platform, po, text);
 }
 
+// ── Notes written by others show up by themselves ──
+// Every 20 s, while the Shipments or GRN & DN tab is on screen and the page is visible, fetch the PO
+// notes and DN follow-up entries (small: no portal data) and redraw only if something changed. Nothing
+// is redrawn under someone typing: an open note editor, the 📝 note box, or a DN popup with text typed
+// in it waits for the next round.
+const GRNDN_NOTES_SYNC_MS_ = 20000;
+let grnDnNotesSyncTimer_ = null, grnDnNotesSyncBusy_ = false;
+function startGrnDnNotesSync_() {
+  if (grnDnNotesSyncTimer_) return;
+  grnDnNotesSyncTimer_ = setInterval(syncGrnDnNotes_, GRNDN_NOTES_SYNC_MS_);
+}
+function stopGrnDnNotesSync_() {
+  if (grnDnNotesSyncTimer_) clearInterval(grnDnNotesSyncTimer_);
+  grnDnNotesSyncTimer_ = null;
+}
+function grnDnDnPopupBusy_() {
+  const p = document.getElementById('grnDnPopup');
+  if (!p || p.style.display === 'none') return false;
+  // Something typed (a note, Tally / finance entry, accept quantities being changed) or an editor open.
+  const typed = [...p.querySelectorAll('.dn-note-text, .dn-fin-det')].some(el => el.value.trim())
+    || [...p.querySelectorAll('.dn-fin-inv')].some(el => el.value.trim() !== (el.defaultValue || '').trim())
+    || [...p.querySelectorAll('.dn-acc-editor')].some(el => el.style.display !== 'none')
+    || !!p.querySelector('input:focus, textarea:focus, select:focus');
+  return typed;
+}
+function syncGrnDnNotes_() {
+  if (!currentUser || !hasModule_('SHIPMENT_GRN_DN') || grnDnNotesSyncBusy_) return;
+  if (document.visibilityState !== 'visible') return;
+  if (currentTabName_ !== 'shipments' && currentTabName_ !== 'grndn') return;
+  if (!Object.keys(grnDnSession_.pos).length && !(grnDnSession_.unlinked || []).length) return;
+  grnDnNotesSyncBusy_ = true;
+  google.script.run
+    .withSuccessHandler(raw => { grnDnNotesSyncBusy_ = false; applyGrnDnNotes_(parseRoResponse_(raw)); })
+    .withFailureHandler(() => { grnDnNotesSyncBusy_ = false; })
+    .getGrnDnNotes(currentUser.name, currentUser.role);
+}
+/** Puts fresh notes into the loaded data; redraws what shows them when something changed. */
+function applyGrnDnNotes_(r) {
+  if (!r || !r.success) return;
+  const poNotes = r.poNotes || {}, dnNotes = r.dnNotes || {};
+  const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+  let changed = false, popupChanged = false;
+  const popupEl = document.getElementById('grnDnPopup');
+  const popupKey = popupEl && popupEl.style.display !== 'none' && grnDnLastDnPopup_ !== null;
+  const touchDn = dn => {
+    const fresh = dnNotes[grnDnKey_(dn.platform || '', dn.dnNo)] || [];
+    if (!same(dn.notes, fresh)) { dn.notes = fresh; changed = true; popupChanged = true; }
+  };
+  Object.keys(grnDnSession_.pos).forEach(k => {
+    const d = grnDnSession_.pos[k];
+    if (!d) return;
+    const n = poNotes[k] || null;
+    if (!same(d.poNote, n)) { d.poNote = n; changed = true; }
+    (d.dns || []).forEach(dn => {
+      const fresh = dnNotes[grnDnKey_(d.platform, dn.dnNo)] || [];
+      if (!same(dn.notes, fresh)) { dn.notes = fresh; changed = true; popupChanged = true; }
+    });
+  });
+  (grnDnSession_.unlinked || []).forEach(touchDn);
+  if (!changed) return;
+  const noteBoxOpen = document.getElementById('poNoteModal').style.display !== 'none';
+  if (currentTabName_ === 'grndn' && !grnDnDash_.editKey) renderGrnDnDashboard_();
+  else if (currentTabName_ === 'shipments' && !noteBoxOpen) renderShipmentsList();
+  if (popupKey && popupChanged && !grnDnDnPopupBusy_()) {
+    const body = document.getElementById('grnDnPopupBody'), top = body ? body.scrollTop : 0;
+    redrawDnPopupOnly_();
+    if (body) body.scrollTop = top;
+  }
+}
+/** Redraws whichever DN popup is open, without redrawing the tab behind it. */
+let grnDnLastDnPopup_ = null; // the i the DN popup was last opened with
+function redrawDnPopupOnly_() {
+  const i = grnDnLastDnPopup_;
+  if (i === null) return;
+  if (i === -1) openUnlinkedDnPopup_(grnDnSession_.unlinkedQuery || '');
+  else if (i === -2) openDnPopup_(grnDnDashOpenKey_);
+  else if (typeof i === 'number') openDnPopup_(i);
+}
+
 // The 📝 chip on a shipment card opens this small editor.
 let poNoteModalKey_ = '';
 function openPoNoteModal_(key) {
@@ -10081,6 +10163,7 @@ function grnDnPopupOpen_(title, headerBg, bodyHtml) {
 function closeGrnDnPopup_() {
   const p = document.getElementById('grnDnPopup');
   if (p) p.style.display = 'none';
+  grnDnLastDnPopup_ = null;
 }
 
 /** 📦 GRN chip: per SKU, PO Qty | Shipped | GRN Qty | Short at GRN (same layout as the Balance card). */
@@ -10094,6 +10177,7 @@ function grnDnPopupTarget_(i) { // i = shipment index, or a dashboard key "platf
   return { s: s, d: s && grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)] };
 }
 function openGrnPopup_(i) {
+  grnDnLastDnPopup_ = null; // the popup now shows a GRN card, not debit notes
   const { s, d } = grnDnPopupTarget_(i);
   if (!d) return;
   const t = d.totals, g = d.grn;
@@ -10161,6 +10245,7 @@ function openGrnPopup_(i) {
 function openDnPopup_(i) {
   const { s, d } = grnDnPopupTarget_(i);
   if (!d) return;
+  grnDnLastDnPopup_ = typeof i === 'string' ? -2 : i;
   if (typeof i === 'string') grnDnDashOpenKey_ = i;
   const ci = typeof i === 'string' ? -2 : i; // -2: the dashboard's PO (grnDnDashOpenKey_)
   const x = grnDnPoDeduction_(d);
@@ -10223,6 +10308,7 @@ function dnCardHtml_(d, dn, i) {
 
 /** 🧾 DNs without a PO: every debit note the portal gives with no PO, grouped by platform. q filters by DN number. */
 function openUnlinkedDnPopup_(q) {
+  grnDnLastDnPopup_ = -1;
   grnDnSession_.unlinkedQuery = String(q || '');
   const list = unlinkedDnMatches_(grnDnSession_.unlinkedQuery.toLowerCase());
   const total = list.reduce((n, d) => n + (d.total || 0), 0);

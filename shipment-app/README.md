@@ -221,6 +221,11 @@ number the DN was registered against, plus optional details. Admins and people w
 can write it. It is kept in `DN_NOTES` as `FINANCE` with TEXT `{"invoice": …, "details": …}`, and the latest one
 counts. It shows in the dashboard's **Finance Note** column, with the Tally number, and in the export.
 
+**Notes from others show up by themselves:** every 20 seconds, while the Shipments or GRN & DN tab is on screen,
+the page fetches the PO notes and DN entries (`getGrnDnNotes`: notes, acknowledgements, Accept, Tally, finance
+note). It also fetches them as soon as the page comes back into view. It redraws only what changed, and never
+under someone typing: an open Notes cell, the 📝 note box, or a DN popup with text typed in waits for the next round.
+
 **Toolbar totals:** next to **↻ Refresh** the toolbar shows *DN − Accepted − Received back = Running* for the POs
 listed, so it follows the platform filter and the search.
 

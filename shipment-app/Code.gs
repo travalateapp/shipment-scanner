@@ -2716,7 +2716,7 @@ const PAGE_API_ = {
   syncRoInvoiceNumber, toggleEmployeeStatus, updateBlinkitWarehouse, updateEmployee, updateOwnProfile,
   updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
   uploadPod, uploadSwiggyPo, uploadZeptoPo,
-  getPicklistAccessories, savePicklistAccessories, getGrnDnDashboard, setPoNote,
+  getPicklistAccessories, savePicklistAccessories, getGrnDnDashboard, setPoNote, getGrnDnNotes,
 };
 
 function pageApiCall_(body) {
@@ -7772,6 +7772,24 @@ function poNotesIndex_() {
 }
 
 /** Saves a PO's note (an empty text clears it). Returns a JSON string {success, note} or {success:false, message}. */
+/**
+ * Every PO note and every DN follow-up entry (acknowledgements, notes, Accept, Tally, finance note), for
+ * the page to pick up what other people wrote without reloading the portal data. The page asks every
+ * 20 seconds while the Shipments or GRN & DN tab is on screen. JSON {success, poNotes, dnNotes}.
+ */
+function getGrnDnNotes(requesterName, requesterRole) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    return JSON.stringify({ success: true, poNotes: poNotesIndex_(),
+      dnNotes: ss.getSheetByName(SHEET_DN_NOTES) ? dnNotesIndex_() : {} });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
 function setPoNote(requesterName, requesterRole, platform, poNumber, text) {
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
