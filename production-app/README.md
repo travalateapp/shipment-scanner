@@ -41,6 +41,15 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
+- **✂️ Cutting priority (Cutting Room, Dec 2026):** the page now starts with the **Cutting priority** list (all
+  cuttings to cut, On table / Planned), then **Next jobs & cuttings**, then **New cutting**, then Completed. Drag ⠿
+  (mouse or finger) to set the order: 1 is cut first (saved at once, column Priority in Cuttings; a new cutting goes
+  to the end). Each line is one simple SKU line (SKU × pieces, status) with what it is for, walking the priority:
+  per SKU the Next jobs need minus completed cutting not yet used; a cutting covers what is still short, the rest is
+  "for stock". **Still to cut for the Next jobs** lists SKUs short after the whole list, with **+ Add cutting**
+  (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
+  **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
+  only the SKU, no material lines.
 - **✏️ Change a running job's product / quantity (Machine Dashboard → machine, Dec 2026):** a super admin changes
   it at once (with a reason); anyone else (machines / orders staff) sends a request: 🔔 alert, a notice on the
   dashboard and in the machine window, and only a super admin approves or rejects it (the person who asked can

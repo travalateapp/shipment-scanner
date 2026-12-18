@@ -72,7 +72,7 @@ HEADERS[SHEET.ORDERS] = ['ID', 'Date', 'Karigar ID', 'Item Code', 'Qty', 'Status
 // Cutting Room: cuttings of an SKU in pieces; its CR-tagged materials (BOM × pieces) are listed. Status TODO → DONE
 // (cutting completed) or CANCELLED. Completed cutting is used up when a job of that SKU starts ('Cut Used').
 // Status: TODO (on the table) → PLANNED (Planned Date) → DONE (completed on 'Done At'), or CANCELLED (removed: not cut).
-HEADERS[SHEET.CUTTINGS] = ['ID', 'Date', 'Item Code', 'Qty', 'Materials', 'Status', 'Note', 'By', 'At', 'Done By', 'Done At', 'Planned Date'];
+HEADERS[SHEET.CUTTINGS] = ['ID', 'Date', 'Item Code', 'Qty', 'Materials', 'Status', 'Note', 'By', 'At', 'Done By', 'Done At', 'Planned Date', 'Priority'];
 // Material Room: an order placed with a supplier for a material (date + quantity). The newest row of a material counts;
 // Status CLEARED = no order now.
 HEADERS[SHEET.MAT_ORDERS] = ['Material Code', 'Status', 'Order Date', 'Qty', 'By', 'At']; // first version: no longer used
@@ -200,7 +200,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, karigarLedger, setMachineKarigar, poAppSync,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
@@ -1862,7 +1862,7 @@ function readCuttings_() {
   return memo_('cuttings', () => rows_(SHEET.CUTTINGS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), item: String(r[2]).trim(),
     qty: Number(r[3]) || 0, materials: parseJson_(r[4], []), status: (x => (['DONE', 'CANCELLED', 'PLANNED'].indexOf(x) >= 0 ? x : 'TODO'))(String(r[5]).trim().toUpperCase()),
     note: String(r[6] || ''), by: String(r[7] || ''), at: String(r[8] || ''), doneBy: String(r[9] || ''), doneAt: String(r[10] || ''),
-    planned: toDateStr_(r[11]) })).filter(c => c.id && c.item));
+    planned: toDateStr_(r[11]), priority: Number(r[12]) || 0 })).filter(c => c.id && c.item));
 }
 
 /** The CR-tagged materials of an item's BOM (per piece). */
@@ -2545,7 +2545,10 @@ function cuttingView(token) {
   const u = authStaff_(token, 'cutting|reports|machines');
   const items = activeItems_().map(i => Object.assign({}, i, { cr: crMaterials_(i.code) })).filter(i => i.cr.length);
   const since = Utilities.formatDate(new Date(Date.now() - 30 * 864e5), tz_(), 'yyyy-MM-dd');
-  const list = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED' || (c.status === 'DONE' && String(c.doneAt || c.date).slice(0, 10) >= since)).reverse()
+  // To cut in priority order (1 = cut first; dragged in the Cutting Room), then the ones without a priority, oldest first.
+  const open = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED')
+    .sort((a, b) => (a.priority || 1e9) - (b.priority || 1e9) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const list = open.concat(readCuttings_().filter(c => c.status === 'DONE' && String(c.doneAt || c.date).slice(0, 10) >= since).reverse())
     .map(c => Object.assign({}, c, { materials: cutActual_(c), byName: staffName_(c.by), doneByName: c.doneBy ? staffName_(c.doneBy) : '' }));
   return { items: items, list: list, block: nextJobsBlock_(), canCut: can_(u, 'cutting'), today: todayStr_(),
     crCount: readMaterials_().filter(m => m.active && m.tags.indexOf('CR') >= 0).length };
@@ -2568,12 +2571,37 @@ function saveCutting(token, data) {
   const stockBefore = storeStockMap_();
   const id = withLock_(() => {
     const id = nextId_(SHEET.CUTTINGS, 'C-');
-    sheet_(SHEET.CUTTINGS).appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'TODO', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '']);
+    const sh = sheet_(SHEET.CUTTINGS);
+    ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
+    const last = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED').reduce((n, c) => Math.max(n, c.priority || 0), 0);
+    sh.appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'TODO', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '', last + 1]); // last in the priority
     forget_('cuttings');
     return id;
   });
   lowStockAlerts_(stockBefore);
   log_(u, 'CUTTING', id, item + ' × ' + q + ': ' + mats.map(m => m.name + ' ' + m.qty + ' ' + m.unit + (m.rolls ? ' (' + m.rolls + ' rolls)' : '')).join(', '));
+  return cuttingView(token);
+}
+
+/**
+ * The cutting priority (Dec 2026): ids = the cuttings to cut in order (dragged in the Cutting Room); 1 = cut first.
+ * Cuttings left out keep no priority (after the others).
+ */
+function setCuttingPriority(token, ids) {
+  const u = authStaff_(token, 'cutting');
+  ids = (ids || []).map(String);
+  const all = readCuttings_(), open = all.filter(c => c.status === 'TODO' || c.status === 'PLANNED');
+  if (ids.some(id => !open.some(c => c.id === id))) throw new Error('The list changed: open the Cutting Room again.');
+  withLock_(() => {
+    const sh = sheet_(SHEET.CUTTINGS);
+    ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
+    const col = all.length ? sh.getRange(2, 13, all[all.length - 1].row - 1, 1).getValues() : [];
+    open.forEach(c => { col[c.row - 2][0] = ''; });
+    ids.forEach((id, i) => { const c = open.filter(x => x.id === id)[0]; col[c.row - 2][0] = i + 1; });
+    if (col.length) sh.getRange(2, 13, col.length, 1).setValues(col);
+    forget_('cuttings');
+  });
+  log_(u, 'CUTTING_PRIORITY', '', ids.map((id, i) => (i + 1) + '. ' + id + ' ' + open.filter(x => x.id === id)[0].item).join(', '));
   return cuttingView(token);
 }
 
