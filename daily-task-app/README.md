@@ -15,6 +15,17 @@ editor when you need to run it, then remove it again.
 
 ## Whiteboard and Chats
 
+- The app opens on the **📝 Whiteboard** (web and Android). Tab order: Whiteboard, Calendar, Tasks, Dashboard,
+  Board, Chats. **Home** also goes to the Whiteboard.
+- Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
+  who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
+  open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
+  post instead of a second card. The bar above the feed picks which tasks show: **Open**, **Mine**, **All** or
+  **Hide** (remembered). Today's tasks plus open ones from earlier days are included.
+- **💬 Comment** on any task card: anyone who can see the task can comment, at any step. The last two comments
+  show under the card; tap Comment to see all and write one. Comments are kept in the task's `Log` (type
+  `comment`, up to 500 characters) and show in its History too. The Log cell keeps the newest 150 entries and
+  stays under Google Sheets' 50,000-character cell limit.
 - **📝 Whiteboard**: a shared "What's on your mind" feed. Type `@` to tag people or departments: every post that
   tags someone makes a task for them (similar open tasks are shown too, and the task is still made). Admins can
   post 📢 announcements (pinned for everyone). Posts take photos, files, voice notes and polls, and can be liked,
@@ -63,3 +74,33 @@ editor when you need to run it, then remove it again.
   `authorizeOnce` once more and allow "send email as you".
 - Removed: the old Inbox, Me mode, Group by, Hide columns and the Desktop-only setting. The `Messages` and
   `DesktopOnly` columns stay in the sheet as a record but are no longer used.
+
+## Push notifications (Android app, Firebase)
+
+Lock-screen notifications, also with the app closed:
+
+| What happens | Who gets it |
+|---|---|
+| A new task (tagged on the Whiteboard, made from a post, or assigned on the Tasks screen) | The assignee, or the whole department when there is none |
+| Acknowledged, scheduled, started, progress added, completed, reopened | The person who gave the task (and the assignee, if someone else did it) |
+| A comment | The giver, the assignee (or the department) and everyone who commented before |
+
+Nobody gets a push for their own action. Tapping a notification opens the task on the Whiteboard. With the app on
+screen there is no phone notification; the page refreshes and shows a short note instead.
+
+**One-time setup (free).** Use one Firebase project:
+1. In Firebase, create a project. Under **Project settings → Your apps**, add an **Android** app with the package
+   name `com.travalate.dailytask`, and download **google-services.json**.
+2. Under **Project settings → Service accounts**, use **Generate new private key** to download the key (.json).
+3. In the Daily Task Sheet, go to **Admin → Push notifications**, pick both files, then **Save** and **Send a test
+   to my phone**.
+
+The service-account key is kept only in Script Properties (`PUSH_SA`). Neither file goes into the repo or the APK:
+the app gets its Firebase settings from the sheet after login. Phones are listed in the `Devices` sheet, and
+phones that Google says are gone are removed by themselves.
+
+## Tags on the Whiteboard
+
+Tagging someone with `@` makes their task when the post is sent, with no extra step. A tag counts whether it is
+picked from the list or typed by hand (`@Full Name`, `@Department`, or `@FirstName` when only one person has that
+first name). The **✅ Make task** button only shows on posts that made no task.

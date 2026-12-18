@@ -42,6 +42,8 @@ const SCHEMAS = {
   ChatMessages:  ['ID', 'ConvId', 'Seq', 'CSeq', 'FromId', 'Kind', 'Text', 'ReplyTo', 'Mentions', 'Attachments',
                   'TaskIds', 'Similar', 'Cuttings', 'Poll', 'Reactions', 'Pinned', 'Deleted', 'CreatedAt'],
   ChatReads:     ['ConvId', 'EmployeeId', 'LastSeq'],
+  // Phones that get push notifications (Firebase): one row per phone, the newest login on it.
+  Devices:       ['EmployeeId', 'Token', 'UpdatedAt'],
 };
 // Columns that MUST stay plain "YYYY-MM-DD" text — Sheets' auto-detection (especially on
 // non-US locales) otherwise silently converts a freshly-appended "2026-08-25" string into a
@@ -619,7 +621,12 @@ function taskToRow_(headers, task, createdAt) {
       case 'CreatedAt': return createdAt;
       case 'UpdatedAt': return nowIso_();
       case 'ScheduledFor': return task.scheduledFor ? "'" + task.scheduledFor : ''; // ' keeps Sheets from turning it into a date
-      case 'Log': return JSON.stringify((task.log || []).slice(-TASK_LOG_MAX));
+      case 'Log': {
+        // Newest entries only, and well under a cell's 50,000-character limit.
+        let log = (task.log || []).slice(-TASK_LOG_MAX), json = JSON.stringify(log);
+        while (json.length > 45000 && log.length > 1) { log = log.slice(Math.ceil(log.length / 10)); json = JSON.stringify(log); }
+        return json;
+      }
       default: return '';
     }
   });
@@ -684,7 +691,7 @@ function findTaskRow_(id) {
  *  silently reverted to the stored value otherwise, so the rest of the save still succeeds. */
 function saveTask(token, task) {
   if (!task || !task.id) throw new Error('Task id is required.');
-  return withLock_(() => {
+  const out = withLock_(() => {
     const emp = requireSession_(token);
     const found = findTaskRow_(task.id);
     if (!found) throw new Error('Task not found — it may have been deleted elsewhere.');
@@ -736,8 +743,13 @@ function saveTask(token, task) {
 
     const createdAt = found.row.CreatedAt;
     found.sh.getRange(found.row.__row, 1, 1, found.headers.length).setValues([taskToRow_(found.headers, merged, createdAt)]);
+    // A new person on the task, or a department task that just got its name (made from the Tasks screen).
+    if (merged.assignedTo && String(merged.assignedTo) !== String(existing.assignedTo || '')) queueTaskPush_(emp, merged, 'new');
+    else if (!merged.assignedTo && existing.name === 'New task' && merged.name !== 'New task') queueTaskPush_(emp, merged, 'new');
     return merged;
   });
+  flushPush_();
+  return out;
 }
 
 /** Saves a new order (drag ⠿): ids[0] gets SortOrder 1, and so on. Only tasks the caller can see. */
@@ -767,7 +779,7 @@ function reorderTasks(token, ids) {
  *  Only the assignee (or, with no assignee, the department's people) may do the steps. */
 function taskAction(token, id, action, data) {
   data = data || {};
-  return withLock_(() => {
+  const out = withLock_(() => {
     const emp = requireSession_(token);
     const found = findTaskRow_(id);
     if (!found) throw new Error('Task not found — it may have been deleted elsewhere.');
@@ -802,6 +814,10 @@ function taskAction(token, id, action, data) {
       need(actor, ['progress']);
       if (!text) throw new Error('Write the progress first.');
       L('note', text);
+    } else if (action === 'comment') {
+      // Anyone who can see the task may comment on it, at any step.
+      if (!text) throw new Error('Write the comment first.');
+      L('comment', text.slice(0, 500));
     } else if (action === 'complete') {
       need(actor, ['progress']);
       t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed');
@@ -812,8 +828,11 @@ function taskAction(token, id, action, data) {
       throw new Error('Unknown step.');
     }
     found.sh.getRange(found.row.__row, 1, 1, found.headers.length).setValues([taskToRow_(found.headers, t, found.row.CreatedAt)]);
+    queueTaskPush_(emp, t, action, text);
     return t;
   });
+  flushPush_();
+  return out;
 }
 
 /** Who may delete a task depends on who created it:
@@ -1287,6 +1306,7 @@ function appendTasks_(emp, all, name, targets) {
     };
     sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
     all.push(task);
+    queueTaskPush_(emp, task, 'new');
     return task.id;
   });
 }
@@ -1337,7 +1357,7 @@ function chatSend(token, convId, p) {
     cuttings = (r.added || []).map(a => ({ sku: a.item, qty: a.qty, id: a.id }));
   }
 
-  return withLock_(() => {
+  const sent = withLock_(() => {
     let taskIds = [], similar = [];
     if (conv.type === 'feed' && kind !== 'poll' && (mentions.people.length || mentions.depts.length)) {
       const targets = postTargets_(emp, mentions);
@@ -1358,6 +1378,8 @@ function chatSend(token, convId, p) {
     chatSheet_().appendRow(msgToRow_(m));
     return msgOut_(m);
   });
+  flushPush_();
+  return sent;
 }
 
 /* ── Changing a message ── */
@@ -1399,7 +1421,7 @@ function chatDelete(token, msgId) {
 }
 /** "Make task" on a message: a task in that department (you must have access), for that person (optional). */
 function chatMakeTask(token, msgId, deptId, assigneeId) {
-  return updateMsg_(token, msgId, (m, conv, emp) => {
+  const out = updateMsg_(token, msgId, (m, conv, emp) => {
     assertDepartmentAccess_(emp, String(deptId));
     if (!chatDepts_().some(d => d.id === String(deptId))) throw new Error('Choose the department.');
     const who = assigneeId ? String(assigneeId) : null;
@@ -1407,6 +1429,8 @@ function chatMakeTask(token, msgId, deptId, assigneeId) {
     const name = postTaskName_(m.text || (m.att[0] && m.att[0].name) || 'Task from chat', cleanMentions_(m.mentions));
     m.taskIds = (m.taskIds || []).concat(appendTasks_(emp, allTasks_(), name, [{ dept: String(deptId), assignee: who }]));
   });
+  flushPush_();
+  return out;
 }
 
 /** A file of a message, for members of that chat: { name, mime, data (base64) }. */
@@ -1547,6 +1571,176 @@ function setProductionLink(token, url, secret) {
   return getProductionLink(token);
 }
 
+/* ── Push notifications (Firebase Cloud Messaging) ──
+ * Admin → Push notifications takes two files from the Firebase console:
+ *   - google-services.json (Project settings → Your apps → the Android app com.travalate.dailytask): what the
+ *     phone needs to sign up for pushes. Kept in Script Properties (PUSH_CLIENT) and handed to logged-in phones.
+ *   - the service-account key (Project settings → Service accounts → Generate new private key): lets this script
+ *     send pushes. Kept only in Script Properties (PUSH_SA), never sent to anyone.
+ * The phone registers its push ID with registerDevice; events below are queued during a change and sent after the
+ * lock is released, so a slow or failing push never holds up or breaks the change itself. */
+const PUSH_APP_ID = 'com.travalate.dailytask';
+let PUSH_QUEUE_ = [];
+
+function pushConfig(token) {
+  requireSession_(token);
+  const c = PropertiesService.getScriptProperties().getProperty('PUSH_CLIENT');
+  return c ? JSON.parse(c) : null;
+}
+function registerDevice(token, fcmToken) {
+  const emp = requireSession_(token);
+  fcmToken = String(fcmToken || '').trim();
+  if (!fcmToken || fcmToken.length > 4096) throw new Error('Bad push ID.');
+  return withLock_(() => {
+    const { sh, rows } = readAllObjects_('Devices');
+    const mine = rows.filter(r => String(r.Token) === fcmToken);
+    if (mine.length === 1 && String(mine[0].EmployeeId) === String(emp.ID)) {
+      sh.getRange(mine[0].__row, 3).setValue(nowIso_());
+      return { ok: true };
+    }
+    // One phone = one person: the newest login on a phone gets its pushes.
+    mine.map(r => r.__row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+    sh.appendRow([String(emp.ID), fcmToken, nowIso_()]);
+    return { ok: true };
+  });
+}
+function unregisterDevice(token, fcmToken) {
+  fcmToken = String(fcmToken || '').trim();
+  if (!fcmToken) return { ok: true };
+  try { requireSession_(token); } catch (e) { /* logging out with an old login still removes the phone */ }
+  return withLock_(() => { removeDevices_([fcmToken]); return { ok: true }; });
+}
+function removeDevices_(tokens) {
+  if (!tokens.length) return;
+  const { sh, rows } = readAllObjects_('Devices');
+  rows.filter(r => tokens.indexOf(String(r.Token)) !== -1).map(r => r.__row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+}
+
+function getPushSettings(token) {
+  requireAdmin_(token);
+  const props = PropertiesService.getScriptProperties();
+  const client = props.getProperty('PUSH_CLIENT'), sa = props.getProperty('PUSH_SA');
+  const { rows } = readAllObjects_('Devices');
+  return {
+    client: !!client, server: !!sa, project: client ? JSON.parse(client).projectId : (sa ? JSON.parse(sa).project_id : ''),
+    phones: rows.length, people: Object.keys(rows.reduce((o, r) => (o[r.EmployeeId] = 1, o), {})).length,
+  };
+}
+/** Saves either or both Firebase files (their text). Empty = keep what is saved; clear = remove both. */
+function savePushSettings(token, googleServicesText, serviceAccountText, clear) {
+  requireAdmin_(token);
+  const props = PropertiesService.getScriptProperties();
+  if (clear) { props.deleteProperty('PUSH_CLIENT'); props.deleteProperty('PUSH_SA'); CacheService.getScriptCache().remove('push_at'); return getPushSettings(token); }
+  const parse = (txt, what) => { try { return JSON.parse(txt); } catch (e) { throw new Error('That is not the ' + what + ' file (it must be a .json file).'); } };
+  if (String(googleServicesText || '').trim()) {
+    const g = parse(googleServicesText, 'google-services.json');
+    const pi = g.project_info || {};
+    const cl = (g.client || []).find(c => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name === PUSH_APP_ID);
+    if (!pi.project_id || !pi.project_number) throw new Error('That is not a google-services.json file from Firebase.');
+    if (!cl) throw new Error('This google-services.json has no Android app "' + PUSH_APP_ID + '". In Firebase, add an Android app with exactly that package name, then download the file again.');
+    const key = ((cl.api_key || [])[0] || {}).current_key;
+    if (!key || !cl.client_info.mobilesdk_app_id) throw new Error('This google-services.json is missing its keys — download it again from Firebase.');
+    props.setProperty('PUSH_CLIENT', JSON.stringify({ apiKey: key, appId: cl.client_info.mobilesdk_app_id, projectId: pi.project_id, senderId: String(pi.project_number) }));
+  }
+  if (String(serviceAccountText || '').trim()) {
+    const a = parse(serviceAccountText, 'service-account key');
+    if (a.type !== 'service_account' || !a.private_key || !a.client_email || !a.project_id) throw new Error('That is not a service-account key. In Firebase: Project settings → Service accounts → Generate new private key.');
+    props.setProperty('PUSH_SA', JSON.stringify({ project_id: a.project_id, client_email: a.client_email, private_key: a.private_key }));
+    CacheService.getScriptCache().remove('push_at');
+    pushAccessToken_(); // fails here, with a clear message, if the key does not work
+  }
+  const c = props.getProperty('PUSH_CLIENT'), sa = props.getProperty('PUSH_SA');
+  if (c && sa && JSON.parse(c).projectId !== JSON.parse(sa).project_id) throw new Error('The two files are from different Firebase projects (' + JSON.parse(c).projectId + ' and ' + JSON.parse(sa).project_id + '). Use files from the same project.');
+  return getPushSettings(token);
+}
+function testPush(token) {
+  const emp = requireAdmin_(token);
+  const res = pushNow_([String(emp.ID)], '🔔 Test notification', 'Push notifications work on this phone.', { kind: 'test' });
+  if (!res.phones) throw new Error('Your account has no phone signed up for pushes yet. Open the Daily Tasks Android app (newest version), allow notifications, then try again.');
+  return res;
+}
+
+/** An OAuth access token for FCM, made from the service-account key (cached ~50 minutes). */
+function pushAccessToken_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('push_at');
+  if (hit) return hit;
+  const sa = JSON.parse(PropertiesService.getScriptProperties().getProperty('PUSH_SA') || 'null');
+  if (!sa) throw new Error('Push notifications are not set up (Admin → Push notifications).');
+  const b64 = x => Utilities.base64EncodeWebSafe(x).replace(/=+$/, '');
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig },
+  });
+  const out = JSON.parse(res.getContentText() || '{}');
+  if (!out.access_token) throw new Error('Google refused the service-account key (' + (out.error_description || out.error || res.getResponseCode()) + '). Generate a new key in Firebase and upload it again.');
+  cache.put('push_at', out.access_token, 3000);
+  return out.access_token;
+}
+
+/** Queues a push for a change to task t by emp (sent by flushPush_ after the lock). */
+function queueTaskPush_(emp, t, action, text) {
+  try {
+    const who = String(emp.Name || 'Someone').split(' ')[0];
+    const name = String(t.name || 'Task').slice(0, 120);
+    const deptPeople = () => chatPeople_().filter(p => p.departments.indexOf(String(t.departmentId)) !== -1).map(p => p.id);
+    const workers = () => t.assignedTo ? [String(t.assignedTo)] : deptPeople();
+    let to = [], title = '', body = name;
+    if (action === 'new') { to = workers(); title = '📋 New task from ' + who; }
+    else if (action === 'comment') {
+      to = [String(t.createdBy)].concat(workers(), (t.log || []).filter(e => e.type === 'comment').map(e => String(e.by)));
+      title = '💬 ' + who + ' commented'; body = name + ': ' + text;
+    } else {
+      const titles = { ack: '✓ ' + who + ' acknowledged', schedule: '🕒 ' + who + ' scheduled', start: '▶ ' + who + ' started',
+        note: '📝 ' + who + ' added progress', complete: '✔ ' + who + ' completed', reopen: '↺ ' + who + ' reopened' };
+      title = titles[action]; if (!title) return;
+      to = [String(t.createdBy)].concat(t.assignedTo ? [String(t.assignedTo)] : []);
+      if (action === 'note' && text) body = name + ': ' + text;
+      if (action === 'schedule' && t.scheduledFor) body = name + ' — ' + String(t.scheduledFor).replace('T', ' ');
+    }
+    const me = String(emp.ID), seen = {};
+    to = to.filter(id => id && id !== me && !seen[id] && (seen[id] = 1));
+    if (to.length) PUSH_QUEUE_.push({ to: to, title: title, body: body.slice(0, 300), data: { kind: action, taskId: String(t.id) } });
+  } catch (e) { /* a push is never worth failing the change for */ }
+}
+function flushPush_() {
+  const q = PUSH_QUEUE_; PUSH_QUEUE_ = [];
+  q.forEach(p => { try { pushNow_(p.to, p.title, p.body, p.data); } catch (e) { console.warn('push: ' + e.message); } });
+}
+/** Sends one notification to every phone of these people. Returns { phones, sent }. */
+function pushNow_(empIds, title, body, data) {
+  const props = PropertiesService.getScriptProperties();
+  const sa = props.getProperty('PUSH_SA');
+  if (!sa || !empIds.length) return { phones: 0, sent: 0 };
+  const devices = readAllObjects_('Devices').rows.filter(r => empIds.indexOf(String(r.EmployeeId)) !== -1 && r.Token);
+  if (!devices.length) return { phones: 0, sent: 0 };
+  const at = pushAccessToken_(), project = JSON.parse(sa).project_id;
+  const msg = Object.assign({}, data || {}, { title: String(title), body: String(body || '') });
+  Object.keys(msg).forEach(k => { msg[k] = String(msg[k]); });
+  const reqs = devices.map(d => ({
+    url: 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/messages:send',
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + at },
+    // Data only, high priority: the app shows it itself, also when it is closed and the phone is locked.
+    payload: JSON.stringify({ message: { token: String(d.Token), data: msg, android: { priority: 'HIGH', ttl: '86400s' } } }),
+  }));
+  const res = UrlFetchApp.fetchAll(reqs);
+  const dead = [];
+  let sent = 0;
+  res.forEach((r, i) => {
+    const code = r.getResponseCode();
+    if (code === 200) { sent++; return; }
+    const txt = r.getContentText();
+    if (code === 404 || /UNREGISTERED|registration-token-not-registered/.test(txt)) dead.push(String(devices[i].Token));
+    else console.warn('push ' + code + ': ' + txt.slice(0, 300));
+  });
+  if (dead.length) { try { withLock_(() => removeDevices_(dead)); } catch (e) { /* next time */ } }
+  return { phones: devices.length, sent: sent };
+}
+
 /** Run once in the Apps Script editor after this update (Run ▶ authorizeOnce) to allow Drive files and the Production link. */
 function authorizeOnce() {
   DriveApp.getRootFolder();
@@ -1584,6 +1778,7 @@ const API_FUNCTIONS = {
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
+  pushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
 };
 
 function doPost(e) {

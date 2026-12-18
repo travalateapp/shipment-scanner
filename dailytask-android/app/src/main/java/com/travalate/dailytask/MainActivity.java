@@ -50,7 +50,10 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/assets/index.html";
     private static final String CHANNEL = "chat";
-    private static final String EXTRA_CONV = "conv";
+    static final String EXTRA_CONV = "conv";
+    /** The open screen, for PushService (null while the app is closed). */
+    static volatile MainActivity current;
+    private boolean onScreen;
     private static final int REQ_FILE = 1;
     private static final int REQ_MIC = 2;
     private static final int REQ_NOTIFY = 3;
@@ -154,6 +157,7 @@ public class MainActivity extends Activity {
         });
 
         createChannel();
+        current = this;
         // Android 13+: notifications for new chat messages need the user's OK (asked once).
         if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)
                 && !getPreferences(MODE_PRIVATE).getBoolean("askedNotify", false)) {
@@ -348,15 +352,30 @@ public class MainActivity extends Activity {
         web.saveState(outState);
     }
 
+    boolean isOnScreen() { return onScreen; }
+
+    /** Hands this phone's push ID to the page, which signs the phone up for the logged-in person. */
+    void sendPushToken(String tok) {
+        runOnUiThread(() -> web.evaluateJavascript("(function(){try{if(window.onPushToken)onPushToken(" + JSONObject.quote(tok) + ");}catch(e){}})()", null));
+    }
+
+    /** A push that arrived while the app is on screen: the page refreshes instead of a phone notification. */
+    void pushEvent(String json) {
+        runOnUiThread(() -> web.evaluateJavascript("(function(){try{if(window.onPushEvent)onPushEvent(" + JSONObject.quote(json) + ");}catch(e){}})()", null));
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        current = this;
+        onScreen = true;
         web.onResume();
         updater.onResume();
     }
 
     @Override
     protected void onPause() {
+        onScreen = false;
         updater.onPause();
         web.onPause();
         super.onPause();
@@ -364,6 +383,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (current == this) current = null;
         updater.destroy();
         super.onDestroy();
     }
@@ -389,6 +409,17 @@ public class MainActivity extends Activity {
         public void notify(String title, String body, String conv) {
             final String t = title == null ? "" : title, bd = body == null ? "" : body, c = conv == null ? "" : conv;
             runOnUiThread(() -> notifyMessage(t, bd, c));
+        }
+
+        /** Firebase settings from the Daily Task Sheet (after login); answers with onPushToken(id) in the page. */
+        @JavascriptInterface
+        public void pushSetup(String cfg) {
+            Push.setup(getApplicationContext(), cfg, MainActivity.this::sendPushToken);
+        }
+
+        @JavascriptInterface
+        public String pushToken() {
+            return Push.token(getApplicationContext());
         }
 
         @JavascriptInterface

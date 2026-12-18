@@ -445,6 +445,32 @@ tr.task-row:hover .quick-status{display:flex}
 .feed-head h2{font-size:16px;flex:1}
 .chat-search{display:flex;align-items:center;gap:6px;background:#f7f8fa;border:1px solid #eceef2;border-radius:8px;padding:5px 9px}
 .chat-search input{border:none;background:none;outline:none;font-size:13px;width:160px}
+.tpost .tm .tk{color:#0f3460;font-weight:600}
+.tpost .post-body{font-weight:600;font-size:15px}
+.tlive{margin-top:8px}
+.tlive-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:#64748b}
+.st-chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 9px;font-weight:600;font-size:12px;background:#f1f5f9;color:#334155}
+.st-chip i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.tlive .wf{justify-content:flex-start;margin:8px 0 0}
+.tprog-btn{display:block;width:100%;text-align:left;background:none;border:none;border-top:1px solid #f2f3f6;margin-top:8px;padding:8px 0 0;font-size:12.5px;font-weight:600;color:#6b7080;cursor:pointer}
+.tprog{margin-top:8px}
+.tact{display:flex;gap:2px;border-top:1px solid #f2f3f6;margin-top:8px;padding-top:4px}
+.tact button{flex:1;background:none;border:none;border-radius:7px;padding:7px 6px;font-size:12.5px;font-weight:600;color:#6b7080;cursor:pointer}
+.tact button:hover,.tact button.on{background:#f0f1f5;color:#0f3460}
+.tcmts{margin-top:6px}
+.tcmt{display:flex;gap:8px;margin-top:8px}
+.tcmt .avatar-badge{width:28px;height:28px;font-size:11px;flex:none}
+.tcmt .bub{background:#f0f2f5;border-radius:14px;padding:7px 11px;min-width:0;font-size:13px;line-height:1.4;word-wrap:break-word;white-space:pre-wrap}
+.tcmt .bub b{display:block;font-size:12.5px;white-space:normal}
+.tcmt .ct{font-size:11px;color:#9aa0ae;margin:2px 0 0 11px}
+.tcmt-new{display:flex;gap:8px;margin-top:8px;align-items:flex-end}
+.tcmt-new textarea{flex:1;min-width:0;border:1px solid #e2e8f0;border-radius:18px;padding:8px 13px;font:inherit;font-size:13.5px;resize:none;height:38px;max-height:120px;background:#f8fafc}
+.tcmt-new button{border:none;background:#0f3460;color:#fff;border-radius:18px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer}
+.tpost.done .post-body{text-decoration:line-through;color:#94a3b8}
+.tpost-in{border:1px solid #eef0f4;border-radius:10px;padding:8px 10px;margin-top:8px;background:#fafbfc}
+.wbt-bar{display:flex;gap:6px;align-items:center;margin:12px 0 0;font-size:12px;color:#64748b;flex-wrap:wrap}
+.wbt-bar button{border:1px solid #e2e8f0;background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
+.wbt-bar button.on{background:#0f3460;color:#fff;border-color:#0f3460}
 .sum-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:linear-gradient(135deg,#0f3460,#1d4ed8);color:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
 .sum-card b{font-size:18px;margin-right:3px}
 .sum-card .sum-item{background:rgba(255,255,255,.14);border-radius:8px;padding:5px 9px}
@@ -690,11 +716,11 @@ tr.task-row:hover .quick-status{display:flex}
     <div class="topbar">
       <button class="icon-btn menu-btn" id="menuBtn" title="Menu">☰</button>
       <div class="tabs" id="viewTabs">
+        <button class="tab" data-view="feed">📝 Whiteboard</button>
         <button class="tab" data-view="calendar">📅 Calendar</button>
         <button class="tab" data-view="table">📋 Tasks</button>
-        <button class="tab" data-view="board">▦ Board</button>
         <button class="tab" data-view="dashboard">📊 Dashboard</button>
-        <button class="tab" data-view="feed">📝 Whiteboard</button>
+        <button class="tab" data-view="board">▦ Board</button>
         <button class="tab" data-view="chats">💬 Chats</button>
       </div>
       <div class="spacer"></div>
@@ -774,6 +800,7 @@ tr.task-row:hover .quick-status{display:flex}
       <button class="modal-tab active" data-admin-tab="departments">Departments</button>
       <button class="modal-tab" data-admin-tab="employees">Employees</button>
       <button class="modal-tab" data-admin-tab="production">Production app</button>
+      <button class="modal-tab" data-admin-tab="push">Push notifications</button>
     </div>
     <div class="modal-body" id="adminBody"></div>
   </div>
@@ -1074,7 +1101,7 @@ function enterApp(t, employee, pre) {
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
   document.getElementById('addDeptBtn').style.display = me.role === 'admin' ? 'block' : 'none';
 
-  const start = () => { switchView('table'); chatStart(); };
+  const start = () => { chatStart(); switchView('feed'); pushStart(); };
   if (pre && pre.departments) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
@@ -1131,6 +1158,8 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   const t = token;
   localStorage.removeItem(TOKEN_KEY);
   returnToLogin();
+  // This phone stops getting pushes for this account.
+  try { const pt = window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken(); if (pt) google.script.run.unregisterDevice(t, pt); } catch (e) { /* older app */ }
   google.script.run.logout(t); // best-effort; UI has already moved on
 });
 /* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
@@ -1250,7 +1279,7 @@ document.getElementById('navHome').addEventListener('click', () => {
   currentDepartmentId = null; currentDate = todayStr(); searchQuery = ''; priFilter = ''; assigneeFilter = '';
   document.getElementById('searchInput').value = ''; document.getElementById('priFilter').value = ''; document.getElementById('assigneeFilter').value = '';
   renderSidebarDepartments();
-  switchView('table');
+  switchView('feed');
 });
 document.getElementById('addDeptBtn').addEventListener('click', () => openAdmin('departments'));
 
@@ -1309,7 +1338,7 @@ function reloadCurrentView() {
   if (currentView === 'table' || currentView === 'board') loadTasksForDate(currentDate);
   else if (currentView === 'calendar') loadCalendarMonth();
   else if (currentView === 'dashboard') loadDashboard();
-  else if (currentView === 'feed') renderFeed();
+  else if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); }
   else if (currentView === 'chats') renderChats();
 }
 
@@ -1348,7 +1377,7 @@ function persistTask(task) {
     .withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); })
     .saveTask(token, task);
 }
-function findTask(id) { return tasks.find(t => t.id === id); }
+function findTask(id) { return tasks.find(t => t.id === id) || wbTasks.find(t => t.id === id); }
 
 /** Unfinished tasks from earlier days, shown on today (there is no carry over any more). */
 function isEarlier(t) { return t.date && t.date < currentDate; }
@@ -1683,6 +1712,8 @@ function runTaskAction(id, act, data, btn) {
       done(); setSyncStatus('Saved');
       const i = tasks.findIndex(x => x.id === saved.id);
       if (i !== -1) tasks[i] = saved;
+      const w = wbTasks.findIndex(x => x.id === saved.id);
+      if (w !== -1) { wbTasks[w] = saved; renderWbTasks(); }
       renderCurrent();
       if (typeof CH !== 'undefined') { CH.briefs[saved.id] = Object.assign({}, CH.briefs[saved.id] || {}, { status: saved.status, scheduledFor: saved.scheduledFor }); CH.summaryAt = 0; }
       const open = document.getElementById('taskDetail');
@@ -1724,7 +1755,7 @@ function openAckDialog(t, rescheduleOnly) {
     if (saved) close();
   });
 }
-const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', complete: '✔', reopen: '↺', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
+const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', comment: '💬', complete: '✔', reopen: '↺', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
 /** The task's details and its full timestamped history; the people on it add progress pointers here. */
 function openTaskDetail(id, focusNote) {
   const t = findTask(id); if (!t) return;
@@ -1756,8 +1787,8 @@ function renderTaskDetail(t) {
         <button class="mini-btn primary" id="tdAdd" style="align-self:flex-start">+ Add progress</button></div>` : ''}
       <div class="dash-section-title" style="margin-top:0">History</div>
       <ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
-        ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
-        ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
+        ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : e.type === 'comment' ? 'commented' : escapeHtml(e.text)}
+        ${e.type === 'note' || e.type === 'comment' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
     </div></div>`;
   overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
   bindWf(overlay);
@@ -2107,6 +2138,7 @@ function openAdmin(tab) {
 function renderAdminBody() {
   if (adminTab === 'departments') renderAdminDepartments();
   else if (adminTab === 'production') renderAdminProduction();
+  else if (adminTab === 'push') renderAdminPush();
   else renderAdminEmployees();
 }
 
@@ -2134,6 +2166,40 @@ function renderAdminProduction() {
     const clr = document.getElementById('prodClear');
     if (clr) clr.addEventListener('click', () => google.script.run.withSuccessHandler(() => renderAdminProduction()).withFailureHandler(handleServerError).setProductionLink(token, '', ''));
   }).withFailureHandler(handleServerError).getProductionLink(token);
+}
+
+/** Admin → Push notifications: the two Firebase files (picked on this phone or computer). */
+function renderAdminPush() {
+  const body = document.getElementById('adminBody');
+  body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
+  srv('getPushSettings', token).then(info => {
+    if (adminTab !== 'push') return;
+    const ok = info.client && info.server;
+    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.55">Phone notifications (also on the lock screen, with the app closed) for new tasks, acknowledgements, progress, completion and comments. Free, through Google Firebase.<br>
+      Status: ${ok ? `<b style="color:#16a34a">On</b> — project <b>${escapeHtml(info.project)}</b>, ${info.phones} phone${info.phones === 1 ? '' : 's'} (${info.people} people) signed up` : '<b style="color:#b91c1c">Not set up</b>'}</div>
+      <div class="admin-form">
+        <label class="c-hint">1. <b>google-services.json</b> — Firebase → Project settings → Your apps → Android app <b>com.travalate.dailytask</b> ${info.client ? '✅ saved' : ''}</label>
+        <input type="file" id="pushGs" accept=".json,application/json">
+        <label class="c-hint">2. <b>Service-account key</b> (.json) — Firebase → Project settings → Service accounts → Generate new private key ${info.server ? '✅ saved' : ''}</label>
+        <input type="file" id="pushSa" accept=".json,application/json">
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn primary" id="pushSave">Save</button>
+          ${ok ? '<button class="mini-btn" id="pushTest">Send a test to my phone</button><button class="mini-btn danger" id="pushClear">Turn off</button>' : ''}</div>
+        <div class="c-hint">The key is kept only in this script's settings, never in the app or on GitHub. After saving, everyone opens the newest Android app once (and allows notifications) to sign their phone up.</div>
+      </div>`;
+    const read = id => new Promise((res, rej) => { const f = document.getElementById(id).files[0]; if (!f) return res(''); if (f.size > 100000) return rej(new Error('That file is too big to be a Firebase .json file.')); const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Could not read the file.')); r.readAsText(f); });
+    document.getElementById('pushSave').addEventListener('click', async () => {
+      const btn = document.getElementById('pushSave');
+      let gs, sa;
+      try { gs = await read('pushGs'); sa = await read('pushSa'); } catch (e) { return showToast(e.message, 'error'); }
+      if (!gs && !sa) return showToast('Pick one or both files first.', 'error');
+      const done = startButtonBusy(btn, 'Checking…');
+      srv('savePushSettings', token, gs, sa, false).then(() => { done(); showToast('Saved.', 'success'); pushStart(); renderAdminPush(); }).catch(err => { done(); handleServerError(err); });
+    });
+    const test = document.getElementById('pushTest');
+    if (test) test.addEventListener('click', () => { const done = startButtonBusy(test, 'Sending…'); srv('testPush', token).then(r => { done(); showToast(`Sent to ${r.sent} of ${r.phones} phone${r.phones === 1 ? '' : 's'}.`, r.sent ? 'success' : 'error'); }).catch(err => { done(); handleServerError(err); }); });
+    const clr = document.getElementById('pushClear');
+    if (clr) clr.addEventListener('click', async () => { if (!await showDialog({ title: 'Turn off push notifications?', message: 'Both Firebase files are removed from the app settings.', confirmLabel: 'Turn off', danger: true })) return; srv('savePushSettings', token, '', '', true).then(renderAdminPush).catch(handleServerError); });
+  }).catch(handleServerError);
 }
 
 function renderAdminDepartments() {
@@ -2452,8 +2518,47 @@ function notifyNew(list) {
 /** Called by the Android app when a notification is tapped. */
 window.openChatFromNotification = function (convId) {
   if (!me) return;
+  if (/^task:/.test(convId)) return openTaskFromPush(convId.slice(5));
   if (convId === 'feed') switchView('feed'); else { CH.open = convId; switchView('chats'); }
 };
+
+/* ── Push notifications (Android app + Firebase): sign this phone up, and react to pushes ── */
+function pushStart() {
+  if (!window.DailyTaskApp || !window.DailyTaskApp.pushSetup) return; // web version, or an older app
+  srv('pushConfig', token).then(cfg => { if (cfg) window.DailyTaskApp.pushSetup(JSON.stringify(cfg)); }).catch(() => {});
+}
+/** The app hands over this phone's push ID (at start, and whenever Firebase changes it). */
+window.onPushToken = function (pt) {
+  if (!me || !token || !pt) return;
+  srv('registerDevice', token, pt).catch(() => {});
+};
+/** A push arrived while the app is on screen: no phone notification, just refresh and a short note. */
+window.onPushEvent = function (json) {
+  if (!me) return;
+  let d = {}; try { d = JSON.parse(json); } catch (e) { /* ignore */ }
+  wbTasksAt = 0;
+  if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table' || currentView === 'board') reloadCurrentView();
+  if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
+};
+let pushFocus = null;
+/** A tapped task notification ("task:<id>:<kind>"): the Whiteboard, scrolled to that task, its progress or comments open. */
+function openTaskFromPush(ref) {
+  const [id, kind] = ref.split(':');
+  pushFocus = id;
+  if (kind === 'comment') wbCmt[id] = true; else wbOpen[id] = true;
+  if (currentView !== 'feed') switchView('feed'); else { wbTasksAt = 0; loadWbTasks(); }
+}
+function focusPushedTask() {
+  if (!pushFocus) return;
+  const id = pushFocus;
+  const find = () => document.querySelector(`[data-tpost="${id}"]`) || (document.querySelector(`[data-tlive="${id}"]`) || { closest: () => null }).closest('.post');
+  let el = find();
+  if (!el && wbTasks.some(t => t.id === id) && wbFilter !== 'all') { wbFilter = 'all'; renderFeed(true); el = find(); }
+  pushFocus = null;
+  if (!el) return showToast('That task is not on today\'s list — find it on the Tasks screen.', 'info');
+  el.scrollIntoView({ block: 'start' });
+  el.style.boxShadow = '0 0 0 3px #93c5fd'; setTimeout(() => { el.style.boxShadow = ''; }, 2500);
+}
 function markConvRead(convId) {
   if (document.hidden || !convId) return;
   const list = convMsgs(convId).filter(m => !m.pending);
@@ -2534,10 +2639,90 @@ function replyHtml(m) {
 }
 function extrasHtml(m) {
   let h = '';
-  if ((m.taskIds || []).length) h += `<div>${m.taskIds.map(taskChip).join('')}</div>`;
+  if ((m.taskIds || []).length) {
+    h += `<div>${m.taskIds.map(taskChip).join('')}</div>`;
+    m.taskIds.forEach(id => { const t = wbTasks.find(x => x.id === id); if (t && m.conv === 'feed') h += `<div class="tpost-in">${taskLiveHtml(t)}</div>`; });
+  }
   if ((m.similar || []).length) h += `<div class="sim-box">Similar task${m.similar.length > 1 ? 's' : ''} already open:<br>${m.similar.map(taskChip).join('')}</div>`;
   if ((m.cuttings || []).length) h += `<div class="cut-done">✂ Sent to the Cutting Room: ${m.cuttings.map(c => `<b>${escapeHtml(c.sku)}</b> × ${c.qty}${c.id ? ' <span class="c-hint">(' + escapeHtml(c.id) + ')</span>' : ''}`).join(', ')}</div>`;
   return h;
+}
+
+/* ── Whiteboard: tasks shown as posts (newest activity first), progress folded like comments ── */
+let wbTasks = [], wbTasksAt = 0, wbOpen = {}, wbCmt = {}, wbDraft = {}, wbFilter = localStorage.getItem('dtt_wb_tasks') || 'open';
+function loadWbTasks() {
+  wbTasksAt = Date.now();
+  srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); focusPushedTask(); }).catch(() => { wbTasksAt = 0; });
+}
+function renderWbTasks() { if (currentView === 'feed') renderFeed(true); }
+function taskActivityAt(t) { const l = t.log || []; return (l.length && l[l.length - 1].at) || (t.createdAt ? t.createdAt + 'T00:00' : ''); }
+function wbShownTasks() {
+  if (wbFilter === 'off') return [];
+  if (wbFilter === 'mine') return wbTasks.filter(t => t.assignedTo === me.id || t.createdBy === me.id);
+  if (wbFilter === 'all') return wbTasks;
+  return wbTasks.filter(t => t.status !== 'complete');
+}
+/** Status, buttons and the folded progress of one task (used in a task card and inside the post that made it). */
+function taskLiveHtml(t) {
+  const st = STATUS_META[t.status] || STATUS_META.todo;
+  const log = (t.log || []).filter(e => e.type !== 'comment').reverse();
+  const cmts = (t.log || []).filter(e => e.type === 'comment');
+  const notes = (t.log || []).filter(e => e.type === 'note').length;
+  return `<div class="tlive" data-tlive="${t.id}">
+    <div class="tlive-meta"><span class="st-chip"><i style="background:${st.dot}"></i>${st.label}</span>
+      ${t.priority && PRIORITIES[t.priority] ? `<span style="color:${PRIORITIES[t.priority].color};font-weight:600">⚑ ${PRIORITIES[t.priority].label}</span>` : ''}
+      ${t.deadline ? `<span>📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
+      ${t.date && t.date < todayStr() ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''}</div>
+    ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
+    <div class="tact"><button data-tprog="${t.id}" class="${wbOpen[t.id] ? 'on' : ''}">📈 Progress${notes ? ' (' + notes + ')' : ''}</button>
+      <button data-tcmt="${t.id}" class="${wbCmt[t.id] ? 'on' : ''}">💬 Comment${cmts.length ? ' (' + cmts.length + ')' : ''}</button></div>
+    ${wbOpen[t.id] ? `<div class="tprog"><ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
+      ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
+      ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No progress yet.</li>'}</ul></div>` : ''}
+    ${cmts.length || wbCmt[t.id] ? `<div class="tcmts">${(wbCmt[t.id] ? cmts : cmts.slice(-2)).map(e => { const p = personById(e.by) || { id: e.by, name: personLabel(e.by) };
+        return `<div class="tcmt"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(personLabel(e.by) === 'You' ? me.name : p.name)}</div><div style="min-width:0"><div class="bub"><b>${escapeHtml(personLabel(e.by))}</b>${escapeHtml(e.text)}</div><div class="ct">${escapeHtml(timeLabel(e.at))}</div></div></div>`; }).join('')}
+      ${!wbCmt[t.id] && cmts.length > 2 ? `<button class="tprog-btn" style="border:0;margin:6px 0 0;padding:0" data-tcmt="${t.id}">View all ${cmts.length} comments</button>` : ''}
+      ${wbCmt[t.id] ? `<div class="tcmt-new"><textarea data-cmt-in="${t.id}" maxlength="500" placeholder="Write a comment…" rows="1"></textarea><button data-cmt-send="${t.id}">Send</button></div>` : ''}</div>` : ''}
+  </div>`;
+}
+function taskPostHtml(t) {
+  const giver = t.createdBy || '';
+  const p = personById(giver) || { id: giver, name: personLabel(giver) || 'Someone' };
+  const to = t.assignedTo ? personLabel(t.assignedTo) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'the department');
+  return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''}" data-tpost="${t.id}">
+    <div class="post-head"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div>
+      <div class="who"><div class="nm">${escapeHtml(personLabel(giver) || p.name)} ▸ ${escapeHtml(to)}</div><div class="tm"><span class="tk">📋 Task</span> · ${escapeHtml(timeLabel(taskActivityAt(t)))}</div></div></div>
+    <div class="post-body">${escapeHtml(t.name || '(untitled)')}</div>
+    ${taskLiveHtml(t)}</div>`;
+}
+function wbTaskBarHtml() {
+  const f = (k, label) => `<button data-wbf="${k}" class="${wbFilter === k ? 'on' : ''}">${label}</button>`;
+  const open = wbTasks.filter(t => t.status !== 'complete').length;
+  return `<span>📋 Tasks in the feed (${open} open):</span>${f('open', 'Open')}${f('mine', 'Mine')}${f('all', 'All')}${f('off', 'Hide')}`;
+}
+function bindTaskPosts(root) {
+  root.querySelectorAll('[data-tprog]').forEach(el => el.addEventListener('click', () => { const id = el.getAttribute('data-tprog'); wbOpen[id] = !wbOpen[id]; renderFeed(true); }));
+  root.querySelectorAll('[data-wbf]').forEach(b => b.addEventListener('click', () => { wbFilter = b.getAttribute('data-wbf'); localStorage.setItem('dtt_wb_tasks', wbFilter); renderFeed(true); }));
+  root.querySelectorAll('.tlive').forEach(el => bindWf(el));
+  root.querySelectorAll('[data-tcmt]').forEach(el => el.addEventListener('click', () => {
+    const id = el.getAttribute('data-tcmt'); wbCmt[id] = !wbCmt[id]; renderFeed(true);
+    const ta = wbCmt[id] && document.querySelector(`[data-cmt-in="${id}"]`); if (ta) ta.focus();
+  }));
+  root.querySelectorAll('[data-cmt-in]').forEach(ta => {
+    const id = ta.getAttribute('data-cmt-in');
+    ta.value = wbDraft[id] || '';
+    const fit = () => { ta.style.height = '38px'; ta.style.height = Math.min(ta.scrollHeight + 2, 120) + 'px'; };
+    fit();
+    ta.addEventListener('input', () => { wbDraft[id] = ta.value; fit(); });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendTaskComment(id); } });
+  });
+  root.querySelectorAll('[data-cmt-send]').forEach(b => b.addEventListener('click', () => sendTaskComment(b.getAttribute('data-cmt-send'), b)));
+}
+async function sendTaskComment(id, btn) {
+  const text = (wbDraft[id] || '').trim();
+  if (!text) return showToast('Write the comment first.', 'error');
+  const saved = await runTaskAction(id, 'comment', { text }, btn);
+  if (saved) { wbDraft[id] = ''; renderFeed(true); }
 }
 
 /* ── Whiteboard ── */
@@ -2553,22 +2738,33 @@ function renderFeed(keepScroll) {
       <div class="feed-head"><h2>📝 Whiteboard</h2><div class="chat-search">🔍<input id="feedSearch" placeholder="Search posts and chats…"></div></div>
       <div id="sumCard"></div><div id="feedPinned"></div>
       <div id="feedComposer"></div>
+      <div id="wbTaskBar" class="wbt-bar"></div>
       <div id="feedList"></div></div>`;
     mountComposer('feed', document.getElementById('feedComposer'));
     const fs = document.getElementById('feedSearch');
     let t; fs.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => runSearch(fs.value, 'feedList'), 400); });
   }
   renderSummary();
+  if (Date.now() - wbTasksAt > 60000) loadWbTasks();
   document.getElementById('feedPinned').innerHTML = pinned.length ? `<div class="pinned-box"><div class="ptitle">📌 Pinned / announcements</div>` +
     pinned.slice(0, 5).map(m => `<div class="pinned-item" data-jump="${m.id}">${m.kind === 'announcement' ? '📢 ' : ''}<b>${escapeHtml(personName(m.from))}:</b> ${escapeHtml((m.text || '').slice(0, 140))}</div>`).join('') + `</div>` : '';
   if (!CH.search) {
-    document.getElementById('feedList').innerHTML = shown.map(postHtml).join('') ||
+    const linked = new Set(); posts.forEach(m => (m.taskIds || []).forEach(id => linked.add(id)));
+    const oldest = shown.length && posts.length > shown.length ? shown[shown.length - 1].at : '';
+    const items = shown.map(m => ({ at: m.at, html: postHtml(m) }))
+      .concat(wbShownTasks().filter(t => !linked.has(t.id) && (!oldest || taskActivityAt(t) >= oldest)).map(t => ({ at: taskActivityAt(t), html: taskPostHtml(t) })));
+    items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    document.getElementById('wbTaskBar').innerHTML = wbTaskBarHtml();
+    const fa = document.activeElement, focusCmt = fa && fa.getAttribute && fa.getAttribute('data-cmt-in');
+    document.getElementById('feedList').innerHTML = items.map(x => x.html).join('') ||
       `<div class="empty-day">Nothing on the whiteboard yet. Write something above — tag people with @ and they get a task.</div>`;
     if (posts.length > shown.length) document.getElementById('feedList').insertAdjacentHTML('beforeend', `<button class="more-btn" id="feedMore">Show older posts</button>`);
     const more = document.getElementById('feedMore');
     if (more) more.addEventListener('click', () => { CH.feedLimit += 40; if (posts.length <= CH.feedLimit) loadOlder('feed'); renderFeed(true); });
   }
   bindMsgActions(wrap);
+  bindTaskPosts(wrap);
+  if (typeof focusCmt === 'string' && focusCmt) { const ta = document.querySelector(`[data-cmt-in="${focusCmt}"]`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
   if (keepScroll) content.scrollTop = scroll;
   loadBriefs();
   markConvRead('feed');
@@ -2587,7 +2783,7 @@ function postHtml(m) {
     ${m.pending ? '' : `<div class="post-actions">
       <button data-quick-react="${m.id}">${myReact || '👍'} ${myReact ? 'Reacted' : 'Like'}</button>
       <button data-reply="${m.id}">↩ Reply</button>
-      <button data-make-task="${m.id}">✅ Make task</button>
+      ${(m.taskIds || []).length ? '' : `<button data-make-task="${m.id}">✅ Make task</button>`}
     </div>`}
   </div>`;
 }
@@ -2806,7 +3002,7 @@ function openMsgMenu(anchor, id) {
   menu.innerHTML = `<div class="emoji-row">${CHAT_REACTIONS.map(e => `<span data-e="${e}">${e}</span>`).join('')}</div>
     <div class="opt" data-a="reply">↩ Reply</div>
     ${m.text ? `<div class="opt" data-a="copy">📋 Copy text</div>` : ''}
-    <div class="opt" data-a="task">✅ Make task</div>
+    ${(m.taskIds || []).length ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
     ${canPin ? `<div class="opt" data-a="pin">📌 ${m.pinned ? 'Unpin' : 'Pin'}</div>` : ''}
     ${canDel ? `<div class="opt danger" data-a="del">🗑 Delete</div>` : ''}`;
   positionMenu(menu, anchor);
@@ -3016,6 +3212,16 @@ function renderComposerParts(st) {
 function liveMentions(st) {
   const people = [], depts = [];
   st.mentions.forEach(mk => { if (st.text.indexOf('@' + mk.name) !== -1) (mk.type === 'dept' ? depts : people).push(mk.id); });
+  // Also "@Name" typed by hand (not picked from the list): a full name or department, or a first name only one person has.
+  if (st.text.indexOf('@') !== -1) {
+    const low = st.text.toLowerCase(), plist = (CH.people.length ? CH.people : [me].concat(taggable)).filter(p => p.id !== me.id);
+    const at = name => { const n = '@' + name.toLowerCase(); let i = low.indexOf(n); while (i !== -1) { const nx = low.charAt(i + n.length); if (!nx || !/[a-z0-9]/.test(nx)) return true; i = low.indexOf(n, i + 1); } return false; };
+    plist.forEach(p => { if (p.name && at(p.name)) people.push(p.id); });
+    (CH.depts.length ? CH.depts : departments).forEach(d => { if (d.name && at(d.name)) depts.push(d.id); });
+    const firsts = {};
+    plist.forEach(p => { const f = String(p.name || '').split(' ')[0].toLowerCase(); if (f) (firsts[f] = firsts[f] || []).push(p.id); });
+    Object.keys(firsts).forEach(f => { if (firsts[f].length === 1 && at(f)) people.push(firsts[f][0]); });
+  }
   return { people: people.filter((x, i, a) => a.indexOf(x) === i), depts: depts.filter((x, i, a) => a.indexOf(x) === i) };
 }
 let simTimer = null;
