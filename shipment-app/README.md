@@ -216,6 +216,11 @@ Each unit is valued at its line's share of the DN total. Accepts are kept in `DN
 and the latest one counts. An `ACCEPT` row's TEXT is JSON `{UPC: qty}`; an empty TEXT (older accepts, or a DN with
 no item lines) means the whole DN.
 
+**Finance note:** the DN popup's Finance section has, under the Tally DN number, a **🧾 Finance note**: the invoice
+number the DN was registered against, plus optional details. Admins and people with the **DN Tally Entry** module
+can write it. It is kept in `DN_NOTES` as `FINANCE` with TEXT `{"invoice": …, "details": …}`, and the latest one
+counts. It shows in the dashboard's **Finance Note** column, with the Tally number, and in the export.
+
 **Toolbar totals:** next to **↻ Refresh** the toolbar shows *DN − Accepted − Received back = Running* for the POs
 listed, so it follows the platform filter and the search.
 
