@@ -63,6 +63,8 @@ editor when you need to run it, then remove it again.
 - Every step and change (acknowledged, scheduled, started, each progress pointer, completed, assignee/deadline/
   priority changes, subtask ticks) is kept with who and when in the task's **History** (🕘). Stored in the Tasks
   sheet's new `ScheduledFor` and `Log` columns.
+- **Editing a task's text:** the name and each subtask are read-only. The creator or an admin taps **✎** to edit,
+  then **Save** (or Enter) or **Cancel** (or Esc). An empty name is refused.
 
 ## Today's list, sorting and passwords
 
@@ -70,7 +72,7 @@ editor when you need to run it, then remove it again.
   top of today's list under **Still open from earlier days** (with a "since" date), until they are completed.
 - **Sorting:** the **Sort** menu orders tasks by **My order**, priority, deadline, newest or name (remembered per
   phone or computer). In **My order**, drag a task by its ⠿ handle to move it. The new order is saved for everyone.
-- **🔑 Change password** (left menu): enter the current password and the new one twice.
+- **🔑 Change password** (menu behind your initials, top right): enter the current password and the new one twice.
 - **Forgot password?** on the log-in screen: enter your email, get a 6-digit code by email (it works for 10
   minutes, 5 tries), then set a new password. This logs the account out on all other phones and computers.
   The email is sent from the Google account that owns the script, so after deploying this version run
@@ -102,6 +104,24 @@ which always shows as a phone notification). Notifications use the phone's norma
 The service-account key is kept only in Script Properties (`PUSH_SA`). Neither file goes into the repo or the APK:
 the app gets its Firebase settings from the sheet after login. Phones are listed in the `Devices` sheet, and
 phones that Google says are gone are removed by themselves.
+
+## iPhone app (Home Screen web app)
+
+iPhones use the same page, hosted on GitHub Pages in `dailytask/` (a copy of `Index.html` plus `sw.js`, the
+manifest and icons). Admin → Push notifications shows the **iPhone link**
+(`https://travalateapp.github.io/shipment-scanner/dailytask/?id=<deployment id>`).
+
+1. Open the link in **Safari** → **Share** → **Add to Home Screen**, then open it from the Home Screen and log in.
+2. Tap your initials → **🔔 Turn on notifications** → Allow. Needs iOS 16.4 or newer; notifications only work from
+   the Home Screen app, not from a Safari tab.
+
+**One-time Firebase setup for iPhones** (same Firebase project as Android):
+1. **Project settings → Your apps → Add app → Web (</>)**, then copy the `firebaseConfig` snippet.
+2. **Project settings → Cloud Messaging → Web Push certificates → Generate key pair**, then copy the key.
+3. Paste both into **Admin → Push notifications → iPhone** and **Save**. They are kept only in Script Properties
+   (`PUSH_WEB`).
+
+iPhone notifications always show, even with the app open, because iOS requires it.
 
 ## Tags on the Whiteboard
 
