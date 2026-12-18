@@ -196,6 +196,7 @@ select,input,textarea,img{max-width:100%}
 .pmpo{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.pmpo input{width:auto;margin-top:4px}
 @media(max-width:699px){.pof2,.pof4{grid-template-columns:minmax(0,1fr)}.pof4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pofr{text-align:left;margin-left:0}}
 .sdt2{display:none;font-size:11.5px}@media(max-width:699px){.sdt{display:none}.sdt2{display:block}}
+.skadd{color:var(--blue)!important;font-weight:700;border-top:1px solid var(--line);cursor:pointer!important}
 .skul{border:1px solid #e2e8f0;border-radius:10px;padding:4px 10px 10px;margin-top:8px;position:relative}.skul .x{position:absolute;right:6px;top:2px}
 </style>
 </head>
@@ -3136,7 +3137,11 @@ function skuWrap(inp) {
       if (hit && hit !== inp.value) inp.value = hit; // spelt as in the Inventory App
     }, 180);
   });
-  box.onmousedown = function (e) { e.preventDefault(); var d = e.target.closest('[data-v]'); if (d) pick(d.dataset.v); };
+  box.onmousedown = function (e) {
+    e.preventDefault();
+    if (e.target.closest('[data-add]')) { invSkuAdd(inp.value, function (k) { pick(k); }); return; }
+    var d = e.target.closest('[data-v]'); if (d) pick(d.dataset.v);
+  };
   inp.addEventListener('keydown', function (e) {
     var open = box.style.display !== 'none';
     if (open && e.key === 'Enter' && Number(inp.dataset.idx || -1) < 0 && inp.value.trim()) { // typed something: Enter takes the first match
@@ -3151,8 +3156,10 @@ function skuOpen(inp, box) {
   sugTyped(inp);
   var hits = words.length ? list.filter(function (k) { return findHit(k, words); }) : list.slice();
   hits.sort(function (a, b) { return (t && a.toLowerCase().indexOf(t) === 0 ? 0 : 1) - (t && b.toLowerCase().indexOf(t) === 0 ? 0 : 1) || a.localeCompare(b, 'en', { sensitivity: 'base' }); });
-  box.innerHTML = hits.length ? hits.map(function (k) { return '<div data-v="' + esc(k) + '">' + esc(k) + '</div>'; }).join('')
-    : '<div style="cursor:default;color:var(--muted)">' + (SKB.loading && !list.length ? 'Loading the SKUs from the Inventory App…' : 'Not in the Inventory App') + '</div>';
+  var typed = inp.value.trim(), exact = typed && list.some(function (k) { return k.toUpperCase() === typed.toUpperCase(); });
+  box.innerHTML = (hits.length ? hits.map(function (k) { return '<div data-v="' + esc(k) + '">' + esc(k) + '</div>'; }).join('')
+    : '<div style="cursor:default;color:var(--muted)">' + (SKB.loading && !list.length ? 'Loading the SKUs from the Inventory App…' : 'Not in the Inventory App') + '</div>') +
+    (typed.length > 1 && !exact && !SKB.loading && canAddInvSku() ? '<div class="skadd" data-add="1">＋ Add “' + esc(typed) + '” to the Inventory App</div>' : '');
   box.style.display = 'block';
   comboPlace(inp, box);
 }
@@ -3576,8 +3583,22 @@ function skuSuggest() {
     return have[k.toLowerCase()] ? '<div style="color:var(--muted);cursor:default" onmousedown="event.preventDefault()">' + esc(k) + '<small>already added</small></div>'
       : '<div data-v="' + esc(k) + '" onmousedown="event.preventDefault();skuPick(\'' + q(k) + '\')">' + esc(k) + '</div>';
   }).join('') +
-    (hits.length ? '' : '<div style="cursor:default;color:var(--muted)" onmousedown="event.preventDefault()">Not in the Inventory App</div>');
+    (hits.length ? '' : '<div style="cursor:default;color:var(--muted)" onmousedown="event.preventDefault()">Not in the Inventory App</div>') +
+    (!hits.some(function (k) { return k.toLowerCase() === t; }) && t.length > 1 && canAddInvSku() ? '<div class="skadd" onmousedown="event.preventDefault();invSkuAdd(val(\'itC\'),function(k){S.data.invSkus.push(k);skuPick(k);})">＋ Add “' + esc(val('itC').trim()) + '” to the Inventory App</div>' : '');
   box.style.display = 'block';
+}
+/* A SKU not in the Inventory App yet: added there (new SKU, 0 stock) after a confirm, then picked here. */
+function canAddInvSku() { return can('store') || can('masters'); }
+function invSkuAdd(name, done) {
+  name = String(name || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2) return toast('Type the SKU name.');
+  if (!confirm('Add "' + name + '" to the Inventory App as a new SKU (0 stock)?\n\nCheck the spelling: it is the SKU name everywhere (Inventory App, shipments, Blinkit planner).')) return;
+  toast('Adding ' + name + ' to the Inventory App…');
+  api('addInventorySku', S.token, name).then(function (r) {
+    S.data.fgSkus = r.list; SKB.at = Date.now();
+    toast(r.existed ? r.sku + ' is already in the Inventory App' : r.sku + ' added to the Inventory App');
+    done(r.sku);
+  }).catch(function (e) { toast(e.message || String(e)); });
 }
 function skuPick(k) { var i = $('itC'); i.value = k; i.dataset.idx = '-1'; skuHide(); var r = $('itR'); if (r) r.focus(); }
 function skuHide() { var b = $('itS'); if (b) b.style.display = 'none'; }

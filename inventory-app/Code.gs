@@ -3657,6 +3657,25 @@ function getInventorySkuListForMapping() {
   return getSKUs();
 }
 
+// Production App (Dec 2026): a SKU typed there that is not here yet is added as a new single SKU with 0 stock,
+// the same as the New SKU screen: { action: "addSku", sku: "Katta Black", employee, comment }.
+function addSkuFromPost_(body) {
+  const name = String(body.sku || "").trim().replace(/\s+/g, " ");
+  if (!name) return { success: false, error: "SKU is required." };
+  if (name.length > 80) return { success: false, error: "SKU name is too long." };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const have = getSKUs().filter(function (s) { return String(s).trim().toUpperCase() === name.toUpperCase(); })[0];
+    if (have) return { success: true, sku: String(have).trim(), existed: true };
+    const r = addNewSingleSKU({ type: "single", skuName: name, qty: 0, comment: body.comment || "Added from the Production App",
+      employee: body.employee || "Production App", date: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd") });
+    return r && r.success ? { success: true, sku: name, existed: false } : (r || { success: false, error: "Could not add the SKU." });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ── WEB APP ENTRY POINT FOR CROSS-PROJECT CALLS ───────────────
 // Shipment Manager calls this URL (your /exec deployment URL) via
 // UrlFetchApp.fetch() with a JSON POST body shaped like:
@@ -3751,6 +3770,8 @@ function doPost(e) {
       result = productionMoveFromPost_(body);
     } else if (body.action === "setInProduction") {
       result = setInProduction(body.items || {}, body.parts, body.repairs);
+    } else if (body.action === "addSku") {
+      result = addSkuFromPost_(body);
     } else {
       result = { success: false, error: "Unknown action: " + body.action };
     }

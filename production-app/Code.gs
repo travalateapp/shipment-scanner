@@ -207,7 +207,7 @@ const API_FUNCTIONS = {
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
   setAdvanceStatus, saveAdjustment, removeAdjustment, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
   materialList, addUnit, saveMaterial, setMaterialPrice, changeToMeters, setMaterialCheck, saveBom, staffList, saveStaff, changeLog,
-  poAppShare, setOrderExpected, vendorReport, materialSuggest, planProduct, poFormData, poPreview, vendorPos, linkOrderPo,
+  poAppShare, setOrderExpected, vendorReport, materialSuggest, addInventorySku, planProduct, poFormData, poPreview, vendorPos, linkOrderPo,
 };
 
 function doPost(e) {
@@ -1133,6 +1133,21 @@ function invSkuName_(sku) {
   let list = [];
   try { list = invSkuList_(); } catch (e) { list = []; }
   return String(list.filter(x => String(x).trim().toUpperCase() === k)[0] || '').trim();
+}
+
+/**
+ * A SKU typed here that is not in the Inventory App yet: added there as a new SKU with 0 stock (its New SKU screen does
+ * the same). Staff with store or masters. Returns its spelling there and the fresh SKU list.
+ */
+function addInventorySku(token, sku) {
+  const u = authStaff_(token, 'store|masters');
+  const name = String(sku || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2) throw new Error('Type the SKU name.');
+  const r = inventoryCall_({ action: 'addSku', sku: name, employee: u.name, comment: 'Added from the Production App by ' + u.name });
+  if (!r.sku) throw new Error('The Inventory App did not add the SKU. Is it updated?');
+  cDel_('inv_skus');
+  log_(u, 'INVENTORY_SKU', r.sku, r.existed ? 'already in the Inventory App' : 'added to the Inventory App (0 stock)');
+  return { sku: r.sku, existed: !!r.existed, list: fgSkuList(token) };
 }
 
 /**
