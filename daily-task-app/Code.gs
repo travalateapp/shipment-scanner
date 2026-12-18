@@ -567,7 +567,18 @@ function saveTask(token, task) {
     const existing = rowToTask_(found.headers, found.headers.map(h => found.row[h]));
     assertDepartmentAccess_(emp, existing.departmentId);
 
-    const canEditCreatorOnly = emp.Role === 'admin' || existing.createdBy === emp.ID;
+    // Only the task's creator and admins may change a task. Anyone else with access to the department may only
+    // move its status (and its place in the list) and tick its subtasks done / not done.
+    const canEditCreatorOnly = emp.Role === 'admin' || String(existing.createdBy) === String(emp.ID);
+    if (!canEditCreatorOnly) {
+      const ticks = {};
+      (Array.isArray(task.subtasks) ? task.subtasks : []).forEach(s => { if (s && s.id) ticks[s.id] = !!s.done; });
+      task = {
+        status: STATUSES.indexOf(task.status) !== -1 ? task.status : existing.status,
+        sortOrder: Number(task.sortOrder) || existing.sortOrder,
+        subtasks: existing.subtasks.map(s => Object.assign({}, s, s.id in ticks ? { done: ticks[s.id] } : {})),
+      };
+    }
     const newName = typeof task.name === 'string' ? task.name.trim().slice(0, 500) : '';
     const merged = Object.assign({}, existing, task, {
       id: existing.id,
@@ -600,15 +611,8 @@ function deleteTask(token, id) {
     const existing = rowToTask_(found.headers, found.headers.map(h => found.row[h]));
     assertDepartmentAccess_(emp, existing.departmentId);
 
-    const creator = findById_('Employees', existing.createdBy);
-    const creatorIsAdmin = !!(creator && creator.Role === 'admin');
     const isCreator = String(existing.createdBy) === String(emp.ID);
-    const allowed = creatorIsAdmin ? isCreator : (isCreator || emp.Role === 'admin');
-    if (!allowed) {
-      throw new Error(creatorIsAdmin
-        ? 'Only the admin who created this task can delete it.'
-        : 'Only the task creator or an admin can delete this task.');
-    }
+    if (!isCreator && emp.Role !== 'admin') throw new Error('Only the person who created this task or an admin can delete it.');
     found.sh.deleteRow(found.row.__row);
     return { success: true };
   });

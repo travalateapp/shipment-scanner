@@ -1188,11 +1188,10 @@ function isCreatorOrAdmin(task) {
  *  rejected for — the server (Backend.gs deleteTask) is what actually enforces this.
  *    - admin-created task    → only that SAME admin may delete it.
  *    - employee-created task → that employee OR any admin may delete it. */
+/** Only the task's creator and admins may change or delete a task. Everyone else who can see it may only
+ *  move its status and tick its subtasks (Code.gs enforces the same in saveTask / deleteTask). */
 function canDeleteTask(task) {
-  const creator = task.createdBy === me.id ? me : taggableById[task.createdBy];
-  const creatorIsAdmin = !!(creator && creator.role === 'admin');
-  const isCreator = task.createdBy === me.id;
-  return creatorIsAdmin ? isCreator : (isCreator || me.role === 'admin');
+  return isCreatorOrAdmin(task);
 }
 
 function renderTaskRow(task, rowNum) {
@@ -1206,7 +1205,7 @@ function renderTaskRow(task, rowNum) {
   const subDone = subs.filter(s => s.done).length;
   const subHtml = subs.length
     ? `<span class="bullet">●</span> ${escapeHtml(subs[0].text)}${subs.length > 1 ? ` <span class="sub-count">+${subs.length - 1} more</span>` : ''} <span class="sub-count">(${subDone}/${subs.length})</span>`
-    : `<span class="sub-none">+ Add subtasks</span>`;
+    : `<span class="sub-none">${canEditCreatorOnly ? '+ Add subtasks' : '–'}</span>`;
 
   const quickStatusHtml = `<div class="quick-status">
       <button class="qs-btn qs-progress" data-quickstatus="${task.id}" data-status="progress" ${task.status === 'progress' ? 'disabled' : ''}>In Progress</button>
@@ -1234,15 +1233,16 @@ function renderTaskRow(task, rowNum) {
 
 function renderSubtaskPanel(task) {
   const subs = task.subtasks || [];
+  const own = isCreatorOrAdmin(task); // others may only tick subtasks
   const items = subs.map(s => `
     <div class="subtask-item ${s.done ? 'done' : ''}">
       <div class="chk ${s.done ? 'checked' : ''}" data-sub-toggle="${task.id}" data-sub-id="${s.id}">${s.done ? '✓' : ''}</div>
-      <span class="stx" contenteditable="true" data-sub-edit="${task.id}" data-sub-id="${s.id}">${escapeHtml(s.text)}</span>
-      <span class="rm" data-sub-del="${task.id}" data-sub-id="${s.id}">✕</span>
+      ${own ? `<span class="stx" contenteditable="true" data-sub-edit="${task.id}" data-sub-id="${s.id}">${escapeHtml(s.text)}</span>
+      <span class="rm" data-sub-del="${task.id}" data-sub-id="${s.id}">✕</span>` : `<span class="stx">${escapeHtml(s.text)}</span>`}
     </div>`).join('');
   return `<tr class="subtask-panel"><td colspan="8">
-    <div class="subtask-list">${items}</div>
-    <div class="add-subtask"><input placeholder="+ New subtask, press Enter" data-new-sub="${task.id}"></div>
+    <div class="subtask-list">${items || (own ? '' : '<div class="sub-none">No subtasks.</div>')}</div>
+    ${own ? `<div class="add-subtask"><input placeholder="+ New subtask, press Enter" data-new-sub="${task.id}"></div>` : ''}
   </td></tr>`;
 }
 
@@ -1356,6 +1356,7 @@ document.addEventListener('click', e => {
 });
 
 function openPriorityMenu(anchorEl, taskId) {
+  const t = findTask(taskId); if (!t || !isCreatorOrAdmin(t)) return showToast('Only the person who created this task or an admin can change it.', 'info');
   closePopMenu();
   const menu = document.createElement('div'); menu.className = 'pop-menu'; menu.id = 'activePopMenu';
   menu.innerHTML = Object.keys(PRIORITIES).map(k => {
@@ -1371,6 +1372,7 @@ function openPriorityMenu(anchorEl, taskId) {
   }));
 }
 function openAssigneeMenu(anchorEl, taskId) {
+  const t = findTask(taskId); if (!t || !isCreatorOrAdmin(t)) return showToast('Only the person who created this task or an admin can change it.', 'info');
   closePopMenu();
   const menu = document.createElement('div'); menu.className = 'pop-menu'; menu.id = 'activePopMenu';
   const people = [me].concat(taggable);
