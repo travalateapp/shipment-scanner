@@ -11576,7 +11576,7 @@ const SAVE_GUARDS_ = {
     if (t === 'ACCEPT') return 'Accept debit note ' + dn + ' as correct?\n\nIts ' + b.getAttribute('data-amt') + ' comes off the open DN amount on the GRN & DN dashboard.';
     if (t === 'UNACCEPT') return 'Take back the acceptance of debit note ' + dn + '?\n\nIts ' + b.getAttribute('data-amt') + ' counts as open again.';
     return null;
-  }, b => b.getAttribute('data-t') === 'UNACCEPT' ? 'Undo accept' : 'Accept'],
+  }, (call, b) => b && b.getAttribute('data-t') === 'UNACCEPT' ? 'Undo accept' : 'Accept'],
   savePicklistAccessories_: [() => 'Save the Accessories list?\n\nEvery Picklist uses it from now on.', 'Save'],
   submitAdjustment_: [() => {
     const inc = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjInc-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
@@ -11605,7 +11605,7 @@ document.addEventListener('click', function (e) {
   let msg = null; try { msg = g[0](b, call); } catch (er) { msg = null; }
   if (msg == null) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  const pick = v => typeof v === 'function' ? v(call) : v;
+  const pick = v => typeof v === 'function' ? v(call, b) : v;
   showConfirmModal_(msg, pick(g[1]), () => {
     if (!document.body.contains(b)) return;
     saveGuardPass_ = true;
