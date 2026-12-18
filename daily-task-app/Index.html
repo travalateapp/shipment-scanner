@@ -1263,7 +1263,8 @@ function renderSidebarDepartments() {
     btn.addEventListener('click', () => {
       currentDepartmentId = btn.getAttribute('data-dept') === '__all__' ? null : btn.getAttribute('data-dept');
       renderSidebarDepartments();
-      reloadCurrentView();
+      // The Whiteboard and Chats are for everyone, so a department opens its Tasks list from there.
+      if (currentView === 'feed' || currentView === 'chats') switchView('table'); else reloadCurrentView();
     });
   });
 }
