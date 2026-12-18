@@ -220,6 +220,7 @@ tr.task-row:hover .quick-status{display:flex}
 .empty-day{padding:50px 10px;text-align:center;color:#9aa0ae;font-size:13.5px}
 
 .pop-menu{position:fixed;background:#fff;border:1px solid #e5e7ec;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px;z-index:60;min-width:150px;max-height:320px;overflow:auto}
+.pop-menu .as-chk{font-size:15px;width:16px;color:#2563eb}
 .pop-menu .opt{padding:7px 9px;border-radius:6px;font-size:12.5px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:7px}
 .pop-menu .opt:hover{background:#f0f1f5}
 .pop-menu .opt.danger{color:#ef4444}
@@ -1734,7 +1735,7 @@ function positionMenu(menu, anchorEl) {
   if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4); // open upwards near the bottom of the screen
   menu.style.top = top + 'px'; menu.style.left = left + 'px';
 }
-function closePopMenu() { const m = document.getElementById('activePopMenu'); if (m) m.remove(); }
+function closePopMenu() { const m = document.getElementById('activePopMenu'); if (m) { if (m.onclosemenu) m.onclosemenu(); m.remove(); } }
 document.addEventListener('click', e => {
   if (!e.target.closest('.pop-menu') && !e.target.closest('[data-pri]') && !e.target.closest('[data-assignee]') && !e.target.closest('[data-deadline]') && !e.target.closest('#hideColsBtn') && !e.target.closest('#groupByBtn')) {
     closePopMenu();
@@ -1762,15 +1763,25 @@ function openAssigneeMenu(anchorEl, taskId) {
   closePopMenu();
   const menu = document.createElement('div'); menu.className = 'pop-menu'; menu.id = 'activePopMenu';
   const people = [me].concat(taggable);
-  menu.innerHTML = people.map(p => `<div class="opt" data-set-assignee="${p.id}"><div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(p.id)}">${initials(p.name)}</div> ${escapeHtml(p.id===me.id?'Me':p.name)}</div>`).join('')
-    + `<div class="opt" data-set-assignee="">✕ Unassign</div>`;
+  // Tick one or more people (only they can then work the task). Saved on Done, or when the menu closes.
+  const before = assigneeIds(t).join(','), picked = new Set(assigneeIds(t));
+  menu.innerHTML = `<div class="c-hint" style="padding:4px 9px">Tick one or more people</div>`
+    + people.map(p => `<div class="opt" data-set-assignee="${p.id}"><span class="as-chk">${picked.has(p.id) ? '☑' : '☐'}</span><div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(p.id)}">${initials(p.name)}</div> ${escapeHtml(p.id===me.id?'Me':p.name)}</div>`).join('')
+    + `<div class="opt" data-assignee-clear>✕ Whole department (no one)</div>`
+    + `<div style="padding:4px"><button class="mini-btn primary" data-assignee-done style="width:100%">Done</button></div>`;
   positionMenu(menu, anchorEl);
+  menu.onclosemenu = () => {
+    const task = findTask(taskId), now = people.map(p => p.id).filter(id => picked.has(id)).join(',');
+    if (task && now !== before) { task.assignedTo = now || null; renderCurrent(); persistTask(task); }
+  };
   menu.querySelectorAll('[data-set-assignee]').forEach(opt => opt.addEventListener('click', e => {
     e.stopPropagation();
-    const task = findTask(taskId);
-    if (task) { task.assignedTo = opt.getAttribute('data-set-assignee') || null; renderCurrent(); persistTask(task); }
-    closePopMenu();
+    const id = opt.getAttribute('data-set-assignee');
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    opt.querySelector('.as-chk').textContent = picked.has(id) ? '☑' : '☐';
   }));
+  menu.querySelector('[data-assignee-clear]').addEventListener('click', e => { e.stopPropagation(); picked.clear(); closePopMenu(); });
+  menu.querySelector('[data-assignee-done]').addEventListener('click', e => { e.stopPropagation(); closePopMenu(); });
 }
 function openDeadlineMenu(anchorEl, taskId) {
   const task = findTask(taskId); if (!task) return;
