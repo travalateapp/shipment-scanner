@@ -207,11 +207,20 @@ For admins and anyone with the **GRN & DN Check** module. It is a table laid out
 | SKU details | SKUs short at GRN, and SKUs on the debit notes |
 | Notes | The PO's note: click the cell to write it, Ctrl+Enter saves, Esc cancels |
 
-**Open DN amount:** each DN's amount, minus:
-- **all of it** once an admin clicks **✔ Accept DN** in the DN popup (we agree it is correct). **↩ Undo accept**
-  takes it back. Both are kept in `DN_NOTES` as `ACCEPT` / `UNACCEPT`; the latest one counts.
-- otherwise, **the value of what was recorded as received back** (📦 Record items received). This is worked out per
-  SKU at the DN line's own rate, never more than the DN line.
+**Open DN amount:** for each DN, what is left after taking off:
+- **what was received back** (📦 Record items received), matched by SKU.
+- **the quantities an admin accepted.** Click **✔ Accept DN** in the DN popup and enter, for each SKU, how many
+  we agree with. Only those units come off. **✎ Change** edits the quantities and **↩ Undo accept** clears them.
+
+Each unit is valued at its line's share of the DN total. Accepts are kept in `DN_NOTES` as `ACCEPT` / `UNACCEPT`,
+and the latest one counts. An `ACCEPT` row's TEXT is JSON `{UPC: qty}`; an empty TEXT (older accepts, or a DN with
+no item lines) means the whole DN.
+
+**Toolbar totals:** next to **↻ Refresh** the toolbar shows *DN − Accepted − Received back = Running* for the POs
+listed, so it follows the platform filter and the search.
+
+**⬇ Export:** downloads the rows shown, with the filters and sort applied, as a CSV that opens in Excel or Google
+Sheets. It has the dates, the DN amounts, the GRN totals, the SKU lists and the note.
 
 The Shipments tab's DN chip shows the same open amount once something has come off.
 
