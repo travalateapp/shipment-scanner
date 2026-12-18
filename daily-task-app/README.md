@@ -15,6 +15,11 @@ editor when you need to run it, then remove it again.
 
 ## Whiteboard and Chats
 
+- The app opens on the **📝 Whiteboard** (web and Android). Tab order: Whiteboard, Calendar, Tasks, Dashboard,
+  Board, Chats. **Home** also goes to the Whiteboard.
+- Under the composer, **📋 Today's tasks** lists today's tasks plus open ones from earlier days (Open / Mine /
+  All), each collapsed to one line with its step and number of updates. Tap a task to open its buttons and full
+  progress history. Tap the card's title to fold the whole card (remembered).
 - **📝 Whiteboard**: a shared "What's on your mind" feed. Type `@` to tag people or departments: every post that
   tags someone makes a task for them (similar open tasks are shown too, and the task is still made). Admins can
   post 📢 announcements (pinned for everyone). Posts take photos, files, voice notes and polls, and can be liked,

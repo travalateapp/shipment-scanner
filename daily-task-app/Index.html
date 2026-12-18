@@ -445,6 +445,25 @@ tr.task-row:hover .quick-status{display:flex}
 .feed-head h2{font-size:16px;flex:1}
 .chat-search{display:flex;align-items:center;gap:6px;background:#f7f8fa;border:1px solid #eceef2;border-radius:8px;padding:5px 9px}
 .chat-search input{border:none;background:none;outline:none;font-size:13px;width:160px}
+.wbt{background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:12px;margin:0 0 14px;overflow:hidden}
+.wbt-head{display:flex;align-items:center;gap:8px;padding:11px 14px;font-weight:700;font-size:14px;cursor:pointer;user-select:none}
+.wbt-head .cnt{color:#64748b;font-weight:500;font-size:12px}
+.wbt-head .chev,.wbt-row .chev{margin-left:auto;color:#94a3b8;transition:transform .15s}
+.wbt.closed .wbt-list{display:none}.wbt.closed .wbt-head .chev{transform:rotate(-90deg)}
+.wbt-row{border-top:1px solid #f1f5f9}
+.wbt-sum{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;min-width:0}
+.wbt-sum .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.wbt-sum .nm{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wbt-sum .meta{font-size:11.5px;color:#64748b;white-space:nowrap}
+.wbt-row.done .nm{text-decoration:line-through;color:#94a3b8}
+.wbt-row.open .chev{transform:rotate(90deg)}
+.wbt-body{display:none;padding:2px 14px 12px 31px}
+.wbt-row.open .wbt-body{display:block}
+.wbt-body .wf{justify-content:flex-start;margin:6px 0 10px}
+.wbt-sub{font-size:12px;color:#64748b;margin-bottom:8px}
+.wbt-filter{display:flex;gap:6px;padding:0 14px 10px;flex-wrap:wrap}
+.wbt-filter button{border:1px solid #e2e8f0;background:#f8fafc;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.wbt-filter button.on{background:#0f3460;color:#fff;border-color:#0f3460}
 .sum-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:linear-gradient(135deg,#0f3460,#1d4ed8);color:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
 .sum-card b{font-size:18px;margin-right:3px}
 .sum-card .sum-item{background:rgba(255,255,255,.14);border-radius:8px;padding:5px 9px}
@@ -690,11 +709,11 @@ tr.task-row:hover .quick-status{display:flex}
     <div class="topbar">
       <button class="icon-btn menu-btn" id="menuBtn" title="Menu">☰</button>
       <div class="tabs" id="viewTabs">
+        <button class="tab" data-view="feed">📝 Whiteboard</button>
         <button class="tab" data-view="calendar">📅 Calendar</button>
         <button class="tab" data-view="table">📋 Tasks</button>
-        <button class="tab" data-view="board">▦ Board</button>
         <button class="tab" data-view="dashboard">📊 Dashboard</button>
-        <button class="tab" data-view="feed">📝 Whiteboard</button>
+        <button class="tab" data-view="board">▦ Board</button>
         <button class="tab" data-view="chats">💬 Chats</button>
       </div>
       <div class="spacer"></div>
@@ -1074,7 +1093,7 @@ function enterApp(t, employee, pre) {
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
   document.getElementById('addDeptBtn').style.display = me.role === 'admin' ? 'block' : 'none';
 
-  const start = () => { switchView('table'); chatStart(); };
+  const start = () => { chatStart(); switchView('feed'); };
   if (pre && pre.departments) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
@@ -1250,7 +1269,7 @@ document.getElementById('navHome').addEventListener('click', () => {
   currentDepartmentId = null; currentDate = todayStr(); searchQuery = ''; priFilter = ''; assigneeFilter = '';
   document.getElementById('searchInput').value = ''; document.getElementById('priFilter').value = ''; document.getElementById('assigneeFilter').value = '';
   renderSidebarDepartments();
-  switchView('table');
+  switchView('feed');
 });
 document.getElementById('addDeptBtn').addEventListener('click', () => openAdmin('departments'));
 
@@ -1309,7 +1328,7 @@ function reloadCurrentView() {
   if (currentView === 'table' || currentView === 'board') loadTasksForDate(currentDate);
   else if (currentView === 'calendar') loadCalendarMonth();
   else if (currentView === 'dashboard') loadDashboard();
-  else if (currentView === 'feed') renderFeed();
+  else if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); }
   else if (currentView === 'chats') renderChats();
 }
 
@@ -1348,7 +1367,7 @@ function persistTask(task) {
     .withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); })
     .saveTask(token, task);
 }
-function findTask(id) { return tasks.find(t => t.id === id); }
+function findTask(id) { return tasks.find(t => t.id === id) || wbTasks.find(t => t.id === id); }
 
 /** Unfinished tasks from earlier days, shown on today (there is no carry over any more). */
 function isEarlier(t) { return t.date && t.date < currentDate; }
@@ -1683,6 +1702,8 @@ function runTaskAction(id, act, data, btn) {
       done(); setSyncStatus('Saved');
       const i = tasks.findIndex(x => x.id === saved.id);
       if (i !== -1) tasks[i] = saved;
+      const w = wbTasks.findIndex(x => x.id === saved.id);
+      if (w !== -1) { wbTasks[w] = saved; renderWbTasks(); }
       renderCurrent();
       if (typeof CH !== 'undefined') { CH.briefs[saved.id] = Object.assign({}, CH.briefs[saved.id] || {}, { status: saved.status, scheduledFor: saved.scheduledFor }); CH.summaryAt = 0; }
       const open = document.getElementById('taskDetail');
@@ -2540,6 +2561,46 @@ function extrasHtml(m) {
   return h;
 }
 
+/* ── Whiteboard: today's tasks and their progress (collapsed) ── */
+let wbTasks = [], wbTasksAt = 0, wbOpen = {}, wbClosed = localStorage.getItem('dtt_wbt_closed') === '1', wbFilter = 'open';
+const WB_ORDER = { progress: 0, scheduled: 1, todo: 2, complete: 3 };
+function loadWbTasks() {
+  wbTasksAt = Date.now();
+  srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); }).catch(() => { wbTasksAt = 0; });
+}
+function wbProgressHtml(t) {
+  const log = (t.log || []).slice().reverse();
+  return `<ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
+    ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
+    ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No progress yet.</li>'}</ul>`;
+}
+function renderWbTasks() {
+  const box = document.getElementById('wbTasks'); if (!box) return;
+  const all = wbTasks.slice().sort((a, b) => (WB_ORDER[a.status] - WB_ORDER[b.status]) || ((a.sortOrder || 0) - (b.sortOrder || 0)));
+  const open = all.filter(t => t.status !== 'complete');
+  const list = wbFilter === 'mine' ? all.filter(t => t.assignedTo === me.id || t.createdBy === me.id)
+    : wbFilter === 'all' ? all : open;
+  const row = t => {
+    const st = STATUS_META[t.status] || STATUS_META.todo;
+    const notes = (t.log || []).filter(e => e.type === 'note').length;
+    const who = t.assignedTo ? personLabel(t.assignedTo) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'Department');
+    return `<div class="wbt-row ${t.status === 'complete' ? 'done' : ''} ${wbOpen[t.id] ? 'open' : ''}" data-wbt="${t.id}">
+      <div class="wbt-sum" data-wbt-toggle="${t.id}"><span class="dot" style="background:${st.dot}" title="${st.label}"></span>
+        <span class="nm">${escapeHtml(t.name || '(untitled)')}</span>${t.date && t.date < todayStr() ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''}
+        <span class="meta">${escapeHtml(who)} · ${st.label}${notes ? ' · ' + notes + ' update' + (notes > 1 ? 's' : '') : ''}</span><span class="chev">›</span></div>
+      <div class="wbt-body">${wbOpen[t.id] ? `<div class="wbt-sub">Given by ${escapeHtml(personLabel(t.createdBy) || '—')}${t.deadline ? ' · deadline ' + escapeHtml(formatShortDate(t.deadline)) : ''}${t.status === 'scheduled' ? ' · ' + escapeHtml(fmtWhen(t.scheduledFor)) : ''}</div>
+        ${wfHtml(t)}${wbProgressHtml(t)}` : ''}</div></div>`;
+  };
+  const f = (k, label) => `<button data-wbf="${k}" class="${wbFilter === k ? 'on' : ''}">${label}</button>`;
+  box.innerHTML = `<div class="wbt ${wbClosed ? 'closed' : ''}"><div class="wbt-head" id="wbtHead">📋 Today's tasks <span class="cnt">${open.length} open · ${all.length - open.length} done</span><span class="chev">▾</span></div>
+    <div class="wbt-list"><div class="wbt-filter">${f('open', 'Open')}${f('mine', 'Mine')}${f('all', 'All')}</div>
+    ${list.map(row).join('') || `<div class="wbt-sub" style="padding:4px 14px 12px">${wbTasks.length ? 'Nothing here.' : 'No tasks for today yet.'}</div>`}</div></div>`;
+  box.querySelector('#wbtHead').addEventListener('click', () => { wbClosed = !wbClosed; localStorage.setItem('dtt_wbt_closed', wbClosed ? '1' : '0'); renderWbTasks(); });
+  box.querySelectorAll('[data-wbf]').forEach(b => b.addEventListener('click', () => { wbFilter = b.getAttribute('data-wbf'); renderWbTasks(); }));
+  box.querySelectorAll('[data-wbt-toggle]').forEach(el => el.addEventListener('click', () => { const id = el.getAttribute('data-wbt-toggle'); wbOpen[id] = !wbOpen[id]; renderWbTasks(); }));
+  bindWf(box);
+}
+
 /* ── Whiteboard ── */
 function renderFeed(keepScroll) {
   const wrap = document.getElementById('feedView');
@@ -2553,12 +2614,14 @@ function renderFeed(keepScroll) {
       <div class="feed-head"><h2>📝 Whiteboard</h2><div class="chat-search">🔍<input id="feedSearch" placeholder="Search posts and chats…"></div></div>
       <div id="sumCard"></div><div id="feedPinned"></div>
       <div id="feedComposer"></div>
+      <div id="wbTasks"></div>
       <div id="feedList"></div></div>`;
     mountComposer('feed', document.getElementById('feedComposer'));
     const fs = document.getElementById('feedSearch');
     let t; fs.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => runSearch(fs.value, 'feedList'), 400); });
   }
   renderSummary();
+  if (Date.now() - wbTasksAt > 60000) loadWbTasks();
   document.getElementById('feedPinned').innerHTML = pinned.length ? `<div class="pinned-box"><div class="ptitle">📌 Pinned / announcements</div>` +
     pinned.slice(0, 5).map(m => `<div class="pinned-item" data-jump="${m.id}">${m.kind === 'announcement' ? '📢 ' : ''}<b>${escapeHtml(personName(m.from))}:</b> ${escapeHtml((m.text || '').slice(0, 140))}</div>`).join('') + `</div>` : '';
   if (!CH.search) {
