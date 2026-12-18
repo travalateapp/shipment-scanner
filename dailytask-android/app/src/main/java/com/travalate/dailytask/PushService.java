@@ -38,6 +38,7 @@ public class PushService extends FirebaseMessagingService {
         String body = d.containsKey("body") ? d.get("body") : "";
         String taskId = d.containsKey("taskId") ? d.get("taskId") : "";
         String kind = d.containsKey("kind") ? d.get("kind") : "";
+        String conv = d.containsKey("conv") ? d.get("conv") : ""; // a chat message: open that chat
 
         MainActivity a = MainActivity.current;
         // A test from Admin → Push notifications is always shown, even with the app on screen.
@@ -50,7 +51,7 @@ public class PushService extends FirebaseMessagingService {
         Push.createChannel(this);
         int id = (taskId + kind + System.currentTimeMillis()).hashCode();
         Intent open = new Intent(this, MainActivity.class)
-                .putExtra(MainActivity.EXTRA_CONV, taskId.isEmpty() ? "feed" : "task:" + taskId + ":" + kind)
+                .putExtra(MainActivity.EXTRA_CONV, !conv.isEmpty() ? conv : taskId.isEmpty() ? "feed" : "task:" + taskId + ":" + kind)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, Push.CHANNEL) : new Notification.Builder(this);

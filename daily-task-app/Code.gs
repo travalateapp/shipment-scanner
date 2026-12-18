@@ -1326,11 +1326,23 @@ function chatSend(token, convId, p) {
       pinned: kind === 'announcement', deleted: false, at: nowIso_(),
     };
     chatSheet_().appendRow(msgToRow_(m));
-    // An announcement reaches every active person's phone (lock screen too), except the sender.
-    if (kind === 'announcement') {
-      const to = chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID));
-      const body = text || (att.length ? '📎 ' + (att[0].name || 'Attachment') : '');
-      if (to.length) PUSH_QUEUE_.push({ to: to, title: '📢 Announcement from ' + String(emp.Name || 'Admin').split(' ')[0], body: body.slice(0, 300), data: { kind: 'announcement', taskId: '' } });
+    // Every Whiteboard post reaches every active person's phone (lock screen too), except the sender.
+    // People who were tagged already get the "New task" push for it, so they don't get a second one.
+    if (conv.type === 'feed') {
+      const ann = kind === 'announcement', tasked = {};
+      if (!ann) PUSH_QUEUE_.forEach(q => q.to.forEach(id => { tasked[id] = 1; }));
+      const to = chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID) && !tasked[id]);
+      const first = String(emp.Name || 'Someone').split(' ')[0];
+      const body = (kind === 'poll' ? '📊 Poll: ' : '') + (text || (att.length ? '📎 ' + (att[0].name || 'Attachment') : cuttings.length ? '✂ Cuttings sent' : ''));
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: ann ? '📢 Announcement from ' + first : '📝 ' + first + ' posted on the Whiteboard',
+        body: body.slice(0, 300), data: { kind: ann ? 'announcement' : 'post', taskId: '' } });
+    } else {
+      // A chat message (direct or group) reaches the other people in that chat.
+      const to = (conv.members || []).map(String).filter(id => id !== String(emp.ID));
+      const first = String(emp.Name || 'Someone').split(' ')[0];
+      const body = (kind === 'poll' ? '📊 Poll: ' : '') + (text || (att.length ? (att[0].kind === 'voice' ? '🎤 Voice note' : att[0].kind === 'image' ? '📷 Photo' : '📎 ' + (att[0].name || 'File')) : ''));
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: conv.type === 'group' ? '💬 ' + (conv.name || 'Group') + ': ' + first : '💬 ' + first,
+        body: body.slice(0, 300), data: { kind: 'chat', taskId: '', conv: String(conv.id) } });
     }
     return msgOut_(m);
   });

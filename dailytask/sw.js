@@ -14,7 +14,7 @@ self.addEventListener('push', e => {
     icon: 'icon-192.png',
     badge: 'icon-192.png',
     tag: 'dt-' + (d.taskId || '') + '-' + Date.now(),
-    data: { taskId: d.taskId || '', kind: d.kind || '' },
+    data: { taskId: d.taskId || '', kind: d.kind || '', conv: d.conv || '' },
   };
   // iPhone needs a visible notification for every push; open windows also refresh.
   e.waitUntil(self.registration.showNotification(title, opts).then(() =>
@@ -24,7 +24,7 @@ self.addEventListener('push', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const d = e.notification.data || {};
-  const ref = d.taskId ? 'task:' + d.taskId + ':' + (d.kind || '') : 'feed';
+  const ref = d.conv ? d.conv : d.taskId ? 'task:' + d.taskId + ':' + (d.kind || '') : 'feed';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) {
       c.postMessage({ type: 'open', ref: ref });

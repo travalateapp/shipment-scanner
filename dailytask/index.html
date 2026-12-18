@@ -2458,6 +2458,9 @@ function notifyNew(list) {
     const c = convById(m.conv);
     const title = m.conv === 'feed' ? (m.kind === 'announcement' ? '📢 ' + personName(m.from) : personName(m.from) + ' tagged you') : (c && c.type === 'group' ? convTitle(c) + ': ' + personName(m.from) : personName(m.from));
     const body = m.text || (m.att && m.att[0] ? (m.att[0].kind === 'voice' ? '🎤 Voice note' : m.att[0].kind === 'image' ? '📷 Photo' : '📎 ' + m.att[0].name) : m.kind === 'poll' ? '📊 Poll' : '');
+    // With phone push switched on, the server already sends this as a push: no second notification from here.
+    let pushOn = false; try { pushOn = !!(window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken()); } catch (e) { /* older app */ }
+    if (document.hidden && pushOn) return;
     if (document.hidden && window.DailyTaskApp && window.DailyTaskApp.notify) {
       try { window.DailyTaskApp.notify(title, body.slice(0, 200), m.conv); } catch (e) { /* older app */ }
     } else {
@@ -2487,6 +2490,7 @@ window.onPushToken = function (pt) {
 window.onPushEvent = function (json) {
   if (!me) return;
   let d = {}; try { d = JSON.parse(json); } catch (e) { /* ignore */ }
+  if (d.kind === 'chat' || d.kind === 'post' || d.kind === 'announcement') { chatPoll(); return; } // the chat refresh shows it
   wbTasksAt = 0;
   if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table') reloadCurrentView();
   if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
