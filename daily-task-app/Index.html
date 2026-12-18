@@ -110,8 +110,6 @@ table.sheet th.deadline-col{width:130px}
 table.sheet th.created-col{width:110px}
 table.sheet th.sub-col{width:170px}
 table.sheet th.del-col{width:34px}
-table.sheet.hide-subtasks .sub-col,table.sheet.hide-subtasks .sub-cell{display:none}
-table.sheet.hide-deadline .deadline-col,table.sheet.hide-deadline .deadline-cell{display:none}
 
 .group-row td{padding:0;border:none}
 .group-header{display:flex;align-items:center;gap:8px;padding:9px 10px;background:#f7f8fa;font-weight:700;font-size:12.5px;cursor:pointer;user-select:none;border-bottom:1px solid #eceef2;border-top:1px solid #eceef2}
@@ -138,6 +136,12 @@ tr.task-row:hover .trash-btn{display:block}
 .chk.checked{background:#16a34a;border-color:#16a34a}
 .task-name{outline:none;flex:1;min-width:0;padding:2px 4px;border-radius:5px;cursor:text}
 .task-name:focus{background:#f0f4ff;box-shadow:0 0 0 2px #c7d7ff}
+.drag-h{cursor:grab;color:#b6bac4;font-size:15px;line-height:1;padding:2px 3px;touch-action:none;user-select:none;flex:none}
+.drag-h:hover{color:#43465a}
+.dragging{opacity:.45}
+tr.drop-before td,.board-card.drop-before{box-shadow:inset 0 3px 0 #3b82f6}
+tr.drop-after td,.board-card.drop-after{box-shadow:inset 0 -3px 0 #3b82f6}
+.since-pill{font-size:10.5px;font-weight:700;color:#c2410c;background:#fff7ed;border-radius:5px;padding:1px 6px;flex:none}
 .dept-pill{font-size:10.5px;font-weight:700;color:#6d28d9;background:#ede9fe;border-radius:5px;padding:1px 6px;flex:none}
 .quick-status{display:none;gap:6px;flex:none;margin-left:auto}
 tr.task-row:hover .quick-status{display:flex}
@@ -220,7 +224,6 @@ tr.task-row:hover .quick-status{display:flex}
 .pop-menu .opt{padding:7px 9px;border-radius:6px;font-size:12.5px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:7px}
 .pop-menu .opt:hover{background:#f0f1f5}
 .pop-menu .opt.danger{color:#ef4444}
-.pop-menu .cb-row{display:flex;align-items:center;gap:7px;padding:6px 8px;font-size:12.5px;font-weight:600}
 .pop-menu .deadline-form{padding:6px 8px;display:flex;flex-direction:column;gap:8px;min-width:190px}
 .pop-menu .deadline-form label{font-size:11px;font-weight:700;color:#6b7080}
 .pop-menu .deadline-form input{padding:6px 8px;border:1px solid #dfe2e8;border-radius:6px;font-size:12.5px}
@@ -316,22 +319,6 @@ tr.task-row:hover .quick-status{display:flex}
 .admin-form .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .admin-form input,.admin-form select{padding:7px 9px;border:1px solid #dfe2e8;border-radius:7px;font-size:12.5px}
 
-.slideover{position:fixed;top:0;right:-380px;width:380px;height:100vh;background:#fff;box-shadow:-8px 0 30px rgba(0,0,0,.15);transition:right .18s ease;z-index:110;display:flex;flex-direction:column;height:100dvh}
-.slideover.show{right:0}
-.slideover-header{display:flex;align-items:center;padding:16px 18px;border-bottom:1px solid #eceef2}
-.slideover-header h2{font-size:15px;flex:1}
-.slideover-tabs{display:flex;gap:4px;padding:10px 18px 0}
-.slideover-body{flex:1;overflow-y:auto;padding:14px 18px}
-.msg-item{padding:10px 0;border-bottom:1px solid #f2f3f6}
-.msg-item.unread{background:#f8faff;margin:0 -18px;padding:10px 18px}
-.msg-item .top{display:flex;justify-content:space-between;font-size:12px;color:#6b7080;margin-bottom:4px}
-.msg-item .from{font-weight:700;color:#1a1a2e}
-.msg-item .task-tag{display:inline-block;margin-top:5px;font-size:11px;font-weight:600;color:#6d28d9;background:#ede9fe;border-radius:5px;padding:2px 6px}
-.msg-item .text{font-size:13px}
-.compose-box{border-top:1px solid #eceef2;padding:14px 18px;display:flex;flex-direction:column;gap:8px}
-.compose-box select,.compose-box textarea{padding:7px 9px;border:1px solid #dfe2e8;border-radius:7px;font-size:12.5px;font-family:inherit}
-.compose-box textarea{resize:vertical;min-height:56px}
-.empty-inbox{text-align:center;color:#9aa0ae;font-size:13px;padding:30px 10px}
 
 /* ── Phone menu button + drawer backdrop (desktop: hidden) ── */
 .menu-btn{display:none;font-size:20px;padding:4px 8px}
@@ -404,7 +391,6 @@ tr.task-row:hover .quick-status{display:flex}
   .wf{flex:1 1 100%;margin-left:0}
   .qs-btn{padding:8px 12px;font-size:12px}
   tr.task-row td.sub-cell{flex:1 1 100%}
-  table.sheet.hide-subtasks td.sub-cell,table.sheet.hide-deadline td.deadline-cell{display:none}
   .pri-pill,.deadline-chip{padding:6px 9px}
   .subtask-panel td{padding:4px 12px 12px 32px}
   .subtask-item{font-size:14px;padding:4px 0}
@@ -448,9 +434,6 @@ tr.task-row:hover .quick-status{display:flex}
   .admin-form .grid2{grid-template-columns:1fr}
   .mini-btn{padding:8px 12px;font-size:12.5px}
   .dept-check{padding:6px 9px;font-size:13px}
-  .slideover{width:100vw;right:-100vw}
-  .msg-item.unread{margin:0 -14px;padding:10px 14px}
-  .slideover-body,.compose-box{padding:12px 14px}
 
   #toastContainer{left:12px;right:12px!important;max-width:none!important}
 }
@@ -657,17 +640,26 @@ tr.task-row:hover .quick-status{display:flex}
     <div class="field"><label>Email</label><input id="loginEmail" type="email" placeholder="you@company.com"></div>
     <div class="field"><label>Password</label><input id="loginPassword" type="password" placeholder="Your password"></div>
     <button class="btn-full" id="loginSubmit">Log in</button>
+    <div class="auth-switch"><a href="#" id="forgotLink">Forgot password?</a></div>
     <div class="auth-switch">You'll stay logged in on this device until you log out.</div>
   </div>
 </div>
 
-<!-- ══ Desktop-only block screen — shown instead of the app when a DesktopOnly employee signs in from a phone/tablet ══ -->
-<div class="center-screen" id="desktopBlockScreen" style="display:none">
+<!-- ══ Forgot password: a 6-digit code is emailed to the account's address ══ -->
+<div class="center-screen" id="forgotScreen" style="display:none">
   <div class="auth-card">
     <div class="logo-row"><div class="logo"><img class="tlogo" alt="Travalate"></div><span>Travalate</span></div>
-    <h1>Desktop only</h1>
-    <div class="sub">Your account is set to desktop access only. Please open this app on a computer — it won't work here on a phone or tablet.</div>
-    <button class="btn-full" id="desktopBlockLogout">Log out</button>
+    <h1>Reset password</h1>
+    <div class="sub" id="fpSub">Enter your login email. We'll email you a 6-digit code.</div>
+    <div class="auth-error" id="fpError"></div>
+    <div class="field"><label>Email</label><input id="fpEmail" type="email" placeholder="you@company.com"></div>
+    <div id="fpStep2" style="display:none">
+      <div class="field"><label>Code from the email</label><input id="fpCode" inputmode="numeric" maxlength="6" placeholder="6 digits" autocomplete="one-time-code"></div>
+      <div class="field"><label>New password</label><input id="fpPass" type="password" placeholder="At least 6 characters"></div>
+      <div class="field"><label>New password again</label><input id="fpPass2" type="password"></div>
+    </div>
+    <button class="btn-full" id="fpSubmit">Send code</button>
+    <div class="auth-switch"><a href="#" id="fpResend" style="display:none;margin-right:16px">Send the code again</a><a href="#" id="fpBack">Back to log in</a></div>
   </div>
 </div>
 
@@ -678,7 +670,6 @@ tr.task-row:hover .quick-status{display:flex}
     <div class="ws-switch"><div class="logo"><img class="tlogo" alt="Travalate"></div> Travalate</div>
     <div class="nav">
       <button class="nav-item" id="navHome"><span class="ic">🏠</span> Home</button>
-      <button class="nav-item" id="navInbox"><span class="ic">📥</span> Inbox <span class="badge" id="inboxBadge" style="display:none">0</span></button>
       <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin</button>
     </div>
     <div class="sp-title">Departments</div>
@@ -690,6 +681,7 @@ tr.task-row:hover .quick-status{display:flex}
         <div class="avatar-badge" id="meAvatar"></div>
         <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div></div>
       </div>
+      <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
       <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
     </div>
   </div>
@@ -719,13 +711,11 @@ tr.task-row:hover .quick-status{display:flex}
       <div class="day-label" id="dayLabel"></div>
       <button class="btn-chip" id="todayBtn">Today</button>
       <input type="date" id="datePicker" class="btn-chip" style="cursor:pointer">
-      <button class="btn-chip" id="carryOverBtn">↻ Carry over open tasks</button>
       <div class="spacer"></div>
       <button class="btn-chip primary" id="addTaskTop">+ Add Task</button>
     </div>
 
     <div class="toolbar" id="toolbar">
-      <button class="icon-btn" id="groupByBtn">⊞ Group by: Status</button>
       <button class="icon-btn" id="collapseAllSub">▤ Subtasks: Collapse all</button>
       <div class="divider"></div>
       <select class="filter-select" id="priFilter">
@@ -736,10 +726,16 @@ tr.task-row:hover .quick-status{display:flex}
         <option value="low">Low only</option>
       </select>
       <div class="divider"></div>
-      <button class="icon-btn" id="meModeBtn">👤 Me mode</button>
       <select class="filter-select" id="assigneeFilter"><option value="">🧑‍🤝‍🧑 Assignees</option></select>
       <label class="icon-btn"><input type="checkbox" id="showClosed" checked style="margin-right:4px">Show closed</label>
-      <button class="icon-btn" id="hideColsBtn">Hide / Customize</button>
+      <div class="divider"></div>
+      <select class="filter-select" id="sortBy" title="Sort tasks">
+        <option value="manual">⇅ Sort: My order (drag ⠿)</option>
+        <option value="priority">⇅ Sort: Priority</option>
+        <option value="deadline">⇅ Sort: Deadline</option>
+        <option value="newest">⇅ Sort: Newest first</option>
+        <option value="name">⇅ Sort: Name A–Z</option>
+      </select>
     </div>
 
     <div class="content" id="content">
@@ -767,23 +763,6 @@ tr.task-row:hover .quick-status{display:flex}
       <div id="feedView" style="display:none"></div>
       <div id="chatsView" style="display:none"></div>
     </div>
-  </div>
-</div>
-
-<!-- ══ Inbox slide-over ══ -->
-<div class="overlay" id="inboxOverlay"></div>
-<div class="slideover" id="inboxSlideover">
-  <div class="slideover-header"><h2>Inbox</h2><button class="modal-close" id="closeInbox">✕</button></div>
-  <div class="slideover-tabs">
-    <button class="modal-tab active" data-inbox-tab="received">Received</button>
-    <button class="modal-tab" data-inbox-tab="sent">Sent</button>
-  </div>
-  <div class="slideover-body" id="inboxBody"></div>
-  <div class="compose-box">
-    <select id="composeTo"><option value="">Tag someone…</option></select>
-    <select id="composeTask"><option value="">(optional) link a task from today</option></select>
-    <textarea id="composeText" placeholder="Write a message…"></textarea>
-    <button class="btn-full" id="composeSend">Send</button>
   </div>
 </div>
 
@@ -873,12 +852,11 @@ window.appBack = function () {
   if (menu) { menu.remove(); return 'handled'; }
   const dlg = document.getElementById('dialogOk');
   if (dlg) { (document.getElementById('dialogCancel') || dlg).click(); return 'handled'; }
-  if (document.getElementById('inboxSlideover').classList.contains('show')) { closeInbox(); return 'handled'; }
   const admin = document.getElementById('adminOverlay');
   if (admin.classList.contains('show')) { admin.classList.remove('show'); return 'handled'; }
   const app = document.getElementById('app');
   if (app.classList.contains('nav-open')) { app.classList.remove('nav-open'); return 'handled'; }
-  const extra = document.querySelector('body > .overlay.show:not(#inboxOverlay):not(#adminOverlay)');
+  const extra = document.querySelector('body > .overlay.show:not(#adminOverlay)');
   if (extra) { extra.remove(); return 'handled'; }
   if (app.classList.contains('show') && currentView === 'chats' && CH.open) { closeConv(); return 'handled'; }
   return '';
@@ -915,20 +893,16 @@ let currentView = 'table';
 let currentDepartmentId = null; // null = "All Departments"
 let currentDate = todayStr();
 let tasks = [];
-let groupingMode = 'status'; // 'status' | 'none'
 let collapsedGroups = new Set();
 let expandedSubtasks = new Set();
 let searchQuery = '';
 let priFilter = '';
 let assigneeFilter = '';
-let meModeOn = false;
 let showClosed = true;
-let hiddenCols = new Set(JSON.parse(localStorage.getItem('dtt_hidden_cols') || '[]'));
+let sortBy = localStorage.getItem('dtt_sort') || 'manual'; // manual | priority | deadline | newest | name
 let calendarMonth = firstOfMonth(new Date());
 let requestToken = 0;
-let inboxTab = 'received';
 let taskCreateInFlight = false; // hard guard against double-submitting "+ Add Task" while a request is still in flight
-let inboxCache = { received: [], sent: [] };
 
 function todayStr() {
   const d = new Date();
@@ -1045,6 +1019,7 @@ function showBootstrap() {
 }
 function showLogin() {
   document.getElementById('authLoading').style.display = 'none';
+  document.getElementById('forgotScreen').style.display = 'none';
   document.getElementById('bootstrapScreen').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'flex';
 }
@@ -1080,29 +1055,13 @@ function submitLogin() {
     .login(email, password);
 }
 
-/** Client-side-only signal (Apps Script's doGet has no reliable server-side User-Agent/device
- *  info to check instead) — a soft UX restriction, not a hard security boundary. Someone
- *  determined to spoof a desktop user-agent on their phone could still get in; this is meant
- *  to stop ordinary phone use, not to be unbypassable. */
-function isMobileUA_() {
-  return /Android|iPhone|iPad|iPod|IEMobile|Windows Phone|Mobile/i.test(navigator.userAgent);
-}
-
 function enterApp(t, employee, pre) {
   token = t; me = employee;
   localStorage.setItem(TOKEN_KEY, token);
   document.getElementById('authLoading').style.display = 'none';
   document.getElementById('bootstrapScreen').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'none';
-
-  // Admins always get both desktop + mobile. A DesktopOnly employee on a phone/tablet is
-  // stopped here, before any app UI is built — the session token stays saved, so logging in
-  // again from an actual computer picks it right back up without a second password entry.
-  if (employee.role !== 'admin' && employee.desktopOnly && isMobileUA_()) {
-    document.getElementById('desktopBlockScreen').style.display = 'flex';
-    return;
-  }
-  document.getElementById('desktopBlockScreen').style.display = 'none';
+  document.getElementById('forgotScreen').style.display = 'none';
   document.getElementById('app').classList.add('show');
 
   const av = avatarColor(me.id);
@@ -1120,10 +1079,9 @@ function enterApp(t, employee, pre) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
     taggableById = {}; pre.taggable.forEach(e => taggableById[e.id] = e);
-    renderSidebarDepartments(); renderAssigneeFilterOptions(); renderComposeToOptions();
+    renderSidebarDepartments(); renderAssigneeFilterOptions();
     start();
   } else refreshDirectory(start);
-  refreshUnreadBadge();
 }
 
 /** Resets all client-side state and swaps back to the login screen — no full page reload,
@@ -1131,21 +1089,20 @@ function enterApp(t, employee, pre) {
 function returnToLogin() {
   // Full reset of every session-scoped variable and control — this DOM and JS state is being
   // reused for whoever logs in next (no page reload), so nothing from this session may leak
-  // into the next one: filters, the Inbox's Sent/Received tab, in-flight guards, etc.
+  // into the next one: filters, in-flight guards, etc.
   token = null; me = null; departments = []; taggable = []; taggableById = {};
-  tasks = []; inboxCache = { received: [], sent: [] };
+  tasks = [];
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
-  groupingMode = 'status'; collapsedGroups = new Set(); expandedSubtasks = new Set();
-  searchQuery = ''; priFilter = ''; assigneeFilter = ''; meModeOn = false; showClosed = true;
+  collapsedGroups = new Set(); expandedSubtasks = new Set();
+  searchQuery = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
   calendarMonth = firstOfMonth(new Date()); requestToken = 0; taskCreateInFlight = false;
-  inboxTab = 'received'; adminTab = 'departments';
+  adminTab = 'departments';
   chatStop(); closeSuggest();
   ['feedView', 'chatsView'].forEach(id => { document.getElementById(id).innerHTML = ''; });
   document.querySelectorAll('#viewTabs .tbadge').forEach(b => b.remove());
   document.title = 'Daily Task Sheet Tracker — Travalate';
 
   document.getElementById('app').classList.remove('show');
-  document.getElementById('desktopBlockScreen').style.display = 'none';
   document.getElementById('loginEmail').value = '';
   document.getElementById('loginPassword').value = '';
   setAuthError('loginError', '');
@@ -1159,19 +1116,8 @@ function returnToLogin() {
   document.getElementById('searchInput').value = '';
   document.getElementById('priFilter').value = '';
   document.getElementById('assigneeFilter').value = '';
-  document.getElementById('meModeBtn').classList.remove('active');
   document.getElementById('showClosed').checked = true;
-  document.getElementById('groupByBtn').textContent = '⊞ Group by: Status';
   closePopMenu();
-
-  // Reset the Inbox panel (tab selection, compose form) so it doesn't reopen mid-compose
-  // or on the wrong tab for the next person.
-  document.getElementById('inboxOverlay').classList.remove('show');
-  document.getElementById('inboxSlideover').classList.remove('show');
-  document.querySelectorAll('[data-inbox-tab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-inbox-tab') === 'received'));
-  document.getElementById('composeTo').value = '';
-  document.getElementById('composeTask').value = '';
-  document.getElementById('composeText').value = '';
 
   // Close the admin panel if it was left open.
   document.getElementById('adminOverlay').classList.remove('show');
@@ -1187,11 +1133,74 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   returnToLogin();
   google.script.run.logout(t); // best-effort; UI has already moved on
 });
-document.getElementById('desktopBlockLogout').addEventListener('click', () => {
-  const t = token;
-  localStorage.removeItem(TOKEN_KEY);
-  returnToLogin();
-  google.script.run.logout(t);
+/* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
+document.getElementById('pwBtn').addEventListener('click', () => {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  const field = (id, label) => `<div class="field" style="margin-bottom:10px"><label style="font-size:12px;font-weight:600;color:#6b7080">${label}</label><input id="${id}" type="password" style="width:100%;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font-size:13.5px;margin-top:4px"></div>`;
+  overlay.innerHTML = `<div class="modal" style="width:400px"><div class="modal-header"><h2>Change password</h2><button class="modal-close" data-x>✕</button></div>
+    <div class="modal-body">${field('cpOld', 'Current password')}${field('cpNew', 'New password (6+ characters)')}${field('cpNew2', 'New password again')}
+    <button class="btn-full" id="cpSave">Change password</button></div></div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-x]').addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  overlay.querySelector('#cpOld').focus();
+  overlay.querySelector('#cpSave').addEventListener('click', () => {
+    const oldPw = overlay.querySelector('#cpOld').value, pw = overlay.querySelector('#cpNew').value;
+    if (pw.length < 6) return showToast('The new password needs at least 6 characters.', 'error');
+    if (pw !== overlay.querySelector('#cpNew2').value) return showToast('The two new passwords are not the same.', 'error');
+    const btn = overlay.querySelector('#cpSave'), done = startButtonBusy(btn, 'Saving…');
+    google.script.run.withSuccessHandler(() => { done(); close(); showToast('Password changed.', 'success'); })
+      .withFailureHandler(err => { done(); handleServerError(err); })
+      .changeOwnPassword(token, oldPw, pw);
+  });
+});
+
+let fpCodeSent = false;
+function showForgot() {
+  fpCodeSent = false;
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('forgotScreen').style.display = 'flex';
+  document.getElementById('fpEmail').value = document.getElementById('loginEmail').value.trim();
+  ['fpCode', 'fpPass', 'fpPass2'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpResend').style.display = 'none';
+  document.getElementById('fpEmail').disabled = false;
+  document.getElementById('fpSubmit').textContent = 'Send code';
+  document.getElementById('fpSub').textContent = "Enter your login email. We'll email you a 6-digit code.";
+  setAuthError('fpError', '');
+}
+document.getElementById('forgotLink').addEventListener('click', e => { e.preventDefault(); showForgot(); });
+document.getElementById('fpBack').addEventListener('click', e => { e.preventDefault(); showLogin(); });
+function sendResetCode() {
+  const email = document.getElementById('fpEmail').value.trim();
+  if (!email) return setAuthError('fpError', 'Enter your email.');
+  setAuthError('fpError', '');
+  const btn = document.getElementById('fpSubmit'), done = startButtonBusy(btn, 'Sending…');
+  google.script.run.withSuccessHandler(() => {
+    done(); fpCodeSent = true;
+    document.getElementById('fpEmail').disabled = true;
+    document.getElementById('fpStep2').style.display = 'block';
+    document.getElementById('fpResend').style.display = 'inline';
+    btn.textContent = 'Set new password';
+    document.getElementById('fpSub').textContent = 'If that email has an account, a 6-digit code is on its way (check spam too). It works for 10 minutes.';
+    document.getElementById('fpCode').focus();
+  }).withFailureHandler(err => { done(); setAuthError('fpError', err.message || String(err)); }).requestPasswordReset(email);
+}
+document.getElementById('fpResend').addEventListener('click', e => { e.preventDefault(); sendResetCode(); });
+document.getElementById('fpSubmit').addEventListener('click', () => {
+  if (!fpCodeSent) return sendResetCode();
+  const email = document.getElementById('fpEmail').value.trim(), code = document.getElementById('fpCode').value.trim();
+  const pw = document.getElementById('fpPass').value;
+  if (!/^\d{6}$/.test(code)) return setAuthError('fpError', 'Enter the 6-digit code from the email.');
+  if (pw.length < 6) return setAuthError('fpError', 'The new password needs at least 6 characters.');
+  if (pw !== document.getElementById('fpPass2').value) return setAuthError('fpError', 'The two passwords are not the same.');
+  setAuthError('fpError', '');
+  const btn = document.getElementById('fpSubmit'), done = startButtonBusy(btn, 'Saving…');
+  google.script.run.withSuccessHandler(res => { done(); enterApp(res.token, res.employee); showToast('Password changed — you are logged in.', 'success'); })
+    .withFailureHandler(err => { done(); setAuthError('fpError', err.message || String(err)); })
+    .resetPasswordWithCode(email, code, pw);
 });
 
 /* ══ Directory (departments + taggable employees) ══ */
@@ -1203,7 +1212,6 @@ function refreshDirectory(then) {
       taggable = emps.filter(e => e.id !== me.id);
       taggableById = {}; emps.forEach(e => taggableById[e.id] = e);
       renderAssigneeFilterOptions();
-      renderComposeToOptions();
       if (then) then();
     }).withFailureHandler(handleServerError).listTaggableEmployees(token);
   }).withFailureHandler(handleServerError).listDepartments(token);
@@ -1238,16 +1246,9 @@ function renderAssigneeFilterOptions() {
     [me].concat(taggable).map(e => `<option value="${e.id}">${e.id===me.id?'Me':escapeHtml(e.name)}</option>`).join('');
   sel.value = prev;
 }
-function renderComposeToOptions() {
-  const sel = document.getElementById('composeTo');
-  sel.innerHTML = '<option value="">Tag someone…</option>' +
-    taggable.map(e => `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.email)})</option>`).join('');
-}
-
 document.getElementById('navHome').addEventListener('click', () => {
-  currentDepartmentId = null; currentDate = todayStr(); searchQuery = ''; priFilter = ''; assigneeFilter = ''; meModeOn = false;
+  currentDepartmentId = null; currentDate = todayStr(); searchQuery = ''; priFilter = ''; assigneeFilter = '';
   document.getElementById('searchInput').value = ''; document.getElementById('priFilter').value = ''; document.getElementById('assigneeFilter').value = '';
-  document.getElementById('meModeBtn').classList.remove('active');
   renderSidebarDepartments();
   switchView('table');
 });
@@ -1349,54 +1350,121 @@ function persistTask(task) {
 }
 function findTask(id) { return tasks.find(t => t.id === id); }
 
-function filteredGroupTasks(status) {
-  let list = tasks.filter(t => t.status === status);
+/** Unfinished tasks from earlier days, shown on today (there is no carry over any more). */
+function isEarlier(t) { return t.date && t.date < currentDate; }
+const PRI_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+function sortTasks(list) {
+  const by = {
+    manual: (a, b) => a.sortOrder - b.sortOrder,
+    priority: (a, b) => (PRI_RANK[a.priority] ?? 9) - (PRI_RANK[b.priority] ?? 9) || a.sortOrder - b.sortOrder,
+    deadline: (a, b) => (a.deadline || '9999') .localeCompare(b.deadline || '9999') || a.sortOrder - b.sortOrder,
+    newest: (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || b.sortOrder - a.sortOrder,
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+  }[sortBy] || ((a, b) => a.sortOrder - b.sortOrder);
+  return list.slice().sort(by);
+}
+function passesFilters(t) {
   const q = searchQuery.trim().toLowerCase();
-  if (q) list = list.filter(t => t.name.toLowerCase().includes(q));
-  if (priFilter) list = list.filter(t => t.priority === priFilter);
-  if (assigneeFilter) list = list.filter(t => t.assignedTo === assigneeFilter);
-  return list;
+  if (q && !t.name.toLowerCase().includes(q)) return false;
+  if (priFilter && t.priority !== priFilter) return false;
+  if (assigneeFilter && t.assignedTo !== assigneeFilter) return false;
+  return true;
+}
+function dragHandle(t) { return sortBy === 'manual' ? `<span class="drag-h" data-drag="${t.id}" title="Drag to reorder">⠿</span>` : ''; }
+function sincePill(t) { return isEarlier(t) ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''; }
+
+/** Drag ⠿ to reorder tasks inside their group (mouse and touch). The new order is saved for everyone. */
+function bindSortDrag(root) {
+  root.querySelectorAll('[data-drag]').forEach(h => h.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    const item = h.closest('[data-sort-item]');
+    const group = item.getAttribute('data-sgroup');
+    const peers = () => Array.from(root.querySelectorAll(`[data-sort-item][data-sgroup="${group}"]`));
+    const scroller = document.getElementById('content');
+    let target = null, after = false, raf = 0, lastY = e.clientY;
+    item.classList.add('dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+    const mark = () => {
+      peers().forEach(p => p.classList.remove('drop-before', 'drop-after'));
+      target = null;
+      for (const p of peers()) {
+        if (p === item) continue;
+        const r = p.getBoundingClientRect();
+        if (lastY < r.top + r.height / 2) { target = p; after = false; break; }
+        target = p; after = true;
+      }
+      if (target) target.classList.add(after ? 'drop-after' : 'drop-before');
+    };
+    const tick = () => {
+      const r = scroller.getBoundingClientRect();
+      if (lastY < r.top + 50) scroller.scrollTop -= 12; else if (lastY > r.bottom - 50) scroller.scrollTop += 12;
+      mark(); raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const move = ev => { lastY = ev.clientY; };
+    const up = () => {
+      cancelAnimationFrame(raf);
+      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      item.classList.remove('dragging');
+      peers().forEach(p => p.classList.remove('drop-before', 'drop-after'));
+      if (!target) return;
+      const ids = peers().map(p => p.getAttribute('data-sort-item')).filter(id => id !== item.getAttribute('data-sort-item'));
+      ids.splice(ids.indexOf(target.getAttribute('data-sort-item')) + (after ? 1 : 0), 0, item.getAttribute('data-sort-item'));
+      saveOrder(group, ids);
+    };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  }));
+}
+/** Puts the shown tasks of a group in the new order; hidden (filtered-out) ones keep their places. */
+function saveOrder(group, shownIds) {
+  const inGroup = t => (group === '__earlier__' ? isEarlier(t) : t.status === group && (currentView === 'board' || !isEarlier(t)));
+  const full = tasks.filter(inGroup).sort((a, b) => a.sortOrder - b.sortOrder);
+  const shown = new Set(shownIds);
+  const queue = shownIds.slice();
+  const order = full.map(t => shown.has(t.id) ? queue.shift() : t.id);
+  order.forEach((id, i) => { const t = findTask(id); if (t) t.sortOrder = i + 1; });
+  renderCurrent();
+  setSyncStatus('Saving…', 'saving');
+  google.script.run.withSuccessHandler(() => setSyncStatus('Saved'))
+    .withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); })
+    .reorderTasks(token, order);
+}
+/** One status group. `where`: 'today' (only the day's own tasks), 'earlier' (open ones from before), 'all'. */
+function filteredGroupTasks(status, where) {
+  let list = tasks.filter(t => (status === '__earlier__' ? isEarlier(t) : t.status === status && (where === 'all' || !isEarlier(t))));
+  return sortTasks(list.filter(passesFilters));
 }
 
 /* ══ Table view ══ */
 function renderTable() {
-  const table = document.getElementById('sheetTable');
-  table.className = 'sheet ' + [...hiddenCols].map(c => 'hide-' + c).join(' ');
   const body = document.getElementById('sheetBody');
 
   if (tasks.length === 0) {
-    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day yet. Click <strong>+ Add Task</strong> above, or carry over open tasks from a previous day.</div></td></tr>`;
+    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day yet. Click <strong>+ Add Task</strong> above.</div></td></tr>`;
     return;
   }
 
   let html = '';
   let rowNum = 0;
-  const order = groupingMode === 'status' ? STATUSES : ['__all__'];
-  order.forEach(status => {
+  ['__earlier__'].concat(STATUSES).forEach(status => {
     if (status === 'complete' && !showClosed) return;
-    const groupTasks = groupingMode === 'status' ? filteredGroupTasks(status) : tasks.filter(t => showClosed || t.status !== 'complete').filter(t => {
-      const q = searchQuery.trim().toLowerCase();
-      if (q && !t.name.toLowerCase().includes(q)) return false;
-      if (priFilter && t.priority !== priFilter) return false;
-      if (assigneeFilter && t.assignedTo !== assigneeFilter) return false;
-      return true;
-    });
-    if (groupingMode === 'status') {
-      const meta = STATUS_META[status];
-      const collapsed = collapsedGroups.has(status);
-      html += `
-        <tr class="group-row"><td colspan="8">
-          <div class="group-header ${collapsed ? 'collapsed' : ''}" data-group="${status}">
-            <span class="chev">▾</span><span class="dot" style="background:${meta.dot}"></span>
-            ${meta.label} <span class="cnt">${groupTasks.length}</span>
-            <span class="add-in-group" data-add-group="${status}">+ Add task</span>
-          </div>
-        </td></tr>`;
-      if (collapsed) return;
-    }
+    const groupTasks = filteredGroupTasks(status);
+    if (status === '__earlier__' && !groupTasks.length) return;
+    const meta = status === '__earlier__' ? { label: 'Still open from earlier days', dot: '#f97316' } : STATUS_META[status];
+    const collapsed = collapsedGroups.has(status);
+    html += `
+      <tr class="group-row"><td colspan="8">
+        <div class="group-header ${collapsed ? 'collapsed' : ''}" data-group="${status}">
+          <span class="chev">▾</span><span class="dot" style="background:${meta.dot}"></span>
+          ${meta.label} <span class="cnt">${groupTasks.length}</span>
+          ${status === '__earlier__' ? '' : `<span class="add-in-group" data-add-group="${status}">+ Add task</span>`}
+        </div>
+      </td></tr>`;
+    if (collapsed) return;
     groupTasks.forEach(t => {
       rowNum++;
-      html += renderTaskRow(t, rowNum);
+      html += renderTaskRow(t, rowNum, status);
       if (expandedSubtasks.has(t.id)) html += renderSubtaskPanel(t);
     });
   });
@@ -1434,7 +1502,7 @@ function canDeleteTask(task) {
   return isCreatorOrAdmin(task);
 }
 
-function renderTaskRow(task, rowNum) {
+function renderTaskRow(task, rowNum, group) {
   const done = task.status === 'complete';
   const pri = task.priority ? PRIORITIES[task.priority] : null;
   const priHtml = pri ? `<span class="flag" style="color:${pri.color}">⚑</span> ${pri.label}` : `<span class="pri-none">–</span>`;
@@ -1450,11 +1518,11 @@ function renderTaskRow(task, rowNum) {
   const quickStatusHtml = wfHtml(task);
 
   return `
-  <tr class="task-row ${done ? 'done' : ''}" data-task="${task.id}">
+  <tr class="task-row ${done ? 'done' : ''}" data-task="${task.id}" data-sort-item="${task.id}" data-sgroup="${group}">
     <td class="numcell"><span class="rownum">${rowNum}</span>${canDeleteTask(task) ? `<button class="trash-btn" data-del="${task.id}" title="Delete task">🗑</button>` : ''}</td>
     <td>
       <div class="task-cell">
-        ${deptPill}
+        ${dragHandle(task)}${sincePill(task)}${deptPill}
         <div class="task-name" contenteditable="${canEditCreatorOnly}" style="${canEditCreatorOnly ? '' : 'cursor:default'}" data-edit-name="${task.id}">${escapeHtml(task.name)}</div>
         ${quickStatusHtml}
       </div>
@@ -1710,26 +1778,6 @@ function renderTaskDetail(t) {
   });
 }
 
-function carryOverOpenTasks() {
-  const deptId = currentDepartmentId || (departments.length === 1 ? departments[0].id : null);
-  if (!deptId) { showToast('Pick a specific department first (not "All Departments") to carry tasks into.', 'error'); return; }
-  const btn = document.getElementById('carryOverBtn');
-  if (btn.disabled) return;
-  const prevLabel = btn.textContent;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner dark"></span> Carrying over…';
-  setSyncStatus('Carrying over tasks…', 'saving');
-  const finishBusy = () => { btn.disabled = false; btn.textContent = prevLabel; };
-  google.script.run
-    .withSuccessHandler(res => {
-      finishBusy();
-      if (res.added > 0) { setSyncStatus('Saved'); loadTasksForDate(currentDate); }
-      else { setSyncStatus(''); showToast(res.message || 'No open tasks to carry over.', 'info'); }
-    })
-    .withFailureHandler(err => { finishBusy(); handleServerError(err); })
-    .carryOverOpenTasks(token, currentDate, deptId);
-}
-
 /* ── Popover positioning ── */
 function positionMenu(menu, anchorEl) {
   const r = anchorEl.getBoundingClientRect();
@@ -1816,6 +1864,7 @@ function attachRowHandlers() {
   }));
   body.querySelectorAll('[data-add-group]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); addTask(el.getAttribute('data-add-group')); }));
   bindWf(body);
+  bindSortDrag(body);
   body.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
   body.querySelectorAll('[data-edit-name]').forEach(el => {
     el.addEventListener('blur', () => {
@@ -1872,15 +1921,15 @@ function renderBoard() {
   STATUSES.forEach((status, colIdx) => {
     if (status === 'complete' && !showClosed) return;
     const meta = STATUS_META[status];
-    const colTasks = filteredGroupTasks(status);
+    const colTasks = filteredGroupTasks(status, 'all');
     html += `<div class="board-col">
       <div class="board-col-header"><span class="dot" style="background:${meta.dot}"></span>${meta.label} <span class="cnt">${colTasks.length}</span></div>
       <div class="board-cards">`;
     colTasks.forEach(t => {
       const pri = t.priority ? PRIORITIES[t.priority] : null;
       const canEditThisName = isCreatorOrAdmin(t);
-      html += `<div class="board-card ${t.status === 'complete' ? 'done' : ''}" data-task="${t.id}">
-        <div class="board-card-top">
+      html += `<div class="board-card ${t.status === 'complete' ? 'done' : ''}" data-task="${t.id}" data-sort-item="${t.id}" data-sgroup="${status}">
+        <div class="board-card-top">${dragHandle(t)}${sincePill(t)}
           <div class="board-card-name" contenteditable="${canEditThisName}" style="${canEditThisName ? '' : 'cursor:default'}" data-edit-name="${t.id}">${escapeHtml(t.name)}</div>
         </div>
         <div class="board-card-meta">
@@ -1900,6 +1949,7 @@ function renderBoard() {
 
   wrap.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
   bindWf(wrap);
+  bindSortDrag(wrap);
   wrap.querySelectorAll('[data-pri]').forEach(el => el.addEventListener('click', () => openPriorityMenu(el, el.getAttribute('data-pri'))));
   wrap.querySelectorAll('[data-assignee]').forEach(el => el.addEventListener('click', () => openAssigneeMenu(el, el.getAttribute('data-assignee'))));
   wrap.querySelectorAll('[data-add-group]').forEach(el => el.addEventListener('click', () => addTask(el.getAttribute('data-add-group'))));
@@ -2034,115 +2084,14 @@ document.getElementById('prevDay').addEventListener('click', () => { currentDate
 document.getElementById('nextDay').addEventListener('click', () => { currentDate = shiftDate(currentDate, 1); loadTasksForDate(currentDate); });
 document.getElementById('todayBtn').addEventListener('click', () => { currentDate = todayStr(); loadTasksForDate(currentDate); });
 document.getElementById('datePicker').addEventListener('change', e => { if (e.target.value) { currentDate = e.target.value; loadTasksForDate(currentDate); } });
-document.getElementById('carryOverBtn').addEventListener('click', carryOverOpenTasks);
 document.getElementById('addTaskTop').addEventListener('click', () => addTask('todo'));
 document.getElementById('searchInput').addEventListener('input', e => { searchQuery = e.target.value; renderCurrent(); });
 document.getElementById('priFilter').addEventListener('change', e => { priFilter = e.target.value; renderCurrent(); });
-document.getElementById('assigneeFilter').addEventListener('change', e => { assigneeFilter = e.target.value; meModeOn = assigneeFilter === me.id; document.getElementById('meModeBtn').classList.toggle('active', meModeOn); renderCurrent(); });
-document.getElementById('meModeBtn').addEventListener('click', () => {
-  meModeOn = !meModeOn;
-  assigneeFilter = meModeOn ? me.id : '';
-  document.getElementById('assigneeFilter').value = assigneeFilter;
-  document.getElementById('meModeBtn').classList.toggle('active', meModeOn);
-  renderCurrent();
-});
+document.getElementById('assigneeFilter').addEventListener('change', e => { assigneeFilter = e.target.value; renderCurrent(); });
+document.getElementById('sortBy').value = sortBy;
+document.getElementById('sortBy').addEventListener('change', e => { sortBy = e.target.value; localStorage.setItem('dtt_sort', sortBy); renderCurrent(); });
 document.getElementById('showClosed').addEventListener('change', e => { showClosed = e.target.checked; renderCurrent(); });
 document.getElementById('collapseAllSub').addEventListener('click', () => { expandedSubtasks.clear(); renderTable(); });
-document.getElementById('groupByBtn').addEventListener('click', () => {
-  groupingMode = groupingMode === 'status' ? 'none' : 'status';
-  document.getElementById('groupByBtn').textContent = groupingMode === 'status' ? '⊞ Group by: Status' : '⊞ Group by: None';
-  renderCurrent();
-});
-document.getElementById('hideColsBtn').addEventListener('click', () => {
-  closePopMenu();
-  const menu = document.createElement('div'); menu.className = 'pop-menu'; menu.id = 'activePopMenu';
-  const cols = [['deadline','Deadline'],['subtasks','Subtasks']];
-  menu.innerHTML = cols.map(([key,label]) => `<label class="cb-row"><input type="checkbox" data-col="${key}" ${hiddenCols.has(key) ? '' : 'checked'}> Show ${label}</label>`).join('');
-  positionMenu(menu, document.getElementById('hideColsBtn'));
-  menu.querySelectorAll('[data-col]').forEach(cb => cb.addEventListener('change', () => {
-    const key = cb.getAttribute('data-col');
-    if (cb.checked) hiddenCols.delete(key); else hiddenCols.add(key);
-    localStorage.setItem('dtt_hidden_cols', JSON.stringify([...hiddenCols]));
-    renderTable();
-  }));
-});
-
-/* ══ Inbox ══ */
-document.getElementById('navInbox').addEventListener('click', openInbox);
-document.getElementById('closeInbox').addEventListener('click', closeInbox);
-document.getElementById('inboxOverlay').addEventListener('click', closeInbox);
-function openInbox() {
-  document.getElementById('inboxOverlay').classList.add('show');
-  document.getElementById('inboxSlideover').classList.add('show');
-  loadInbox();
-  populateComposeTaskOptions();
-}
-function closeInbox() {
-  document.getElementById('inboxOverlay').classList.remove('show');
-  document.getElementById('inboxSlideover').classList.remove('show');
-}
-document.querySelectorAll('[data-inbox-tab]').forEach(btn => btn.addEventListener('click', () => {
-  inboxTab = btn.getAttribute('data-inbox-tab');
-  document.querySelectorAll('[data-inbox-tab]').forEach(b => b.classList.toggle('active', b === btn));
-  renderInboxBody();
-}));
-function loadInbox() {
-  google.script.run.withSuccessHandler(list => { inboxCache.received = list; if (inboxTab === 'received') renderInboxBody(); refreshUnreadBadge(); }).withFailureHandler(handleServerError).listInbox(token);
-  google.script.run.withSuccessHandler(list => { inboxCache.sent = list; if (inboxTab === 'sent') renderInboxBody(); }).withFailureHandler(handleServerError).listSent(token);
-}
-function renderInboxBody() {
-  const body = document.getElementById('inboxBody');
-  const list = inboxCache[inboxTab] || [];
-  if (!list.length) { body.innerHTML = `<div class="empty-inbox">${inboxTab === 'received' ? 'Nothing in your inbox yet.' : "You haven't sent any messages yet."}</div>`; return; }
-  body.innerHTML = list.map(m => `
-    <div class="msg-item ${!m.read && inboxTab === 'received' ? 'unread' : ''}" data-msg="${m.id}">
-      <div class="top"><span class="from">${inboxTab === 'received' ? escapeHtml(m.fromName) : 'To: ' + escapeHtml(m.toName)}</span><span>${new Date(m.createdAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span></div>
-      <div class="text">${escapeHtml(m.text)}</div>
-      ${m.taskName ? `<span class="task-tag">🔗 ${escapeHtml(m.taskName)}</span>` : ''}
-    </div>`).join('');
-  if (inboxTab === 'received') {
-    body.querySelectorAll('[data-msg]').forEach(el => el.addEventListener('click', () => {
-      const id = el.getAttribute('data-msg');
-      const msg = inboxCache.received.find(m => m.id === id);
-      if (msg && !msg.read) {
-        google.script.run.withSuccessHandler(() => { msg.read = true; renderInboxBody(); refreshUnreadBadge(); }).withFailureHandler(handleServerError).markMessageRead(token, id);
-      }
-    }));
-  }
-}
-function populateComposeTaskOptions() {
-  const sel = document.getElementById('composeTask');
-  sel.innerHTML = '<option value="">(optional) link a task from today</option>' + tasks.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
-}
-document.getElementById('composeSend').addEventListener('click', () => {
-  const toId = document.getElementById('composeTo').value;
-  const taskId = document.getElementById('composeTask').value;
-  const text = document.getElementById('composeText').value.trim();
-  if (!toId) { showToast('Pick someone to tag.', 'error'); return; }
-  if (!text) { showToast('Write a message first.', 'error'); return; }
-  const btn = document.getElementById('composeSend');
-  btn.disabled = true;
-  google.script.run
-    .withSuccessHandler(() => {
-      btn.disabled = false;
-      document.getElementById('composeText').value = '';
-      document.getElementById('composeTo').value = '';
-      document.getElementById('composeTask').value = '';
-      if (toId === me.id) loadInbox(); // tagging yourself, edge case — otherwise sender doesn't see it in received
-      inboxTab = 'sent';
-      document.querySelectorAll('[data-inbox-tab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-inbox-tab') === 'sent'));
-      loadInbox();
-    })
-    .withFailureHandler(err => { btn.disabled = false; handleServerError(err); })
-    .sendMessage(token, toId, text, taskId || null);
-});
-function refreshUnreadBadge() {
-  google.script.run.withSuccessHandler(n => {
-    const badge = document.getElementById('inboxBadge');
-    badge.textContent = n; badge.style.display = n > 0 ? 'inline-block' : 'none';
-  }).withFailureHandler(() => {}).getUnreadCount(token);
-}
-
 /* ══ Admin panel ══ */
 let adminTab = 'departments';
 document.getElementById('navAdmin').addEventListener('click', () => openAdmin('departments'));
@@ -2254,9 +2203,8 @@ function renderAdminEmployees() {
           <button class="mini-btn ${e.active ? 'danger' : ''}" data-toggle-active="${e.id}">${e.active ? 'Deactivate' : 'Reactivate'}</button>
           <button class="mini-btn" data-reset-pw="${e.id}">Reset password</button>
           <div class="dept-checks" style="width:100%">${depts.map(d => `<label class="dept-check"><input type="checkbox" data-emp-dept="${e.id}" value="${d.id}" ${e.departments.includes(d.id)?'checked':''}> ${escapeHtml(d.name)}</label>`).join('')}</div>
-          ${e.role === 'admin' ? `<div style="width:100%;font-size:11.5px;color:#9aa0ae">Admin — always full desktop + mobile access.</div>` : `
+          ${e.role === 'admin' ? `<div style="width:100%;font-size:11.5px;color:#9aa0ae">Admin — may always send cuttings.</div>` : `
           <div class="dept-checks" style="width:100%">
-            <label class="dept-check"><input type="checkbox" data-desktop-only="${e.id}" ${e.desktopOnly?'checked':''}> Desktop only (blocked on phone)</label>
             <label class="dept-check"><input type="checkbox" data-can-cut="${e.id}" ${e.canCut?'checked':''}> Can send cuttings (/ on the Whiteboard)</label>
           </div>`}
         </div>`).join('');
@@ -2281,10 +2229,6 @@ function renderAdminEmployees() {
       }));
       document.querySelectorAll('[data-can-cut]').forEach(cb => cb.addEventListener('change', () => {
         google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, cb.getAttribute('data-can-cut'), { canCut: cb.checked });
-      }));
-      document.querySelectorAll('[data-desktop-only]').forEach(cb => cb.addEventListener('change', () => {
-        const id = cb.getAttribute('data-desktop-only');
-        google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, id, { desktopOnly: cb.checked });
       }));
     }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
   }).withFailureHandler(handleServerError).listEmployees(token);
