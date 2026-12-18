@@ -195,6 +195,7 @@ select,input,textarea,img{max-width:100%}
 .pfpv{width:100%;overflow:hidden;border:1px solid var(--line);background:#fff}.pfpv iframe{width:794px;height:1123px;border:0;transform-origin:0 0;display:block}
 .pmpo{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.pmpo input{width:auto;margin-top:4px}
 @media(max-width:699px){.pof2,.pof4{grid-template-columns:minmax(0,1fr)}.pof4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pofr{text-align:left;margin-left:0}}
+.sdt2{display:none;font-size:11.5px}@media(max-width:699px){.sdt{display:none}.sdt2{display:block}}
 .skul{border:1px solid #e2e8f0;border-radius:10px;padding:4px 10px 10px;margin-top:8px;position:relative}.skul .x{position:absolute;right:6px;top:2px}
 </style>
 </head>
@@ -346,7 +347,7 @@ function srcPill(src) { return src === 'LOT' ? '<span class="pill warn">this lot
 var HI = {
   'Home': 'होम', 'Hand over goods': 'माल जमा करें', 'My work': 'मेरा काम', 'Payslips': 'पे-स्लिप', 'Change PIN': 'पिन बदलें', 'Log out': 'लॉग आउट',
   'Namaste': 'नमस्ते', 'This pay period': 'यह वेतन अवधि', 'Earned': 'कमाई', 'Advance cut': 'एडवांस कटौती', 'good pieces': 'अच्छे पीस',
-  'Item': 'आइटम', 'Good': 'अच्छे', 'Rate': 'रेट', 'Amount': 'राशि', '📦 Hand over finished goods': '📦 तैयार माल जमा करें',
+  'next pay period': 'अगली वेतन अवधि', 'Extra': 'ज़्यादा', 'Arrears': 'बकाया', 'Other deductions': 'अन्य कटौती', 'Due': 'देय', 'Item': 'आइटम', 'Completed': 'पूरा हुआ', 'Good': 'अच्छे', 'Rate': 'रेट', 'Amount': 'राशि', '📦 Hand over finished goods': '📦 तैयार माल जमा करें',
   'My work orders': 'मेरे वर्क ऑर्डर', 'given': 'दिया', 'to make': 'बनाने बाकी', 'Material with me': 'मेरे पास कच्चा माल', 'Material': 'सामान',
   'Given': 'दिया गया', 'Used': 'लगा', 'With me': 'मेरे पास', 'Recent hand-overs': 'हाल में जमा किया माल', 'counted': 'गिना', 'from': 'से',
   'pcs': 'पीस', 'rejected': 'रिजेक्ट', 'Handed': 'जमा किए', 'Waiting for count 1': 'गिनती 1 बाकी', 'Waiting for count 2': 'गिनती 2 बाकी',
@@ -601,9 +602,9 @@ VIEWS.home = function () {
     var p = r.pay;
     render('<h1 class="page">' + T('Namaste') + ', ' + esc(S.profile.name) + ' 🙏</h1>' +
       '<div class="card"><div class="muted">' + T('This pay period') + ' · ' + esc(r.period.label) + '</div>' +
-      '<div class="big" style="margin:6px 0 2px">' + money(p.net) + '</div><div class="muted">' + T('Earned') + ' ' + money(p.earned) + (p.advance ? ' · ' + T('Advance cut') + ' ' + money(p.advance) : '') + ' · ' + p.good + ' ' + T('good pieces') + '</div>' +
-      (p.lines.length ? '<table class="tbl" style="margin-top:10px"><tr><th>' + T('Item') + '</th><th class="r">' + T('Good') + '</th><th class="r">' + T('Rate') + '</th><th class="r">' + T('Amount') + '</th></tr>' +
-        p.lines.map(function (l) { return '<tr><td>' + esc(l.item) + '</td><td class="r">' + l.good + '</td><td class="r">' + (l.rate === null ? '<span class="pill warn">' + T('No rate') + '</span>' : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>'; }).join('') + '</table>' : '') +
+      '<div class="big" style="margin:6px 0 2px">' + money(p.net) + '</div><div class="muted">' + T('Earned') + ' ' + money(p.earned) + (p.arrear ? ' · ' + T('Arrears') + ' +' + money(p.arrear) : '') + (p.deduct ? ' · ' + T('Other deductions') + ' −' + money(p.deduct) : '') + (p.advance ? ' · ' + T('Advance cut') + ' ' + money(p.advance) : '') + ' · ' + p.good + ' ' + T('good pieces') + '</div>' +
+      (p.lines.length ? '<div class="scroll"><table class="tbl" style="margin-top:10px"><tr>' + slipDateTh(p) + '<th>' + T('Item') + '</th><th class="r">' + T('Good') + '</th><th class="r">' + T('Rate') + '</th><th class="r">' + T('Amount') + '</th></tr>' +
+        p.lines.map(function (l) { return '<tr>' + slipDateTd(p, l) + '<td>' + slipItem(l) + '</td><td class="r">' + l.good + '</td><td class="r">' + (l.rate === null ? '<span class="pill warn">' + T('No rate') + '</span>' : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>'; }).join('') + '</table></div>' : '') +
       '</div>' +
       (r.advance && r.advance.balance > 0 ? '<div class="card" onclick="go(\'myadv\')" style="cursor:pointer"><h2>🤝 ' + T('My advances') + '</h2><div class="row"><div><div class="muted">' + T('Advance left to repay') + '</div><div class="big">' + money(r.advance.balance) + '</div></div>' +
         '<div style="text-align:right"><div class="muted">' + T('Cut this pay period') + '</div><b>' + money(r.advance.thisPeriod) + '</b><div><a class="lnk">' + T('See details') + '</a></div></div></div></div>' : '') +
@@ -670,19 +671,32 @@ function slipHtml(r) {
   var st = p.status === 'PAID' ? '<span class="pill ok">' + T('Paid') + ' ' + d(p.paidDate) + '</span>' : p.status === 'APPROVED' ? '<span class="pill info">' + T('Approved') + '</span>' : '<span class="pill warn">' + T('Not final yet') + '</span>';
   return '<div class="card"><div class="slip" id="slip"><div class="sh"><div><b style="font-size:17px">' + esc(r.company) + '</b><div class="muted">' + T('Karigar payslip') + '</div></div><div style="text-align:right"><b>' + esc(r.period.label) + '</b><div>' + st + '</div></div></div>' +
     '<div class="kv" style="margin-bottom:10px"><div>' + T('Karigar') + '</div><div><b>' + esc(r.karigar.name) + '</b> (' + esc(r.karigar.id) + ')</div><div>' + T('Good pieces') + '</div><div>' + p.good + (p.rejected ? ' · ' + p.rejected + ' ' + T('rejected (not paid)') : '') + '</div></div>' +
-    '<table class="tbl"><tr><th>' + T('Item') + '</th><th class="r">' + T('Good') + '</th><th class="r">' + T('Rate') + '</th><th class="r">' + T('Amount') + '</th></tr>' +
-    (p.lines.map(function (l) { return '<tr><td>' + esc(l.item) + '</td><td class="r">' + l.good + '</td><td class="r">' + (l.rate === null ? T('No rate') : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="muted">' + T('No counted goods.') + '</td></tr>') +
-    '<tfoot><tr><td colspan="3">' + T('Earned') + '</td><td class="r">' + money(p.earned) + '</td></tr></tfoot></table>' +
+    '<table class="tbl"><tr>' + slipDateTh(p) + '<th>' + T('Item') + '</th><th class="r">' + T('Good') + '</th><th class="r">' + T('Rate') + '</th><th class="r">' + T('Amount') + '</th></tr>' +
+    (p.lines.map(function (l) { return '<tr>' + slipDateTd(p, l) + '<td>' + slipItem(l) + '</td><td class="r">' + l.good + '</td><td class="r">' + (l.rate === null ? T('No rate') : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>'; }).join('') || '<tr><td colspan="' + (slipHasDate(p) ? 5 : 4) + '" class="muted">' + T('No counted goods.') + '</td></tr>') +
+    '<tfoot><tr>' + (slipHasDate(p) ? '<td class="sdt"></td>' : '') + '<td colspan="3">' + T('Earned') + '</td><td class="r">' + money(p.earned) + '</td></tr></tfoot></table>' +
+    ((p.arrears || []).length ? '<h3>' + T('Arrears') + '</h3><table class="tbl">' + p.arrears.map(function (a) {
+      return '<tr><td>' + esc(a.note) + '</td><td class="r">+' + money(a.amount) + '</td></tr>';
+    }).join('') + '</table>' : '') +
+    ((p.deductions || []).length ? '<h3>' + T('Other deductions') + '</h3><table class="tbl">' + p.deductions.map(function (a) {
+      return '<tr><td>' + esc(a.note) + (a.deducted < a.amount ? '<div class="muted">' + T('Due') + ' ' + money(a.amount) + '</div>' : '') + '</td><td class="r neg">−' + money(a.deducted) + '</td></tr>';
+    }).join('') + '</table>' : '') +
     (p.advances.length ? '<h3>' + T('Advance recovery') + '</h3><table class="tbl">' + p.advances.map(function (a) {
       return '<tr><td>' + T('Advance') + ' ' + money(a.amount) + (a.note ? ' · ' + esc(a.note) : '') + '<div class="muted">' + T('Balance') + ' ' + money(a.balanceBefore) + ' → ' + money(a.balanceAfter) + '</div></td><td class="r neg">−' + money(a.deducted) + '</td></tr>';
     }).join('') + '</table>' : '') +
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:2px solid var(--ink)"><b style="font-size:16px">' + T('Net pay') + '</b><b style="font-size:22px">' + money(p.net) + '</b></div></div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:2px solid var(--ink)"><b style="font-size:16px">' + T('Net pay') + '</b><b style="font-size:22px">' + money(p.net) + '</b></div>' +
+    (p.status === 'PAID' && p.paidAmount !== null && p.paidAmount !== undefined && p.paidAmount !== p.net ? '<div style="display:flex;justify-content:space-between;margin-top:6px"><span>' + T('Paid') + ' ' + d(p.paidDate) + '</span><b>' + money(p.paidAmount) + '</b></div>' +
+      '<div class="muted" style="font-size:12.5px;text-align:right">' + (p.net > p.paidAmount ? T('Balance') + ' ' + money(p.net - p.paidAmount) + ' → ' + T('Arrears') + ' (' + T('next pay period') + ')' : T('Extra') + ' ' + money(p.paidAmount - p.net) + ' → ' + T('Advance')) + '</div>' : '') + '</div>' +
     '<div class="row no-print" style="margin-top:12px"><button class="btn sec" onclick="printSlip()">' + T('🖨️ Print / PDF') + '</button><button class="btn ok" onclick="waSlip()">WhatsApp</button></div></div>';
 }
 function printSlip() {
   var html = '<html><head><meta charset="utf-8"><style>' + document.querySelector('style').innerHTML + '</style></head><body style="background:#fff;padding:16px">' + $('slip').outerHTML + '</body></html>';
   if (window.AttendanceApp && AttendanceApp.print) AttendanceApp.print(html, 'Payslip'); else window.print();
 }
+/* Completion date (the batch's final count) before the item; pay approved before Dec 2026 has no dates: no column. */
+function slipHasDate(p) { return p.lines.some(function (l) { return l.date; }); }
+function slipDateTh(p) { return slipHasDate(p) ? '<th class="sdt">' + T('Completed') + '</th>' : ''; }
+function slipDateTd(p, l) { return slipHasDate(p) ? '<td class="sdt" style="white-space:nowrap">' + (l.date ? d(l.date) : '–') + '</td>' : ''; }
+function slipItem(l) { return (l.date ? '<div class="sdt2 muted">' + T('Completed') + ' ' + d(l.date) + '</div>' : '') + esc(l.item); }
 function waSlip() {
   var t = $('slip').innerText.replace(/\n{2,}/g, '\n');
   window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
@@ -1045,29 +1059,81 @@ function showBatch(id) {
       (b.finalDate ? '<div>Final date</div><div><b>' + d(b.finalDate) + '</b> · pay period ' + esc(b.period) + '</div>' : '') +
       (b.inventoryNote ? '<div>Inventory</div><div>' + esc(b.inventoryNote) + '</div>' : '') + (b.note ? '<div>Notes</div><div style="white-space:pre-wrap">' + esc(b.note) + '</div>' : '') + '</div>' +
       (b.lines.length ? '<table class="tbl" style="margin-top:12px"><tr><th>Item</th><th class="r">Good</th><th class="r">Rej.</th><th class="r">Rate</th><th class="r">Amount</th></tr>' + b.lines.map(function (l) {
-        return '<tr><td>' + esc(l.item) + (l.type === 'PART' ? ' <span class="pill">part</span>' : '') + '</td><td class="r">' + l.good + '</td><td class="r">' + l.rejected + '</td><td class="r">' + (l.rate === null ? '<span class="pill warn">No rate</span>' : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>';
+        return '<tr><td>' + esc(l.item) + (l.type === 'PART' ? ' <span class="pill">part</span>' : '') + (l.lots && l.lots.length ? '<div class="muted" style="font-size:12px">' + l.lots.map(esc).join(', ') + '</div>' : '') + '</td><td class="r">' + l.good + '</td><td class="r">' + l.rejected + '</td><td class="r">' + (l.rate === null ? '<span class="pill warn">No rate</span>' : money(l.rate)) + '</td><td class="r">' + money(l.amount) + '</td></tr>';
       }).join('') + '<tfoot><tr><td>Total</td><td class="r">' + b.good + '</td><td class="r">' + b.rejected + '</td><td></td><td class="r">' + money(b.amount) + '</td></tr></tfoot></table>' : '') +
       (b.earlier.length ? '<h3>Earlier counts</h3>' + b.earlier.map(function (e) { return '<div class="muted">' + d(e.at) + ': count 1 ' + e.count1.map(function (l) { return esc(l.item) + ' ' + l.good + '/' + l.rejected; }).join(', ') + ' · count 2 ' + e.count2.map(function (l) { return esc(l.item) + ' ' + l.good + '/' + l.rejected; }).join(', ') + '</div>'; }).join('') : '') +
       (b.hasPhoto ? '<div id="bPhoto" style="margin-top:10px"><button class="btn sec sm" onclick="loadPhoto(\'' + b.id + '\',this)">📷 Show photo</button></div>' : '') +
       '<div class="row" style="margin-top:12px">' + (b.inventory === 'PENDING' && S.profile.kind === 'S' ? '<button class="btn warn" onclick="retryInv(\'' + b.id + '\',this)">Send to inventory again</button>' : '') +
-      (b.canCorrect ? '<button class="btn err" onclick="correctForm()">Correct (super admin)</button>' : '') + '</div>' +
+      (b.canCorrect ? '<button class="btn err" onclick="correctForm()">✏️ Change batch / add work orders</button>' : '') + '</div>' +
       (b.log.length ? '<h3>Change log</h3>' + b.log.map(function (l) { return '<div class="muted">' + esc(l.at) + ' · ' + esc(l.by) + ' · ' + esc(l.action) + ' ' + esc(l.details) + '</div>'; }).join('') : ''));
   });
 }
 function loadPhoto(id, btn) { busy(btn, true); api('batchPhoto', S.token, id).then(function (src) { $('bPhoto').innerHTML = '<img class="photo" src="' + src + '">'; }).catch(function (e) { fail(e, btn); }); }
 function retryInv(id, btn) { busy(btn, true); api('retryInventory', S.token, id).then(function (r) { toast(r.inventory === 'DONE' ? 'Added to the inventory' : 'Still not added: ' + r.note); showBatch(id); }).catch(function (e) { fail(e, btn); }); }
+/*
+ * ✏️ Change batch (super admin, locked batch, pay not approved): one line per work order of this karigar (or an item
+ * without a work order). Change the counts, remove a line, or add other work orders to the batch; the new amount is
+ * shown as you type. The Inventory App gets only the difference; old and new counts and the reason go to the log.
+ */
 function correctForm() {
-  var b = S.data.batch, bid = b.id; S.data.countItems = b.items; S.data.countWos = null;
-  modal('Correct ' + b.id + ' (locked)', '<div class="msg warn">Only for real mistakes. The old and new counts and your reason go to the change log; the Inventory App gets only the difference.</div>' +
-    '<div class="lines"><div class="ln hdr c4"><div>Item</div><div>Good</div><div>Half made</div><div>Rejected</div><div></div></div><div id="cLines"></div></div><button class="btn sec sm" onclick="addCountLine()">+ Add item</button>' +
-    '<label class="f">Reason (required)</label><input id="corrWhy"><button class="btn block err" onclick="saveCorrection(this)">Save correction</button>');
+  var b = S.data.batch, bid = b.id;
+  modal('Change ' + b.id + ' · ' + b.karigar, '<div class="msg warn">The old and new counts and your reason go to the change log; pay is worked out again and the Inventory App gets only the difference.</div>' +
+    '<div class="lines"><div class="ln hdr c4"><div>Work order <span class="muted" style="font-weight:400">(or item)</span></div><div>Good</div><div>Half made</div><div>Rejected</div><div></div></div><div id="cLines"></div></div>' +
+    '<div class="row" style="margin:6px 0"><button class="btn sec sm" onclick="corrAdd()">+ Add a work order</button><button class="btn sec sm" onclick="corrAdd(\'IT:\')">+ Item without work order</button></div>' +
+    '<div class="msg info" id="corrTot"></div><label class="f">Reason (required)</label><input id="corrWhy" placeholder="e.g. W-0120 was counted in this batch too"><button class="btn block err" onclick="saveCorrection(this)">Save changes</button>');
   modalBack(function () { showBatch(bid); }); // × goes back to the batch
-  b.lines.forEach(function (l) { addCountLine(l.item); var ln = $('cLines').lastChild; ln.children[1].value = l.good; ln.children[2].value = l.half || ''; ln.children[3].value = l.rejected; });
+  b.editLines.forEach(function (l) { corrAdd(l.wo ? 'WO:' + l.wo : 'IT:' + l.item, l); });
+  corrCalc();
+}
+function corrOpts(sel) {
+  var b = S.data.batch, used = Array.prototype.map.call(document.querySelectorAll('#cLines .ln select'), function (x) { return x.value; });
+  return '<option value="">Choose…</option><optgroup label="Work orders of ' + esc(b.karigar) + '">' + b.wos.map(function (o) {
+      var v = 'WO:' + o.id;
+      return '<option value="' + v + '"' + (v === sel ? ' selected' : used.indexOf(v) >= 0 ? ' disabled' : '') + '>' + esc(o.id) + ' · ' + esc(o.item) + ' × ' + o.qty + ' · ' + (o.inBatch ? 'in this batch' : o.left ? o.left + ' still to make' : 'finished') + '</option>';
+    }).join('') + '</optgroup><optgroup label="Item, no work order">' + b.items.map(function (i) {
+      var c = i.code || i, v = 'IT:' + c; return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('') + '</optgroup>';
+}
+function corrAdd(sel, l) {
+  var b = S.data.batch, used = Array.prototype.map.call(document.querySelectorAll('#cLines .ln select'), function (x) { return x.value; });
+  if (!sel) { var f = b.wos.filter(function (o) { return used.indexOf('WO:' + o.id) < 0 && o.left > 0; })[0] || b.wos.filter(function (o) { return used.indexOf('WO:' + o.id) < 0; })[0]; sel = f ? 'WO:' + f.id : ''; }
+  if (sel === 'IT:') sel = '';
+  var div = document.createElement('div'); div.className = 'ln c4';
+  div.innerHTML = '<select onchange="corrCalc()">' + corrOpts(sel) + '</select><input type="number" inputmode="numeric" placeholder="0" oninput="corrCalc()" value="' + (l ? l.good : '') + '"><input type="number" inputmode="numeric" placeholder="0" oninput="corrCalc()" value="' + (l && l.half ? l.half : '') + '">' +
+    '<input type="number" inputmode="numeric" placeholder="0" value="' + (l && l.rejected ? l.rejected : '') + '"><button class="x" onclick="this.parentNode.remove();corrCalc()">×</button><div class="muted ch" style="grid-column:1/-1;margin-top:-4px;font-size:12.5px"></div>';
+  $('cLines').appendChild(div);
+  if (!l) corrCalc();
+}
+function corrRate(v) {
+  var b = S.data.batch;
+  if (v.indexOf('WO:') === 0) { var o = b.wos.filter(function (x) { return 'WO:' + x.id === v; })[0]; return o ? o.rate : null; }
+  var r = b.itemRates[v.slice(3)]; return r === undefined ? null : r;
+}
+function corrCalc() {
+  var b = S.data.batch, tot = 0, none = 0, pcs = 0;
+  Array.prototype.forEach.call(document.querySelectorAll('#cLines .ln'), function (ln) {
+    var v = ln.children[0].value, g = Number(ln.children[1].value) || 0, h = Number(ln.children[2].value) || 0, rate = v ? corrRate(v) : null, hint = ln.querySelector('.ch');
+    pcs += g;
+    if (rate === null) { if (v && g) none++; } else tot += g * rate;
+    if (!v) { hint.innerHTML = ''; return; }
+    var o = v.indexOf('WO:') === 0 ? b.wos.filter(function (x) { return 'WO:' + x.id === v; })[0] : null;
+    hint.innerHTML = (o ? esc(o.item) + ' · given ' + o.qty + ' · received outside this batch ' + o.received + (g + h > o.left ? ' · <b style="color:var(--warn)">' + (g + h - o.left) + ' more than still to make: saved as extra</b>' : '') + ' · ' : '') +
+      (rate === null ? '<span class="pill warn">No rate</span>' : g + ' × ' + money(rate) + ' = <b>' + money(g * rate) + '</b>');
+  });
+  // the options: a work order already on a line cannot be picked twice
+  Array.prototype.forEach.call(document.querySelectorAll('#cLines .ln select'), function (s) { var v = s.value; s.innerHTML = corrOpts(v); s.value = v; });
+  tot = Math.round(tot * 100) / 100;
+  $('corrTot').innerHTML = pcs + ' good pieces · amount <b>' + money(tot) + '</b> (was ' + money(b.amount) + (tot !== b.amount ? ', <b>' + (tot > b.amount ? '+' : '−') + money(Math.abs(tot - b.amount)) + '</b>' : '') + ')' + (none ? ' · <span class="pill warn">' + none + ' line(s) without a rate</span>' : '');
 }
 function saveCorrection(btn) {
-  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) { return { item: ln.children[0].value, good: Number(ln.children[1].value) || 0, half: Number(ln.children[2].value) || 0, rejected: Number(ln.children[3].value) || 0 }; }).filter(function (l) { return l.item; });
+  var lines = Array.prototype.map.call(document.querySelectorAll('#cLines .ln'), function (ln) {
+    var v = ln.children[0].value, x = { good: Number(ln.children[1].value) || 0, half: Number(ln.children[2].value) || 0, rejected: Number(ln.children[3].value) || 0 };
+    if (v.indexOf('WO:') === 0) x.wo = v.slice(3); else x.item = v.slice(3);
+    return v ? x : null;
+  }).filter(function (l) { return l; });
+  if (val('corrWhy').trim().length < 5) return toast('Write the reason for the change.');
   busy(btn, true);
-  apiBg(btn, 'correctBatch', S.token, S.data.batch.id, { lines: lines, reason: val('corrWhy') }).then(function () { var id = S.data.batch.id, quiet = BG.quiet; toast('Corrected'); closeModal(); go(S.view, S.arg); if (!quiet) showBatch(id); }).catch(function (e) { fail(e, btn); });
+  apiBg(btn, 'correctBatch', S.token, S.data.batch.id, { lines: lines, reason: val('corrWhy') }).then(function () { var id = S.data.batch.id, quiet = BG.quiet; toast('Batch changed'); closeModal(); go(S.view, S.arg); if (!quiet) showBatch(id); }).catch(function (e) { fail(e, btn); });
 }
 
 /* ---------- karigar ledger ---------- */
@@ -2569,24 +2635,52 @@ VIEWS.payroll = function (period) {
       (!r.ended ? '<div class="msg info">This period ends on ' + d(r.period.to) + '. It can be approved after that.</div>' : '') +
       '<div class="tiles"><div class="tile"><div class="l">Earned</div><div class="n">' + money(r.earned) + '</div></div><div class="tile err"><div class="l">Advance cut</div><div class="n">' + money(r.advance) + '</div></div>' +
       '<div class="tile info"><div class="l">Net to pay</div><div class="n">' + money(r.net) + '</div></div><div class="tile ok"><div class="l">Paid</div><div class="n">' + r.list.filter(function (p) { return p.status === 'PAID'; }).length + ' / ' + r.list.length + '</div></div></div>' +
-      '<div class="card scroll"><table class="tbl"><tr><th>Karigar</th><th class="r">Good</th><th class="r">Rej.</th><th class="r">Earned</th><th class="r">Advance</th><th class="r">Net</th><th>Status</th><th></th></tr>' +
+      '<div class="card scroll"><table class="tbl"><tr><th>Karigar</th><th class="r">Good</th><th class="r">Rej.</th><th class="r">Earned</th><th class="r">Arrears</th><th class="r">Deductions</th><th class="r">Advance</th><th class="r">Net</th><th>Status</th><th></th></tr>' +
       (r.list.map(function (p) {
-        var st = p.status === 'PAID' ? '<span class="pill ok">Paid ' + d(p.paidDate) + '</span>' : p.status === 'APPROVED' ? '<span class="pill info">Approved</span>' : '<span class="pill warn">Open</span>';
+        var st = p.status === 'PAID' ? '<span class="pill ok">Paid ' + d(p.paidDate) + '</span>' + (p.paidAmount !== null && p.paidAmount !== undefined && p.paidAmount !== p.net ? '<div style="white-space:nowrap"><b>' + money(p.paidAmount) + '</b> paid</div>' : '') +
+          (p.carried ? '<div class="muted" style="font-size:12px">' + esc(paidCarried(p)) + '</div>' : '') : p.status === 'APPROVED' ? '<span class="pill info">Approved</span>' : '<span class="pill warn">Open</span>';
         var act = '';
         if (p.status === 'OPEN' && r.canApprove) act = '<button class="btn sm" onclick="approve(\'' + p.karigarId + '\',this)">Approve</button>';
         if (p.status === 'APPROVED' && r.canApprove) act = '<button class="btn ok sm" onclick="paid(\'' + p.karigarId + '\',this)">Mark paid</button>' + (r.isSuper ? ' <button class="btn sec sm" onclick="unapprove(\'' + p.karigarId + '\',this)">Undo</button>' : '');
         return '<tr><td class="click" onclick="adminSlip(\'' + p.karigarId + '\')" style="cursor:pointer"><b class="lnk">' + esc(p.name) + '</b><div class="muted">' + p.karigarId + '</div></td><td class="r">' + p.good + '</td><td class="r">' + p.rejected + '</td><td class="r">' + money(p.earned) + (p.missingRates ? '<div><span class="pill warn">' + p.missingRates + ' no rate</span></div>' : '') + '</td>' +
+          '<td class="r">' + (p.arrear ? '+' + money(p.arrear) : '') + '</td><td class="r neg" title="' + esc((p.deductions || []).map(function (a) { return a.note + ' ' + a.deducted; }).join(', ')) + '">' + (p.deduct ? '−' + money(p.deduct) : '') + (p.deductShort ? '<div class="muted">less than due</div>' : '') + '</td>' +
           '<td class="r neg">' + (p.advance ? '−' + money(p.advance) : '') + (p.short ? '<div class="muted">less than due</div>' : '') + (p.status === 'OPEN' && r.canAdvance && p.advances.length ? '<div><button class="btn sec sm" onclick="payAdv(\'' + p.karigarId + '\')">Change</button></div>' : '') + '</td><td class="r"><b>' + money(p.net) + '</b></td><td>' + st + '</td><td style="white-space:nowrap">' + act + ' <button class="btn sec sm" onclick="adminSlip(\'' + p.karigarId + '\')">Payslip</button> <button class="btn ok sm" onclick="waStatement(\'' + p.karigarId + '\',this)">WhatsApp</button></td></tr>';
-      }).join('') || '<tr><td colspan="8" class="muted">Nothing counted in this period.</td></tr>') +
-      '<tfoot><tr><td>Total</td><td></td><td></td><td class="r">' + money(r.earned) + '</td><td class="r">' + money(r.advance) + '</td><td class="r">' + money(r.net) + '</td><td colspan="2"></td></tr></tfoot></table></div>');
+      }).join('') || '<tr><td colspan="10" class="muted">Nothing counted in this period.</td></tr>') +
+      '<tfoot><tr><td>Total</td><td></td><td></td><td class="r">' + money(r.earned) + '</td><td class="r">' + (r.arrear ? '+' + money(r.arrear) : '') + '</td><td class="r">' + (r.deduct ? '−' + money(r.deduct) : '') + '</td><td class="r">' + money(r.advance) + '</td><td class="r">' + money(r.net) + '</td><td colspan="2"></td></tr></tfoot></table></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 function approve(k, btn) { if (!confirm('Approve this pay? The figures are saved and no longer change.')) return; busy(btn, true); api('approvePay', S.token, S.data.pay.period.key, k).then(function () { toast('Approved'); go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, btn); }); }
 function unapprove(k, btn) { busy(btn, true); api('unapprovePay', S.token, S.data.pay.period.key, k).then(function () { go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, btn); }); }
+/* Mark as paid with the amount really paid: less → the balance goes to the next pay period as arrears; more → the extra
+   becomes an advance (cut per pay period asked). */
 function paid(k, btn) {
+  var p = S.data.pay.list.filter(function (x) { return x.karigarId === k; })[0];
   var t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
-  modal('Mark as paid', '<label class="f">Date paid</label><input type="date" id="pdD" value="' + ds + '"><button class="btn block ok" id="pdB">Save</button>');
-  $('pdB').onclick = function () { busy(this, true); apiBg($('pdB'), 'markPaid', S.token, S.data.pay.period.key, k, val('pdD')).then(function () { closeModal(); toast('Marked as paid'); go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, $('pdB')); }); };
+  modal('Mark as paid · ' + p.name, '<div class="kv"><div>Net pay</div><div><b>' + money(p.net) + '</b></div></div>' +
+    '<label class="f">Amount paid</label><input type="number" step="any" inputmode="decimal" id="pdA" value="' + p.net + '" oninput="paidCalc(' + p.net + ')">' +
+    '<div id="pdR" class="msg info" style="margin-top:8px"></div><div id="pdX" style="display:none"><label class="f">Cut per pay period (the extra as an advance)</label><input type="number" step="any" inputmode="decimal" id="pdP"></div>' +
+    '<label class="f">Date paid</label><input type="date" id="pdD" value="' + ds + '"><label class="f">Note (optional)</label><input id="pdN"><button class="btn block ok" id="pdB">Save</button>');
+  paidCalc(p.net);
+  $('pdB').onclick = function () {
+    var a = val('pdA');
+    if (a === '' || !(Number(a) >= 0)) return toast('Enter the amount paid.');
+    busy(this, true);
+    apiBg($('pdB'), 'markPaid', S.token, S.data.pay.period.key, k, val('pdD'), { amount: Number(a), perPeriod: val('pdP'), note: val('pdN') })
+      .then(function () { closeModal(); toast('Marked as paid'); go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, $('pdB')); });
+  };
+}
+function paidCalc(net) {
+  var a = Number(val('pdA')) || 0, diff = Math.round((net - a) * 100) / 100, nx = S.data.pay.nextLabel || 'the next pay period';
+  $('pdX').style.display = diff < 0 ? '' : 'none';
+  if (diff < 0 && !$('pdP').dataset.touched) $('pdP').value = -diff;
+  $('pdP').oninput = function () { this.dataset.touched = 1; };
+  $('pdR').className = 'msg ' + (diff ? 'warn' : 'ok');
+  $('pdR').innerHTML = !diff ? 'Full net pay: nothing is carried over.' : diff > 0 ? '<b>' + money(diff) + '</b> less than the net: it is still owed and added to ' + esc(nx) + ' as <b>arrears</b>.'
+    : '<b>' + money(-diff) + '</b> more than the net: it becomes an <b>advance</b>, cut from ' + esc(nx) + ' on.';
+}
+function paidCarried(p) {
+  var diff = Math.round((p.net - p.paidAmount) * 100) / 100;
+  return diff > 0 ? money(diff) + ' balance → arrears next period' : diff < 0 ? money(-diff) + ' extra → advance' : '';
 }
 function adminSlip(k) { modalWait('Payslip', api('payslip', S.token, S.data.pay.period.key, k), function (r) { modal('Payslip', slipHtml(r)); }); }
 function payAdv(k) {
@@ -2615,11 +2709,14 @@ function waStatement(k, btn) {
     L.push(r.karigar.name + ' (' + r.karigar.id + ')');
     L.push('Period / अवधि: ' + r.period.label);
     L.push('');
-    p.lines.forEach(function (l) { L.push(l.item + ': ' + l.good + ' pcs × ' + c + (l.rate === null ? '?' : l.rate) + ' = ' + c + (l.amount || 0)); });
+    p.lines.forEach(function (l) { L.push((l.date ? d(l.date) + ' · ' : '') + l.item + ': ' + l.good + ' pcs × ' + c + (l.rate === null ? '?' : l.rate) + ' = ' + c + (l.amount || 0)); });
     if (p.rejected) L.push('Rejected / रिजेक्ट (not paid): ' + p.rejected + ' pcs');
     L.push('*Earned / कमाई: ' + c + p.earned + '*');
+    (p.arrears || []).forEach(function (a) { L.push('Arrears / बकाया: +' + c + a.amount + ' (' + a.note + ')'); });
+    (p.deductions || []).forEach(function (a) { L.push('Deduction / कटौती: −' + c + a.deducted + ' (' + a.note + ')'); });
     p.advances.forEach(function (a) { L.push('Advance cut / एडवांस कटौती: −' + c + a.deducted + ' (balance left / बाकी ' + c + a.balanceAfter + ')'); });
     L.push('*Net / कुल भुगतान: ' + c + p.net + '*');
+    if (p.status === 'PAID' && p.paidAmount !== null && p.paidAmount !== undefined && p.paidAmount !== p.net) L.push('Paid / दिया: ' + c + p.paidAmount + (p.net > p.paidAmount ? ' · balance / बाकी ' + c + Math.round((p.net - p.paidAmount) * 100) / 100 + ' next period / अगली अवधि में' : ' · extra / ज़्यादा ' + c + Math.round((p.paidAmount - p.net) * 100) / 100 + ' as advance / एडवांस'));
     L.push(p.status === 'PAID' ? 'Paid on / भुगतान: ' + p.paidDate : p.status === 'APPROVED' ? 'Approved, payment due / मंज़ूर, भुगतान बाकी' : 'Not final yet / अभी पक्का नहीं');
     var ph = String(r.karigar.phone || '').replace(/\D/g, '');
     if (ph.length === 10) ph = '91' + ph;
@@ -2628,9 +2725,9 @@ function waStatement(k, btn) {
   }).catch(function (e) { fail(e, btn); });
 }
 function payCsv() {
-  var r = S.data.pay, rows = [['Karigar ID', 'Karigar', 'Good', 'Rejected', 'Earned', 'Advance', 'Net', 'Status', 'Paid date']];
-  r.list.forEach(function (p) { rows.push([p.karigarId, p.name, p.good, p.rejected, p.earned, p.advance, p.net, p.status, p.paidDate || '']); });
-  rows.push(['', 'Total', '', '', r.earned, r.advance, r.net, '', '']);
+  var r = S.data.pay, rows = [['Karigar ID', 'Karigar', 'Good', 'Rejected', 'Earned', 'Arrears', 'Deductions', 'Advance', 'Net', 'Status', 'Paid date', 'Paid amount']];
+  r.list.forEach(function (p) { rows.push([p.karigarId, p.name, p.good, p.rejected, p.earned, p.arrear || 0, p.deduct || 0, p.advance, p.net, p.status, p.paidDate || '', p.status === 'PAID' ? p.paidAmount : '']); });
+  rows.push(['', 'Total', '', '', r.earned, r.arrear || 0, r.deduct || 0, r.advance, r.net, '', '', '']);
   var csv = rows.map(function (x) { return x.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
   var name = 'Karigar payroll ' + r.period.label + '.csv';
   if (window.AttendanceApp && AttendanceApp.saveFile) { AttendanceApp.saveFile(btoa(unescape(encodeURIComponent('﻿' + csv))), name, 'text/csv'); return; }
@@ -2645,6 +2742,7 @@ VIEWS.advances = function () {
       (r.canEdit ? '<div class="card"><h2>Give an advance</h2><div class="row"><select id="avK"><option value="">Karigar…</option>' + opts(r.karigars, '', function (k) { return k.name + (k.owed ? ' · owes ' + money(k.owed) : ''); }) + '</select><input id="avA" type="number" inputmode="decimal" placeholder="Amount"></div>' +
         '<div class="row" style="margin-top:8px"><input id="avP" type="number" inputmode="decimal" placeholder="Cut per pay period"><select id="avS">' + r.periods.map(function (p) { return '<option value="' + p.key + '">From ' + esc(p.label) + '</option>'; }).join('') + '</select></div>' +
         '<div class="row" style="margin-top:8px"><input id="avN" placeholder="Note"><button class="btn fix" onclick="saveAdv(this)">Save</button></div></div>' : '') +
+      adjCard(r) +
       '<div class="card scroll"><table class="tbl"><tr><th>Karigar</th><th>Given</th><th class="r">Amount</th><th class="r">Per period</th><th class="r">Balance</th><th class="r">This period</th><th>Status</th><th></th></tr>' +
       (r.list.map(function (a) {
         return '<tr><td><b>' + esc(a.name) + '</b>' + (a.note ? '<div class="muted">' + esc(a.note) + '</div>' : '') + '</td><td>' + d(a.dateGiven) + '</td><td class="r">' + money(a.amount) + '</td><td class="r">' + money(a.perPeriod) + '</td><td class="r"><b>' + money(a.balanceBefore) + '</b></td>' +
@@ -2653,6 +2751,39 @@ VIEWS.advances = function () {
       }).join('') || '<tr><td colspan="8" class="muted">No advances.</td></tr>') + '</table></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
+/* Other deductions (gas …) and arrears, per pay period: taken off / added to that period's pay (payslip, payroll). */
+function adjCard(r) {
+  var list = r.adjustments || [];
+  var form = r.canEdit ? '<div class="tabs" id="ajT" style="margin-bottom:8px"><a class="on" data-t="DEDUCT" onclick="adjType(this)">➖ Deduction (gas …)</a><a data-t="ARREAR" onclick="adjType(this)">➕ Arrears</a></div>' +
+    '<div class="row"><select id="ajK"><option value="">Karigar…</option>' + opts(r.karigars, '', function (k) { return k.name; }) + '</select><input id="ajA" type="number" step="any" inputmode="decimal" placeholder="Amount"></div>' +
+    '<div class="row" style="margin-top:8px"><select id="ajP">' + r.adjPeriods.map(function (p) { return '<option value="' + p.key + '"' + (p.key === r.period.key ? ' selected' : '') + '>Pay period ' + esc(p.label) + '</option>'; }).join('') + '</select>' +
+    '<select id="ajR">' + [1, 2, 3, 4, 5, 6, 12].map(function (n) { return '<option value="' + n + '">' + (n === 1 ? 'This pay period only' : 'Every pay period × ' + n) + '</option>'; }).join('') + '</select></div>' +
+    '<div class="row" style="margin-top:8px"><input id="ajN" placeholder="What for? e.g. Gas cylinder"><button class="btn fix" onclick="adjSave(this)">Save</button></div>' +
+    '<div class="muted" id="ajH" style="font-size:12.5px;margin-top:4px">Taken off that pay period\'s pay, before the advance cut (never more than there is to pay).</div>' : '';
+  var tbl = list.length ? '<div class="scroll" style="margin-top:10px"><table class="tbl"><tr><th>Karigar</th><th>Type</th><th>Pay period</th><th>For</th><th class="r">Amount</th><th></th></tr>' + list.map(function (a) {
+      return '<tr><td><b>' + esc(a.name) + '</b></td><td>' + (a.type === 'ARREAR' ? '<span class="pill ok">➕ Arrears</span>' : '<span class="pill warn">➖ Deduction</span>') + '</td><td style="white-space:nowrap">' + esc(a.label) + '</td><td>' + esc(a.note) + '</td>' +
+        '<td class="r ' + (a.type === 'ARREAR' ? '' : 'neg') + '" style="white-space:nowrap">' + (a.type === 'ARREAR' ? '+' : '−') + money(a.amount) + '</td>' +
+        '<td style="white-space:nowrap">' + (a.locked ? '<span class="pill info">' + (a.locked === 'PAID' ? 'paid' : 'approved') + '</span>' : r.canEdit ? '<button class="btn sec sm" onclick="adjRemove(\'' + a.id + '\',this)">Remove</button>' : '') + '</td></tr>';
+    }).join('') + '</table></div>' : '<div class="muted" style="margin-top:8px">No deductions or arrears.</div>';
+  return '<div class="card"><h2>Other deductions &amp; arrears</h2>' + form + tbl + '</div>';
+}
+function adjType(a) {
+  Array.prototype.forEach.call(document.querySelectorAll('#ajT a'), function (x) { x.className = x === a ? 'on' : ''; });
+  var arr = a.dataset.t === 'ARREAR';
+  $('ajN').placeholder = arr ? 'What for? e.g. Rate difference for November' : 'What for? e.g. Gas cylinder';
+  $('ajH').textContent = arr ? 'Added to that pay period\'s pay (money still owed to the karigar).' : 'Taken off that pay period\'s pay, before the advance cut (never more than there is to pay).';
+}
+function adjSave(btn) {
+  var t = document.querySelector('#ajT a.on').dataset.t;
+  busy(btn, true);
+  api('saveAdjustment', S.token, { karigarId: val('ajK'), type: t, amount: val('ajA'), period: val('ajP'), repeat: val('ajR'), note: val('ajN') })
+    .then(function () { toast(t === 'ARREAR' ? 'Arrears saved' : 'Deduction saved'); go('advances'); }).catch(function (e) { fail(e, btn); });
+}
+function adjRemove(id, btn) {
+  if (!confirm('Remove this from the pay period?')) return;
+  busy(btn, true);
+  api('removeAdjustment', S.token, id).then(function () { toast('Removed'); go('advances'); }).catch(function (e) { fail(e, btn); });
+}
 function saveAdv(btn) { busy(btn, true); api('saveAdvance', S.token, { karigarId: val('avK'), amount: val('avA'), perPeriod: val('avP'), startPeriod: val('avS'), note: val('avN') }).then(function () { toast('Advance saved'); go('advances'); }).catch(function (e) { fail(e, btn); }); }
 function advPeriod(id) {
   var a = S.data.adv.list.filter(function (x) { return x.id === id; })[0];

@@ -41,6 +41,29 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
+- **✏️ Change batch / add work orders (Batches → a locked batch, super admin, Dec 2026):** one line per work order of the
+  karigar (or an item without a work order): change good / half made / rejected, remove a line, or **+ Add a work
+  order** (open ones, finished ones of the last 90 days; one line each). Each line shows the work order (given, received
+  outside this batch, extra) and its amount (pieces × the lot's rate, else the karigar / standard rate); the total shows
+  the new amount against the old one. Saving needs a reason; pay is worked out again, the Inventory App gets only the
+  difference, old and new counts go to the change log. Not once that pay period is approved for the karigar (undo the
+  approval first). The batch view lists the work orders under each item.
+- **Mark paid with the amount paid (Payroll, Dec 2026):** after a period is approved, **Mark paid** asks the amount really
+  paid (starts at the net). **Less** than the net → the balance is added to the next pay period as **arrears** ("Balance
+  of … pay"); **more** → the extra becomes an **advance** (cut per pay period asked, starts at the whole extra), cut from
+  the next pay period on. Payroll shows the amount paid and where the difference went; the payslip, WhatsApp statement
+  and CSV show the amount paid. Sheet Payroll columns **Paid Amount** and **Carried**.
+- **Other deductions & arrears (Advances, Dec 2026):** ➖ **Deduction** (gas cylinder, rent …) or ➕ **Arrears** (money
+  still owed to the karigar): karigar, amount, pay period (last, this or later), this period only or every period × 2–12,
+  and what it is for. Arrears are added to that period's pay; deductions are taken off before the advance cut, never
+  more than there is to pay ("less than due" shows). Shown on the payslip, the karigar's home screen, the WhatsApp
+  statement, Payroll (columns Arrears and Deductions) and its CSV. Remove is possible until that period's pay is
+  approved. Sheet **Pay Adjustments** (made by itself); every change is in the Change log.
+- **Payslip completion dates (Dec 2026):** each line of a payslip (and the karigar's home screen and WhatsApp text) shows
+  its **Completed** date, the batch's final count date, before the item; lines are per date, item and rate. On a phone
+  the date is under the item. Pay approved before this has no dates and shows as before.
+- **Goods counted before an item's first rate** (e.g. counted 16 Dec, the item and its ₹5 rate made on 17 Dec) take that
+  first standard rate instead of "No rate".
 - **🗑 Delete an item** (Items & rates, super admin): shown on an **inactive** item. It deletes the item for good with
   its rates, BOM, product settings and SKU mappings (the Change log keeps a note). An item used in any work order, count,
   repair, cutting or product order cannot be deleted: it stays inactive.
