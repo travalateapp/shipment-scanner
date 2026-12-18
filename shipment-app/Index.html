@@ -1067,6 +1067,8 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
           <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#3c4043;margin:0;cursor:pointer">
             <input type="checkbox" id="grnDnDashIssues" checked onchange="onGrnDnDashFilter_()" style="width:auto;margin:0"> Only POs with GRN / DN issues</label>
           <button class="btn btn-secondary btn-sm" onclick="loadGrnDnDashboard_(true, true)" title="Load the latest portal data again, e.g. right after the portal scrape has run">↻ Refresh</button>
+          <button class="btn btn-secondary btn-sm" onclick="exportGrnDnDash_()" title="Download the rows shown (with the filters applied) as a CSV file that opens in Excel or Google Sheets">⬇ Export</button>
+          <span id="grnDnDashTotals" style="font-size:12.5px;color:#202124;background:#fff;border:1px solid #dadce0;border-radius:6px;padding:4px 10px" title="Debit notes of the POs listed (follows the platform and search)"></span>
           <span id="grnDnDashStatus" style="font-size:12px;color:#5f6368;margin-left:auto"></span>
         </div>
         <div class="gs-wrap" id="grnDnDashGrid"></div>
@@ -9685,36 +9687,63 @@ function loadGrnDnDashboard_(force, fresh) {
     .getGrnDnDashboard(currentUser.name, currentUser.role, !!fresh);
 }
 
-/** The latest Accept / Undo accept on a DN: {by, at} when accepted, else null. */
+/** The latest Accept / Undo accept on a DN: {by, at, text} when accepted, else null. */
 function dnAccepted_(dn) {
   const e = (Array.isArray(dn.notes) ? dn.notes : []).filter(n => n.type === 'ACCEPT' || n.type === 'UNACCEPT');
   const last = e.length ? e[e.length - 1] : null;
   return last && last.type === 'ACCEPT' ? last : null;
 }
-/** What comes off a DN's amount: all of it once accepted, else the value of what came back. */
+/** The DN's item lines, one per UPC (or SKU when there is no UPC): [{key, sku, upc, qty, amount}]. */
+function dnItems_(dn) {
+  const m = {}, out = [];
+  (dn.lines || []).forEach(l => {
+    const key = String(l.upc || l.sku || '').trim().toUpperCase();
+    if (!key) return;
+    let it = m[key];
+    if (!it) { it = m[key] = { key, sku: l.sku || '', upc: l.upc || '', qty: 0, amount: 0 }; out.push(it); }
+    it.qty += Number(l.qty) || 0; it.amount += Number(l.amount) || 0;
+  });
+  return out.filter(it => it.qty > 0);
+}
+/** Accepted quantity per item key, from an ACCEPT entry. null = the whole DN (an Accept with no quantities). */
+function dnAcceptQty_(acc) {
+  if (!acc || !acc.text) return null;
+  try { const o = JSON.parse(acc.text); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
+}
+/**
+ * What comes off a DN's amount, item by item: first what has been received back (📦 Record items received,
+ * matched by SKU), then the quantity an admin accepted as correct (✔ Accept DN), never more than the DN's
+ * quantity. Each unit is valued at its line's share of the DN total. An Accept without quantities (a DN with
+ * no item lines, or one accepted before per-SKU accepting) takes off the whole DN.
+ */
 function dnDeduction_(dn) {
   const total = Number(dn.total) || 0;
   const acc = dnAccepted_(dn);
-  if (acc) return { total, accepted: total, returned: 0, open: 0, acceptedBy: acc };
-  const onDn = {};
-  (dn.lines || []).forEach(l => {
-    if (!l.sku) return;
-    const k = String(l.sku).trim().toUpperCase();
-    const o = onDn[k] || (onDn[k] = { qty: 0, amount: 0 });
-    o.qty += Number(l.qty) || 0; o.amount += Number(l.amount) || 0;
-  });
+  const items = dnItems_(dn);
+  const accQty = dnAcceptQty_(acc);
+  const out = { total, accepted: 0, returned: 0, open: total, acceptedBy: acc, items: [] };
+  if (acc && (!accQty || !items.length)) { out.accepted = total; out.open = 0; out.whole = true; return out; }
+  const sumAmt = items.reduce((a, it) => a + it.amount, 0);
+  const ratio = sumAmt > 0 && total > 0 ? total / sumAmt : 1;
   const back = {};
   (dn.returns || []).forEach(rc => (rc.lines || []).forEach(l => {
     const k = String(l.sku || '').trim().toUpperCase();
     back[k] = (back[k] || 0) + (Number(l.qty) || 0);
   }));
-  let returned = 0;
-  Object.keys(back).forEach(k => {
-    const o = onDn[k];
-    if (o && o.qty > 0) returned += Math.min(back[k], o.qty) / o.qty * o.amount;
+  items.forEach(it => {
+    const sk = String(it.sku || '').trim().toUpperCase();
+    const r = Math.min(it.qty, back[sk] || 0);
+    if (sk) back[sk] = (back[sk] || 0) - r; // the same SKU on two UPC lines: count a unit once
+    const a = Math.min(it.qty - r, Math.max(0, Math.floor(Number(accQty && accQty[it.key]) || 0)));
+    const unit = it.amount / it.qty * ratio;
+    out.returned += r * unit; out.accepted += a * unit;
+    out.items.push(Object.assign({}, it, { returned: r, accepted: a }));
   });
-  returned = Math.min(total, Math.round(returned * 100) / 100);
-  return { total, accepted: 0, returned, open: Math.max(0, total - returned), acceptedBy: null };
+  out.returned = Math.round(out.returned * 100) / 100;
+  out.accepted = Math.round(Math.min(total - Math.min(total, out.returned), out.accepted) * 100) / 100;
+  out.returned = Math.min(total, out.returned);
+  out.open = Math.max(0, Math.round((total - out.returned - out.accepted) * 100) / 100);
+  return out;
 }
 function grnDnPoDeduction_(d) {
   const out = { total: 0, accepted: 0, returned: 0, open: 0, count: (d && d.dns || []).length };
@@ -9849,8 +9878,17 @@ function renderGrnDnDashboard_() {
   const rows = grnDnDashVisibleRows_();
   const letters = GRNDN_COLS_.map((c, n) => String.fromCharCode(65 + n));
   const arrow = c => grnDnDash_.sort.col === c.id ? (grnDnDash_.sort.dir > 0 ? ' ▲' : ' ▼') : ' <span class="gs-muted">↕</span>';
-  let open = 0;
-  rows.forEach(r => { const d = grnDnSession_.pos[r.key]; if (d && d.dns.length) open += grnDnPoDeduction_(d).open; });
+  let open = 0, dnTot = 0, accTot = 0, retTot = 0;
+  rows.forEach(r => {
+    const d = grnDnSession_.pos[r.key];
+    if (!d || !d.dns.length) return;
+    const x = grnDnPoDeduction_(d);
+    open += x.open; dnTot += x.total; accTot += x.accepted; retTot += x.returned;
+  });
+  const totEl = document.getElementById('grnDnDashTotals');
+  if (totEl) totEl.innerHTML = `DN <b>${grnDnInr_(dnTot)}</b> − Accepted <b style="color:#188038">${grnDnInr_(accTot)}</b>`
+    + (retTot ? ` − Received back <b style="color:#188038">${grnDnInr_(retTot)}</b>` : '')
+    + ` = Running <b style="color:#c5221f">${grnDnInr_(open)}</b>`;
   host.innerHTML = `<table class="gs">
     <thead>
       <tr class="gs-letters"><th class="gs-rn"></th>${letters.map(l => `<th>${l}</th>`).join('')}</tr>
@@ -9869,6 +9907,54 @@ function renderGrnDnDashboard_() {
   }
 }
 
+/** ⬇ Export: the rows shown, with the filters and sort applied, as a CSV (opens in Excel / Google Sheets). */
+function exportGrnDnDash_() {
+  if (!grnDnDash_.loadedAt) { alert('Nothing loaded yet.'); return; }
+  const rows = grnDnDashVisibleRows_();
+  const head = ['Platform', 'PO Number', 'City', 'Shipments', 'Invoice Number', 'Order Date', 'Dispatch Date', 'GRN Date',
+    'DN Numbers', 'DN Amount', 'Accepted', 'Received Back', 'Open DN Amount',
+    'PO Qty', 'Shipped', 'GRN Qty', 'Short', 'Short at GRN (SKU x qty)', 'On DN (SKU x qty)', 'Accepted (SKU x qty)',
+    'Note', 'Note By', 'Note At'];
+  const out = [head];
+  rows.forEach(r => {
+    const d = grnDnSession_.pos[r.key];
+    const x = d && d.dns.length ? grnDnPoDeduction_(d) : null;
+    const accSkus = [];
+    (d && d.dns || []).forEach(dn => {
+      const ded = dnDeduction_(dn);
+      if (ded.whole) accSkus.push('DN ' + dn.dnNo + ' (whole)');
+      ded.items.filter(it => it.accepted > 0).forEach(it => accSkus.push((it.sku || it.upc) + ' x' + it.accepted));
+    });
+    const t = d && d.totals;
+    out.push([
+      r.platform, r.poNumber, r.cities.join(', '), r.shipments, r.invoices.join(', '),
+      d && d.orderDate ? grnDnDate_(d.orderDate) : '', r.dispatchDates.map(grnDnDate_).join(', '),
+      d && d.grn && d.grn.grnDate ? grnDnDate_(d.grn.grnDate) : '',
+      (d && d.dns || []).map(dn => dn.dnNo).join(', '),
+      x ? x.total : '', x ? x.accepted : '', x ? x.returned : '', x ? x.open : '',
+      t ? t.poQty : '', t ? t.shipped : '', d && d.grn ? t.grn : '', d && d.grn ? t.shipped - t.grn : '',
+      grnDnShortLines_(d).map(y => y.sku + ' x' + y.short).join(', '),
+      grnDnDnSkuLines_(d).map(y => y.sku + ' x' + y.qty).join(', '),
+      accSkus.join(', '),
+      d && d.poNote ? d.poNote.text : '', d && d.poNote ? d.poNote.by : '', d && d.poNote ? d.poNote.at : ''
+    ]);
+  });
+  const cell = v => {
+    let s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s; // a spreadsheet must not run it as a formula
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const csv = '\ufeff' + out.map(r => r.map(cell).join(',')).join('\r\n');
+  const name = 'GRN-DN-' + (grnDnDash_.platform || 'all') + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+  try {
+    if (window.ShipmentApp && ShipmentApp.saveFile) { ShipmentApp.saveFile(btoa(unescape(encodeURIComponent(csv))), name, 'text/csv'); return; }
+  } catch (e) { /* fall back to a browser download */ }
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 function onGrnDnDashFilter_() {
   grnDnDash_.q = document.getElementById('grnDnDashSearch').value;
   grnDnDash_.platform = document.getElementById('grnDnDashPlatform').value;
@@ -10161,15 +10247,21 @@ function dnFollowUpHtml_(d, dn, i) {
       <div style="color:#64748b;font-size:11px;margin-top:1px">Written by ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</div></div>`).join('');
   const acc = dnAccepted_(dn), ded = dnDeduction_(dn);
   const isAdmin = !!(currentUser && currentUser.role === 'admin');
-  const acceptLine = acc
-    ? `✔ <b style="color:#166534">Accepted</b> by <b>${escHtmlShort_(acc.by)}</b> <span style="color:#64748b">${escHtmlShort_(grnDnWhen_(acc.at))}</span> · ${grnDnInr_(dn.total)} deducted`
-    : `<span style="color:#475569">Open amount <b style="color:#b91c1c">${grnDnInr_(ded.open)}</b>${ded.returned ? ' (' + grnDnInr_(ded.returned) + ' received back)' : ''} · not accepted</span>`;
-  const acceptBtn = !isAdmin ? '' : acc
-    ? `<button class="btn btn-secondary btn-sm" ${data} data-t="UNACCEPT" data-amt="${escAttr_(grnDnInr_(dn.total))}" onclick="addDnNote_(this)">↩ Undo accept</button>`
-    : `<button class="btn btn-sm" style="background:#0f766e;color:#fff" ${data} data-t="ACCEPT" data-amt="${escAttr_(grnDnInr_(ded.open))}" onclick="addDnNote_(this)" title="We agree this debit note is correct: its whole amount comes off the open DN amount">✔ Accept DN</button>`;
+  const accItems = ded.items.filter(it => it.accepted > 0);
+  const acceptLine = (acc
+    ? `✔ <b style="color:#166534">Accepted</b> by <b>${escHtmlShort_(acc.by)}</b> <span style="color:#64748b">${escHtmlShort_(grnDnWhen_(acc.at))}</span>: `
+      + (ded.whole ? 'the whole DN' : accItems.length ? accItems.map(it => escHtmlShort_(it.sku || it.upc) + ' <b>×' + it.accepted + '</b>').join(', ') : 'nothing')
+      + ` · <b>${grnDnInr_(ded.accepted)}</b> deducted · `
+    : '<span style="color:#475569">Not accepted · </span>')
+    + `Open <b style="color:${ded.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(ded.open)}</b>${ded.returned ? ' (' + grnDnInr_(ded.returned) + ' received back)' : ''}`;
+  const acceptBtn = !isAdmin ? '' : (acc
+    ? `<button class="btn btn-secondary btn-sm" onclick="toggleDnAcceptEditor_(this)">✎ Change</button>
+       <button class="btn btn-secondary btn-sm" ${data} data-t="UNACCEPT" data-amt="${escAttr_(grnDnInr_(ded.accepted))}" onclick="addDnNote_(this)">↩ Undo accept</button>`
+    : `<button class="btn btn-sm" style="background:#0f766e;color:#fff" onclick="toggleDnAcceptEditor_(this)" title="Choose how many of each SKU we agree with: only those come off the open DN amount">✔ Accept DN</button>`);
   return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${ackLine}</span><span style="margin-left:auto">${ackBtn}</span></div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px"><span>${acceptLine}</span><span style="margin-left:auto">${acceptBtn}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px"><span>${acceptLine}</span><span style="margin-left:auto;display:flex;gap:6px">${acceptBtn}</span></div>
+      ${isAdmin ? dnAcceptEditorHtml_(dn, ded, data) : ''}
       ${entries ? `<div style="margin-top:6px">${entries}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         <select class="dn-note-type" style="width:auto">
@@ -10182,6 +10274,87 @@ function dnFollowUpHtml_(d, dn, i) {
       ${dnReturnsHtml_(dn, data)}
       ${dnTallyHtml_(dn, data)}
     </div>`;
+}
+/** ✔ Accept DN editor (admins): how many of each SKU we agree with. Hidden until Accept / Change is clicked. */
+function dnAcceptEditorHtml_(dn, ded, data) {
+  const items = ded.items;
+  const rows = items.length ? items.map(it => {
+    const max = it.qty - it.returned;
+    const val = ded.acceptedBy ? it.accepted : max;
+    return `<tr style="border-top:1px solid #a7f3d0">
+      <td style="padding:3px 6px;font-weight:600">${escHtmlShort_(it.sku || ' - ')}</td>
+      <td style="padding:3px 6px;color:#475569">${escHtmlShort_(it.upc)}</td>
+      <td style="padding:3px 6px;text-align:center">${it.qty}</td>
+      <td style="padding:3px 6px;text-align:center">${it.returned || '—'}</td>
+      <td style="padding:3px 6px;text-align:center"><input type="number" class="dn-acc-qty" data-key="${escAttr_(it.key)}" data-unit="${it.amount / it.qty * (ded.total && items.reduce((a, x) => a + x.amount, 0) ? ded.total / items.reduce((a, x) => a + x.amount, 0) : 1)}"
+        min="0" max="${max}" step="1" value="${val}" ${max > 0 ? '' : 'disabled'} oninput="dnAcceptEditorSum_(this)" style="width:70px;padding:3px 6px;text-align:center"></td></tr>`;
+  }).join('') : '';
+  return `<div class="dn-acc-editor" style="display:none;margin-top:8px;padding:8px 10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px">
+      <div style="font-weight:700;color:#065f46;margin-bottom:4px">✔ Accept DN ${escHtmlShort_(dn.dnNo)}: how many of each SKU do we agree with?</div>
+      ${items.length ? `<table style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead><tr style="color:#065f46"><th style="padding:3px 6px;text-align:left">SKU</th><th style="padding:3px 6px;text-align:left">UPC</th>
+          <th style="padding:3px 6px">On DN</th><th style="padding:3px 6px">Received back</th><th style="padding:3px 6px">Accept qty</th></tr></thead>
+        <tbody>${rows}</tbody></table>`
+        : '<div style="color:#475569">This debit note has no item lines: accepting takes off its whole amount.</div>'}
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <span class="dn-acc-sum" style="color:#065f46">${items.length ? 'Comes off: <b>' + grnDnInr_(ded.acceptedBy ? ded.accepted : ded.total - ded.returned) + '</b>' : 'Comes off: <b>' + grnDnInr_(ded.total) + '</b>'}</span>
+        <span style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm" onclick="toggleDnAcceptEditor_(this)">Cancel</button>
+          <button class="btn btn-sm" style="background:#0f766e;color:#fff" ${data} data-total="${ded.total}" onclick="saveDnAccept_(this)">✔ Save accepted quantities</button>
+        </span>
+      </div>
+    </div>`;
+}
+function toggleDnAcceptEditor_(btn) {
+  const box = btn.closest('div[style*="fff7f7"]');
+  const ed = box && box.querySelector('.dn-acc-editor');
+  if (ed) ed.style.display = ed.style.display === 'none' ? 'block' : 'none';
+}
+/** Rupees the editor's quantities take off (each unit at its line's share of the DN total). */
+function dnAcceptEditorValue_(ed) {
+  const inputs = [...ed.querySelectorAll('.dn-acc-qty')];
+  if (!inputs.length) return null; // no item lines: the whole DN
+  return Math.round(inputs.reduce((a, el) => {
+    const max = Number(el.max) || 0;
+    const q = Math.min(max, Math.max(0, Math.floor(Number(el.value) || 0)));
+    return a + q * (Number(el.getAttribute('data-unit')) || 0);
+  }, 0) * 100) / 100;
+}
+function dnAcceptEditorSum_(el) {
+  const ed = el.closest('.dn-acc-editor');
+  ed.querySelector('.dn-acc-sum').innerHTML = 'Comes off: <b>' + grnDnInr_(dnAcceptEditorValue_(ed)) + '</b>';
+}
+function saveDnAccept_(btn) {
+  const ed = btn.closest('.dn-acc-editor');
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
+  const inputs = [...ed.querySelectorAll('.dn-acc-qty')];
+  let type = 'ACCEPT', text = '';
+  if (inputs.length) {
+    const q = {};
+    for (const el of inputs) {
+      if (el.disabled) continue;
+      const v = Number(el.value || 0), max = Number(el.max) || 0;
+      if (!Number.isInteger(v) || v < 0) { alert('Accept qty must be a whole number, 0 or more.'); el.focus(); return; }
+      if (v > max) { alert('You can accept at most ' + max + ' of this SKU (what is on the DN and not received back).'); el.focus(); return; }
+      if (v > 0) q[el.getAttribute('data-key')] = v;
+    }
+    if (!Object.keys(q).length) type = 'UNACCEPT'; // all 0: nothing accepted
+    else text = JSON.stringify(q);
+  }
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  const done = () => { btn.disabled = false; btn.innerHTML = label; };
+  google.script.run
+    .withSuccessHandler(raw => {
+      const r = parseRoResponse_(raw);
+      if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
+      const dn = sessionDn_(i, platform, po, dnNo);
+      if (dn) dn.notes = r.notes || [];
+      redrawDnPopup_(i);
+    })
+    .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err)); })
+    .addDnNote(currentUser.name, currentUser.role, platform, po, dnNo, type, text);
 }
 /** 📦 Items received back against this DN: what came back so far (receipts can come in parts), and a
  *  form to record another receipt. Saving adds the units to Travalate Inventory as an Inward entry. */
@@ -11574,9 +11747,15 @@ const SAVE_GUARDS_ = {
   addDnNote_: [b => {
     const t = b.getAttribute('data-t'), dn = b.getAttribute('data-dn');
     if (t === 'ACCEPT') return 'Accept debit note ' + dn + ' as correct?\n\nIts ' + b.getAttribute('data-amt') + ' comes off the open DN amount on the GRN & DN dashboard.';
-    if (t === 'UNACCEPT') return 'Take back the acceptance of debit note ' + dn + '?\n\nIts ' + b.getAttribute('data-amt') + ' counts as open again.';
+    if (t === 'UNACCEPT') return 'Take back the acceptance of debit note ' + dn + '?\n\nThe ' + b.getAttribute('data-amt') + ' accepted counts as open again.';
     return null;
   }, (call, b) => b && b.getAttribute('data-t') === 'UNACCEPT' ? 'Undo accept' : 'Accept'],
+  saveDnAccept_: [b => {
+    const ed = b.closest('.dn-acc-editor'), v = ed ? dnAcceptEditorValue_(ed) : null;
+    const amt = grnDnInr_(v === null ? Number(b.getAttribute('data-total')) || 0 : v);
+    return v === 0 ? 'Accept nothing on debit note ' + b.getAttribute('data-dn') + '?\n\nAny earlier acceptance is taken back.'
+      : 'Save the accepted quantities on debit note ' + b.getAttribute('data-dn') + '?\n\n' + amt + ' comes off the open DN amount.';
+  }, 'Save'],
   savePicklistAccessories_: [() => 'Save the Accessories list?\n\nEvery Picklist uses it from now on.', 'Save'],
   submitAdjustment_: [() => {
     const inc = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjInc-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);

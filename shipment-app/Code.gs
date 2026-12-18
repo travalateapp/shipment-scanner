@@ -7301,7 +7301,11 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
 // (the debit note number it was entered under in Tally; the latest one
 // counts, so a wrong number is fixed by entering it again). Only people
 // with the DN_TALLY_ENTRY module (the finance person) can add TALLY.
-// ACCEPT / UNACCEPT (admins only): we agree the DN is correct, so its
+// ACCEPT / UNACCEPT (admins only). An ACCEPT's TEXT is JSON {item: qty}: the
+// quantity of each DN item (its UPC, or SKU without a UPC) we agree with; only
+// those units come off the open DN amount. An empty TEXT (older entries, or a
+// DN with no item lines) means the whole DN.
+// Before per-SKU accepting it read: we agree the DN is correct, so its
 // whole amount comes off the open DN amount on the GRN & DN dashboard;
 // the latest of the two counts, so UNACCEPT takes an acceptance back.
 const SHEET_DN_NOTES = "DN_NOTES";
@@ -7356,9 +7360,26 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
       return JSON.stringify({ success: false, message: "Only admins can accept a debit note." });
     }
     if (t === "TALLY") txt = txt.slice(0, DN_TALLY_MAX_LEN_);
+    if (t === "ACCEPT") {
+      // Accepted quantity per DN item (UPC, or SKU without a UPC), as JSON; empty = the whole DN.
+      const raw = String(text || "").trim();
+      txt = "";
+      if (raw) {
+        let o;
+        try { o = JSON.parse(raw); } catch (e) { o = null; }
+        if (!o || typeof o !== "object" || Array.isArray(o)) return JSON.stringify({ success: false, message: "Accepted quantities could not be read." });
+        const clean = {};
+        Object.keys(o).slice(0, 300).forEach(k => {
+          const key = String(k).trim().toUpperCase().slice(0, 60), q = Number(o[k]);
+          if (key && Number.isInteger(q) && q > 0 && q <= 1000000) clean[key] = q;
+        });
+        if (!Object.keys(clean).length) return JSON.stringify({ success: false, message: "Accept at least one unit, or use Undo accept." });
+        txt = JSON.stringify(clean);
+      }
+    }
     const noText = t === "ACK" || t === "ACCEPT" || t === "UNACCEPT";
     if (!noText && !txt) return JSON.stringify({ success: false, message: "Type something first." });
-    if (noText) txt = "";
+    if (noText && t !== "ACCEPT") txt = "";
     if (/^[=+\-@]/.test(txt)) txt = "'" + txt; // keep the sheet from reading it as a formula
 
     const key = qcKey_(p, no);
