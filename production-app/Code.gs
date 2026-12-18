@@ -1908,13 +1908,15 @@ function nextJobsBlock_() {
   const avail = cutAvailable_(), prog = ordersWithProgress_(), names = karigarNames_(), mn = machineNames_(), by = {};
   const row = item => (by[item] = by[item] || { item: item, available: Math.max(0, avail[item] || 0), next: 0, nextJobs: [], planned: [] });
   prog.filter(o => o.open).forEach(o => row(o.item));
-  prog.filter(o => o.next).forEach(o => { const r = row(o.item); r.next += o.qty; r.nextJobs.push({ id: o.id, qty: o.qty, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '' }); });
+  prog.filter(o => o.next).sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id))
+    .forEach(o => { const r = row(o.item); r.next += o.qty; r.nextJobs.push({ id: o.id, qty: o.qty, date: o.date, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '' }); });
   Object.keys(avail).forEach(i => { if (avail[i] > 0) row(i); });
   readCuttings_().filter(c => c.status === 'PLANNED' || c.status === 'TODO').forEach(c => {
     const r = row(c.item);
     if (c.status === 'PLANNED' && c.planned) r.planned.push({ id: c.id, date: c.planned, qty: c.qty });
   });
-  return Object.keys(by).filter(i => crMaterials_(i).length).sort().map(i => { // only SKUs cut in the cutting room
+  const cutOf = {}; readCuttings_().filter(c => c.status !== 'CANCELLED').forEach(c => { cutOf[c.item] = true; });
+  return Object.keys(by).filter(i => crMaterials_(i).length || cutOf[i]).sort().map(i => { // SKUs cut in the cutting room
     const r = by[i];
     r.cr = crMaterials_(i).map(x => x.name);
     r.planned.sort((a, b) => a.date.localeCompare(b.date));
@@ -2541,15 +2543,33 @@ function cutActual_(c) {
   });
 }
 
+/** '' when the SKU's BOM has a cutting-room (CR) material, else why not (shown with a yellow ⚠ in the Cutting Room). */
+function cutSetupGap_(sku) {
+  if (crMaterials_(sku).length) return '';
+  if (!itemMap_()[sku]) return 'not in Items & rates yet: add it, then its BOM';
+  if (!(bomMap_()[sku] || []).length) return 'no BOM yet';
+  return 'its BOM has no cutting-room (CR) material';
+}
+
+/** Every SKU a cutting can be for: the Inventory App's SKUs and the Production App's active SKU items (Dec 2026). */
+function cutSkus_() {
+  const seen = {}, out = [];
+  const add = c => { c = String(c || '').trim(); if (c && !seen[c.toUpperCase()]) { seen[c.toUpperCase()] = 1; out.push(c); } };
+  activeItems_().forEach(i => { if (i.type === 'SKU' || crMaterials_(i.code).length) add(i.code); });
+  try { invSkuList_().forEach(add); } catch (e) { /* the Inventory App can't be reached: the Production SKUs only */ }
+  return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}
+
 function cuttingView(token) {
   const u = authStaff_(token, 'cutting|reports|machines');
-  const items = activeItems_().map(i => Object.assign({}, i, { cr: crMaterials_(i.code) })).filter(i => i.cr.length);
+  const items = cutSkus_().map(c => ({ code: c, cr: crMaterials_(c), gap: cutSetupGap_(c) }));
   const since = Utilities.formatDate(new Date(Date.now() - 30 * 864e5), tz_(), 'yyyy-MM-dd');
   // To cut in priority order (1 = cut first; dragged in the Cutting Room), then the ones without a priority, oldest first.
   const open = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED')
     .sort((a, b) => (a.priority || 1e9) - (b.priority || 1e9) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const list = open.concat(readCuttings_().filter(c => c.status === 'DONE' && String(c.doneAt || c.date).slice(0, 10) >= since).reverse())
-    .map(c => Object.assign({}, c, { materials: cutActual_(c), byName: staffName_(c.by), doneByName: c.doneBy ? staffName_(c.doneBy) : '' }));
+    .map(c => Object.assign({}, c, { materials: cutActual_(c.materials.length || c.opening ? c : Object.assign({}, c, { materials: crMaterials_(c.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * c.qty) })) })), byName: staffName_(c.by), doneByName: c.doneBy ? staffName_(c.doneBy) : '',
+      gap: c.status === 'DONE' || c.materials.length ? '' : cutSetupGap_(c.item) }));
   return { items: items, list: list, block: nextJobsBlock_(), canCut: can_(u, 'cutting'), today: todayStr_(),
     crCount: readMaterials_().filter(m => m.active && m.tags.indexOf('CR') >= 0).length };
 }
@@ -2558,10 +2578,9 @@ function cuttingView(token) {
 function saveCutting(token, data) {
   const u = authStaff_(token, 'cutting');
   data = data || {};
-  const item = String(data.item || '').trim();
-  if (!itemMap_()[item]) throw new Error('Choose the SKU.');
-  const cr = crMaterials_(item);
-  if (!cr.length) throw new Error(item + ' has no CR-tagged material in its BOM.');
+  const item = cutSkuName_(data.item);
+  if (!item) throw new Error('Choose the SKU.');
+  const cr = crMaterials_(item); // none yet (no BOM): saved anyway, the BOM is set up before it is completed
   const q = Number(data.qty);
   if (!(q > 0) || q % 1) throw new Error('Enter the quantity (pieces).');
   const date = data.date ? toDateStr_(data.date) : todayStr_();
@@ -2583,6 +2602,13 @@ function saveCutting(token, data) {
   return cuttingView(token);
 }
 
+/** The SKU's spelling (a Production item or an Inventory App SKU, any case), '' when it is neither. */
+function cutSkuName_(sku) {
+  const k = String(sku || '').trim().toUpperCase();
+  if (!k) return '';
+  return cutSkus_().filter(x => x.toUpperCase() === k)[0] || Object.keys(itemMap_()).filter(x => x.toUpperCase() === k)[0] || '';
+}
+
 /**
  * Cut pieces that were already there before the app (Dec 2026): saved as completed cuttings marked Opening, so they
  * are available for the jobs at once and never take fabric from the store. lines = [{ item, qty }].
@@ -2595,8 +2621,9 @@ function saveOpeningCuttings(token, data) {
   const lines = (data.lines || []).map(l => ({ item: String(l.item || '').trim(), qty: Number(l.qty) })).filter(l => l.item || l.qty);
   if (!lines.length) throw new Error('Add at least one SKU with its pieces.');
   lines.forEach(l => {
-    if (!items[l.item]) throw new Error('Unknown SKU: ' + l.item);
-    if (!crMaterials_(l.item).length) throw new Error(l.item + ' has no CR-tagged material in its BOM.');
+    const name = cutSkuName_(l.item);
+    if (!name) throw new Error('Unknown SKU: ' + l.item);
+    l.item = name;
     if (!(l.qty > 0) || l.qty % 1) throw new Error('Enter the pieces for ' + l.item + '.');
   });
   const ids = withLock_(() => {
@@ -2680,6 +2707,13 @@ function setCuttingStatus(token, id, status, date, lines) {
   if (date && !day) throw new Error('Enter a valid date.');
   if (status === 'PLANNED' && !day) throw new Error('Choose the planned date.');
   if (c.status === 'DONE' && status !== 'DONE' && (cutAvailable_()[c.item] || 0) < c.qty) throw new Error('This cutting is already used by a job; it cannot be changed.');
+  if (status === 'DONE' && c.status !== 'DONE' && !c.materials.length && !c.opening) {
+    const cr = crMaterials_(c.item);
+    if (!cr.length) throw new Error('⚠ Update the BOM of ' + c.item + ' first (' + cutSetupGap_(c.item) + '), then complete this cutting.');
+    c.materials = cr.map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * c.qty) }));
+    sheet_(SHEET.CUTTINGS).getRange(c.row, 5).setValue(JSON.stringify(c.materials));
+    forget_('cuttings');
+  }
   if (status === 'DONE' && lines) writeCuttingActual_(u, c, lines); // rolls / actual cut entered when it is completed (Dec 2026)
   const sh = sheet_(SHEET.CUTTINGS);
   if (String(sh.getRange(1, 12).getValues()[0][0] || '') === '') sh.getRange(1, 12).setValue('Planned Date').setFontWeight('bold').setBackground('#e8eefc');

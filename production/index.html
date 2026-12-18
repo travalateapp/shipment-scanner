@@ -196,6 +196,7 @@ select,input,textarea,img{max-width:100%}
 .pmpo{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.pmpo input{width:auto;margin-top:4px}
 @media(max-width:699px){.pof2,.pof4{grid-template-columns:minmax(0,1fr)}.pof4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pofr{text-align:left;margin-left:0}}
 .sdt2{display:none;font-size:11.5px}@media(max-width:699px){.sdt{display:none}.sdt2{display:block}}
+.bomgap{display:inline-block;color:#eab308;font-size:17px;line-height:1;vertical-align:-1px;cursor:help}
 .cprow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--line);flex-wrap:wrap;background:var(--card,#fff)}
 .cprow .grow{flex:1;min-width:180px}.cph{cursor:grab;touch-action:none;user-select:none;font-size:20px;color:var(--muted);padding:2px 4px}
 .cpn{min-width:22px;text-align:center;color:var(--blue)}.cprow.drag{opacity:.6;box-shadow:0 4px 14px rgba(0,0,0,.15);position:relative;z-index:2}
@@ -737,7 +738,7 @@ VIEWS.dash = function () {
       '<div class="tile ' + (r.inventoryPending ? 'err' : 'ok') + '" onclick="go(\'batches\')"><div class="l">Not in inventory yet</div><div class="n">' + r.inventoryPending + '</div></div>' +
       '</div>' +
       (r.missingRates ? '<div class="msg warn">' + r.missingRates + ' counted line(s) have no rate for the karigar. Set the rate in Karigars & rates.</div>' : '') +
-      (r.nextBlock && r.nextBlock.length ? '<div class="card"><h2>✂️ Next jobs &amp; cutting</h2>' + nextBlockTable(r.nextBlock) + '</div>' : '') +
+      (r.nextBlock && r.nextBlock.length ? '<div class="card"><h2>✂️ Available and Planned</h2>' + nextBlockTable(r.nextBlock) + '</div>' : '') +
       '<div class="grid2"><div class="card"><h2>🧵 In production (inventory SKUs)</h2>' +
       (r.inProduction.length ? '<table class="tbl"><tr><th>SKU</th><th>Karigar · work order</th><th class="r">In production</th></tr>' + r.inProduction.map(function (x) {
         var parts = x.parts || [{ karigar: '', wo: '', qty: x.qty }];
@@ -1646,20 +1647,26 @@ function machRemove(id) {
 /* ---------- cutting room ---------- */
 // Cuttings of an SKU in pieces; its CR-tagged materials (BOM × pieces) are listed. Completed cutting is used up when a
 // job of that SKU starts. OK / Short = available cutting against the SKU's Next jobs.
-function nextStatus(x) { return x.status === 'OK' ? '<span class="pill ok">OK</span>' : x.status === 'SHORT' ? '<span class="pill err">Short ' + x.short + '</span>' : '<span class="muted">no next job</span>'; }
-function nextPlanned(x) { return x.planned && x.planned.length ? x.planned.map(function (p) { return '<b>' + d(p.date) + '</b> <span class="muted">· ' + p.qty + '</span>'; }).join('<br>') : '<span class="muted">Unplanned</span>'; }
-function nextJobsHtml(x) { return x.next ? '<b>' + x.next + '</b><div class="muted" style="font-size:12px">' + x.nextJobs.map(function (j) { return esc(j.id) + ' ' + esc(j.karigar) + (j.machine ? ' (' + esc(j.machine) + ')' : '') + ' × ' + j.qty; }).join('<br>') + '</div>' : '<span class="muted">–</span>'; }
-/* Next jobs & cuttings: SKU (one simple line, no materials), Available, Planned date (Cutting Room), Next jobs, Status. */
+/*
+ * Available and Planned: per SKU the cut pieces available and its Next jobs in order (Next-1, Next-2, Next-3). Each
+ * Next job is green when the available cut covers it (after the ones before it), amber when partly, red when not.
+ */
+function nextJobCell(x, i) {
+  var j = x.nextJobs[i]; if (!j) return '<span class="muted">–</span>';
+  var before = x.nextJobs.slice(0, i).reduce(function (n, y) { return n + y.qty; }, 0), left = Math.max(0, x.available - before), cov = Math.min(left, j.qty);
+  var col = cov >= j.qty ? 'var(--ok)' : cov > 0 ? '#b45309' : 'var(--err)';
+  return '<b style="color:' + col + '">' + j.qty + '</b>' + (cov < j.qty ? ' <span style="font-size:11.5px;color:' + col + '">' + (cov ? cov + ' cut, ' : '') + (j.qty - cov) + ' short</span>' : ' <span style="color:var(--ok)">✔</span>') +
+    '<div class="muted" style="font-size:11.5px">' + esc(j.id) + ' · ' + esc(j.karigar) + (j.machine ? ' (' + esc(j.machine) + ')' : '') + '</div>' +
+    (i === 2 && x.nextJobs.length > 3 ? '<div class="muted" style="font-size:11.5px">+' + (x.nextJobs.length - 3) + ' more Next job' + (x.nextJobs.length > 4 ? 's' : '') + '</div>' : '');
+}
 function nextBlockTable(rows) {
   var phone = '<div class="only-phone">' + rows.map(function (x) {
-    return '<div class="mcard"><div class="mtop"><b>' + esc(x.item) + '</b><span>' + nextStatus(x) + '</span></div>' +
-      '<div class="kv" style="margin-top:4px"><div>Available</div><div><b>' + x.available + '</b></div><div>Planned date</div><div>' + nextPlanned(x) + '</div>' +
-      '<div>Next jobs</div><div>' + nextJobsHtml(x) + '</div></div></div>';
+    return '<div class="mcard"><div class="mtop"><b>' + esc(x.item) + '</b><span>Available <b>' + x.available + '</b></span></div>' +
+      '<div class="kv" style="margin-top:4px">' + [0, 1, 2].map(function (i) { return '<div>Next-' + (i + 1) + '</div><div>' + nextJobCell(x, i) + '</div>'; }).join('') + '</div></div>';
   }).join('') + '</div>';
-  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Available</th><th>Planned date</th><th class="r">Next jobs</th><th>Status</th></tr>' + rows.map(function (x) {
-    return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.available + '</b></td><td>' + nextPlanned(x) + '</td>' +
-      '<td class="r">' + nextJobsHtml(x) + '</td><td>' + nextStatus(x) + '</td></tr>';
-  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Available = completed cuttings not yet used; a job takes its cutting when it starts. Planned date = the cuttings planned in the Cutting Room. OK = enough cutting for the SKU\'s Next jobs.</div>';
+  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Available</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
+    return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.available + '</b></td><td>' + nextJobCell(x, 0) + '</td><td>' + nextJobCell(x, 1) + '</td><td>' + nextJobCell(x, 2) + '</td></tr>';
+  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Available = completed cuttings not yet used (a job takes its cutting when it starts). Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = covered by the available cut, red = still to cut.</div>';
 }
 /* Material Room: per material (CR-tagged and the others) — Base stock, Allocated (running jobs), Available (in the store),
    Reserved (Next jobs), Status, and the order placed with a supplier (date + quantity). */
@@ -2301,9 +2308,9 @@ VIEWS.cutting = function () {
     var plan = cutPlan(todo, r.block);
     render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' +
       (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
-        '<div class="row"><div><label class="f">SKU</label><select id="cuI"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="row"><div><label class="f">SKU</label><select id="cuI" onchange="cutGapHint()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
-        '<button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of the Cutting priority. The rolls cut are entered when it is marked Completed.</div>' +
+        '<div id="cuG" class="msg warn" style="display:none;margin-top:8px"></div><button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of the Cutting priority. The rolls cut are entered when it is marked Completed.</div>' +
         '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
         '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
       '<div class="card"><h2>✂️ Cutting priority <span class="pill ' + (todo.length ? 'warn' : '') + '">' + todo.length + ' to cut · ' + todo.reduce(function (n, c) { return n + c.qty; }, 0) + ' pcs</span></h2>' +
@@ -2313,7 +2320,7 @@ VIEWS.cutting = function () {
         return '<div class="cprow"><div class="grow"><b>' + esc(x.item) + '</b> <b style="color:var(--err)">× ' + x.short + '</b><div class="muted" style="font-size:12.5px">Next jobs ' + x.next + ' · cut available ' + x.available + (x.queued ? ' · on the list ' + x.queued : ' · nothing on the list') + '</div></div>' +
           (r.canCut ? '<button class="btn sm" onclick="cutPrefill(\'' + q(x.item) + '\',' + x.short + ')">+ Add cutting</button>' : '') + '</div>';
       }).join('') : '') + '</div>' +
-      '<div class="card"><h2>Next jobs &amp; cuttings</h2>' + (r.block.length ? nextBlockTable(r.block) : '<div class="muted">No running or next jobs and no cutting available.</div>') + '</div>' +
+      '<div class="card"><h2>Available and Planned</h2>' + (r.block.length ? nextBlockTable(r.block) : '<div class="muted">No Next jobs and no cutting available.</div>') + '</div>' +
       '<div class="card"><h2>Completed (last 30 days)</h2>' + (done.length ? done.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') : '<div class="muted">No completed cutting yet.</div>') + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
@@ -2336,7 +2343,8 @@ function cutPlan(todo, block) {
 function cutLine(c, n, canCut, forText) {
   var off = (c.materials || []).some(function (m) { return m.diffPct !== null && m.diffPct !== undefined && Math.abs(m.diffPct) > 2; });
   return '<div class="cprow" data-id="' + esc(c.id) + '">' + (n && canCut ? '<span class="cph" onpointerdown="cpDrag(event,this)" title="Drag to change the order">⠿</span>' : '') + (n ? '<b class="cpn">' + n + '</b>' : '') +
-    '<div class="grow"><b>' + esc(c.item) + '</b> × <b>' + c.qty + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span>' + (off ? ' <span class="pill err" style="font-size:11px">cut differs</span>' : '') +
+    '<div class="grow">' + (c.gap ? '<span class="bomgap" title="Update the BOM before completing: ' + esc(c.gap) + '">⚠</span> ' : '') + '<b>' + esc(c.item) + '</b> × <b>' + c.qty + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span>' + (off ? ' <span class="pill err" style="font-size:11px">cut differs</span>' : '') +
+    (c.gap ? '<div style="font-size:12.5px;color:#b45309"><b>Update the BOM before completing</b> (' + esc(c.gap) + ')</div>' : '') +
     '<div style="font-size:12.5px">' + (forText ? forText : '') + (c.note ? (forText ? ' · ' : '') + '<span class="muted">' + esc(c.note) + '</span>' : '') + ' <a class="lnk" style="font-size:12px" onclick="cutDetail(\'' + esc(c.id) + '\')">details</a></div></div>' +
     '<div>' + cutStatusCell(c, canCut) + '</div></div>';
 }
@@ -2403,6 +2411,11 @@ function cutDetail(id) {
 }
 /* New cutting: the SKU's CR materials. Rolls (for a material bought in rolls) = the actual cut: rolls × roll size, compared
    with the calculation (per piece × pieces). The pieces typed are never changed by the rolls. */
+function cutGapHint() {
+  var i = (S.data.cv.items || []).filter(function (x) { return x.code === val('cuI'); })[0], g = $('cuG');
+  g.style.display = i && i.gap ? '' : 'none';
+  if (i && i.gap) g.innerHTML = '⚠ <b>' + esc(i.code) + '</b>: ' + esc(i.gap) + '. You can add the cutting now; update the BOM before it is completed.';
+}
 function cutSave(btn) {
   if (!val('cuI')) return toast('Choose the SKU.');
   if (!(Number(val('cuQ')) > 0)) return toast('Enter the quantity (pieces).');
@@ -2465,7 +2478,7 @@ function cutUndo(id, a) {
 }
 function cutSel(sel) {
   var box = sel.closest('.cst'), v = sel.value, inp = box.querySelector('input'), btn = box.querySelector('button'), c = (S.data.cv.list || []).filter(function (x) { return x.id === box.dataset.id; })[0] || {};
-  if (v === 'DONE' && box.dataset.st !== 'DONE') { sel.value = box.dataset.st; return cutComplete(box.dataset.id); } // date + rolls cut
+  if (v === 'DONE' && box.dataset.st !== 'DONE') { sel.value = box.dataset.st; if (c.gap) return alert('⚠ ' + c.item + ': update the BOM first (' + c.gap + ').\n\nItems & rates → ' + c.item + ' → BOM, with its cutting-room (CR) materials. Then mark this cutting Completed.'); return cutComplete(box.dataset.id); } // date + rolls cut
   if (v === 'TODO' || v === 'CANCELLED') {
     inp.style.display = 'none'; btn.style.display = 'none';
     if (v === 'CANCELLED' && !confirm('Remove cutting ' + box.dataset.id + ' (' + (c.item || '') + ' × ' + (c.qty || '') + ')? It is not getting cut: it goes off the table.')) { sel.value = box.dataset.st; cutSel(sel); return; }
