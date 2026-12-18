@@ -7305,11 +7305,13 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
 // quantity of each DN item (its UPC, or SKU without a UPC) we agree with; only
 // those units come off the open DN amount. An empty TEXT (older entries, or a
 // DN with no item lines) means the whole DN.
-// Before per-SKU accepting it read: we agree the DN is correct, so its
-// whole amount comes off the open DN amount on the GRN & DN dashboard;
-// the latest of the two counts, so UNACCEPT takes an acceptance back.
+// The latest of ACCEPT / UNACCEPT counts, so UNACCEPT takes an acceptance back.
+// FINANCE (same people as TALLY): the finance note, JSON {invoice, details}:
+// the invoice number the DN was registered against, and any details. The
+// latest one counts.
 const SHEET_DN_NOTES = "DN_NOTES";
-const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING", "TALLY", "ACCEPT", "UNACCEPT"];
+const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING", "TALLY", "ACCEPT", "UNACCEPT", "FINANCE"];
+const DN_FIN_INVOICE_MAX_LEN_ = 60, DN_FIN_DETAILS_MAX_LEN_ = 300;
 const DN_TALLY_MAX_LEN_ = 60;
 const DN_NOTE_MAX_LEN_ = 500;
 
@@ -7353,8 +7355,16 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
     let txt = String(text || "").trim().slice(0, DN_NOTE_MAX_LEN_);
     if (!poPlatformConfig_(p) || !no) return JSON.stringify({ success: false, message: "Unknown debit note." });
     if (DN_NOTE_TYPES_.indexOf(t) < 0) return JSON.stringify({ success: false, message: "Unknown entry type." });
-    if (t === "TALLY" && !employeeHasModule_(requesterName, requesterRole, "DN_TALLY_ENTRY")) {
-      return JSON.stringify({ success: false, message: "Only the finance team can enter the Tally number." });
+    if ((t === "TALLY" || t === "FINANCE") && !employeeHasModule_(requesterName, requesterRole, "DN_TALLY_ENTRY")) {
+      return JSON.stringify({ success: false, message: t === "TALLY" ? "Only the finance team can enter the Tally number." : "Only the finance team can write the finance note." });
+    }
+    if (t === "FINANCE") {
+      let o;
+      try { o = JSON.parse(String(text || "")); } catch (e) { o = null; }
+      const inv = o && typeof o === "object" ? String(o.invoice || "").trim().slice(0, DN_FIN_INVOICE_MAX_LEN_) : "";
+      const det = o && typeof o === "object" ? String(o.details || "").trim().slice(0, DN_FIN_DETAILS_MAX_LEN_) : "";
+      if (!inv) return JSON.stringify({ success: false, message: "Type the invoice number the DN was registered against." });
+      txt = JSON.stringify({ invoice: inv, details: det });
     }
     if ((t === "ACCEPT" || t === "UNACCEPT") && !isRequesterAdmin_(requesterName)) {
       return JSON.stringify({ success: false, message: "Only admins can accept a debit note." });

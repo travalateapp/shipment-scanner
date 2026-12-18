@@ -558,7 +558,7 @@ html.in-app .sticky-form-header{top:56px}
 .gs .gs-tag{font-size:10px;font-weight:700;border-radius:3px;padding:0 4px;background:#fce8e6;color:#c5221f}
 .gs .gs-tag-dn{background:#fef7e0;color:#b06000}
 .gs td.gs-c-po{white-space:nowrap}.gs td.gs-c-order,.gs td.gs-c-dispatch,.gs td.gs-c-grn,.gs td.gs-c-amount,.gs td.gs-c-balance,.gs td.gs-c-inv{white-space:nowrap}
-.gs td.gs-c-sku{min-width:220px;max-width:340px}.gs td.gs-c-notes{min-width:240px;max-width:360px}
+.gs td.gs-c-sku{min-width:220px;max-width:340px}.gs td.gs-c-finance{min-width:170px;max-width:280px}.gs td.gs-c-notes{min-width:240px;max-width:360px}
 .gs .gs-note{white-space:pre-wrap;cursor:cell;min-height:18px}
 .gs #gsNoteEditor{width:100%;min-height:70px;font:inherit;border:2px solid #1a73e8;padding:4px;border-radius:0}
 .pl-sel{width:17px!important;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:#7c3aed;cursor:pointer}
@@ -9597,6 +9597,7 @@ function syncGrnDnSessionUi_() {
   const shortPos = loaded.filter(d => d.grn && d.totals.shipped - d.totals.grn > 0).length;
   const dnCount = loaded.reduce((n, d) => n + d.dns.length, 0);
   const dnTotal = loaded.reduce((n, d) => n + (d.dnTotal || 0), 0);
+  const dnOpen = loaded.reduce((n, d) => n + (d.dns && d.dns.length ? grnDnPoDeduction_(d).open : 0), 0); // after accepted / received back
   const fresh = Object.keys(grnDnSession_.scrapedAt).sort().map(p => {
     const t = grnDnSession_.scrapedAt[p];
     const hrs = (Date.now() - new Date(String(t).replace(' ', 'T')).getTime()) / 3600000;
@@ -9629,7 +9630,7 @@ function syncGrnDnSessionUi_() {
       `<b>🔍 GRN &amp; DN</b>` +
       `<span>Loaded ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</span>` +
       (grnDnSession_.loading ? '<span><span class="spinner"></span> Loading from the portal data…</span>' : '') +
-      (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' ' + grnDnInr_(dnTotal) : ''}</b></span>` : '') +
+      (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' · ' + grnDnInr_(dnOpen) + ' open' + (dnOpen !== dnTotal ? ' of ' + grnDnInr_(dnTotal) : '') : ''}</b></span>` : '') +
       (fresh ? `<span style="margin-left:auto">Portal data from: ${fresh}</span>` : '') +
     `</div>` +
     `<div style="${row};margin-top:10px;padding-top:10px;border-top:1px solid #ddd6fe">` +
@@ -9800,6 +9801,19 @@ const GRNDN_COLS_ = [
       return `<span class="gs-link" onclick="openDnPopup_('${escAttr_(r.key)}')" title="Open the debit notes"><b style="color:${x.open > 0 ? '#c5221f' : '#188038'}">${grnDnInr_(x.open)}${x.open > 0 ? '' : ' ✓'}</b></span>
         <div class="gs-sub">${parts.join(' · ')}</div>`;
     } },
+  { id: 'finance', name: 'Finance Note', sort: (r, d) => grnDnFinanceText_(d),
+    cell: (r, d) => {
+      if (!d || !d.dns.length) return '<span class="gs-muted">—</span>';
+      return d.dns.map(dn => {
+        const f = dnFinanceEntry_(dn), t = dnTallyEntry_(dn);
+        const pre = d.dns.length > 1 ? '<b>' + escHtmlShort_(dn.dnNo) + ':</b> ' : '';
+        if (!f && !t) return `<div class="gs-link" onclick="openDnPopup_('${escAttr_(r.key)}')">${pre}<span class="gs-warn">Not entered yet</span></div>`;
+        return `<div class="gs-link" onclick="openDnPopup_('${escAttr_(r.key)}')" title="${f ? escAttr_('By ' + f.by + ' · ' + grnDnWhen_(f.at)) : ''}">${pre}`
+          + (f ? 'Inv <b>' + escHtmlShort_(f.invoice) + '</b>' : '<span class="gs-warn">No invoice yet</span>')
+          + (t ? ' · Tally ' + escHtmlShort_(t.text) : '')
+          + (f && f.details ? '<div class="gs-sub">' + escHtmlShort_(f.details) + '</div>' : '') + '</div>';
+      }).join('');
+    } },
   { id: 'balance', name: 'Balance Card', num: true, sort: (r, d) => d && d.grn ? d.totals.shipped - d.totals.grn : null,
     cell: (r, d) => {
       if (!d) return '<span class="gs-muted">—</span>';
@@ -9827,6 +9841,9 @@ const GRNDN_COLS_ = [
     } }
 ];
 
+function grnDnFinanceText_(d) {
+  return (d && d.dns || []).map(dn => { const f = dnFinanceEntry_(dn); return f ? f.invoice : ''; }).filter(Boolean).join(', ');
+}
 function grnDnDashVisibleRows_() {
   const q = grnDnDash_.q.trim().toLowerCase();
   let rows = grnDnDash_.rows.filter(r => {
@@ -9835,7 +9852,7 @@ function grnDnDashVisibleRows_() {
     if (grnDnDash_.issuesOnly && !grnDnPoHasIssue_(d)) return false;
     if (!q) return true;
     const hay = [r.poNumber, r.platform, r.cities.join(' '), r.invoices.join(' '),
-      d && d.poNote ? d.poNote.text : '', (d && d.dns || []).map(x => x.dnNo).join(' '),
+      d && d.poNote ? d.poNote.text : '', (d && d.dns || []).map(x => x.dnNo).join(' '), grnDnFinanceText_(d),
       grnDnShortLines_(d).map(x => x.sku).join(' '), grnDnDnSkuLines_(d).map(x => x.sku).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
   });
@@ -9912,7 +9929,7 @@ function exportGrnDnDash_() {
   if (!grnDnDash_.loadedAt) { alert('Nothing loaded yet.'); return; }
   const rows = grnDnDashVisibleRows_();
   const head = ['Platform', 'PO Number', 'City', 'Shipments', 'Invoice Number', 'Order Date', 'Dispatch Date', 'GRN Date',
-    'DN Numbers', 'DN Amount', 'Accepted', 'Received Back', 'Open DN Amount',
+    'DN Numbers', 'DN Amount', 'Accepted', 'Received Back', 'Open DN Amount', 'Tally DN No', 'Finance Invoice', 'Finance Details',
     'PO Qty', 'Shipped', 'GRN Qty', 'Short', 'Short at GRN (SKU x qty)', 'On DN (SKU x qty)', 'Accepted (SKU x qty)',
     'Note', 'Note By', 'Note At'];
   const out = [head];
@@ -9932,6 +9949,9 @@ function exportGrnDnDash_() {
       d && d.grn && d.grn.grnDate ? grnDnDate_(d.grn.grnDate) : '',
       (d && d.dns || []).map(dn => dn.dnNo).join(', '),
       x ? x.total : '', x ? x.accepted : '', x ? x.returned : '', x ? x.open : '',
+      (d && d.dns || []).map(dn => { const t = dnTallyEntry_(dn); return t ? (d.dns.length > 1 ? dn.dnNo + ': ' : '') + t.text : ''; }).filter(Boolean).join(', '),
+      (d && d.dns || []).map(dn => { const f = dnFinanceEntry_(dn); return f ? (d.dns.length > 1 ? dn.dnNo + ': ' : '') + f.invoice : ''; }).filter(Boolean).join(', '),
+      (d && d.dns || []).map(dn => { const f = dnFinanceEntry_(dn); return f && f.details ? (d.dns.length > 1 ? dn.dnNo + ': ' : '') + f.details : ''; }).filter(Boolean).join(' | '),
       t ? t.poQty : '', t ? t.shipped : '', d && d.grn ? t.grn : '', d && d.grn ? t.shipped - t.grn : '',
       grnDnShortLines_(d).map(y => y.sku + ' x' + y.short).join(', '),
       grnDnDnSkuLines_(d).map(y => y.sku + ' x' + y.qty).join(', '),
@@ -10146,7 +10166,7 @@ function openDnPopup_(i) {
   const x = grnDnPoDeduction_(d);
   const body = (x.accepted || x.returned ? `<div style="font-size:12px;color:#334155;margin-bottom:8px">Open DN amount <b style="color:${x.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(x.open)}</b> of ${grnDnInr_(x.total)}${x.accepted ? ' · accepted −' + grnDnInr_(x.accepted) : ''}${x.returned ? ' · received back −' + grnDnInr_(x.returned) : ''}</div>` : '') +
     d.dns.map(dn => dnCardHtml_(d, dn, ci)).join('');
-  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
+  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(x.open) + ' open' + (x.open !== x.total ? ' of ' + grnDnInr_(x.total) : ''),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
 }
 
@@ -10190,7 +10210,9 @@ function dnCardHtml_(d, dn, i) {
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:13px">DN ${escHtmlShort_(dn.dnNo)}</b>
         <span style="font-size:12px;color:#475569">${escHtmlShort_(formatDDMMYYYY_(dn.date) || dn.date)}</span>
-        <b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>
+        ${(() => { const o = dnDeduction_(dn).open; return o === dn.total
+          ? `<b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>`
+          : `<b style="font-size:13px;color:${o > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(o)} open</b> <s style="font-size:12px;color:#94a3b8">${grnDnInr_(dn.total)}</s>`; })()}
         ${window_}
         ${dnTallyEntry_(dn)
           ? '<span style="background:#dcfce7;color:#166534;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">✓ In Tally</span>'
@@ -10546,9 +10568,21 @@ function dnTallyHtml_(dn, data) {
         <input type="text" class="dn-note-text" maxlength="60" placeholder="Tally debit note number" style="flex:1;min-width:160px">
         <button class="btn btn-sm" style="background:#166534;color:#fff" ${data} onclick="addDnNote_(this)">${e ? 'Change' : 'Save'}</button>
       </div>` : '';
+  // Finance note: the invoice number the DN was registered against, and any details.
+  const f = dnFinanceEntry_(dn);
+  const finShown = f
+    ? `<div style="margin-top:8px">🧾 <b>Finance note:</b> registered against invoice <b>${escHtmlShort_(f.invoice)}</b>${f.details ? ' · ' + escHtmlShort_(f.details) : ''}
+        <div style="color:#64748b;font-size:11px;margin-top:1px">Written by ${escHtmlShort_(f.by)} · ${escHtmlShort_(grnDnWhen_(f.at))}</div></div>`
+    : '<div style="margin-top:8px;color:#b45309;font-weight:700">🧾 No finance note yet</div>';
+  const finForm = can ? `
+      <div class="dn-fin-form" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <input type="text" class="dn-fin-inv" maxlength="60" placeholder="Invoice number the DN is registered against" value="${escAttr_(f ? f.invoice : '')}" style="flex:1;min-width:180px">
+        <input type="text" class="dn-fin-det" maxlength="300" placeholder="Details (optional)" value="${escAttr_(f ? f.details : '')}" style="flex:2;min-width:200px">
+        <button class="btn btn-sm" style="background:#166534;color:#fff" ${data} onclick="saveDnFinance_(this)">${f ? 'Change' : 'Save'}</button>
+      </div>` : '';
   return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #fecaca">
       <div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Finance</div>
-      ${shown}${form}
+      ${shown}${form}${finShown}${finForm}
     </div>`;
 }
 
@@ -10563,6 +10597,12 @@ function addDnNote_(btn) {
     text = box.querySelector('.dn-note-text').value.trim();
     if (!text) { alert(type === 'TALLY' ? 'Type the Tally debit note number first.' : 'Type a note or the tracking details first.'); return; }
   }
+  sendDnNote_(btn, type, text);
+}
+/** Saves one DN_NOTES entry for the DN on btn (data-i / -p / -po / -dn) and redraws the popup. */
+function sendDnNote_(btn, type, text) {
+  const i = parseInt(btn.getAttribute('data-i'), 10);
+  const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
@@ -10576,6 +10616,22 @@ function addDnNote_(btn) {
     })
     .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err)); })
     .addDnNote(currentUser.name, currentUser.role, platform, po, dnNo, type, text);
+}
+
+/** The latest finance note on a DN: {invoice, details, by, at}, or null. */
+function dnFinanceEntry_(dn) {
+  const f = (Array.isArray(dn.notes) ? dn.notes : []).filter(n => n.type === 'FINANCE');
+  if (!f.length) return null;
+  const e = f[f.length - 1];
+  let o = {};
+  try { o = JSON.parse(e.text) || {}; } catch (er) { o = { invoice: e.text }; }
+  return { invoice: String(o.invoice || ''), details: String(o.details || ''), by: e.by, at: e.at };
+}
+function saveDnFinance_(btn) {
+  const box = btn.closest('.dn-fin-form');
+  const inv = box.querySelector('.dn-fin-inv').value.trim(), det = box.querySelector('.dn-fin-det').value.trim();
+  if (!inv) { alert('Type the invoice number the DN was registered against.'); box.querySelector('.dn-fin-inv').focus(); return; }
+  sendDnNote_(btn, 'FINANCE', JSON.stringify({ invoice: inv, details: det }));
 }
 
 function downloadDnPdf_(btn) {
