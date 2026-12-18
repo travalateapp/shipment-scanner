@@ -537,6 +537,30 @@ html.in-app .sticky-form-header{top:56px}
 .pod-wa-btn svg{width:16px;height:16px;display:block}
 .action-group.ag-danger{background:#fee2e2;border-color:#fca5a5}
 .action-group.ag-adjust{background:#fef9c3;border-color:#fde047}
+.gs-wrap{overflow:auto;max-height:calc(100vh - 290px);min-height:200px;border:1px solid #c0c0c0;background:#fff}
+.gs{border-collapse:separate;border-spacing:0;font-family:Arial,Roboto,sans-serif;font-size:13px;color:#202124;min-width:100%}
+.gs th,.gs td{border-right:1px solid #e2e3e3;border-bottom:1px solid #e2e3e3;padding:4px 7px;vertical-align:top;background:#fff;text-align:left}
+.gs thead th{position:sticky;background:#f8f9fa;color:#5f6368;z-index:2}
+.gs thead tr.gs-letters th{top:0;height:22px;box-sizing:border-box;font-size:11px;font-weight:400;text-align:center;padding:2px;border-bottom:1px solid #c0c0c0}
+.gs thead tr.gs-names th{top:22px;font-weight:700;color:#202124;cursor:pointer;white-space:nowrap;user-select:none;border-bottom:2px solid #c0c0c0}
+.gs thead tr.gs-names th:hover{background:#e8eaed}
+.gs .gs-rn{position:sticky;left:0;background:#f8f9fa;color:#5f6368;text-align:center;font-size:11px;min-width:38px;z-index:1;border-right:1px solid #c0c0c0;cursor:default}
+.gs thead .gs-rn{z-index:3}
+.gs tbody tr:hover td:not(.gs-rn){background:#f8fbff}
+.gs td.gs-sel{outline:2px solid #1a73e8;outline-offset:-2px}
+.gs .gs-sub{font-size:11px;color:#5f6368;margin-top:2px}
+.gs .gs-muted{color:#9aa0a6}
+.gs .gs-warn{color:#b06000}
+.gs .gs-link{color:#1a73e8;cursor:pointer}
+.gs .gs-link:hover{text-decoration:underline}
+.gs .gs-plat{font-size:10.5px;font-weight:700;border-radius:3px;padding:0 4px;background:#e8eaed;color:#3c4043}
+.gs .gs-plat-blinkit{background:#fef7c3;color:#7a5c00}.gs .gs-plat-zepto{background:#ede7f6;color:#4a148c}.gs .gs-plat-swiggy{background:#fde7d9;color:#a33f00}
+.gs .gs-tag{font-size:10px;font-weight:700;border-radius:3px;padding:0 4px;background:#fce8e6;color:#c5221f}
+.gs .gs-tag-dn{background:#fef7e0;color:#b06000}
+.gs td.gs-c-po{white-space:nowrap}.gs td.gs-c-order,.gs td.gs-c-dispatch,.gs td.gs-c-grn,.gs td.gs-c-amount,.gs td.gs-c-balance,.gs td.gs-c-inv{white-space:nowrap}
+.gs td.gs-c-sku{min-width:220px;max-width:340px}.gs td.gs-c-notes{min-width:240px;max-width:360px}
+.gs .gs-note{white-space:pre-wrap;cursor:cell;min-height:18px}
+.gs #gsNoteEditor{width:100%;min-height:70px;font:inherit;border:2px solid #1a73e8;padding:4px;border-radius:0}
 .pl-sel{width:17px!important;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:#7c3aed;cursor:pointer}
 .shipment-item.pl-picked{border-color:#a78bfa;background:#faf5ff}
 
@@ -809,6 +833,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
       <div class="side-menu-item active" id="side-tab-dashboard" onclick="showTab('dashboard')"><span class="side-menu-icon">🏠</span><span class="side-menu-label">Dashboard</span></div>
       <div class="side-menu-item" id="side-tab-entry" onclick="showTab('entry')"><span class="side-menu-icon">📋</span><span class="side-menu-label">New Shipment</span></div>
       <div class="side-menu-item hidden" id="side-tab-shipments" onclick="showTab('shipments')"><span class="side-menu-icon">📂</span><span class="side-menu-label">Shipments</span></div>
+      <div class="side-menu-item hidden" id="side-tab-grndn" onclick="showTab('grndn')" title="GRN & DN dashboard"><span class="side-menu-icon">🧾</span><span class="side-menu-label">GRN &amp; DN</span></div>
       <div class="side-menu-item hidden" id="side-tab-invsnapshot" onclick="showTab('invsnapshot')" title="Inventory Snapshot"><span class="side-menu-icon">📊</span><span class="side-menu-label">Inventory Snapshot</span></div>
       <div class="side-menu-item hidden" id="side-tab-warehouses" onclick="showTab('warehouses')"><span class="side-menu-icon">🏬</span><span class="side-menu-label">Warehouses</span></div>
       <div class="side-menu-item hidden" id="side-tab-sku" onclick="showTab('sku')"><span class="side-menu-icon">🗂️</span><span class="side-menu-label">SKU Master</span></div>
@@ -1026,6 +1051,26 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
             <tbody id="warehousesTbody"><tr><td style="color:#64748b;text-align:center;padding:30px" colspan="6">Loading…</td></tr></tbody>
           </table>
         </div>
+      </div>
+    </div>
+
+    <!-- -- GRN & DN DASHBOARD TAB (admins + SHIPMENT_GRN_DN) -- -->
+    <div id="tab-grndn-content" class="hidden">
+      <div class="card">
+        <div class="section-title">🧾 GRN &amp; DN</div>
+        <div class="section-sub">Every Blinkit, Zepto and Swiggy PO shipped recently, with its GRN and debit notes. Click a column name to sort, the Amount or Balance Card to open the details, a Notes cell to write a note (the same note shows on the Shipments tab).</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;background:#f8f9fa;border:1px solid #dadce0;border-radius:8px">
+          <input type="text" id="grnDnDashSearch" placeholder="Search PO, invoice, SKU, DN, note…" style="width:auto;min-width:240px" oninput="onGrnDnDashFilter_()">
+          <select id="grnDnDashPlatform" style="width:auto" onchange="onGrnDnDashFilter_()">
+            <option value="">All Platforms</option><option value="blinkit">Blinkit</option><option value="zepto">Zepto</option><option value="swiggy">Swiggy</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#3c4043;margin:0;cursor:pointer">
+            <input type="checkbox" id="grnDnDashIssues" checked onchange="onGrnDnDashFilter_()" style="width:auto;margin:0"> Only POs with GRN / DN issues</label>
+          <button class="btn btn-secondary btn-sm" onclick="loadGrnDnDashboard_(true, true)" title="Load the latest portal data again, e.g. right after the portal scrape has run">↻ Refresh</button>
+          <span id="grnDnDashStatus" style="font-size:12px;color:#5f6368;margin-left:auto"></span>
+        </div>
+        <div class="gs-wrap" id="grnDnDashGrid"></div>
+        <div id="grnDnDashFoot" style="font-size:12px;color:#3c4043;margin-top:8px"></div>
       </div>
     </div>
 
@@ -1423,6 +1468,22 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 </div>
 
 <!-- GRN & DN check popup — opened from a shipment's 📦 GRN or 🧾 DN chip. -->
+<div id="poNoteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10460;align-items:center;justify-content:center" onclick="if(event.target===this)closePoNoteModal_()">
+  <div style="background:#fff;border-radius:14px;width:min(480px,94vw);display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+    <div style="background:linear-gradient(135deg,#4c1d95,#6d28d9);color:#fff;padding:12px 18px;border-radius:14px 14px 0 0;display:flex;justify-content:space-between;align-items:center">
+      <span style="font-weight:700;font-size:14px" id="poNoteModalTitle">📝 Note</span>
+      <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="closePoNoteModal_()">✕</button>
+    </div>
+    <div style="padding:14px 18px">
+      <textarea id="poNoteModalText" maxlength="1000" rows="5" style="width:100%" placeholder="Note on this PO (shows on the Shipments tab and on the GRN &amp; DN dashboard)"></textarea>
+      <div id="poNoteModalWho" style="font-size:11.5px;color:#64748b;margin-top:4px"></div>
+    </div>
+    <div style="padding:10px 18px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-secondary" onclick="closePoNoteModal_()">Cancel</button>
+      <button class="btn btn-primary" id="poNoteModalSave" onclick="savePoNoteModal_()">💾 Save note</button>
+    </div>
+  </div>
+</div>
 <div id="grnDnPopup" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10400;align-items:center;justify-content:center" onclick="if(event.target===this)closeGrnDnPopup_()">
   <div style="background:#fff;border-radius:14px;width:min(760px,94vw);max-height:80vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)">
     <div id="grnDnPopupHeader" style="background:linear-gradient(135deg,#166534,#15803d);color:#fff;padding:14px 20px;border-radius:14px 14px 0 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-shrink:0">
@@ -2169,6 +2230,7 @@ const ESCAPE_CLOSABLE_MODALS_ = [
   { id: 'podViewModal',             close: () => closePodViewModal_() },
   { id: 'adjustmentModal',          close: () => closeAdjustmentModal_() },
   { id: 'picklistModal',            close: () => closePicklistModal_() },
+  { id: 'poNoteModal',              close: () => closePoNoteModal_() },
   { id: 'suggestBoxesModal',        close: () => closeSuggestBoxesModal_() },
   { id: 'labelCustomQtyModal',      close: () => closeLabelCustomQtyModal_() },
   { id: 'topbarStockPopup',         close: () => closeTopbarStockPopup_() },
@@ -2259,6 +2321,8 @@ function doLogout() {
   currentDateFilterEnd = '';
   shipmentsPage_ = 0;
   endGrnDnSession_(); // the next person starts without the previous person's GRN & DN check
+  Object.assign(grnDnDash_, { rows: [], loadedAt: null, loading: false, error: '', editKey: null });
+  { const sb = document.getElementById('side-tab-grndn'); if (sb) sb.classList.add('hidden'); }
   warehouseListCache_ = null;
   editWarehouseListCache_ = null;
   poWarehouseListCache_ = null;
@@ -2334,6 +2398,13 @@ function showApp() {
     // Shipments tab: admins always; SHIPMENTS_VIEW module for others.
     if (hasModule_('SHIPMENTS_VIEW')) {
       document.getElementById('side-tab-shipments').classList.remove('hidden');
+    }
+    // GRN & DN dashboard: admins always; SHIPMENT_GRN_DN module for others.
+    if (hasModule_('SHIPMENT_GRN_DN')) {
+      document.getElementById('side-tab-grndn').classList.remove('hidden');
+      // Load the GRN & DN data in the background right after login, so the Shipments tab chips
+      // and the dashboard show it at once instead of waiting when they are opened.
+      setTimeout(() => { if (currentUser && !grnDnDash_.loadedAt) loadGrnDnDashboard_(true); }, 1500);
     }
     // Warehouses tab: admins always; WAREHOUSES module for others.
     if (hasModule_('WAREHOUSES')) {
@@ -2431,7 +2502,7 @@ const TAB_AUTO_REFRESH_MS = 2 * 60 * 1000; // 2 minutes
 let tabAutoRefreshTimer_ = null;
 
 function showTab(name) {
-  ['dashboard','entry','shipments','warehouses','sku','skulabels','admin','invsnapshot'].forEach(t => {
+  ['dashboard','entry','shipments','grndn','warehouses','sku','skulabels','admin','invsnapshot'].forEach(t => {
     const c = document.getElementById('tab-' + t + '-content');
     const b = document.getElementById('side-tab-' + t);
     if (c) c.classList.toggle('hidden', t !== name);
@@ -2470,6 +2541,7 @@ function refreshCurrentTab_(forceRefresh) {
   const name = currentTabName_;
   if (name === 'dashboard') loadDashboardStats_(forceRefresh);
   else if (name === 'shipments') loadShipmentsIfStale_(forceRefresh);
+  else if (name === 'grndn') loadGrnDnDashboard_(forceRefresh);
   else if (name === 'warehouses') loadWarehousesTab_(forceRefresh);
   else if (name === 'sku') loadSkuMaster_(forceRefresh);
   else if (name === 'skulabels') renderSkuLabelsSkuOptions_();
@@ -9413,7 +9485,8 @@ function grnDnWhen_(t) { // "yyyy-mm-dd HH:mm" -> "dd-mm-yyyy HH:mm"
 /** ↻ Refresh: reload every on-screen PO from the portal data (keeps the issues chip as it is). */
 function refreshGrnDn_() {
   if (!grnDnSession_.active) return;
-  Object.assign(grnDnSession_, { startedAt: new Date(), pos: {}, scrapedAt: {}, requested: {}, error: '', unlinked: null });
+  Object.assign(grnDnSession_, { startedAt: new Date(), pos: {}, scrapedAt: {}, requested: {}, error: '', unlinked: null, fresh: true });
+  grnDnDash_.loadedAt = null; // the dashboard reloads too next time it is shown
   renderShipmentsList(); // chips show "…" and loading starts from the end of renderShipmentsList
 }
 
@@ -9437,12 +9510,14 @@ function loadGrnDnForShipments_() {
   savedShipments.forEach(s => {
     if (!grnDnEligible_(s)) return;
     const k = grnDnKey_(s.platform, s.poNumber);
-    if (grnDnSession_.requested[k] || seen[k]) return;
+    if (grnDnSession_.requested[k] || seen[k] || grnDnSession_.pos[k]) return; // already loaded (dashboard / login prefetch)
     seen[k] = true;
     keys.push({ platform: String(s.platform).toLowerCase(), poNumber: String(s.poNumber).trim() });
   });
   if (!keys.length) { syncGrnDnSessionUi_(); return; }
   keys.forEach(k => { grnDnSession_.requested[grnDnKey_(k.platform, k.poNumber)] = true; });
+  const fresh = !!grnDnSession_.fresh; // ↻ Refresh: the server re-reads the portal tabs instead of its cached copy
+  grnDnSession_.fresh = false;
   for (let i = 0; i < keys.length; i += 400) {
     const batch = keys.slice(i, i + 400);
     grnDnSession_.loading++;
@@ -9467,7 +9542,7 @@ function loadGrnDnForShipments_() {
         grnDnSession_.error = 'Could not load the GRN & DN details: ' + (err && err.message ? err.message : err);
         renderShipmentsList();
       })
-      .getGrnDnForShipments(currentUser.name, currentUser.role, batch);
+      .getGrnDnForShipments(currentUser.name, currentUser.role, batch, fresh && i === 0);
   }
   syncGrnDnSessionUi_();
 }
@@ -9566,6 +9641,293 @@ function syncGrnDnSessionUi_() {
 }
 
 /** The 📦 GRN and 🧾 DN chips under a shipment's details (only while a check is on). */
+// -- GRN & DN DASHBOARD (menu tab "GRN & DN") --
+// One row per Blinkit / Zepto / Swiggy PO shipped in the last ~120 days
+// (getGrnDnDashboard in Code.gs), laid out like a Google Sheet: column
+// letters, row numbers, frozen header, every column sortable by clicking
+// its name. The data goes into the same grnDnSession_.pos the Shipments
+// tab chips use, so the GRN / DN popups, DN notes, returns, Accept DN and
+// the PO note are one and the same in both places.
+// Amount = the DN amount still open: each DN's amount, minus all of it
+// once an admin accepts the DN (✔ Accept DN), or else minus the value of
+// what has been recorded as received back against it (per SKU, at the
+// DN line's own rate, never more than the DN line).
+const grnDnDash_ = { rows: [], loadedAt: null, loading: false, error: '', days: 120,
+  sort: { col: 'dispatch', dir: -1 }, issuesOnly: true, q: '', platform: '', sel: null, editKey: null };
+let grnDnDashOpenKey_ = ''; // the PO a dashboard DN popup is showing (its DN cards use i = -2)
+const GRNDN_DASH_STALE_MS_ = 5 * 60 * 1000;
+
+function loadGrnDnDashboard_(force, fresh) {
+  if (!currentUser || !hasModule_('SHIPMENT_GRN_DN')) return;
+  if (grnDnDash_.loading) return;
+  if (!force && grnDnDash_.loadedAt && Date.now() - grnDnDash_.loadedAt < GRNDN_DASH_STALE_MS_) { renderGrnDnDashboard_(); return; }
+  if (grnDnDash_.editKey) return; // never redraw under a note being typed
+  grnDnDash_.loading = true; grnDnDash_.error = '';
+  renderGrnDnDashboard_();
+  google.script.run
+    .withSuccessHandler(raw => {
+      grnDnDash_.loading = false;
+      const r = parseRoResponse_(raw);
+      if (!r || !r.success) { grnDnDash_.error = (r && r.message) || 'Could not load.'; renderGrnDnDashboard_(); return; }
+      Object.assign(grnDnSession_.pos, r.pos || {});
+      Object.assign(grnDnSession_.scrapedAt, r.scrapedAt || {});
+      grnDnDash_.rows = r.rows || [];
+      grnDnDash_.days = r.days || 120;
+      grnDnDash_.loadedAt = Date.now();
+      renderGrnDnDashboard_();
+      if (currentTabName_ === 'shipments' && !grnDnDash_.editKey) renderShipmentsList(); // its chips can show now
+    })
+    .withFailureHandler(err => {
+      grnDnDash_.loading = false;
+      grnDnDash_.error = 'Could not load: ' + (err && err.message ? err.message : err);
+      renderGrnDnDashboard_();
+    })
+    .getGrnDnDashboard(currentUser.name, currentUser.role, !!fresh);
+}
+
+/** The latest Accept / Undo accept on a DN: {by, at} when accepted, else null. */
+function dnAccepted_(dn) {
+  const e = (Array.isArray(dn.notes) ? dn.notes : []).filter(n => n.type === 'ACCEPT' || n.type === 'UNACCEPT');
+  const last = e.length ? e[e.length - 1] : null;
+  return last && last.type === 'ACCEPT' ? last : null;
+}
+/** What comes off a DN's amount: all of it once accepted, else the value of what came back. */
+function dnDeduction_(dn) {
+  const total = Number(dn.total) || 0;
+  const acc = dnAccepted_(dn);
+  if (acc) return { total, accepted: total, returned: 0, open: 0, acceptedBy: acc };
+  const onDn = {};
+  (dn.lines || []).forEach(l => {
+    if (!l.sku) return;
+    const k = String(l.sku).trim().toUpperCase();
+    const o = onDn[k] || (onDn[k] = { qty: 0, amount: 0 });
+    o.qty += Number(l.qty) || 0; o.amount += Number(l.amount) || 0;
+  });
+  const back = {};
+  (dn.returns || []).forEach(rc => (rc.lines || []).forEach(l => {
+    const k = String(l.sku || '').trim().toUpperCase();
+    back[k] = (back[k] || 0) + (Number(l.qty) || 0);
+  }));
+  let returned = 0;
+  Object.keys(back).forEach(k => {
+    const o = onDn[k];
+    if (o && o.qty > 0) returned += Math.min(back[k], o.qty) / o.qty * o.amount;
+  });
+  returned = Math.min(total, Math.round(returned * 100) / 100);
+  return { total, accepted: 0, returned, open: Math.max(0, total - returned), acceptedBy: null };
+}
+function grnDnPoDeduction_(d) {
+  const out = { total: 0, accepted: 0, returned: 0, open: 0, count: (d && d.dns || []).length };
+  (d && d.dns || []).forEach(dn => {
+    const x = dnDeduction_(dn);
+    out.total += x.total; out.accepted += x.accepted; out.returned += x.returned; out.open += x.open;
+  });
+  return out;
+}
+function grnDnPoHasIssue_(d) {
+  return !!(d && ((d.grn && d.totals.shipped - d.totals.grn > 0) || (d.dns || []).length > 0));
+}
+/** SKUs short at GRN: [{sku, short}] (same rule as the GRN popup). */
+function grnDnShortLines_(d) {
+  if (!d || !d.grn) return [];
+  const t = d.totals;
+  return (d.lines || []).map(l => {
+    const g = l.grn === null || (t.linesMissing && !l.listed) ? null : l.grn;
+    return { sku: l.sku || l.itemCode || l.upc, short: g === null ? 0 : l.shipped - g };
+  }).filter(x => x.short > 0);
+}
+function grnDnDnSkuLines_(d) {
+  const m = {}, order = [];
+  (d && d.dns || []).forEach(dn => (dn.lines || []).forEach(l => {
+    const s = l.sku || l.upc || '';
+    if (!s) return;
+    if (!(s in m)) { m[s] = 0; order.push(s); }
+    m[s] += Number(l.qty) || 0;
+  }));
+  return order.map(s => ({ sku: s, qty: m[s] }));
+}
+function grnDnDate_(v) { return v ? (formatDDMMYYYY_(String(v).slice(0, 10)) || String(v)) : ''; }
+
+/** Each column: its name, the value it sorts by (null / '' sort last) and its cell. */
+const GRNDN_COLS_ = [
+  { id: 'po', name: 'PO Number', sort: r => r.poNumber,
+    cell: (r, d) => `<span class="gs-plat gs-plat-${escAttr_(r.platform)}">${escHtmlShort_(r.platform.charAt(0).toUpperCase() + r.platform.slice(1))}</span> <b>${escHtmlShort_(r.poNumber)}</b>
+      <div class="gs-sub">${escHtmlShort_(r.cities.join(', '))}${r.shipments > 1 ? ' · ' + r.shipments + ' shipments' : ''}</div>` },
+  { id: 'inv', name: 'Invoice Number', sort: r => r.invoices.join(', '),
+    cell: r => r.invoices.length ? r.invoices.map(escHtmlShort_).join('<br>') : '<span class="gs-muted">—</span>' },
+  { id: 'order', name: 'Order Date', sort: (r, d) => (d && d.orderDate) || '',
+    cell: (r, d) => d && d.orderDate ? grnDnDate_(d.orderDate) : '<span class="gs-muted">—</span>' },
+  { id: 'dispatch', name: 'Dispatch Date', sort: r => r.dispatchDates.length ? r.dispatchDates[r.dispatchDates.length - 1] : '',
+    cell: r => r.dispatchDates.length ? r.dispatchDates.map(grnDnDate_).join('<br>') : '<span class="gs-warn">Not dispatched</span>' },
+  { id: 'grn', name: 'GRN Date', sort: (r, d) => (d && d.grn && d.grn.grnDate) || '',
+    cell: (r, d) => d && d.grn && d.grn.grnDate ? grnDnDate_(d.grn.grnDate) : '<span class="gs-muted">Not on portal</span>' },
+  { id: 'amount', name: 'Amount', num: true, sort: (r, d) => d && d.dns.length ? grnDnPoDeduction_(d).open : null,
+    cell: (r, d) => {
+      if (!d || !d.dns.length) return '<span class="gs-muted">No DN</span>';
+      const x = grnDnPoDeduction_(d);
+      const parts = ['DN ' + grnDnInr_(x.total) + (x.count > 1 ? ' (' + x.count + ')' : '')];
+      if (x.accepted) parts.push('accepted −' + grnDnInr_(x.accepted));
+      if (x.returned) parts.push('returned −' + grnDnInr_(x.returned));
+      return `<span class="gs-link" onclick="openDnPopup_('${escAttr_(r.key)}')" title="Open the debit notes"><b style="color:${x.open > 0 ? '#c5221f' : '#188038'}">${grnDnInr_(x.open)}${x.open > 0 ? '' : ' ✓'}</b></span>
+        <div class="gs-sub">${parts.join(' · ')}</div>`;
+    } },
+  { id: 'balance', name: 'Balance Card', num: true, sort: (r, d) => d && d.grn ? d.totals.shipped - d.totals.grn : null,
+    cell: (r, d) => {
+      if (!d) return '<span class="gs-muted">—</span>';
+      const t = d.totals, short = d.grn ? t.shipped - t.grn : null;
+      return `<span class="gs-link" onclick="openGrnPopup_('${escAttr_(r.key)}')" title="Open the Balance card (per SKU)">PO ${t.poQty} · Shipped ${t.shipped} · GRN ${d.grn ? t.grn : '—'}</span>
+        <div class="gs-sub">${short === null ? 'GRN not on portal yet' : short > 0 ? '<b style="color:#c5221f">' + short + ' short</b>' : short < 0 ? (-short) + ' extra received' : '<span style="color:#188038">✓ all received</span>'}</div>`;
+    } },
+  { id: 'sku', name: 'SKU details', sort: (r, d) => grnDnShortLines_(d).map(x => x.sku).concat(grnDnDnSkuLines_(d).map(x => x.sku)).join(', '),
+    cell: (r, d) => {
+      const s = grnDnShortLines_(d), n = grnDnDnSkuLines_(d);
+      if (!s.length && !n.length) return '<span class="gs-muted">—</span>';
+      return (s.length ? '<div><span class="gs-tag">Short at GRN</span> ' + s.map(x => escHtmlShort_(x.sku) + ' <b>×' + x.short + '</b>').join(', ') + '</div>' : '') +
+        (n.length ? '<div><span class="gs-tag gs-tag-dn">On DN</span> ' + n.map(x => escHtmlShort_(x.sku) + ' <b>×' + x.qty + '</b>').join(', ') + '</div>' : '');
+    } },
+  { id: 'notes', name: 'Notes', sort: (r, d) => d && d.poNote ? d.poNote.text : '',
+    cell: (r, d) => {
+      if (grnDnDash_.editKey === r.key) {
+        return `<textarea id="gsNoteEditor" maxlength="1000" onkeydown="gsNoteKey_(event)">${escHtmlShort_(d && d.poNote ? d.poNote.text : '')}</textarea>
+          <div style="display:flex;gap:4px;margin-top:3px"><button class="btn btn-primary btn-sm" style="padding:2px 8px" onclick="saveGrnDnDashNote_()">Save</button>
+          <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="cancelGrnDnDashNote_()">Cancel</button>
+          <span class="gs-sub" style="align-self:center">Ctrl+Enter saves · Esc cancels</span></div>`;
+      }
+      const n = d && d.poNote;
+      return `<div class="gs-note" onclick="editGrnDnDashNote_('${escAttr_(r.key)}')" title="${n ? escAttr_('Written by ' + n.by + ' · ' + grnDnWhen_(n.at) + '. Click to change.') : 'Click to add a note'}">${n ? escHtmlShort_(n.text) : '<span class="gs-muted">Click to add a note</span>'}</div>`;
+    } }
+];
+
+function grnDnDashVisibleRows_() {
+  const q = grnDnDash_.q.trim().toLowerCase();
+  let rows = grnDnDash_.rows.filter(r => {
+    const d = grnDnSession_.pos[r.key];
+    if (grnDnDash_.platform && r.platform !== grnDnDash_.platform) return false;
+    if (grnDnDash_.issuesOnly && !grnDnPoHasIssue_(d)) return false;
+    if (!q) return true;
+    const hay = [r.poNumber, r.platform, r.cities.join(' '), r.invoices.join(' '),
+      d && d.poNote ? d.poNote.text : '', (d && d.dns || []).map(x => x.dnNo).join(' '),
+      grnDnShortLines_(d).map(x => x.sku).join(' '), grnDnDnSkuLines_(d).map(x => x.sku).join(' ')].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  });
+  const col = GRNDN_COLS_.find(c => c.id === grnDnDash_.sort.col) || GRNDN_COLS_[3];
+  const dir = grnDnDash_.sort.dir;
+  const val = r => col.sort(r, grnDnSession_.pos[r.key]);
+  rows = rows.slice().sort((a, b) => {
+    const va = val(a), vb = val(b);
+    const ea = va === null || va === undefined || va === '', eb = vb === null || vb === undefined || vb === '';
+    if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1; // empty cells always last
+    const c = col.num ? va - vb : String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' });
+    return c * dir;
+  });
+  return rows;
+}
+
+function sortGrnDnDash_(colId) {
+  if (grnDnDash_.sort.col === colId) grnDnDash_.sort.dir = -grnDnDash_.sort.dir;
+  else grnDnDash_.sort = { col: colId, dir: 1 };
+  renderGrnDnDashboard_();
+}
+function gsSelect_(td) {
+  document.querySelectorAll('#grnDnDashGrid td.gs-sel').forEach(x => x.classList.remove('gs-sel'));
+  td.classList.add('gs-sel');
+}
+
+function renderGrnDnDashboard_() {
+  const host = document.getElementById('grnDnDashGrid');
+  const status = document.getElementById('grnDnDashStatus');
+  if (!host) return;
+  const issuesEl = document.getElementById('grnDnDashIssues');
+  if (issuesEl) issuesEl.checked = grnDnDash_.issuesOnly;
+  if (status) {
+    const at = Object.keys(grnDnSession_.scrapedAt).map(p => p.charAt(0).toUpperCase() + p.slice(1) + ' ' + grnDnWhen_(grnDnSession_.scrapedAt[p])).join(', ');
+    status.innerHTML = grnDnDash_.loading ? '<span class="spinner"></span> Loading…'
+      : grnDnDash_.error ? '<span style="color:#c5221f">⚠️ ' + escHtmlShort_(grnDnDash_.error) + '</span>'
+      : grnDnDash_.loadedAt ? 'POs shipped in the last ' + grnDnDash_.days + ' days' + (at ? ' · portal data: ' + escHtmlShort_(at) : '') : '';
+  }
+  if (!grnDnDash_.loadedAt) { host.innerHTML = grnDnDash_.loading ? '' : '<div style="padding:20px;color:#5f6368">Nothing loaded yet.</div>'; return; }
+  const rows = grnDnDashVisibleRows_();
+  const letters = GRNDN_COLS_.map((c, n) => String.fromCharCode(65 + n));
+  const arrow = c => grnDnDash_.sort.col === c.id ? (grnDnDash_.sort.dir > 0 ? ' ▲' : ' ▼') : ' <span class="gs-muted">↕</span>';
+  let open = 0;
+  rows.forEach(r => { const d = grnDnSession_.pos[r.key]; if (d && d.dns.length) open += grnDnPoDeduction_(d).open; });
+  host.innerHTML = `<table class="gs">
+    <thead>
+      <tr class="gs-letters"><th class="gs-rn"></th>${letters.map(l => `<th>${l}</th>`).join('')}</tr>
+      <tr class="gs-names"><th class="gs-rn">1</th>${GRNDN_COLS_.map(c => `<th onclick="sortGrnDnDash_('${c.id}')" title="Sort by ${escAttr_(c.name)}">${escHtmlShort_(c.name)}${arrow(c)}</th>`).join('')}</tr>
+    </thead>
+    <tbody>${rows.length ? rows.map((r, n) => {
+      const d = grnDnSession_.pos[r.key];
+      return `<tr><td class="gs-rn">${n + 2}</td>${GRNDN_COLS_.map(c => `<td class="gs-c-${c.id}" onclick="gsSelect_(this)">${c.cell(r, d)}</td>`).join('')}</tr>`;
+    }).join('') : `<tr><td class="gs-rn">2</td><td colspan="${GRNDN_COLS_.length}" style="color:#5f6368;padding:14px">${grnDnDash_.issuesOnly ? 'No PO with a GRN or DN issue matches.' : 'No PO matches.'}</td></tr>`}</tbody>
+  </table>`;
+  const foot = document.getElementById('grnDnDashFoot');
+  if (foot) foot.innerHTML = `${rows.length} PO(s) · open DN amount <b style="color:#c5221f">${grnDnInr_(open)}</b>`;
+  if (grnDnDash_.editKey) {
+    const ed = document.getElementById('gsNoteEditor');
+    if (ed) { ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }
+  }
+}
+
+function onGrnDnDashFilter_() {
+  grnDnDash_.q = document.getElementById('grnDnDashSearch').value;
+  grnDnDash_.platform = document.getElementById('grnDnDashPlatform').value;
+  grnDnDash_.issuesOnly = document.getElementById('grnDnDashIssues').checked;
+  renderGrnDnDashboard_();
+}
+
+// Notes: the same PO note as the 📝 chip on the Shipments tab.
+function editGrnDnDashNote_(key) { grnDnDash_.editKey = key; renderGrnDnDashboard_(); }
+function cancelGrnDnDashNote_() { grnDnDash_.editKey = null; renderGrnDnDashboard_(); }
+function gsNoteKey_(e) {
+  if (e.key === 'Escape') { e.preventDefault(); cancelGrnDnDashNote_(); }
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveGrnDnDashNote_(); }
+}
+function saveGrnDnDashNote_() {
+  const key = grnDnDash_.editKey, ed = document.getElementById('gsNoteEditor');
+  if (!key || !ed) return;
+  savePoNote_(key, ed.value, ok => { if (ok) grnDnDash_.editKey = null; renderGrnDnDashboard_(); });
+}
+/** Saves a PO note (key "platform|PO") and redraws wherever it shows. done(ok). */
+function savePoNote_(key, text, done) {
+  const cut = key.indexOf('|'), platform = key.slice(0, cut), po = key.slice(cut + 1);
+  google.script.run
+    .withSuccessHandler(raw => {
+      const r = parseRoResponse_(raw);
+      if (!r || !r.success) { alert((r && r.message) || 'Could not save the note.'); done(false); return; }
+      if (grnDnSession_.pos[key]) grnDnSession_.pos[key].poNote = r.note || null;
+      if (currentTabName_ === 'shipments') renderShipmentsList();
+      done(true);
+    })
+    .withFailureHandler(err => { alert('Could not save the note: ' + (err && err.message ? err.message : err)); done(false); })
+    .setPoNote(currentUser.name, currentUser.role, platform, po, text);
+}
+
+// The 📝 chip on a shipment card opens this small editor.
+let poNoteModalKey_ = '';
+function openPoNoteModal_(key) {
+  const d = grnDnSession_.pos[key];
+  if (!d) return;
+  poNoteModalKey_ = key;
+  const n = d.poNote;
+  document.getElementById('poNoteModalTitle').textContent = '📝 Note · ' + d.platform.charAt(0).toUpperCase() + d.platform.slice(1) + ' PO ' + d.poNumber;
+  document.getElementById('poNoteModalText').value = n ? n.text : '';
+  document.getElementById('poNoteModalWho').textContent = n ? 'Last written by ' + n.by + ' · ' + grnDnWhen_(n.at) : 'No note yet.';
+  document.getElementById('poNoteModal').style.display = 'flex';
+  document.getElementById('poNoteModalText').focus();
+}
+function closePoNoteModal_() { document.getElementById('poNoteModal').style.display = 'none'; poNoteModalKey_ = ''; }
+function savePoNoteModal_() {
+  const btn = document.getElementById('poNoteModalSave');
+  const key = poNoteModalKey_;
+  if (!key) return;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  savePoNote_(key, document.getElementById('poNoteModalText').value, ok => {
+    btn.disabled = false; btn.innerHTML = '💾 Save note';
+    if (ok) { closePoNoteModal_(); if (currentTabName_ === 'grndn') renderGrnDnDashboard_(); }
+  });
+}
+
 function grnDnChipsHtml_(s, i) {
   if (!grnDnSession_.active || !grnDnEligible_(s) || !hasModule_('SHIPMENT_GRN_DN')) return '';
   const chip = (style, html, onclick, title) =>
@@ -9589,7 +9951,15 @@ function grnDnChipsHtml_(s, i) {
     const dnChip = d.dns.length
       ? chip(red, `🧾 ${d.dns.length} DN · ${grnDnInr_(d.dnTotal)}`, `openDnPopup_(${i})`, 'Debit notes raised for this PO. Click to see them and download the PDF.')
       : chip(grey, '🧾 No DN', null, 'No debit note for this PO in the portal data');
-    html = grnChip + dnChip + (d.shipments > 1 ? `<span style="font-size:11px;color:#64748b;align-self:center">${d.shipments} shipments on this PO, counted together</span>` : '');
+    const n = d.poNote;
+    const noteChip = chip(n ? 'background:#ede9fe;border:1px solid #c4b5fd;color:#4c1d95;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' : grey,
+      '📝 ' + escHtmlShort_(n ? n.text : 'Add note'), `openPoNoteModal_('${escAttr_(grnDnKey_(s.platform, s.poNumber))}')`,
+      n ? n.text + '\n— ' + n.by + ', ' + grnDnWhen_(n.at) + '\n(Same note as on the GRN & DN dashboard. Click to change.)' : 'Add a note on this PO (also shows on the GRN & DN dashboard)');
+    const acc = grnDnPoDeduction_(d);
+    const dnChipFinal = d.dns.length && (acc.accepted || acc.returned)
+      ? chip(acc.open > 0 ? red : green, `🧾 ${d.dns.length} DN · ${grnDnInr_(acc.open)} open of ${grnDnInr_(d.dnTotal)}`, `openDnPopup_(${i})`, 'Open DN amount after accepted debit notes and items received back. Click for the details.')
+      : dnChip;
+    html = grnChip + dnChipFinal + noteChip + (d.shipments > 1 ? `<span style="font-size:11px;color:#64748b;align-self:center">${d.shipments} shipments on this PO, counted together</span>` : '');
   }
   return `<div class="grn-dn-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${html}</div>`;
 }
@@ -9608,9 +9978,17 @@ function closeGrnDnPopup_() {
 }
 
 /** 📦 GRN chip: per SKU, PO Qty | Shipped | GRN Qty | Short at GRN (same layout as the Balance card). */
-function openGrnPopup_(i) {
+function grnDnPopupTarget_(i) { // i = shipment index, or a dashboard key "platform|PO"
+  if (typeof i === 'string') {
+    const r = grnDnDash_.rows.find(x => x.key === i);
+    const d = grnDnSession_.pos[i];
+    return d ? { s: { platform: d.platform, poNumber: d.poNumber, city: r ? r.cities.join(', ') : '' }, d: d } : {};
+  }
   const s = savedShipments[i];
-  const d = s && grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
+  return { s: s, d: s && grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)] };
+}
+function openGrnPopup_(i) {
+  const { s, d } = grnDnPopupTarget_(i);
   if (!d) return;
   const t = d.totals, g = d.grn;
   const anyShort = g && t.shipped - t.grn > 0;
@@ -9675,10 +10053,13 @@ function openGrnPopup_(i) {
 
 /** 🧾 DN chip: each debit note with its lines and a PDF download. */
 function openDnPopup_(i) {
-  const s = savedShipments[i];
-  const d = s && grnDnSession_.pos[grnDnKey_(s.platform, s.poNumber)];
+  const { s, d } = grnDnPopupTarget_(i);
   if (!d) return;
-  const body = d.dns.map(dn => dnCardHtml_(d, dn, i)).join('');
+  if (typeof i === 'string') grnDnDashOpenKey_ = i;
+  const ci = typeof i === 'string' ? -2 : i; // -2: the dashboard's PO (grnDnDashOpenKey_)
+  const x = grnDnPoDeduction_(d);
+  const body = (x.accepted || x.returned ? `<div style="font-size:12px;color:#334155;margin-bottom:8px">Open DN amount <b style="color:${x.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(x.open)}</b> of ${grnDnInr_(x.total)}${x.accepted ? ' · accepted −' + grnDnInr_(x.accepted) : ''}${x.returned ? ' · received back −' + grnDnInr_(x.returned) : ''}</div>` : '') +
+    d.dns.map(dn => dnCardHtml_(d, dn, ci)).join('');
   grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
 }
@@ -9751,11 +10132,16 @@ function openUnlinkedDnPopup_(q) {
 
 /** The DN object in the session that a button points at (on a PO, or in the unlinked list). */
 function sessionDn_(i, platform, po, dnNo) {
-  const list = i < 0 ? (grnDnSession_.unlinked || []) : ((grnDnSession_.pos[grnDnKey_(platform, po)] || {}).dns || []);
+  const list = i === -1 ? (grnDnSession_.unlinked || []) : ((grnDnSession_.pos[grnDnKey_(platform, po)] || {}).dns || []);
   return list.find(x => x.platform === undefined ? String(x.dnNo) === String(dnNo) : (x.platform === platform && String(x.dnNo) === String(dnNo)));
 }
 function redrawDnPopup_(i) {
-  if (i < 0) openUnlinkedDnPopup_(grnDnSession_.unlinkedQuery || ''); else openDnPopup_(i);
+  if (i === -1) openUnlinkedDnPopup_(grnDnSession_.unlinkedQuery || '');
+  else if (i === -2) openDnPopup_(grnDnDashOpenKey_);
+  else openDnPopup_(i);
+  // The open amount and chips depend on what changed: redraw the views behind the popup too.
+  if (currentTabName_ === 'grndn') renderGrnDnDashboard_();
+  else if (currentTabName_ === 'shipments') renderShipmentsList();
 }
 
 /** Under each DN: who has acknowledged it, the notes and return tracking added so far, and a box to add more. */
@@ -9773,8 +10159,17 @@ function dnFollowUpHtml_(d, dn, i) {
   const entries = notes.filter(n => n.type === 'NOTE' || n.type === 'TRACKING').map(n => `<div style="padding:4px 0;border-top:1px dashed #fecaca">
       ${n.type === 'TRACKING' ? '🚚 <b>Return tracking:</b> ' : '📝 '}${escHtmlShort_(n.text)}
       <div style="color:#64748b;font-size:11px;margin-top:1px">Written by ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</div></div>`).join('');
+  const acc = dnAccepted_(dn), ded = dnDeduction_(dn);
+  const isAdmin = !!(currentUser && currentUser.role === 'admin');
+  const acceptLine = acc
+    ? `✔ <b style="color:#166534">Accepted</b> by <b>${escHtmlShort_(acc.by)}</b> <span style="color:#64748b">${escHtmlShort_(grnDnWhen_(acc.at))}</span> · ${grnDnInr_(dn.total)} deducted`
+    : `<span style="color:#475569">Open amount <b style="color:#b91c1c">${grnDnInr_(ded.open)}</b>${ded.returned ? ' (' + grnDnInr_(ded.returned) + ' received back)' : ''} · not accepted</span>`;
+  const acceptBtn = !isAdmin ? '' : acc
+    ? `<button class="btn btn-secondary btn-sm" ${data} data-t="UNACCEPT" data-amt="${escAttr_(grnDnInr_(dn.total))}" onclick="addDnNote_(this)">↩ Undo accept</button>`
+    : `<button class="btn btn-sm" style="background:#0f766e;color:#fff" ${data} data-t="ACCEPT" data-amt="${escAttr_(grnDnInr_(ded.open))}" onclick="addDnNote_(this)" title="We agree this debit note is correct: its whole amount comes off the open DN amount">✔ Accept DN</button>`;
   return `<div style="margin-top:8px;padding:8px 10px;background:#fff7f7;border-radius:8px;font-size:12px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${ackLine}</span><span style="margin-left:auto">${ackBtn}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px"><span>${acceptLine}</span><span style="margin-left:auto">${acceptBtn}</span></div>
       ${entries ? `<div style="margin-top:6px">${entries}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         <select class="dn-note-type" style="width:auto">
@@ -9989,7 +10384,7 @@ function addDnNote_(btn) {
   const i = parseInt(btn.getAttribute('data-i'), 10);
   const platform = btn.getAttribute('data-p'), po = btn.getAttribute('data-po'), dnNo = btn.getAttribute('data-dn');
   let type = btn.getAttribute('data-t') || '', text = '';
-  if (type !== 'ACK') {
+  if (type !== 'ACK' && type !== 'ACCEPT' && type !== 'UNACCEPT') {
     const box = btn.parentElement;
     type = box.querySelector('.dn-note-type').value;
     text = box.querySelector('.dn-note-text').value.trim();
@@ -11176,6 +11571,12 @@ const SAVE_GUARDS_ = {
   submitEditRoDetails: [() => 'Save the changes to the RO details?', 'Save changes'],
   saveDnReturn_: [b => dnReturnConfirmText_(b), 'Save & add to inventory'],
   retryDnReturn_: [b => 'Send this receipt\'s failed lines to Travalate Inventory again?\n\nDN ' + b.getAttribute('data-dn'), 'Send again'],
+  addDnNote_: [b => {
+    const t = b.getAttribute('data-t'), dn = b.getAttribute('data-dn');
+    if (t === 'ACCEPT') return 'Accept debit note ' + dn + ' as correct?\n\nIts ' + b.getAttribute('data-amt') + ' comes off the open DN amount on the GRN & DN dashboard.';
+    if (t === 'UNACCEPT') return 'Take back the acceptance of debit note ' + dn + '?\n\nIts ' + b.getAttribute('data-amt') + ' counts as open again.';
+    return null;
+  }, b => b.getAttribute('data-t') === 'UNACCEPT' ? 'Undo accept' : 'Accept'],
   savePicklistAccessories_: [() => 'Save the Accessories list?\n\nEvery Picklist uses it from now on.', 'Save'],
   submitAdjustment_: [() => {
     const inc = Array.from(document.querySelectorAll('#adjustmentModalBody input[id^="adjInc-"]')).some(i => (parseInt(i.value, 10) || 0) > 0);
