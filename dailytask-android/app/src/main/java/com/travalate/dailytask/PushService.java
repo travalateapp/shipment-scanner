@@ -40,7 +40,8 @@ public class PushService extends FirebaseMessagingService {
         String kind = d.containsKey("kind") ? d.get("kind") : "";
 
         MainActivity a = MainActivity.current;
-        if (a != null && a.isOnScreen()) {
+        // A test from Admin → Push notifications is always shown, even with the app on screen.
+        if (a != null && a.isOnScreen() && !"test".equals(kind)) {
             a.pushEvent(new JSONObject(d).toString());
             return;
         }

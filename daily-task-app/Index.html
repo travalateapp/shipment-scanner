@@ -40,7 +40,6 @@ button:disabled .spinner{opacity:.9}
 /* ── App shell ── */
 .app{display:none;height:100vh;height:100dvh}
 .app.show{display:flex}
-.sidebar{width:230px;flex:none;background:#fbfbfc;border-right:1px solid #eceef2;display:flex;flex-direction:column;padding:10px 8px;overflow-y:auto}
 .ws-switch{display:flex;align-items:center;gap:8px;padding:8px 6px;border-radius:8px;font-weight:700;font-size:14px}
 .ws-switch .logo{width:24px;height:24px;border-radius:6px;background:#eaf6ff;display:flex;align-items:center;justify-content:center}
 .nav{margin-top:6px;display:flex;flex-direction:column;gap:1px}
@@ -48,14 +47,6 @@ button:disabled .spinner{opacity:.9}
 .nav-item:hover{background:#f0f1f5}
 .nav-item .ic{width:16px;text-align:center;font-size:14px}
 .nav-item .badge{margin-left:auto;background:#ef4444;color:#fff;font-size:10.5px;font-weight:700;border-radius:9px;padding:1px 6px}
-.sp-title{margin-top:16px;padding:4px 8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#9aa0ae;text-transform:uppercase}
-.space-item{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;font-size:13.5px;color:#43465a;cursor:pointer;border:none;background:none;width:100%;text-align:left}
-.space-item:hover{background:#f0f1f5}
-.space-item.active{background:#eee9fb;color:#5b21b6;font-weight:600}
-.space-item .sq{width:19px;height:19px;border-radius:5px;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
-.add-space{margin-top:2px;color:#9aa0ae;font-size:13px;padding:7px 8px;cursor:pointer;border:none;background:none;width:100%;text-align:left}
-.add-space:hover{color:#43465a}
-.sidebar-foot{margin-top:auto;border-top:1px solid #eceef2;padding-top:8px;display:flex;flex-direction:column;gap:2px}
 .me-row{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:12.5px}
 .me-row .avatar-badge{width:26px;height:26px;font-size:11px}
 .me-row .who{overflow:hidden}
@@ -117,8 +108,6 @@ table.sheet th.del-col{width:34px}
 .group-header.collapsed .chev{transform:rotate(-90deg)}
 .group-header .dot{width:8px;height:8px;border-radius:50%}
 .group-header .cnt{color:#9aa0ae;font-weight:600}
-.group-header .add-in-group{margin-left:auto;color:#9aa0ae;font-weight:600;font-size:12px;cursor:pointer;padding:2px 8px;border-radius:6px}
-.group-header .add-in-group:hover{background:#eceef2;color:#43465a}
 
 tr.task-row{border-bottom:1px solid #f2f3f6}
 tr.task-row:hover{background:#fafbfd}
@@ -139,8 +128,8 @@ tr.task-row:hover .trash-btn{display:block}
 .drag-h{cursor:grab;color:#b6bac4;font-size:15px;line-height:1;padding:2px 3px;touch-action:none;user-select:none;flex:none}
 .drag-h:hover{color:#43465a}
 .dragging{opacity:.45}
-tr.drop-before td,.board-card.drop-before{box-shadow:inset 0 3px 0 #3b82f6}
-tr.drop-after td,.board-card.drop-after{box-shadow:inset 0 -3px 0 #3b82f6}
+tr.drop-before td{box-shadow:inset 0 3px 0 #3b82f6}
+tr.drop-after td{box-shadow:inset 0 -3px 0 #3b82f6}
 .since-pill{font-size:10.5px;font-weight:700;color:#c2410c;background:#fff7ed;border-radius:5px;padding:1px 6px;flex:none}
 .dept-pill{font-size:10.5px;font-weight:700;color:#6d28d9;background:#ede9fe;border-radius:5px;padding:1px 6px;flex:none}
 .quick-status{display:none;gap:6px;flex:none;margin-left:auto}
@@ -154,7 +143,6 @@ tr.task-row:hover .quick-status{display:flex}
 .wf{display:flex;gap:6px;flex:none;margin-left:auto;flex-wrap:wrap;align-items:center}
 .task-cell:has(.wf){flex-wrap:wrap}
 .task-cell .wf{flex:1 1 100%;margin-left:0;padding-bottom:2px}
-.board-card-foot .wf{flex:1 1 0;min-width:0;margin-left:0}
 .qs-btn.qs-ack{background:#0f3460;color:#fff}
 .qs-btn.qs-ack:hover{background:#0c2a4e}
 .qs-btn.qs-sched{background:#f3e8ff;color:#7e22ce}
@@ -232,25 +220,6 @@ tr.task-row:hover .quick-status{display:flex}
 .pop-menu .deadline-form .save-btn{background:#0f3460;color:#fff}
 .pop-menu .deadline-form .clear-btn{background:#f0f1f5;color:#43465a}
 
-/* Board */
-.board-wrap{display:flex;gap:14px;padding:16px 20px;height:100%;align-items:flex-start}
-.board-col{background:#f7f8fa;border-radius:10px;flex:1;min-width:240px;max-height:100%;display:flex;flex-direction:column}
-.board-col-header{display:flex;align-items:center;gap:7px;padding:11px 12px;font-weight:700;font-size:13px;border-bottom:1px solid #eceef2}
-.board-col-header .dot{width:8px;height:8px;border-radius:50%}
-.board-col-header .cnt{color:#9aa0ae;font-weight:600}
-.board-cards{padding:10px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
-.board-card{background:#fff;border-radius:9px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.board-card-top{display:flex;align-items:flex-start;gap:8px}
-.board-card-name{flex:1;font-size:13px;font-weight:600;outline:none;border-radius:5px;padding:1px 3px}
-.board-card-name:focus{background:#f0f4ff}
-.board-card.done .board-card-name{color:#9aa0ae;text-decoration:line-through}
-.board-card-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
-.board-card-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
-.move-btn{background:#f0f1f5;border:none;border-radius:6px;width:22px;height:22px;font-size:12px;cursor:pointer;color:#43465a}
-.move-btn:hover{background:#e5e7ec}
-.move-btn:disabled{opacity:.3;cursor:default}
-.board-add{padding:6px 10px;color:#9aa0ae;font-size:12.5px;font-weight:600;cursor:pointer;border-radius:7px}
-.board-add:hover{background:#eceef2;color:#43465a}
 
 /* Calendar */
 .cal-wrap{padding:16px 20px}
@@ -275,24 +244,8 @@ tr.task-row:hover .quick-status{display:flex}
 .cal-tooltip-row .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cal-tooltip-status{color:#9aa0ae;font-size:10.5px;font-weight:600;white-space:nowrap;flex:none}
 
-/* Dashboard */
-.dash-wrap{padding:20px}
-.dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:22px}
-.dash-tile{background:#f7f8fa;border-radius:12px;padding:16px}
-.dash-tile .num{font-size:26px;font-weight:800}
-.dash-tile .label{font-size:12px;color:#6b7080;font-weight:600;margin-top:2px}
-.dash-tile.todo .num{color:#475569}
-.dash-tile.scheduled .num{color:#7e22ce}
-.dash-tile.progress .num{color:#1d4ed8}
-.dash-tile.complete .num{color:#15803d}
-.dash-tile.overdue .num{color:#b91c1c}
-.dash-tile.mine .num{color:#7c3aed}
+/* Section titles (task history) */
 .dash-section-title{font-size:13px;font-weight:700;color:#43465a;margin-bottom:10px}
-.dash-dept-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f2f3f6}
-.dash-dept-row .name{width:150px;font-weight:600;font-size:13px;flex:none}
-.dash-bar{flex:1;height:10px;border-radius:6px;background:#f1f5f9;overflow:hidden;display:flex}
-.dash-bar span{height:100%}
-.dash-dept-row .counts{font-size:11.5px;color:#6b7080;white-space:nowrap}
 
 /* Modal / Slideover */
 .overlay{position:fixed;inset:0;background:rgba(15,20,30,.4);display:none;align-items:center;justify-content:center;z-index:100}
@@ -320,9 +273,14 @@ tr.task-row:hover .quick-status{display:flex}
 .admin-form input,.admin-form select{padding:7px 9px;border:1px solid #dfe2e8;border-radius:7px;font-size:12.5px}
 
 
-/* ── Phone menu button + drawer backdrop (desktop: hidden) ── */
-.menu-btn{display:none;font-size:20px;padding:4px 8px}
-.sidebar-backdrop{display:none}
+/* ── Logo and the menu behind the initials (top right) ── */
+.tb-logo{width:30px;height:30px;border-radius:8px;background:#eaf6ff;display:flex;align-items:center;justify-content:center;flex:none}
+.tb-logo img{width:22px;height:22px}
+.me-wrap{position:relative;flex:none}
+#topAvatar{border:none;cursor:pointer;font:inherit;font-weight:700;color:#fff}
+.me-menu{display:none;position:absolute;right:0;top:calc(100% + 8px);width:240px;background:#fff;border:1px solid #eceef2;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:6px;z-index:130}
+.me-menu.show{display:block}
+.me-menu .me-row{border-bottom:1px solid #f1f2f5;margin-bottom:4px;padding:8px 8px 10px}
 
 /* ── Touch screens: no hover, so show what desktop only shows on hover ── */
 @media (hover:none){
@@ -338,12 +296,7 @@ tr.task-row:hover .quick-status{display:flex}
 
   .auth-card{padding:26px 20px}
 
-  /* Sidebar becomes a slide-out drawer */
-  .menu-btn{display:flex}
-  .sidebar{position:fixed;top:0;bottom:0;left:-270px;width:260px;z-index:120;transition:left .18s ease;box-shadow:8px 0 30px rgba(0,0,0,.15)}
-  .app.nav-open .sidebar{left:0}
-  .app.nav-open .sidebar-backdrop{display:block;position:fixed;inset:0;background:rgba(15,20,30,.4);z-index:115}
-  .nav-item,.space-item{padding:11px 10px;font-size:15px}
+  .nav-item{padding:11px 10px;font-size:15px}
 
   /* Top bar: menu + search + avatar on one line, view tabs scroll on the next */
   .topbar{flex-wrap:wrap;gap:8px;padding:8px 12px}
@@ -362,7 +315,6 @@ tr.task-row:hover .quick-status{display:flex}
   .daybar .spacer{display:none}
   .btn-chip{padding:9px 12px;font-size:13px}
   #datePicker{max-width:150px}
-  #addTaskTop{flex:1}
 
   .toolbar{flex-wrap:nowrap;overflow-x:auto;padding:6px 12px;scrollbar-width:none}
   .toolbar::-webkit-scrollbar{display:none}
@@ -375,7 +327,6 @@ tr.task-row:hover .quick-status{display:flex}
   table.sheet tr{display:block}
   table.sheet tr > td{display:block}
   .group-header{padding:11px 12px;font-size:13.5px}
-  .group-header .add-in-group{padding:6px 10px}
   table.sheet tr.task-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px;position:relative}
   tr.task-row td.created-cell::before{content:'Created ';color:#9aa0ae}
   tr.task-row td{padding:0}
@@ -401,10 +352,6 @@ tr.task-row:hover .quick-status{display:flex}
   .pop-menu{max-width:calc(100vw - 16px);max-height:60vh}
   .pop-menu .opt{padding:11px 10px;font-size:14px}
 
-  /* Board: one column per screen, swipe sideways */
-  .board-wrap{padding:12px;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}
-  .board-col{flex:none;width:85vw;min-width:0;scroll-snap-align:center}
-  .move-btn{width:34px;height:34px;font-size:15px}
 
   /* Calendar: small cells with coloured dots instead of task names */
   .cal-wrap{padding:10px}
@@ -419,7 +366,6 @@ tr.task-row:hover .quick-status{display:flex}
   .cal-tooltip{display:none}
 
   .dash-wrap{padding:12px}
-  .dash-tiles{grid-template-columns:repeat(2,1fr);gap:8px}
   .dash-dept-row{flex-wrap:wrap;gap:6px}
   .dash-dept-row .name{width:100%}
 
@@ -691,42 +637,30 @@ tr.task-row:hover .quick-status{display:flex}
 
 <!-- ══ App shell ══ -->
 <div class="app" id="app">
-  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
-  <div class="sidebar" id="sidebar">
-    <div class="ws-switch"><div class="logo"><img class="tlogo" alt="Travalate"></div> Travalate</div>
-    <div class="nav">
-      <button class="nav-item" id="navHome"><span class="ic">🏠</span> Home</button>
-      <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin</button>
-    </div>
-    <div class="sp-title">Departments</div>
-    <div id="deptList"></div>
-    <button class="add-space" id="addDeptBtn" style="display:none">+ Add Department</button>
-
-    <div class="sidebar-foot">
-      <div class="me-row">
-        <div class="avatar-badge" id="meAvatar"></div>
-        <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div></div>
-      </div>
-      <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
-      <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
-    </div>
-  </div>
-
   <div class="main">
     <div class="topbar">
-      <button class="icon-btn menu-btn" id="menuBtn" title="Menu">☰</button>
+      <div class="tb-logo"><img class="tlogo" alt="Travalate"></div>
       <div class="tabs" id="viewTabs">
         <button class="tab" data-view="feed">📝 Whiteboard</button>
         <button class="tab" data-view="calendar">📅 Calendar</button>
         <button class="tab" data-view="table">📋 Tasks</button>
-        <button class="tab" data-view="dashboard">📊 Dashboard</button>
-        <button class="tab" data-view="board">▦ Board</button>
         <button class="tab" data-view="chats">💬 Chats</button>
       </div>
       <div class="spacer"></div>
       <div class="search-box">🔍<input id="searchInput" placeholder="Search tasks…"></div>
       <div class="sync-status" id="syncStatus"></div>
-      <div class="avatar-badge" id="topAvatar"></div>
+      <div class="me-wrap">
+        <button class="avatar-badge" id="topAvatar" title="Menu"></button>
+        <div class="me-menu" id="meMenu">
+          <div class="me-row">
+            <div class="avatar-badge" id="meAvatar"></div>
+            <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div></div>
+          </div>
+          <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin settings</button>
+          <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
+          <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
+        </div>
+      </div>
     </div>
 
     <div class="daybar" id="daybar">
@@ -737,8 +671,6 @@ tr.task-row:hover .quick-status{display:flex}
       <div class="day-label" id="dayLabel"></div>
       <button class="btn-chip" id="todayBtn">Today</button>
       <input type="date" id="datePicker" class="btn-chip" style="cursor:pointer">
-      <div class="spacer"></div>
-      <button class="btn-chip primary" id="addTaskTop">+ Add Task</button>
     </div>
 
     <div class="toolbar" id="toolbar">
@@ -783,9 +715,7 @@ tr.task-row:hover .quick-status{display:flex}
           <tbody id="sheetBody"></tbody>
         </table>
       </div>
-      <div id="boardView" style="display:none"></div>
       <div id="calendarView" style="display:none"></div>
-      <div id="dashboardView" style="display:none"></div>
       <div id="feedView" style="display:none"></div>
       <div id="chatsView" style="display:none"></div>
     </div>
@@ -811,7 +741,7 @@ tr.task-row:hover .quick-status{display:flex}
    DAILY TASK SHEET TRACKER — front end
    ------------------------------------------------------------
    Runs inside the Apps Script HtmlService sandbox, talking to
-   Code.gs/Auth.gs/Directory.gs/Tasks.gs/Dashboard.gs/Messages.gs
+   Code.gs
    via google.script.run. A session token issued by Auth.gs is
    kept in localStorage so a login survives reloads/restarts —
    the server re-validates that token on every privileged call,
@@ -882,7 +812,8 @@ window.appBack = function () {
   const admin = document.getElementById('adminOverlay');
   if (admin.classList.contains('show')) { admin.classList.remove('show'); return 'handled'; }
   const app = document.getElementById('app');
-  if (app.classList.contains('nav-open')) { app.classList.remove('nav-open'); return 'handled'; }
+  const mm = document.getElementById('meMenu');
+  if (mm && mm.classList.contains('show')) { mm.classList.remove('show'); return 'handled'; }
   const extra = document.querySelector('body > .overlay.show:not(#adminOverlay)');
   if (extra) { extra.remove(); return 'handled'; }
   if (app.classList.contains('show') && currentView === 'chats' && CH.open) { closeConv(); return 'handled'; }
@@ -929,7 +860,6 @@ let showClosed = true;
 let sortBy = localStorage.getItem('dtt_sort') || 'manual'; // manual | priority | deadline | newest | name
 let calendarMonth = firstOfMonth(new Date());
 let requestToken = 0;
-let taskCreateInFlight = false; // hard guard against double-submitting "+ Add Task" while a request is still in flight
 
 function todayStr() {
   const d = new Date();
@@ -1099,14 +1029,13 @@ function enterApp(t, employee, pre) {
   document.getElementById('meName').textContent = me.name;
   document.getElementById('meRole').textContent = me.role;
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
-  document.getElementById('addDeptBtn').style.display = me.role === 'admin' ? 'block' : 'none';
 
   const start = () => { chatStart(); switchView('feed'); pushStart(); };
   if (pre && pre.departments) {
     departments = pre.departments;
     taggable = pre.taggable.filter(e => e.id !== me.id);
     taggableById = {}; pre.taggable.forEach(e => taggableById[e.id] = e);
-    renderSidebarDepartments(); renderAssigneeFilterOptions();
+    renderAssigneeFilterOptions();
     start();
   } else refreshDirectory(start);
 }
@@ -1122,7 +1051,7 @@ function returnToLogin() {
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
   collapsedGroups = new Set(); expandedSubtasks = new Set();
   searchQuery = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
-  calendarMonth = firstOfMonth(new Date()); requestToken = 0; taskCreateInFlight = false;
+  calendarMonth = firstOfMonth(new Date()); requestToken = 0;
   adminTab = 'departments';
   chatStop(); closeSuggest();
   ['feedView', 'chatsView'].forEach(id => { document.getElementById(id).innerHTML = ''; });
@@ -1236,7 +1165,6 @@ document.getElementById('fpSubmit').addEventListener('click', () => {
 function refreshDirectory(then) {
   google.script.run.withSuccessHandler(depts => {
     departments = depts;
-    renderSidebarDepartments();
     google.script.run.withSuccessHandler(emps => {
       taggable = emps.filter(e => e.id !== me.id);
       taggableById = {}; emps.forEach(e => taggableById[e.id] = e);
@@ -1246,29 +1174,9 @@ function refreshDirectory(then) {
   }).withFailureHandler(handleServerError).listDepartments(token);
 }
 
-document.getElementById('menuBtn').addEventListener('click', () => document.getElementById('app').classList.add('nav-open'));
-document.getElementById('sidebarBackdrop').addEventListener('click', () => document.getElementById('app').classList.remove('nav-open'));
-document.getElementById('sidebar').addEventListener('click', e => { if (e.target.closest('button')) document.getElementById('app').classList.remove('nav-open'); });
-
-function renderSidebarDepartments() {
-  const wrap = document.getElementById('deptList');
-  let html = `<button class="space-item ${currentDepartmentId === null ? 'active' : ''}" data-dept="__all__">
-      <div class="sq" style="background:#334155">∀</div> All Departments</button>`;
-  html += departments.map(d => `
-    <button class="space-item ${currentDepartmentId === d.id ? 'active' : ''}" data-dept="${d.id}">
-      <div class="sq" style="background:${avatarColor(d.id)}">${escapeHtml(d.name[0] || '?')}</div> ${escapeHtml(d.name)}
-    </button>`).join('');
-  wrap.innerHTML = html;
-  wrap.querySelectorAll('[data-dept]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      currentDepartmentId = btn.getAttribute('data-dept') === '__all__' ? null : btn.getAttribute('data-dept');
-      renderSidebarDepartments();
-      // The Whiteboard and Chats are for everyone, so a department opens its Tasks list from there.
-      if (currentView === 'feed' || currentView === 'chats') switchView('table'); else reloadCurrentView();
-    });
-  });
-}
-
+/* The menu behind the initials, top right: admin settings, change password, log out. */
+document.getElementById('topAvatar').addEventListener('click', e => { e.stopPropagation(); document.getElementById('meMenu').classList.toggle('show'); });
+document.addEventListener('click', e => { const mm = document.getElementById('meMenu'); if (mm.classList.contains('show') && (!e.target.closest('#meMenu') || e.target.closest('button'))) mm.classList.remove('show'); });
 function renderAssigneeFilterOptions() {
   const sel = document.getElementById('assigneeFilter');
   const prev = sel.value;
@@ -1276,13 +1184,6 @@ function renderAssigneeFilterOptions() {
     [me].concat(taggable).map(e => `<option value="${e.id}">${e.id===me.id?'Me':escapeHtml(e.name)}</option>`).join('');
   sel.value = prev;
 }
-document.getElementById('navHome').addEventListener('click', () => {
-  currentDepartmentId = null; currentDate = todayStr(); searchQuery = ''; priFilter = ''; assigneeFilter = '';
-  document.getElementById('searchInput').value = ''; document.getElementById('priFilter').value = ''; document.getElementById('assigneeFilter').value = '';
-  renderSidebarDepartments();
-  switchView('feed');
-});
-document.getElementById('addDeptBtn').addEventListener('click', () => openAdmin('departments'));
 
 /* ══ Sync helpers ══ */
 /** Disables `btn` and swaps in a spinner + busyText for the duration of one action, guarding
@@ -1324,21 +1225,18 @@ function switchView(view) {
   currentView = view;
   document.querySelectorAll('#viewTabs .tab').forEach(b => b.classList.toggle('active', b.getAttribute('data-view') === view));
   document.getElementById('tableView').style.display = view === 'table' ? 'block' : 'none';
-  document.getElementById('boardView').style.display = view === 'board' ? 'block' : 'none';
   document.getElementById('calendarView').style.display = view === 'calendar' ? 'block' : 'none';
-  document.getElementById('dashboardView').style.display = view === 'dashboard' ? 'block' : 'none';
   document.getElementById('feedView').style.display = view === 'feed' ? 'block' : 'none';
   document.getElementById('chatsView').style.display = view === 'chats' ? 'block' : 'none';
   document.getElementById('content').classList.toggle('chat-mode', view === 'chats');
   document.getElementById('daybar').style.display = (view === 'calendar' || view === 'feed' || view === 'chats') ? 'none' : 'flex';
   closeSuggest();
-  document.getElementById('toolbar').style.display = (view === 'table' || view === 'board') ? 'flex' : 'none';
+  document.getElementById('toolbar').style.display = view === 'table' ? 'flex' : 'none';
   reloadCurrentView();
 }
 function reloadCurrentView() {
-  if (currentView === 'table' || currentView === 'board') loadTasksForDate(currentDate);
+  if (currentView === 'table') loadTasksForDate(currentDate);
   else if (currentView === 'calendar') loadCalendarMonth();
-  else if (currentView === 'dashboard') loadDashboard();
   else if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); }
   else if (currentView === 'chats') renderChats();
 }
@@ -1363,7 +1261,6 @@ function renderCurrent() {
   const openCount = tasks.filter(t => t.status !== 'complete').length;
   // Home nav badge repurposed to show open task count in current context — quick at-a-glance signal.
   if (currentView === 'table') renderTable();
-  else if (currentView === 'board') renderBoard();
 }
 
 function persistTask(task) {
@@ -1448,7 +1345,7 @@ function bindSortDrag(root) {
 }
 /** Puts the shown tasks of a group in the new order; hidden (filtered-out) ones keep their places. */
 function saveOrder(group, shownIds) {
-  const inGroup = t => (group === '__earlier__' ? isEarlier(t) : t.status === group && (currentView === 'board' || !isEarlier(t)));
+  const inGroup = t => (group === '__earlier__' ? isEarlier(t) : t.status === group && !isEarlier(t));
   const full = tasks.filter(inGroup).sort((a, b) => a.sortOrder - b.sortOrder);
   const shown = new Set(shownIds);
   const queue = shownIds.slice();
@@ -1471,7 +1368,7 @@ function renderTable() {
   const body = document.getElementById('sheetBody');
 
   if (tasks.length === 0) {
-    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day yet. Click <strong>+ Add Task</strong> above.</div></td></tr>`;
+    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day. New tasks are made on the <strong>📝 Whiteboard</strong> — tag someone with @.</div></td></tr>`;
     return;
   }
 
@@ -1488,7 +1385,6 @@ function renderTable() {
         <div class="group-header ${collapsed ? 'collapsed' : ''}" data-group="${status}">
           <span class="chev">▾</span><span class="dot" style="background:${meta.dot}"></span>
           ${meta.label} <span class="cnt">${groupTasks.length}</span>
-          ${status === '__earlier__' ? '' : `<span class="add-in-group" data-add-group="${status}">+ Add task</span>`}
         </div>
       </td></tr>`;
     if (collapsed) return;
@@ -1582,53 +1478,6 @@ function renderSubtaskPanel(task) {
 }
 
 /* ── Task mutations ── */
-function addTask(status) {
-  if (taskCreateInFlight) return; // ignore rapid repeat clicks entirely — this is what used to create 3-4 tasks at once
-  if (currentDepartmentId) { doAddTask(currentDepartmentId, status); return; }
-  if (departments.length === 1) { doAddTask(departments[0].id, status); return; }
-  if (departments.length === 0) { showToast('You are not tagged into any department yet — ask an admin to add you to one.', 'error'); return; }
-  openDeptPickerMenu(document.getElementById('addTaskTop'), deptId => doAddTask(deptId, status));
-}
-function doAddTask(departmentId, status) {
-  if (taskCreateInFlight) return;
-  taskCreateInFlight = true;
-  const btn = document.getElementById('addTaskTop');
-  const prevLabel = btn.textContent;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Adding…';
-  setSyncStatus('Adding task…', 'saving');
-
-  const finishBusy = () => {
-    taskCreateInFlight = false;
-    btn.disabled = false;
-    btn.textContent = prevLabel;
-  };
-
-  google.script.run
-    .withSuccessHandler(task => {
-      finishBusy();
-      setSyncStatus('Saved');
-      if (currentDepartmentId === null) currentDepartmentId = departmentId; // so the new task is visible
-      tasks.push(task);
-      renderCurrent();
-      requestAnimationFrame(() => {
-        const el = document.querySelector(`[data-edit-name="${task.id}"]`);
-        if (el) { el.focus(); document.execCommand('selectAll', false, null); }
-      });
-    })
-    .withFailureHandler(err => { finishBusy(); handleServerError(err); })
-    .createTask(token, currentDate, departmentId, status || 'todo');
-}
-function openDeptPickerMenu(anchorEl, onPick) {
-  closePopMenu();
-  const menu = document.createElement('div');
-  menu.className = 'pop-menu'; menu.id = 'activePopMenu';
-  menu.innerHTML = `<div style="padding:4px 8px;font-size:11px;font-weight:700;color:#9aa0ae">Add to which department?</div>` +
-    departments.map(d => `<div class="opt" data-pick-dept="${d.id}">${escapeHtml(d.name)}</div>`).join('');
-  document.body.appendChild(menu);
-  positionMenu(menu, anchorEl);
-  menu.querySelectorAll('[data-pick-dept]').forEach(opt => opt.addEventListener('click', () => { onPick(opt.getAttribute('data-pick-dept')); closePopMenu(); }));
-}
 
 async function deleteTaskLocal(id) {
   const ok = await showDialog({ title: 'Delete task?', message: 'This cannot be undone.', confirmLabel: 'Delete', danger: true });
@@ -1824,7 +1673,7 @@ function positionMenu(menu, anchorEl) {
 }
 function closePopMenu() { const m = document.getElementById('activePopMenu'); if (m) m.remove(); }
 document.addEventListener('click', e => {
-  if (!e.target.closest('.pop-menu') && !e.target.closest('[data-pri]') && !e.target.closest('[data-assignee]') && !e.target.closest('[data-deadline]') && !e.target.closest('#hideColsBtn') && !e.target.closest('#groupByBtn') && !e.target.closest('#addTaskTop')) {
+  if (!e.target.closest('.pop-menu') && !e.target.closest('[data-pri]') && !e.target.closest('[data-assignee]') && !e.target.closest('[data-deadline]') && !e.target.closest('#hideColsBtn') && !e.target.closest('#groupByBtn')) {
     closePopMenu();
   }
 });
@@ -1889,12 +1738,10 @@ function openDeadlineMenu(anchorEl, taskId) {
 function attachRowHandlers() {
   const body = document.getElementById('sheetBody');
   body.querySelectorAll('.group-header').forEach(h => h.addEventListener('click', e => {
-    if (e.target.closest('[data-add-group]')) return;
     const key = h.getAttribute('data-group');
     if (collapsedGroups.has(key)) collapsedGroups.delete(key); else collapsedGroups.add(key);
     renderTable();
   }));
-  body.querySelectorAll('[data-add-group]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); addTask(el.getAttribute('data-add-group')); }));
   bindWf(body);
   bindSortDrag(body);
   body.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
@@ -1946,56 +1793,6 @@ function attachRowHandlers() {
     }
   }));
 }
-/* ══ Board view ══ */
-function renderBoard() {
-  const wrap = document.getElementById('boardView');
-  let html = '<div class="board-wrap">';
-  STATUSES.forEach((status, colIdx) => {
-    if (status === 'complete' && !showClosed) return;
-    const meta = STATUS_META[status];
-    const colTasks = filteredGroupTasks(status, 'all');
-    html += `<div class="board-col">
-      <div class="board-col-header"><span class="dot" style="background:${meta.dot}"></span>${meta.label} <span class="cnt">${colTasks.length}</span></div>
-      <div class="board-cards">`;
-    colTasks.forEach(t => {
-      const pri = t.priority ? PRIORITIES[t.priority] : null;
-      const canEditThisName = isCreatorOrAdmin(t);
-      html += `<div class="board-card ${t.status === 'complete' ? 'done' : ''}" data-task="${t.id}" data-sort-item="${t.id}" data-sgroup="${status}">
-        <div class="board-card-top">${dragHandle(t)}${sincePill(t)}
-          <div class="board-card-name" contenteditable="${canEditThisName}" style="${canEditThisName ? '' : 'cursor:default'}" data-edit-name="${t.id}">${escapeHtml(t.name)}</div>
-        </div>
-        <div class="board-card-meta">
-          ${pri ? `<span class="pri-pill" data-pri="${t.id}" style="padding:2px 6px"><span class="flag" style="color:${pri.color}">⚑</span> ${pri.label}</span>` : `<span class="pri-pill" data-pri="${t.id}" style="padding:2px 6px"><span class="pri-none">+ Priority</span></span>`}
-          <div class="assignee-cell" data-assignee="${t.id}" style="font-size:11.5px">${assigneeLabel(t)}</div>
-        </div>
-        <div class="board-card-foot">
-          ${wfHtml(t)}
-          ${canDeleteTask(t) ? `<button class="trash-btn" style="display:block" data-del="${t.id}">🗑</button>` : ''}
-        </div>
-      </div>`;
-    });
-    html += `</div><div class="board-add" data-add-group="${status}">+ Add task</div></div>`;
-  });
-  html += '</div>';
-  wrap.innerHTML = html;
-
-  wrap.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
-  bindWf(wrap);
-  bindSortDrag(wrap);
-  wrap.querySelectorAll('[data-pri]').forEach(el => el.addEventListener('click', () => openPriorityMenu(el, el.getAttribute('data-pri'))));
-  wrap.querySelectorAll('[data-assignee]').forEach(el => el.addEventListener('click', () => openAssigneeMenu(el, el.getAttribute('data-assignee'))));
-  wrap.querySelectorAll('[data-add-group]').forEach(el => el.addEventListener('click', () => addTask(el.getAttribute('data-add-group'))));
-  wrap.querySelectorAll('[data-edit-name]').forEach(el => {
-    el.addEventListener('blur', () => {
-      const id = el.getAttribute('data-edit-name'); const task = findTask(id);
-      const val = el.textContent.trim() || 'Untitled task';
-      if (task && task.name !== val) { task.name = val; persistTask(task); }
-      else if (el.textContent !== val) { renderCurrent(); }
-    });
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); el.blur(); } });
-  });
-}
-
 /* ══ Calendar view ══ */
 function loadCalendarMonth() {
   document.getElementById('loadingOverlay').classList.add('show');
@@ -2068,55 +1865,11 @@ function hideCalTooltip() {
   if (t) t.remove();
 }
 
-/* ══ Dashboard view ══ */
-function loadDashboard() {
-  document.getElementById('loadingOverlay').classList.add('show');
-  google.script.run
-    .withSuccessHandler(summary => { document.getElementById('loadingOverlay').classList.remove('show'); renderDashboard(summary); })
-    .withFailureHandler(err => { document.getElementById('loadingOverlay').classList.remove('show'); handleServerError(err); })
-    .getDashboardSummary(token, currentDate);
-}
-function renderDashboard(summary) {
-  const wrap = document.getElementById('dashboardView');
-  const t = summary.totals;
-  let html = `<div class="dash-wrap">
-    <div class="dash-tiles">
-      <div class="dash-tile todo"><div class="num">${t.todo}</div><div class="label">To acknowledge</div></div>
-      <div class="dash-tile scheduled"><div class="num">${t.scheduled || 0}</div><div class="label">Scheduled</div></div>
-      <div class="dash-tile progress"><div class="num">${t.progress}</div><div class="label">Working</div></div>
-      <div class="dash-tile complete"><div class="num">${t.complete}</div><div class="label">Completed</div></div>
-      <div class="dash-tile overdue"><div class="num">${t.overdue}</div><div class="label">Overdue</div></div>
-      <div class="dash-tile mine"><div class="num">${t.assignedToMe}</div><div class="label">Assigned to me</div></div>
-    </div>
-    <div class="dash-section-title">${summary.scope === 'admin' ? 'Every department' : 'Your departments'} — ${formatDayLabel(currentDate).label}</div>`;
-  if (!summary.departments.length) {
-    html += `<div class="empty-day">No department data yet.</div>`;
-  } else {
-    summary.departments.forEach(d => {
-      const total = d.counts.todo + (d.counts.scheduled || 0) + d.counts.progress + d.counts.complete;
-      const pct = k => total ? (d.counts[k] / total * 100) : 0;
-      html += `<div class="dash-dept-row">
-        <div class="name">${escapeHtml(d.name)}</div>
-        <div class="dash-bar">
-          <span style="width:${pct('todo')}%;background:#94a3b8"></span>
-          <span style="width:${pct('scheduled')}%;background:#a855f7"></span>
-          <span style="width:${pct('progress')}%;background:#3b82f6"></span>
-          <span style="width:${pct('complete')}%;background:#16a34a"></span>
-        </div>
-        <div class="counts">${d.counts.todo} to acknowledge · ${d.counts.scheduled || 0} scheduled · ${d.counts.progress} working · ${d.counts.complete} done${d.counts.overdue ? ' · <b style="color:#b91c1c">' + d.counts.overdue + ' overdue</b>' : ''}</div>
-      </div>`;
-    });
-  }
-  html += '</div>';
-  wrap.innerHTML = html;
-}
-
 /* ══ Toolbar wiring ══ */
 document.getElementById('prevDay').addEventListener('click', () => { currentDate = shiftDate(currentDate, -1); loadTasksForDate(currentDate); });
 document.getElementById('nextDay').addEventListener('click', () => { currentDate = shiftDate(currentDate, 1); loadTasksForDate(currentDate); });
 document.getElementById('todayBtn').addEventListener('click', () => { currentDate = todayStr(); loadTasksForDate(currentDate); });
 document.getElementById('datePicker').addEventListener('change', e => { if (e.target.value) { currentDate = e.target.value; loadTasksForDate(currentDate); } });
-document.getElementById('addTaskTop').addEventListener('click', () => addTask('todo'));
 document.getElementById('searchInput').addEventListener('input', e => { searchQuery = e.target.value; renderCurrent(); });
 document.getElementById('priFilter').addEventListener('change', e => { priFilter = e.target.value; renderCurrent(); });
 document.getElementById('assigneeFilter').addEventListener('change', e => { assigneeFilter = e.target.value; renderCurrent(); });
@@ -2538,7 +2291,7 @@ window.onPushEvent = function (json) {
   if (!me) return;
   let d = {}; try { d = JSON.parse(json); } catch (e) { /* ignore */ }
   wbTasksAt = 0;
-  if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table' || currentView === 'board') reloadCurrentView();
+  if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table') reloadCurrentView();
   if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
 };
 let pushFocus = null;
@@ -2599,8 +2352,7 @@ function gotoTask(id) {
   const b = CH.briefs[id];
   if (!b || b.gone || b.private) return;
   currentDate = b.date || currentDate;
-  currentDepartmentId = departments.some(d => d.id === b.departmentId) ? b.departmentId : null;
-  renderSidebarDepartments();
+  currentDepartmentId = null;
   switchView('table');
 }
 

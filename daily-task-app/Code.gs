@@ -1,8 +1,7 @@
 /* ══════════════════════════════════════════════
    DAILY TASK SHEET TRACKER — backend (single file)
    ------------------------------------------------------------
-   Everything Code.gs/Auth.gs/Directory.gs/Tasks.gs/Dashboard.gs/
-   Messages.gs used to be, combined into one script file for
+   Everything Code.gs/Auth.gs/Directory.gs/Tasks.gs used to be, combined into one script file for
    easier copy-pasting into the Apps Script editor. Sectioned
    with banner comments below in the same order they used to
    be split — nothing else changed.
@@ -20,7 +19,6 @@
      Auth.gs         — login / sessions / password hashing
      Directory.gs    — Employees + Departments (admin management)
      Tasks.gs        — task CRUD, department-scoped, RBAC-checked
-     Dashboard.gs    — status/overdue summaries
    Every privileged function takes a `token` (the session token the
    client got back from login) and re-derives the caller's identity
    /role/departments from the Sessions+Employees sheets server-side —
@@ -659,27 +657,6 @@ function getTasksForDate(token, dateStr, departmentId, ownDayOnly) {
   return raw.map(row => rowToTask_(headers, row)).filter(t => canSeeTask_(emp, t, admins)).sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-function createTask(token, dateStr, departmentId, status) {
-  if (!dateStr) throw new Error('A date is required.');
-  if (!departmentId) throw new Error('A department is required to create a task.');
-  return withLock_(() => {
-    const emp = requireSession_(token);
-    assertDepartmentAccess_(emp, departmentId);
-    const sh = getSheet_('Tasks');
-    const id = newId_();
-    const now = nowIso_();
-    const siblings = getTasksForDate(token, dateStr, departmentId, true).filter(t => t.status === 'todo');
-    const sortOrder = siblings.length ? Math.max.apply(null, siblings.map(t => t.sortOrder)) + 1 : 1;
-    const task = {
-      id, departmentId, date: dateStr, status: 'todo', sortOrder, name: 'New task',
-      priority: null, subtasks: [], assignedTo: null, createdBy: emp.ID, createdAt: normalizeDateStr_(now),
-      deadline: null, scheduledFor: '', log: [logEntry_(emp, 'created', 'Created the task')],
-    };
-    sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
-    return task;
-  });
-}
-
 function findTaskRow_(id) {
   const { sh, headers, rows } = readAllObjects_('Tasks');
   const row = rows.find(r => String(r.ID) === String(id));
@@ -880,60 +857,6 @@ function getTaskCountsForMonth(token, yearMonth, departmentId) {
   });
   Object.keys(counts).forEach(date => counts[date].tasks.sort((a, b) => a.sortOrder - b.sortOrder));
   return counts;
-}
-
-/* ────────────────────────────────────────────
-   Dashboard.gs
-──────────────────────────────────────────── */
-/* ══════════════════════════════════════════════
-   DASHBOARD — status/overdue summaries
-   ------------------------------------------------------------
-   Admins get every department broken out individually; employees
-   get only the departments they're tagged into (rolled into one
-   "mine" view, since that's the scope requirement #4 asks for).
-══════════════════════════════════════════════ */
-
-function emptyCounts_() {
-  return { todo: 0, scheduled: 0, progress: 0, complete: 0, overdue: 0, assignedToMe: 0 };
-}
-
-function getDashboardSummary(token, dateStr) {
-  const emp = requireSession_(token);
-  const deptIds = accessibleDepartmentIds_(emp);
-  const deptRows = readAllObjects_('Departments').rows.filter(d => deptIds.indexOf(d.ID) !== -1);
-  const { headers, rows } = readAllObjects_('Tasks');
-  const today = todayStr_();
-  const admins = adminIds_();
-
-  const byDept = {};
-  deptRows.forEach(d => { byDept[d.ID] = { id: d.ID, name: d.Name, counts: emptyCounts_() }; });
-
-  rows.forEach(r => {
-    const deptId = String(r.DepartmentId);
-    if (!byDept[deptId]) return; // not in an accessible department
-    if (!canSeeTask_(emp, { createdBy: r.CreatedBy, assignedTo: r.AssignedTo, departmentId: deptId }, admins)) return;
-    const status = r.Status || 'todo';
-    const dueDate = r.DueDate ? normalizeDateStr_(r.DueDate) : '';
-    const isOverdue = dueDate && dueDate < today && status !== 'complete';
-    const isAssignedToMe = String(r.AssignedTo) === String(emp.ID);
-
-    // Same-day counts (todo/progress/complete) reflect the selected date's sheet;
-    // overdue and assignedToMe are evaluated across all of that department's tasks,
-    // since a task's due date can fall on a different day than the one it's listed under.
-    if (normalizeDateStr_(r.Date) === dateStr) {
-      if (STATUSES.indexOf(status) !== -1) byDept[deptId].counts[status]++;
-      if (isAssignedToMe) byDept[deptId].counts.assignedToMe++;
-    }
-    if (isOverdue) byDept[deptId].counts.overdue++;
-  });
-
-  const departments = Object.keys(byDept).map(k => byDept[k]);
-  const totals = departments.reduce((acc, d) => {
-    Object.keys(acc).forEach(k => { acc[k] += d.counts[k]; });
-    return acc;
-  }, emptyCounts_());
-
-  return { scope: emp.Role === 'admin' ? 'admin' : 'employee', departments, totals };
 }
 
 /* Names for a task's history. (The old Inbox was removed: Chats replaced it. Its Messages sheet is kept.) */
@@ -1774,7 +1697,7 @@ const API_FUNCTIONS = {
   needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
-  getTasksForDate, createTask, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth, getDashboardSummary,
+  getTasksForDate, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
