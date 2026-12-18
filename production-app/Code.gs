@@ -95,7 +95,7 @@ HEADERS[SHEET.PRODUCTS] = ['SKU', 'Source', 'Man Minutes', 'Note', 'By', 'At'];
 HEADERS[SHEET.PROD_ORDERS] = ['ID', 'SKU', 'Vendor', 'Order Date', 'Qty', 'Status', 'Note', 'By', 'At', 'Closed By', 'Closed At',
   'PO App No', 'Rate', 'Expected', 'Closed Bill'];
 // A running job's quantity changed (more / fewer pieces given): requested, approved by a different person, then applied.
-HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At'];
+HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At', 'New Item'];
 // Machines (M1, M2 …): a work order on a machine has its ID in 'Machine'. 'Off Machine' = when 'Complete job' (count 1)
 // freed the machine; the work order is then marked completed at its final count, even with fewer pieces.
 // Karigar = the karigar fixed to the machine (with his team of helpers, Karigars & rates) while he is active.
@@ -1358,8 +1358,8 @@ function machineState_() {
       const w = waiting[o.id];
       const rq = readQtyReqs_().filter(x => x.wo === o.id && x.status === 'PENDING')[0];
       return { id: o.id, matShort: o.open ? orderMaterial_(o).filter(x => x.short > 0) : [],
-        qtyReq: rq ? { id: rq.id, newQty: rq.newQty, oldQty: rq.oldQty, reason: rq.reason, by: rq.by, byName: staffName_(rq.by), at: rq.at,
-          material: o.open ? qtyChangeMaterial_(o, rq.newQty) : [] } : null, karigarId: o.karigarId, karigar: names[o.karigarId] || o.karigarId, item: o.item, qty: o.qty, received: o.received,
+        qtyReq: rq ? { id: rq.id, newQty: rq.newQty, oldQty: rq.oldQty, newItem: rq.newItem && rq.newItem !== o.item ? rq.newItem : '', reason: rq.reason, by: rq.by, byName: staffName_(rq.by), at: rq.at,
+          material: o.open && !(rq.newItem && rq.newItem !== o.item) ? qtyChangeMaterial_(o, rq.newQty) : [] } : null, karigarId: o.karigarId, karigar: names[o.karigarId] || o.karigarId, item: o.item, qty: o.qty, received: o.received,
         remaining: o.remaining, extra: o.extra, date: o.date, target: o.target, late: o.late, rate: o.rate, offMachine: o.offMachine,
         batch: w ? w.id : '', count1By: w ? w.count1By : '', count1ByName: w ? staffName_(w.count1By) : '', count1At: w ? w.count1At : '' };
     };
@@ -1408,6 +1408,7 @@ function issueLines_(item, pieces, issue) {
 /** More pieces given to the karigar on a running job: the work order's quantity goes up and the extra material is given. */
 function addOrderQty(token, id, extra, issue) {
   const u = authStaff_(token, 'machines|orders');
+  if (u.role !== 'SUPER') throw new Error('Only an admin (super admin) can change a running job. Send a change request instead.');
   const n = Number(extra);
   if (!(n > 0) || n % 1) throw new Error('Enter how many more pieces.');
   const o = ordersWithProgress_().filter(x => x.id === id)[0];
@@ -1456,7 +1457,8 @@ function giveOrderMaterial(token, id, lines) {
 function readQtyReqs_() {
   return memo_('qtyreqs', () => rows_(SHEET.QTY_REQS).map((r, i) => ({ row: i + 2, id: String(r[0]), wo: String(r[1]).trim(), karigarId: String(r[2] || ''),
     item: String(r[3] || ''), oldQty: Number(r[4]) || 0, newQty: Number(r[5]) || 0, reason: String(r[6] || ''), status: String(r[7] || 'PENDING').trim().toUpperCase(),
-    by: String(r[8] || ''), at: String(r[9] || ''), decidedBy: String(r[10] || ''), decidedAt: String(r[11] || '') })).filter(x => x.id && x.wo));
+    by: String(r[8] || ''), at: String(r[9] || ''), decidedBy: String(r[10] || ''), decidedAt: String(r[11] || ''),
+    newItem: String(r[12] || '').trim() })).filter(x => x.id && x.wo));
 }
 
 /** What the change does to the material: per BOM material, + to give / − to return (never more than was given). */
@@ -1468,24 +1470,38 @@ function qtyChangeMaterial_(o, newQty) {
   }).filter(x => Math.abs(x.change) > 1e-9);
 }
 
-function requestQtyChange(token, wo, newQty, reason) {
+/**
+ * Change a running job's quantity and / or product (Dec 2026). A super admin's change is applied at once; anyone else
+ * sends a request that a super admin approves or rejects (🔔 alert).
+ */
+function requestQtyChange(token, wo, newQty, reason, newItem) {
   const u = authStaff_(token, 'machines|orders');
   const o = ordersWithProgress_().filter(x => x.id === wo)[0];
   if (!o || o.status !== 'OPEN') throw new Error('Only a running job can be changed.');
   const n = Number(newQty);
   if (!(n > 0) || n % 1) throw new Error('Enter the new quantity (pieces).');
-  if (n === o.qty) throw new Error('That is the quantity now.');
+  newItem = String(newItem || '').trim();
+  if (newItem === o.item) newItem = '';
+  if (newItem && !itemMap_()[newItem]) throw new Error('Unknown item: ' + newItem);
+  if (newItem && (o.received || o.half)) throw new Error(o.received + ' pieces are already counted: the product cannot change. Complete this job and start a new one.');
+  if (!newItem && n === o.qty) throw new Error('That is the quantity now.');
   if (n < o.received) throw new Error(o.received + ' pieces are already received: the quantity cannot be less.');
   reason = String(reason || '').trim();
   if (reason.length < 3) throw new Error('Write the reason.');
   if (readQtyReqs_().some(x => x.wo === wo && x.status === 'PENDING')) throw new Error(wo + ' already has a change waiting for approval.');
+  const now = u.role === 'SUPER';
+  if (now) applyJobChange_(u, wo, n, newItem, '');
   const id = withLock_(() => {
+    const sh = sheetOrCreate_(SHEET.QTY_REQS);
+    ensureHeaders_(sh, HEADERS[SHEET.QTY_REQS]);
     const id = nextId_(SHEET.QTY_REQS, 'QC-');
-    sheet_(SHEET.QTY_REQS).appendRow([id, wo, o.karigarId, o.item, o.qty, n, reason.slice(0, 200), 'PENDING', u.id, nowStr_(), '', '']);
+    sh.appendRow([id, wo, o.karigarId, o.item, o.qty, n, reason.slice(0, 200), now ? 'APPROVED' : 'PENDING', u.id, nowStr_(), now ? u.id : '', now ? nowStr_() : '', newItem]);
     forget_('qtyreqs');
     return id;
   });
-  log_(u, 'QTY_REQUEST', id, wo + ' ' + o.item + ': ' + o.qty + ' → ' + n + ' | ' + reason);
+  const what = jobChangeText_(o.item, o.qty, newItem, n);
+  log_(u, now ? 'JOB_CHANGED' : 'QTY_REQUEST', id, wo + ' ' + what + ' | ' + reason);
+  if (!now) alert_('JOB_CHANGE_REQUEST', u.name + ' asks to change ' + wo + ' (' + (karigarNames_()[o.karigarId] || o.karigarId) + '): ' + what + '. Reason: ' + reason + '. Approve or reject it in the Machine Dashboard.', wo);
   return machineView(token);
 }
 
@@ -1570,34 +1586,70 @@ function resumeJob(token, id) {
   return machineView(token);
 }
 
-/** ok = approve (applies it) or reject. A different person than the one who asked, or a super admin. */
+/**
+ * ok = approve (applies it) or reject. Only a super admin approves or rejects (Dec 2026); the person who asked can
+ * withdraw their own request.
+ */
 function decideQtyChange(token, id, ok) {
   const u = authStaff_(token, 'machines|orders');
   const q = readQtyReqs_().filter(x => x.id === id)[0];
   if (!q || q.status !== 'PENDING') throw new Error('This request is not waiting.');
-  if (q.by === u.id && u.role !== 'SUPER') throw new Error('A different person must approve it.');
-  if (ok) {
-    const o = ordersWithProgress_().filter(x => x.id === q.wo)[0];
-    if (!o || o.status !== 'OPEN') throw new Error(q.wo + ' is not running any more: reject the request.');
-    if (q.newQty < o.received) throw new Error(o.received + ' pieces are already received: reject the request.');
-    const k = readKarigars_().filter(x => x.id === o.karigarId)[0] || { id: o.karigarId, name: o.karigarId };
-    const mat = qtyChangeMaterial_(o, q.newQty), before = storeStockMap_(), today = todayStr_();
-    sheet_(SHEET.ORDERS).getRange(o.row, 5).setValue(q.newQty);
-    if (q.newQty < o.qty && o.cutUsed > q.newQty) sheet_(SHEET.ORDERS).getRange(o.row, 16).setValue(q.newQty); // cut pieces go back
-    forget_('orders');
-    const give = mat.filter(x => x.change > 0).map(x => ({ material: x.code, qty: x.change }));
-    if (give.length) addMoves_(u, k, give, 'Work order ' + o.id + ': ' + o.qty + ' → ' + q.newQty + ' (' + id + ')', o.id, today);
-    const back = mat.filter(x => x.change < 0).map(x => ({ material: x.code, qty: -x.change }));
-    if (back.length) returnMoves_(u, k, back, 'Work order ' + o.id + ': ' + o.qty + ' → ' + q.newQty + ' (' + id + ')', o.id, today);
-    forget_('givenbywo');
-    if (q.newQty > o.qty) takeCutting_(o.id);
-    lowStockAlerts_(before);
-    pushInProduction_();
-  }
+  if (u.role !== 'SUPER' && (ok || q.by !== u.id)) throw new Error('Only an admin (super admin) can ' + (ok ? 'approve' : 'reject') + ' this change.');
+  if (ok) applyJobChange_(u, q.wo, q.newQty, q.newItem, id);
   sheet_(SHEET.QTY_REQS).getRange(q.row, 8, 1, 5).setValues([[ok ? 'APPROVED' : 'REJECTED', q.by, q.at, u.id, nowStr_()]]);
   forget_('qtyreqs');
-  log_(u, ok ? 'QTY_APPROVED' : 'QTY_REJECTED', id, q.wo + ': ' + q.oldQty + ' → ' + q.newQty);
+  log_(u, ok ? 'QTY_APPROVED' : q.by === u.id && u.role !== 'SUPER' ? 'QTY_WITHDRAWN' : 'QTY_REJECTED', id, q.wo + ': ' + jobChangeText_(q.item, q.oldQty, q.newItem, q.newQty));
   return machineView(token);
+}
+
+function jobChangeText_(item, oldQty, newItem, newQty) {
+  return (newItem && newItem !== item ? item + ' × ' + oldQty + ' → ' + newItem + ' × ' + newQty : item + ': ' + oldQty + ' → ' + newQty);
+}
+
+/**
+ * Changes a running job. Quantity: its raw material follows (more → the extra is given, fewer → what was given
+ * beyond the new need comes back). Product (only before any piece is counted): all the material given for the old
+ * product comes back to the store, the new product's material is given, its rate is today's karigar / standard rate,
+ * and cut pieces of the old product go back to the Cutting Room.
+ */
+function applyJobChange_(u, wo, newQty, newItem, ref) {
+  const o = ordersWithProgress_().filter(x => x.id === wo)[0];
+  if (!o || o.status !== 'OPEN') throw new Error(wo + ' is not running any more: reject the request.');
+  const itemChange = !!newItem && newItem !== o.item;
+  if (itemChange && (o.received || o.half)) throw new Error(wo + ' already has pieces counted: the product cannot change. Complete it and start a new job.');
+  if (itemChange && readBatches_().some(b => b.status === 'COUNT2' && b.count1.some(l => l.wo === wo))) throw new Error(wo + ' is being counted: the product cannot change now.');
+  if (itemChange && !itemMap_()[newItem]) throw new Error('Unknown item: ' + newItem);
+  if (newQty < o.received) throw new Error(o.received + ' pieces are already received: the quantity cannot be less.');
+  const k = readKarigars_().filter(x => x.id === o.karigarId)[0] || { id: o.karigarId, name: o.karigarId };
+  const before = storeStockMap_(), today = todayStr_(), note = 'Work order ' + o.id + ': ' + jobChangeText_(o.item, o.qty, itemChange ? newItem : '', newQty) + (ref ? ' (' + ref + ')' : '');
+  const sh = sheet_(SHEET.ORDERS);
+  if (itemChange) {
+    const back = orderMaterial_(o).filter(x => x.given > 0).map(x => ({ material: x.code, qty: x.given }));
+    const kr = karigarRateOn_(k.id, newItem, today), sr = standardRateOn_(newItem, today);
+    const rate = kr !== null ? kr : sr, source = kr !== null ? 'KARIGAR' : sr !== null ? 'STANDARD' : '';
+    sh.getRange(o.row, 4, 1, 2).setValues([[newItem, newQty]]);
+    sh.getRange(o.row, 10, 1, 2).setValues([[rate === null ? '' : rate, source]]);
+    if (o.cutUsed) sh.getRange(o.row, 16).setValue(0);
+    forget_('orders');
+    if (back.length) returnMoves_(u, k, back, note, o.id, today);
+    addMoves_(u, k, issueLines_(newItem, newQty, null), note, o.id, today);
+    forget_('givenbywo');
+    takeCutting_(o.id);
+  } else {
+    if (newQty === o.qty) throw new Error('That is the quantity now.');
+    const mat = qtyChangeMaterial_(o, newQty);
+    sh.getRange(o.row, 5).setValue(newQty);
+    if (newQty < o.qty && o.cutUsed > newQty) sh.getRange(o.row, 16).setValue(newQty); // cut pieces go back
+    forget_('orders');
+    const give = mat.filter(x => x.change > 0).map(x => ({ material: x.code, qty: x.change }));
+    if (give.length) addMoves_(u, k, give, note, o.id, today);
+    const back = mat.filter(x => x.change < 0).map(x => ({ material: x.code, qty: -x.change }));
+    if (back.length) returnMoves_(u, k, back, note, o.id, today);
+    forget_('givenbywo');
+    if (newQty > o.qty) takeCutting_(o.id);
+  }
+  lowStockAlerts_(before);
+  pushInProduction_();
 }
 
 /** Material taken back from a karigar for a work order (confirmed at once: the store gets it back). */
@@ -4162,7 +4214,8 @@ function alert_(type, text, ref) {
   } catch (e) { /* an alert must never stop the work */ }
 }
 const ALERT_TITLES = { COUNT_DIFFERS: 'count 1 and final count differ', MATERIAL_SHORT: 'material short with a karigar',
-  LARGE_ADVANCE: 'large advance', BATCH_CORRECTED: 'locked batch changed', STOCK_TAKE: 'stock-take shortage', LOW_STOCK: 'low store stock' };
+  LARGE_ADVANCE: 'large advance', BATCH_CORRECTED: 'locked batch changed', STOCK_TAKE: 'stock-take shortage', LOW_STOCK: 'low store stock',
+  JOB_CHANGE_REQUEST: 'machine job change requested' };
 
 function readAlerts_() {
   return rows_(SHEET.ALERTS).map(r => ({ id: String(r[0]), at: String(r[1]), type: String(r[2]), text: String(r[3]), ref: String(r[4]) })).filter(a => a.id);
