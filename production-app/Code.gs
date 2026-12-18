@@ -30,6 +30,7 @@ const SHEET = {
   ADVANCES: 'Advances',
   ADV_PERIODS: 'Advance Periods',
   PAY: 'Payroll',
+  PAY_ADJ: 'Pay Adjustments',
   LOG: 'Change Log',
   STORE: 'Store Stock',
   BILLS: 'Purchase Bills',
@@ -115,8 +116,13 @@ HEADERS[SHEET.REPAIRS] = ['ID', 'Date', 'Type', 'Item Code', 'Qty', 'Karigar ID'
 HEADERS[SHEET.ADVANCES] = ['ID', 'Karigar ID', 'Name', 'Date Given', 'Amount', 'Per Period', 'Start Period', 'Status', 'Note',
   'By', 'At', 'Top-ups'];
 HEADERS[SHEET.ADV_PERIODS] = ['Advance ID', 'Karigar ID', 'Period', 'Amount', 'Note', 'By', 'At'];
+// Other deductions (gas, rent …) and arrears (money still owed to the karigar), per pay period (Dec 2026).
+// Type DEDUCT / ARREAR; Status ACTIVE / REMOVED.
+HEADERS[SHEET.PAY_ADJ] = ['ID', 'Karigar ID', 'Name', 'Type', 'Amount', 'Period', 'Note', 'By', 'At', 'Status', 'Removed By'];
+// Paid Amount (Dec 2026): what was really paid (blank = the net). Carried: where the difference went (arrears for the
+// next pay period when less was paid, an advance when more was paid).
 HEADERS[SHEET.PAY] = ['Period', 'Karigar ID', 'Name', 'Earned', 'Advance', 'Net', 'Status', 'Approved By', 'Approved At',
-  'Paid Date', 'Paid By', 'Details'];
+  'Paid Date', 'Paid By', 'Details', 'Paid Amount', 'Carried'];
 HEADERS[SHEET.LOG] = ['At', 'By', 'Action', 'Ref', 'Details'];
 // Store: the opening stock of each material (the stock you had before purchase bills were entered).
 HEADERS[SHEET.STORE] = ['Material Code', 'Opening Qty', 'Date', 'Note', 'By', 'At'];
@@ -199,7 +205,7 @@ const API_FUNCTIONS = {
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
-  setAdvanceStatus, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
+  setAdvanceStatus, saveAdjustment, removeAdjustment, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
   materialList, addUnit, saveMaterial, setMaterialPrice, changeToMeters, setMaterialCheck, saveBom, staffList, saveStaff, changeLog,
   poAppShare, setOrderExpected, vendorReport, materialSuggest, planProduct, poFormData, poPreview, vendorPos, linkOrderPo,
 };
@@ -737,9 +743,10 @@ function correctBatch(token, batchId, data) {
   if (u.role !== 'SUPER') throw new Error('Only a super admin can change a locked batch.');
   const reason = String((data && data.reason) || '').trim();
   if (reason.length < 5) throw new Error('Write the reason for the change.');
-  const lines = cleanLines_((data && data.lines) || [], false);
   const b = readBatches_().filter(x => x.id === batchId)[0];
   if (!b || b.status !== 'LOCKED') throw new Error('Only locked batches can be corrected.');
+  // Lines may name a work order (this karigar's): its pieces stay on that work order (Dec 2026: ✏️ Change batch).
+  const lines = cleanLines_((data && data.lines) || [], false, b.karigarId);
   const per = periodOf_(b.finalDate);
   const pay = readPay_().filter(p => p.period === per && p.karigarId === b.karigarId)[0];
   if (pay) throw new Error('Pay for ' + periodInfo_(per).label + ' is already approved for this karigar. Undo the approval first.');
@@ -877,7 +884,29 @@ function batchDetail(token, batchId) {
   const out = batchSummary_(b, u);
   out.items = activeItems_();
   out.log = u.kind === 'S' ? readLog_().filter(l => l.ref === b.id).reverse() : [];
+  if (out.canCorrect) Object.assign(out, batchEditData_(b));
   return out;
+}
+
+/**
+ * For ✏️ Change batch (super admin): the karigar's work orders that can be in this batch (open ones, the ones already
+ * in it, and the ones of the last 90 days that are not cancelled / next) with what was received WITHOUT this batch, and
+ * the rate each would be paid at; plus the rate of each item for lines without a work order. The page shows the new
+ * amount as the counts are typed.
+ */
+function batchEditData_(b) {
+  const inThis = {}, from = plusDaysStr_(todayStr_(), -90);
+  b.rawLines.forEach(l => { if (l.workOrder) inThis[l.workOrder] = (inThis[l.workOrder] || 0) + l.good + (l.half || 0); });
+  const wos = ordersWithProgress_().filter(o => o.karigarId === b.karigarId && !o.next && !o.cancelled && (o.open || o.hold || inThis[o.id] !== undefined || o.date >= from))
+    .map(o => {
+      const got = round3_(o.received + (o.half || 0) - (inThis[o.id] || 0));
+      const rate = o.rate !== null && o.rate !== undefined ? o.rate : rateOn_(b.karigarId, o.item, b.finalDate);
+      return { id: o.id, item: o.item, qty: o.qty, date: o.date, received: got, left: Math.max(0, o.qty - got), status: o.status, inBatch: inThis[o.id] !== undefined, rate: rate };
+    }).sort((x, y) => (y.inBatch - x.inBatch) || y.date.localeCompare(x.date) || y.id.localeCompare(x.id));
+  const rates = {};
+  activeItems_().forEach(i => { const c = i.code || i; rates[c] = rateOn_(b.karigarId, c, b.finalDate); });
+  return { wos: wos, itemRates: rates,
+    editLines: b.rawLines.map(l => ({ wo: l.workOrder || '', item: l.item, good: l.good, half: l.half || 0, rejected: l.rejected })) };
 }
 
 function batchSummary_(b, u) {
@@ -3327,12 +3356,23 @@ function setOrderStatus(token, id, status) {
 function payFor_(k, period) {
   const saved = readPay_().filter(p => p.period === period && p.karigarId === k.id)[0];
   if (saved) return Object.assign({}, saved.details, { status: saved.status, approvedBy: saved.approvedBy, approvedAt: saved.approvedAt,
-    paidDate: saved.paidDate, paidBy: saved.paidBy });
+    paidDate: saved.paidDate, paidBy: saved.paidBy, net: saved.net,
+    paidAmount: saved.status === 'PAID' ? (saved.paidAmount === null ? saved.net : saved.paidAmount) : null, carried: saved.carried });
   const r = periodRange_(period);
-  const lines = groupByRate_(readLines_().filter(l => l.karigarId === k.id && l.finalDate >= r.from && l.finalDate <= r.to));
+  const lines = groupByRate_(readLines_().filter(l => l.karigarId === k.id && l.finalDate >= r.from && l.finalDate <= r.to), true);
   const missing = lines.filter(l => l.rate === null).length;
   const earned = round2_(lines.reduce((n, l) => n + (l.amount || 0), 0));
-  let room = earned;
+  const adj = readAdjustments_().filter(a => a.karigarId === k.id && a.period === period && a.status === 'ACTIVE');
+  const arrears = adj.filter(a => a.type === 'ARREAR').map(a => ({ id: a.id, amount: a.amount, note: a.note }));
+  const arrear = round2_(arrears.reduce((n, a) => n + a.amount, 0));
+  let room = round2_(earned + arrear);
+  // Other deductions (gas …) come before the advance recovery; never more than what there is to pay.
+  const deductions = adj.filter(a => a.type === 'DEDUCT').map(a => {
+    const take = round2_(Math.min(a.amount, Math.max(0, room)));
+    room = round2_(room - take);
+    return { id: a.id, amount: a.amount, deducted: take, note: a.note };
+  });
+  const deduct = round2_(deductions.reduce((n, a) => n + a.deducted, 0));
   const advs = [];
   readAdvances_().filter(a => a.karigarId === k.id && a.startPeriod <= period).forEach(a => {
     const st = advanceState_(a, period);
@@ -3345,8 +3385,9 @@ function payFor_(k, period) {
   const advance = round2_(advs.reduce((n, a) => n + a.deducted, 0));
   return { period: period, label: periodInfo_(period).label, karigarId: k.id, name: k.name, lines: lines, earned: earned,
     good: lines.reduce((n, l) => n + l.good, 0), rejected: lines.reduce((n, l) => n + l.rejected, 0),
-    advances: advs, advance: advance, net: round2_(earned - advance), missingRates: missing, status: 'OPEN',
-    short: advs.some(a => a.deducted < a.wanted) };
+    advances: advs, advance: advance, arrears: arrears, arrear: arrear, deductions: deductions, deduct: deduct,
+    net: round2_(earned + arrear - deduct - advance), missingRates: missing, status: 'OPEN',
+    short: advs.some(a => a.deducted < a.wanted), deductShort: deductions.some(a => a.deducted < a.amount) };
 }
 
 function payroll(token, period) {
@@ -3357,9 +3398,10 @@ function payroll(token, period) {
   readLines_().forEach(l => { if (periodOf_(l.finalDate) === period) ids[l.karigarId] = true; });
   readPay_().forEach(p => { if (p.period === period) ids[p.karigarId] = true; });
   const list = readKarigars_().filter(k => k.active || ids[k.id]).map(k => payFor_(k, period))
-    .filter(p => p.earned || p.advance || p.status !== 'OPEN' || p.advances.length);
+    .filter(p => p.earned || p.advance || p.status !== 'OPEN' || p.advances.length || (p.arrears || []).length || (p.deductions || []).length);
   const tot = f => round2_(list.reduce((n, p) => n + p[f], 0));
-  return { period: info, periods: recentPeriods_(), list: list, earned: tot('earned'), advance: tot('advance'), net: tot('net'),
+  list.forEach(p => { p.arrear = p.arrear || 0; p.deduct = p.deduct || 0; p.arrears = p.arrears || []; p.deductions = p.deductions || []; });
+  return { period: info, nextLabel: periodInfo_(nextYm_(period)).label, periods: recentPeriods_(), list: list, earned: tot('earned'), advance: tot('advance'), net: tot('net'), arrear: tot('arrear'), deduct: tot('deduct'),
     canApprove: can_(u, 'approve') && info.ended, canAdvance: can_(u, 'approve') || can_(u, 'advances'), ended: info.ended, isSuper: u.role === 'SUPER', currency: getSettings_().currency };
 }
 
@@ -3378,7 +3420,7 @@ function approvePay(token, period, karigarId) {
     sheet_(SHEET.PAY).appendRow(["'" + period, k.id, k.name, p.earned, p.advance, p.net, 'APPROVED', u.id + ' ' + u.name, nowStr_(), '', '',
       JSON.stringify(p)]);
     forget_('pay');
-    log_(u, 'APPROVE_PAY', period + ' ' + k.id, 'Earned ' + p.earned + ', advance ' + p.advance + ', net ' + p.net);
+    log_(u, 'APPROVE_PAY', period + ' ' + k.id, 'Earned ' + p.earned + (p.arrear ? ', arrears ' + p.arrear : '') + (p.deduct ? ', deductions ' + p.deduct : '') + ', advance ' + p.advance + ', net ' + p.net);
   });
   return payroll(token, period);
 }
@@ -3413,15 +3455,44 @@ function unapprovePay(token, period, karigarId) {
   return payroll(token, period);
 }
 
-function markPaid(token, period, karigarId, date) {
+/**
+ * Marks an approved pay as paid: data = { amount (what was really paid; blank = the net), perPeriod (cut per pay period
+ * of the advance when more was paid), note }. Less than the net → the balance is added to the next pay period as
+ * arrears; more → the extra becomes an advance, cut from the next pay period on.
+ */
+function markPaid(token, period, karigarId, date, data) {
   const u = authStaff_(token, 'approve');
+  data = data || {};
   const p = readPay_().filter(x => x.period === period && x.karigarId === karigarId)[0];
   if (!p) throw new Error('Approve the pay first.');
   if (p.status === 'PAID') throw new Error('Already marked as paid.');
   const d = toDateStr_(date) || todayStr_();
-  sheet_(SHEET.PAY).getRange(p.row, 7, 1, 5).setValues([['PAID', p.approvedBy, p.approvedAt, "'" + d, u.id + ' ' + u.name]]);
-  forget_('pay');
-  log_(u, 'PAID', period + ' ' + karigarId, 'Net ' + p.net + ' paid on ' + d);
+  const amount = data.amount === '' || data.amount === undefined || data.amount === null ? p.net : round2_(Number(data.amount));
+  if (!(amount >= 0)) throw new Error('Enter the amount paid.');
+  const diff = round2_(p.net - amount), next = nextYm_(period), label = periodInfo_(period).label, nextLabel = periodInfo_(next).label;
+  const k = readKarigars_().filter(x => x.id === karigarId)[0] || { id: karigarId, name: p.name };
+  if (diff && readPay_().some(x => x.period === next && x.karigarId === karigarId)) throw new Error('Pay for ' + nextLabel + ' is already approved: the difference cannot go there.');
+  let carried = '';
+  withLock_(() => {
+    ensureHeaders_(sheet_(SHEET.PAY), HEADERS[SHEET.PAY]);
+    if (diff > 0) { // paid less: the balance is still owed, paid with the next pay period
+      sheet_(SHEET.PAY_ADJ).appendRow(['J' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase(), k.id, k.name, 'ARREAR', diff, "'" + next,
+        'Balance of ' + label + ' pay' + (data.note ? ' · ' + String(data.note).slice(0, 100) : ''), u.id + ' ' + u.name, nowStr_(), 'ACTIVE', '']);
+      forget_('payadj');
+      carried = 'Balance ' + diff + ' → arrears ' + nextLabel;
+    } else if (diff < 0) { // paid more: the extra is an advance
+      const extra = -diff, per = Number(data.perPeriod) > 0 ? round2_(Math.min(Number(data.perPeriod), extra)) : extra;
+      const id = 'A' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+      sheet_(SHEET.ADVANCES).appendRow([id, k.id, k.name, "'" + d, extra, per, "'" + next, 'ACTIVE',
+        'Paid extra with ' + label + ' pay' + (data.note ? ' · ' + String(data.note).slice(0, 100) : ''), u.id + ' ' + u.name, nowStr_(), '']);
+      forget_('advances');
+      carried = 'Extra ' + extra + ' → advance ' + id + ' (cut ' + per + ' a period from ' + nextLabel + ')';
+    }
+    sheet_(SHEET.PAY).getRange(p.row, 7, 1, 5).setValues([['PAID', p.approvedBy, p.approvedAt, "'" + d, u.id + ' ' + u.name]]);
+    sheet_(SHEET.PAY).getRange(p.row, 13, 1, 2).setValues([[amount, carried]]);
+    forget_('pay');
+  });
+  log_(u, 'PAID', period + ' ' + karigarId, 'Net ' + p.net + ', paid ' + amount + ' on ' + d + (carried ? ' · ' + carried : ''));
   return payroll(token, period);
 }
 
@@ -3454,9 +3525,66 @@ function advances(token) {
       changes: Object.keys(changes).filter(x => x.indexOf(a.id + '|') === 0).map(x => ({ period: x.split('|')[1],
         label: periodInfo_(x.split('|')[1]).label, amount: changes[x].amount, note: changes[x].note })) });
   }).reverse();
-  return { period: periodInfo_(per), periods: nextPeriods_(per, 6), list: list, canEdit: can_(u, 'advances'),
+  const paid = {};
+  readPay_().forEach(p => { paid[p.period + '|' + p.karigarId] = p.status; });
+  const adjFrom = prevPeriod_(prevPeriod_(per));
+  const adjustments = readAdjustments_().filter(a => a.status === 'ACTIVE' && a.period >= adjFrom)
+    .map(a => Object.assign({}, a, { name: names[a.karigarId] || a.name, label: periodInfo_(a.period).label, locked: paid[a.period + '|' + a.karigarId] || '' }))
+    .sort((a, b) => b.period.localeCompare(a.period) || a.name.localeCompare(b.name));
+  return { period: periodInfo_(per), periods: nextPeriods_(per, 6), adjPeriods: [periodInfo_(prevPeriod_(per))].concat(nextPeriods_(per, 6)), adjustments: adjustments,
+    list: list, canEdit: can_(u, 'advances'),
     karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, owed: round2_(list.filter(a => a.karigarId === k.id &&
       a.status !== 'CLOSED').reduce((n, a) => n + a.balanceBefore, 0)) })) };
+}
+
+/**
+ * Another deduction (gas, rent …) or arrears for a karigar: data = { karigarId, type: DEDUCT / ARREAR, amount, period,
+ * repeat (pay periods in a row, 1–12), note }. Not for a pay period already approved for that karigar.
+ */
+function saveAdjustment(token, data) {
+  const u = authStaff_(token, 'advances');
+  data = data || {};
+  const k = readKarigars_().filter(x => x.id === String(data.karigarId || '').toUpperCase())[0];
+  if (!k) throw new Error('Choose the karigar.');
+  const type = data.type === 'ARREAR' ? 'ARREAR' : 'DEDUCT', amount = round2_(Number(data.amount));
+  if (!(amount > 0)) throw new Error('Enter the amount.');
+  const note = String(data.note || '').trim().slice(0, 200);
+  if (!note) throw new Error(type === 'ARREAR' ? 'Write what the arrears are for.' : 'Write what the deduction is for (e.g. gas).');
+  let per = validPeriod_(data.period || periodOf_(todayStr_()));
+  const n = Math.max(1, Math.min(12, Math.floor(Number(data.repeat) || 1))), rows = [], pers = [];
+  for (let i = 0; i < n; i++) {
+    if (readPay_().some(p => p.period === per && p.karigarId === k.id)) throw new Error('Pay for ' + periodInfo_(per).label + ' is already approved for ' + k.name + '. Choose a later pay period.');
+    pers.push(per); per = nextYm_(per);
+  }
+  withLock_(() => {
+    pers.forEach(p => {
+      const id = 'J' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+      rows.push([id, k.id, k.name, type, amount, "'" + p, note, u.id + ' ' + u.name, nowStr_(), 'ACTIVE', '']);
+    });
+    const sh = sheet_(SHEET.PAY_ADJ);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    forget_('payadj');
+  });
+  log_(u, type === 'ARREAR' ? 'ADD_ARREARS' : 'ADD_DEDUCTION', k.id, amount + ' · ' + note + ' · ' + pers.map(p => periodInfo_(p).label).join(', '));
+  return advances(token);
+}
+
+/** Removes a deduction / arrears (kept in the sheet as REMOVED); not once that pay period is approved. */
+function removeAdjustment(token, id) {
+  const u = authStaff_(token, 'advances');
+  const a = readAdjustments_().filter(x => x.id === id && x.status === 'ACTIVE')[0];
+  if (!a) throw new Error('Not found.');
+  if (readPay_().some(p => p.period === a.period && p.karigarId === a.karigarId)) throw new Error('Pay for ' + periodInfo_(a.period).label + ' is already approved. Undo the approval first.');
+  sheet_(SHEET.PAY_ADJ).getRange(a.row, 10, 1, 2).setValues([['REMOVED', u.id + ' ' + u.name + ' ' + nowStr_()]]);
+  forget_('payadj');
+  log_(u, 'REMOVE_' + (a.type === 'ARREAR' ? 'ARREARS' : 'DEDUCTION'), a.karigarId, a.amount + ' · ' + a.note + ' · ' + periodInfo_(a.period).label);
+  return advances(token);
+}
+
+function readAdjustments_() {
+  return memo_('payadj', () => rows_(SHEET.PAY_ADJ).map((r, i) => ({ row: i + 2, id: String(r[0]), karigarId: String(r[1]).trim().toUpperCase(),
+    name: String(r[2]), type: String(r[3]).trim().toUpperCase() === 'ARREAR' ? 'ARREAR' : 'DEDUCT', amount: Number(r[4]) || 0, period: toYm_(r[5]),
+    note: String(r[6] || ''), by: String(r[7] || ''), at: String(r[8] || ''), status: String(r[9] || 'ACTIVE').trim().toUpperCase() })).filter(a => a.id && a.karigarId && a.period));
 }
 
 /** data = { karigarId, amount, perPeriod, startPeriod, dateGiven, note } */
@@ -4649,7 +4777,19 @@ function latestRate_(who, item, date) {
   });
   return best;
 }
-function standardRateOn_(item, date) { const r = latestRate_('*', item, date); return r ? r.rate : null; }
+/**
+ * The standard rate on a date. Goods counted before an item's first rate was set (e.g. counted on 16 Dec, the item and
+ * its rate made on 17 Dec) take that first rate, instead of no rate.
+ */
+function standardRateOn_(item, date) {
+  const r = latestRate_('*', item, date) || firstRate_('*', item);
+  return r ? r.rate : null;
+}
+function firstRate_(who, item) {
+  let best = null;
+  readRates_().forEach(r => { if (r.karigarId === who && r.item === item && (!best || r.from < best.from)) best = r; });
+  return best;
+}
 /** The karigar's own rate for future lots (null = none, or set back to the standard rate). */
 function karigarRateOn_(karigarId, item, date) { const r = latestRate_(karigarId, item, date); return r ? r.rate : null; }
 /** Rate for goods without a lot: the karigar's own rate, else the standard rate (null = no rate). */
@@ -4665,13 +4805,16 @@ function lineRate_(l) {
   return rateOn_(l.karigarId, l.item, l.finalDate);
 }
 
-/** Batch lines grouped per item and rate: [{ item, type, good, rejected, rate, amount, lots }]. */
-function groupByRate_(lines) {
+/**
+ * Batch lines grouped per item and rate: [{ item, type, good, rejected, rate, amount, lots }]. byDate (payslips): also
+ * per completion date (the batch's final count date), with date, sorted by date then item.
+ */
+function groupByRate_(lines, byDate) {
   const group = {};
   lines.forEach(l => {
     const rate = lineRate_(l);
-    const key = l.item + '|' + rate;
-    const g = group[key] = group[key] || { item: l.item, type: l.type, good: 0, rejected: 0, half: 0, rate: rate, amount: 0, lots: [] };
+    const key = (byDate ? l.finalDate + '|' : '') + l.item + '|' + rate;
+    const g = group[key] = group[key] || { date: byDate ? l.finalDate : '', item: l.item, type: l.type, good: 0, rejected: 0, half: 0, rate: rate, amount: 0, lots: [] };
     g.good += l.good;
     g.rejected += l.rejected;
     g.half += l.half || 0; // not paid
@@ -4759,7 +4902,8 @@ function readPay_() {
   return memo_('pay', () => rows_(SHEET.PAY).map((r, i) => ({ row: i + 2, period: toYm_(r[0]), karigarId: String(r[1]).trim().toUpperCase(),
     name: String(r[2]), earned: Number(r[3]) || 0, advance: Number(r[4]) || 0, net: Number(r[5]) || 0, status: String(r[6]).trim().toUpperCase(),
     approvedBy: String(r[7] || ''), approvedAt: String(r[8] || ''), paidDate: toDateStr_(r[9]), paidBy: String(r[10] || ''),
-    details: parseJson_(r[11], {}) })).filter(p => p.period && p.karigarId));
+    details: parseJson_(r[11], {}), paidAmount: r[12] === '' || r[12] === null || r[12] === undefined ? null : Number(r[12]) || 0,
+    carried: String(r[13] || '') })).filter(p => p.period && p.karigarId));
 }
 
 function readLog_() {
@@ -4832,7 +4976,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
+  ['payadj', 'itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 
