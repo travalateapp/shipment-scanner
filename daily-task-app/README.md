@@ -1,6 +1,6 @@
 # Travalate Daily Task Sheet (Google Apps Script)
 
-Daily task sheet per department: To do / In progress / Complete, subtasks, deadlines, calendar, dashboard,
+Daily task sheet per department: To do / In progress / Complete, subtasks, deadlines, calendar,
 whiteboard and chats, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
 Android app ([`dailytask-android/`](../dailytask-android/README.md)), so the web app must be deployed with
 **Who has access: Anyone**.
@@ -15,8 +15,11 @@ editor when you need to run it, then remove it again.
 
 ## Whiteboard and Chats
 
-- The app opens on the **📝 Whiteboard** (web and Android). Tab order: Whiteboard, Calendar, Tasks, Dashboard,
-  Board, Chats. **Home** also goes to the Whiteboard.
+- The app opens on the **📝 Whiteboard** (web and Android). Tabs: Whiteboard, Calendar, Tasks, Chats. There is no
+  side menu: tap your initials (top right) for **Admin settings** (admins), **Change password** and **Log out**.
+  Departments are managed in Admin settings → Departments.
+- Tasks are made on the Whiteboard (tag someone with `@`, or **Make task** on a post). The Tasks screen has no
+  "+ Add Task" any more; it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
   who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
   open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
@@ -81,12 +84,13 @@ Lock-screen notifications, also with the app closed:
 
 | What happens | Who gets it |
 |---|---|
-| A new task (tagged on the Whiteboard, made from a post, or assigned on the Tasks screen) | The assignee, or the whole department when there is none |
+| A new task (tagged on the Whiteboard, made from a post, or given a new assignee on the Tasks screen) | The assignee, or the whole department when there is none |
 | Acknowledged, scheduled, started, progress added, completed, reopened | The person who gave the task (and the assignee, if someone else did it) |
 | A comment | The giver, the assignee (or the department) and everyone who commented before |
 
 Nobody gets a push for their own action. Tapping a notification opens the task on the Whiteboard. With the app on
-screen there is no phone notification; the page refreshes and shows a short note instead.
+screen there is no phone notification; the page refreshes and shows a short note instead (except **Send a test**,
+which always shows as a phone notification). Notifications use the phone's normal notification sound and vibration.
 
 **One-time setup (free).** Use one Firebase project:
 1. In Firebase, create a project. Under **Project settings → Your apps**, add an **Android** app with the package
