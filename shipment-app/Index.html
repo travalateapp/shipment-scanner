@@ -9597,6 +9597,7 @@ function syncGrnDnSessionUi_() {
   const shortPos = loaded.filter(d => d.grn && d.totals.shipped - d.totals.grn > 0).length;
   const dnCount = loaded.reduce((n, d) => n + d.dns.length, 0);
   const dnTotal = loaded.reduce((n, d) => n + (d.dnTotal || 0), 0);
+  const dnOpen = loaded.reduce((n, d) => n + (d.dns && d.dns.length ? grnDnPoDeduction_(d).open : 0), 0); // after accepted / received back
   const fresh = Object.keys(grnDnSession_.scrapedAt).sort().map(p => {
     const t = grnDnSession_.scrapedAt[p];
     const hrs = (Date.now() - new Date(String(t).replace(' ', 'T')).getTime()) / 3600000;
@@ -9629,7 +9630,7 @@ function syncGrnDnSessionUi_() {
       `<b>🔍 GRN &amp; DN</b>` +
       `<span>Loaded ${grnDnSession_.startedAt ? grnDnSession_.startedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</span>` +
       (grnDnSession_.loading ? '<span><span class="spinner"></span> Loading from the portal data…</span>' : '') +
-      (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' ' + grnDnInr_(dnTotal) : ''}</b></span>` : '') +
+      (loaded.length ? `<span>· ${withGrn} of ${loaded.length} PO(s) have a GRN · <b style="color:${shortPos ? '#b91c1c' : '#166534'}">${shortPos} short at GRN</b> · <b style="color:${dnCount ? '#b91c1c' : '#166534'}">${dnCount} debit note(s)${dnCount ? ' · ' + grnDnInr_(dnOpen) + ' open' + (dnOpen !== dnTotal ? ' of ' + grnDnInr_(dnTotal) : '') : ''}</b></span>` : '') +
       (fresh ? `<span style="margin-left:auto">Portal data from: ${fresh}</span>` : '') +
     `</div>` +
     `<div style="${row};margin-top:10px;padding-top:10px;border-top:1px solid #ddd6fe">` +
@@ -10165,7 +10166,7 @@ function openDnPopup_(i) {
   const x = grnDnPoDeduction_(d);
   const body = (x.accepted || x.returned ? `<div style="font-size:12px;color:#334155;margin-bottom:8px">Open DN amount <b style="color:${x.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(x.open)}</b> of ${grnDnInr_(x.total)}${x.accepted ? ' · accepted −' + grnDnInr_(x.accepted) : ''}${x.returned ? ' · received back −' + grnDnInr_(x.returned) : ''}</div>` : '') +
     d.dns.map(dn => dnCardHtml_(d, dn, ci)).join('');
-  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(d.dnTotal),
+  grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(x.open) + ' open' + (x.open !== x.total ? ' of ' + grnDnInr_(x.total) : ''),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
 }
 
@@ -10209,7 +10210,9 @@ function dnCardHtml_(d, dn, i) {
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:13px">DN ${escHtmlShort_(dn.dnNo)}</b>
         <span style="font-size:12px;color:#475569">${escHtmlShort_(formatDDMMYYYY_(dn.date) || dn.date)}</span>
-        <b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>
+        ${(() => { const o = dnDeduction_(dn).open; return o === dn.total
+          ? `<b style="font-size:13px;color:#b91c1c">${grnDnInr_(dn.total)}</b>`
+          : `<b style="font-size:13px;color:${o > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(o)} open</b> <s style="font-size:12px;color:#94a3b8">${grnDnInr_(dn.total)}</s>`; })()}
         ${window_}
         ${dnTallyEntry_(dn)
           ? '<span style="background:#dcfce7;color:#166534;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">✓ In Tally</span>'
