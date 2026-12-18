@@ -14,6 +14,15 @@ logo on light navy), no browser bar, no Google "created by an Apps Script user" 
 Employees marked **Desktop only** in Admin settings cannot use the app (it counts as a phone). Back closes a pop-up;
 press Back twice to leave.
 
+## Whiteboard and Chats on the phone
+
+- 📎 opens the phone's picker with **Take photo** (photos go to Pictures/Daily Tasks); photos are shrunk before sending.
+- 🎤 voice notes ask for the microphone once.
+- New chat messages, announcements and posts that tag you show as notifications while the app is open or was
+  used recently (Android 13+ asks once). Tapping one opens that chat. The app has no push server, so a phone
+  that has had the app closed for a long time sees new messages only when it is opened again.
+- Photos and files open in the phone's own viewer.
+
 ## Updates
 
 The app carries the Daily Task Sheet page inside it. Whenever `daily-task-app/Index.html` (or this app) changes on

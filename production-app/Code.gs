@@ -153,6 +153,7 @@ const DEFAULT_SETTINGS = [
   ['Blinkit Planner URL', '', 'Projections: the shipment planner web-app link (/exec); the projections come from it'],
   ['PO App URL', '', 'Material Room orders as POs in the PO App (its web-app /exec link)'],
   ['PO App Secret', '', 'Same as the PO App\'s Settings → API Secret. Never put it in GitHub'],
+  ['Daily Task Secret', '', 'Same secret as the Daily Task Sheet\'s Admin → Production app (its whiteboard sends cuttings here). Never put it in GitHub'],
   ['Projection Days', 30, 'No longer used: the projections are the shipment planner\'s next 30 days'],
   ['Count 2', 'Paused', 'Paused = count 1 is the final count (the job is completed at count 1). On = a second, blind count. Random = one count out of every 5th to 7th gets a count 2. Super admins switch it in Staff & permissions'],
   ['Vendor Repair Person', 'Mehrun Nisa', 'Who repairs bought-in (vendor) stock: shown on vendor repairs and in the Inventory App'],
@@ -218,9 +219,10 @@ function doPost(e) {
     rid = /^[\w-]{8,64}$/.test(String(req.rid || '')) ? 'rid_' + req.rid : '';
     const done = rid ? cGet_(rid) : null;
     if (done) return ContentService.createTextOutput(done).setMimeType(ContentService.MimeType.JSON);
-    const fn = Object.prototype.hasOwnProperty.call(API_FUNCTIONS, req.fn) ? API_FUNCTIONS[req.fn] : null;
+    // req.dt: a call from the Daily Task Sheet's server (checked with the Daily Task Secret), not from a phone.
+    const fn = req.dt ? dailyTaskApi_ : Object.prototype.hasOwnProperty.call(API_FUNCTIONS, req.fn) ? API_FUNCTIONS[req.fn] : null;
     if (!fn) throw new Error('Unknown action.');
-    const result = fn.apply(null, Array.isArray(req.args) ? req.args : []);
+    const result = req.dt ? dailyTaskApi_(req) : fn.apply(null, Array.isArray(req.args) ? req.args : []);
     json = JSON.stringify({ ok: true, result: result === undefined ? null : result, sv: SERVER_VERSION });
   } catch (err) {
     const msg = String((err && err.message) || err);
@@ -5091,6 +5093,51 @@ function staffName_(id) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Daily Task Sheet link (Dec 2026)                                    */
+/* ------------------------------------------------------------------ */
+/**
+ * Called by the Daily Task Sheet's server (doPost with dt: 1), checked with Settings → Daily Task Secret.
+ * action 'skus': the SKUs that can be cut. action 'addCuttings': lines [{ sku, qty }] typed with "/" on its
+ * whiteboard become cuttings to do in the Cutting Room (TODO, last in the priority), like Cutting Room → New
+ * cutting; by = the Daily Task user's name (shown as "Daily Task: <name>").
+ */
+function dailyTaskApi_(req) {
+  const secret = getSettings_().dailyTaskSecret;
+  if (!secret) {
+    const set = sheet_(SHEET.SETTINGS), have = set.getLastRow() > 1 ? set.getRange(2, 1, set.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : [];
+    if (have.indexOf('Daily Task Secret') < 0) set.appendRow(DEFAULT_SETTINGS.filter(r => r[0] === 'Daily Task Secret')[0]);
+    throw new Error('Not set up: enter the Daily Task Secret in the Production app\'s Settings tab.');
+  }
+  if (String(req.secret || '') !== secret) throw new Error('Wrong Daily Task Secret.');
+  if (req.action === 'skus') return { skus: cutSkus_() };
+  if (req.action !== 'addCuttings') throw new Error('Unknown action.');
+  const by = 'Daily Task: ' + String(req.by || '').trim().slice(0, 60);
+  const note = String(req.note || '').trim().slice(0, 200);
+  const lines = (Array.isArray(req.lines) ? req.lines : []).slice(0, 30).map(l => ({ item: cutSkuName_(l.sku), sku: String(l.sku || ''), qty: Number(l.qty) }));
+  if (!lines.length) throw new Error('No SKUs.');
+  lines.forEach(l => {
+    if (!l.item) throw new Error('Unknown SKU: ' + l.sku);
+    if (!(l.qty > 0) || l.qty % 1) throw new Error('Enter the pieces for ' + l.item + '.');
+  });
+  const stockBefore = storeStockMap_();
+  const added = withLock_(() => {
+    const sh = sheet_(SHEET.CUTTINGS);
+    ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
+    let last = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED').reduce((n, c) => Math.max(n, c.priority || 0), 0);
+    return lines.map(l => {
+      const mats = crMaterials_(l.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * l.qty) }));
+      const id = nextId_(SHEET.CUTTINGS, 'C-');
+      sh.appendRow([id, "'" + todayStr_(), l.item, l.qty, JSON.stringify(mats), 'TODO', note, by, nowStr_(), '', '', '', ++last]);
+      forget_('cuttings');
+      return { id: id, item: l.item, qty: l.qty };
+    });
+  });
+  lowStockAlerts_(stockBefore);
+  log_({ id: 'DT', name: by }, 'CUTTING', added.map(a => a.id).join(', '), added.map(a => a.item + ' × ' + a.qty).join(', ') + (note ? ' | ' + note : ''));
+  return { added: added };
+}
+
+/* ------------------------------------------------------------------ */
 /* Change log, settings, helpers                                       */
 /* ------------------------------------------------------------------ */
 
@@ -5118,6 +5165,7 @@ function getSettings_() {
       vendorRepairer: String(m['Vendor Repair Person'] || '').trim() || 'Mehrun Nisa',
       blinkitUrl: String(m['Blinkit Planner URL'] || '').trim(),
       poAppUrl: String(m['PO App URL'] || '').trim(), poAppSecret: String(m['PO App Secret'] || '').trim(),
+      dailyTaskSecret: String(m['Daily Task Secret'] || '').trim(),
       projDays: Number(m['Projection Days']) > 0 ? Number(m['Projection Days']) : 30,
       shiftHours: Number(m['Shift Hours']) > 0 ? Number(m['Shift Hours']) : 13, workDays: Number(m['Working Days']) > 0 ? Number(m['Working Days']) : 26,
     };
