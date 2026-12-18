@@ -32,11 +32,16 @@ const SCHEMAS = {
   // DesktopOnly appended at the END on purpose — migrateSheetHeaders_() back-fills
   // it onto the already-live sheet without touching/reordering any existing column, so
   // every row already written stays exactly aligned.
-  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly'],
+  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly', 'CanCut'],
   Departments: ['ID', 'Name', 'CreatedAt'],
   Tasks:       ['ID', 'DepartmentId', 'Date', 'Status', 'SortOrder', 'Name', 'Priority', 'Tags', 'Labels', 'Subtasks', 'AssignedTo', 'CreatedBy', 'StartDate', 'DueDate', 'CreatedAt', 'UpdatedAt'],
   Sessions:    ['Token', 'EmployeeId', 'CreatedAt', 'ExpiresAt'],
   Messages:    ['ID', 'FromEmployeeId', 'ToEmployeeId', 'TaskId', 'Text', 'CreatedAt', 'Read'],
+  // Feed + chats (see Chat.gs section). Conversation 'feed' (the whiteboard everyone sees) has no row here.
+  Conversations: ['ID', 'Type', 'Name', 'Members', 'CreatedBy', 'CreatedAt'],
+  ChatMessages:  ['ID', 'ConvId', 'Seq', 'CSeq', 'FromId', 'Kind', 'Text', 'ReplyTo', 'Mentions', 'Attachments',
+                  'TaskIds', 'Similar', 'Cuttings', 'Poll', 'Reactions', 'Pinned', 'Deleted', 'CreatedAt'],
+  ChatReads:     ['ConvId', 'EmployeeId', 'LastSeq'],
 };
 // Columns that MUST stay plain "YYYY-MM-DD" text — Sheets' auto-detection (especially on
 // non-US locales) otherwise silently converts a freshly-appended "2026-08-25" string into a
@@ -187,6 +192,8 @@ function publicEmployee_(emp) {
     active: emp.Active !== false && emp.Active !== 'FALSE',
     // Device flag — meaningless (and always false) for admins, who always get full access on every device.
     desktopOnly: emp.Role !== 'admin' && boolCell_(emp.DesktopOnly),
+    // May send SKU quantities from the whiteboard ("/") to the Production app's Cutting Room. Admins always may.
+    canCut: emp.Role === 'admin' || boolCell_(emp.CanCut),
   };
 }
 
@@ -242,13 +249,18 @@ function logout(token) {
     const tokenCol = headers.indexOf('Token');
     const match = rows.find(r => r.Token === token);
     if (match) sh.deleteRow(match.__row);
+    CacheService.getScriptCache().remove('sess_' + String(token).slice(0, 200));
     return { success: true };
   });
 }
 
 /** Validates a session token and returns the caller's employee record, sliding the expiry forward. Throws if missing/invalid/expired — every privileged endpoint calls this first and trusts nothing else about "who is calling" from the client. */
-function requireSession_(token) {
+function requireSession_(token, fresh) {
   if (!token) throw new Error('Not logged in. Please sign in again.');
+  // Speed: a checked login is remembered for 90 seconds, so most calls skip reading the Sessions and Employees
+  // sheets (a deactivated account is refused at most 90 s later). fresh = always read the sheets.
+  const cache = CacheService.getScriptCache(), key = 'sess_' + String(token).slice(0, 200);
+  if (!fresh) { const hit = cache.get(key); if (hit) return JSON.parse(hit); }
   const { sh, rows } = readAllObjects_('Sessions');
   const session = rows.find(r => r.Token === token);
   if (!session) throw new Error('Your session has expired. Please sign in again.');
@@ -263,6 +275,7 @@ function requireSession_(token) {
   }
   // Sliding expiry — any activity keeps the session alive for another 30 days.
   sh.getRange(session.__row, 4).setValue(new Date(Date.now() + SESSION_LIFETIME_MS).toISOString());
+  try { cache.put(key, JSON.stringify(emp), 90); } catch (e) { /* too big for the cache: read again next time */ }
   return emp;
 }
 
@@ -397,6 +410,9 @@ function updateEmployee(token, employeeId, patch) {
     if (typeof patch.desktopOnly === 'boolean') {
       sh.getRange(emp.__row, headers.indexOf('DesktopOnly') + 1).setValue(patch.desktopOnly);
     }
+    if (typeof patch.canCut === 'boolean') {
+      sh.getRange(emp.__row, headers.indexOf('CanCut') + 1).setValue(patch.canCut);
+    }
 
     const updated = findById_('Employees', employeeId);
     return publicEmployee_(updated);
@@ -419,7 +435,7 @@ function setEmployeePassword(token, employeeId, newPassword) {
 
 function changeOwnPassword(token, oldPassword, newPassword) {
   return withLock_(() => {
-    const emp = requireSession_(token);
+    const emp = requireSession_(token, true);
     if (hashPassword_(oldPassword, emp.Salt) !== emp.PasswordHash) throw new Error('Current password is incorrect.');
     if (!newPassword || newPassword.length < 6) throw new Error('New password must be at least 6 characters.');
     const { sh, headers } = readAllObjects_('Employees');
@@ -826,6 +842,642 @@ function getUnreadCount(token) {
   return rows.filter(r => String(r.ToEmployeeId) === String(emp.ID) && r.Read !== true && r.Read !== 'TRUE').length;
 }
 
+/* ────────────────────────────────────────────
+   Chat.gs
+──────────────────────────────────────────── */
+/* ══════════════════════════════════════════════
+   WHITEBOARD (feed) + CHATS
+   ------------------------------------------------------------
+   One message model for everything: the whiteboard is the
+   conversation 'feed' (everyone, no row in Conversations), direct
+   chats are 'dm_<id>_<id>' (row made on the first message) and
+   groups are rows made by an admin.
+   - Speed: every change gets the next number of a global sequence
+     (Script Properties 'chat_seq', mirrored in the script cache).
+     chatSync(since) answers "nothing new" from the cache alone, so
+     the app can ask every few seconds; with news it reads only the
+     Seq column and the rows after the first changed one.
+   - A message is never removed from the sheet: delete = Deleted
+     TRUE (text and files hidden). Reactions, votes, pins, tasks made
+     from it bump its Seq, so every phone gets the new version.
+   - Whiteboard posts that @tag people or departments always make
+     tasks (one per person, or one per department when only
+     departments are tagged); open tasks with a similar name in
+     those departments are shown on the post too.
+   - "/" lines (SKU × pieces) go to the Production app's Cutting
+     Room (Script Properties PROD_URL + PROD_SECRET; Admin →
+     Production app). Only admins and employees with CanCut.
+   - Files (photos, voice notes, documents) are kept in a private
+     Drive folder and only sent to members of the chat.
+══════════════════════════════════════════════ */
+
+const FEED_ID = 'feed';
+const CHAT_COLS = SCHEMAS.ChatMessages;
+const CHAT_FIRST_LOAD = 60;          // messages per chat sent on a phone's first load (older: chatOlder)
+const CHAT_MAX_FILE = 8 * 1024 * 1024;
+const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
+
+function chatSeq_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('chat_seq');
+  if (hit !== null) return Number(hit) || 0;
+  const v = Number(PropertiesService.getScriptProperties().getProperty('chat_seq')) || 0;
+  cache.put('chat_seq', String(v), 21600);
+  return v;
+}
+/** The next sequence number. Call inside withLock_. */
+function nextSeq_() {
+  const props = PropertiesService.getScriptProperties();
+  const v = (Number(props.getProperty('chat_seq')) || 0) + 1;
+  props.setProperty('chat_seq', String(v));
+  CacheService.getScriptCache().put('chat_seq', String(v), 21600);
+  return v;
+}
+
+function parseJson_(s, fallback) {
+  if (s === '' || s === null || s === undefined) return fallback;
+  try { const v = JSON.parse(s); return v === null ? fallback : v; } catch (e) { return fallback; }
+}
+
+/** Every active employee (chats reach everyone, unlike task assignment), cached 60 s. */
+function chatPeople_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('chat_people');
+  if (hit) return JSON.parse(hit);
+  const { rows } = readAllObjects_('Employees');
+  const out = rows.filter(r => r.Active !== false && r.Active !== 'FALSE' && r.ID)
+    .map(r => ({ id: String(r.ID), name: String(r.Name || ''), role: String(r.Role || ''), departments: safeParseArray_(r.Departments).map(String) }));
+  try { cache.put('chat_people', JSON.stringify(out), 60); } catch (e) { /* too big: read again */ }
+  return out;
+}
+function chatDepts_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('chat_depts');
+  if (hit) return JSON.parse(hit);
+  const { rows } = readAllObjects_('Departments');
+  const out = rows.filter(r => r.ID).map(r => ({ id: String(r.ID), name: String(r.Name || '') }));
+  cache.put('chat_depts', JSON.stringify(out), 60);
+  return out;
+}
+
+function readConvs_() {
+  const { rows } = readAllObjects_('Conversations');
+  return rows.filter(r => r.ID).map(r => ({
+    id: String(r.ID), type: String(r.Type || 'group'), name: String(r.Name || ''),
+    members: safeParseArray_(r.Members).map(String), createdBy: String(r.CreatedBy || ''), createdAt: String(r.CreatedAt || ''), __row: r.__row,
+  }));
+}
+function dmId_(a, b) { return 'dm_' + [String(a), String(b)].sort().join('_'); }
+/** The conversation, if the employee is in it (the whiteboard: everyone). A direct chat may not have a row yet. */
+function convFor_(emp, convId, convs) {
+  convId = String(convId || '');
+  if (convId === FEED_ID) return { id: FEED_ID, type: 'feed', name: 'Whiteboard', members: null };
+  let c = (convs || readConvs_()).find(x => x.id === convId);
+  if (!c && /^dm_/.test(convId)) {
+    const ids = convId.slice(3).split('_');
+    if (ids.length === 2 && ids[0] !== ids[1] && chatPeople_().filter(p => ids.indexOf(p.id) !== -1).length === 2) {
+      c = { id: convId, type: 'direct', name: '', members: ids, virtual: true };
+    }
+  }
+  if (!c || c.members.indexOf(String(emp.ID)) === -1) throw new Error('You are not in this chat.');
+  return c;
+}
+function publicConv_(c) {
+  return { id: c.id, type: c.type, name: c.name, members: c.members, createdBy: c.createdBy || '' };
+}
+
+function msgFromRow_(row) {
+  const c = n => row[CHAT_COLS.indexOf(n)];
+  const deleted = boolCell_(c('Deleted'));
+  return {
+    id: String(c('ID')), conv: String(c('ConvId')), seq: Number(c('Seq')) || 0, cseq: Number(c('CSeq')) || 0,
+    from: String(c('FromId')), kind: String(c('Kind') || 'msg'), text: deleted ? '' : String(c('Text') || ''),
+    replyTo: String(c('ReplyTo') || ''), mentions: parseJson_(c('Mentions'), { people: [], depts: [] }),
+    att: deleted ? [] : parseJson_(c('Attachments'), []), taskIds: parseJson_(c('TaskIds'), []), similar: parseJson_(c('Similar'), []),
+    cuttings: parseJson_(c('Cuttings'), []), poll: deleted ? null : parseJson_(c('Poll'), null), reactions: parseJson_(c('Reactions'), {}),
+    pinned: boolCell_(c('Pinned')), deleted: deleted, at: String(c('CreatedAt') || ''),
+  };
+}
+function msgToRow_(m) {
+  const text = /^[=+]/.test(m.text || '') ? "'" + m.text : (m.text || ''); // never a formula
+  const v = {
+    ID: m.id, ConvId: m.conv, Seq: m.seq, CSeq: m.cseq, FromId: m.from, Kind: m.kind, Text: text, ReplyTo: m.replyTo || '',
+    Mentions: JSON.stringify(m.mentions || { people: [], depts: [] }), Attachments: JSON.stringify(m.att || []),
+    TaskIds: JSON.stringify(m.taskIds || []), Similar: JSON.stringify(m.similar || []), Cuttings: JSON.stringify(m.cuttings || []),
+    Poll: m.poll ? JSON.stringify(m.poll) : '', Reactions: JSON.stringify(m.reactions || {}), Pinned: !!m.pinned, Deleted: !!m.deleted, CreatedAt: m.at,
+  };
+  return CHAT_COLS.map(h => v[h]);
+}
+/** What the phones get: file ids stay on the server (files are fetched with chatFile). */
+function msgOut_(m) {
+  const o = Object.assign({}, m);
+  o.att = (m.att || []).map(a => ({ kind: a.kind, name: a.name, mime: a.mime, size: a.size, thumb: a.thumb || '', dur: a.dur || 0 }));
+  return o;
+}
+function chatSheet_() {
+  const sh = getSheet_('ChatMessages');
+  if (!PropertiesService.getScriptProperties().getProperty('chat_fmt')) { // plain text columns, once
+    ['ID', 'ConvId', 'FromId', 'Text', 'ReplyTo', 'CreatedAt'].forEach(h => sh.getRange(1, CHAT_COLS.indexOf(h) + 1, sh.getMaxRows(), 1).setNumberFormat('@'));
+    PropertiesService.getScriptProperties().setProperty('chat_fmt', '1');
+  }
+  return sh;
+}
+/** Finds a message row by ID (reads the ID column only). */
+function findMsgRow_(sh, id) {
+  const last = sh.getLastRow();
+  if (last < 2) return null;
+  const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i][0]) === String(id)) {
+      const row = sh.getRange(i + 2, 1, 1, CHAT_COLS.length).getValues()[0];
+      return { rowNum: i + 2, msg: msgFromRow_(row) };
+    }
+  }
+  return null;
+}
+/** Changes one message (fn(msg, conv) may throw), gives it the next Seq and returns it. */
+function updateMsg_(token, msgId, fn) {
+  const emp = requireSession_(token);
+  return withLock_(() => {
+    const sh = chatSheet_();
+    const found = findMsgRow_(sh, msgId);
+    if (!found) throw new Error('That message was not found.');
+    const conv = convFor_(emp, found.msg.conv);
+    const m = Object.assign({}, found.msg, { att: parseJson_(sh.getRange(found.rowNum, CHAT_COLS.indexOf('Attachments') + 1).getValue(), []) });
+    if (m.deleted) throw new Error('That message was deleted.');
+    fn(m, conv, emp);
+    m.seq = nextSeq_();
+    sh.getRange(found.rowNum, 1, 1, CHAT_COLS.length).setValues([msgToRow_(m)]);
+    return msgOut_(m);
+  });
+}
+
+/* ── Sync ── */
+
+/**
+ * Everything new since `since` (a Seq number) in the chats the caller is in: messages, the chat list, read
+ * marks, people and departments. since = 0: the first load (the last CHAT_FIRST_LOAD messages of every chat).
+ */
+function chatSync(token, since) {
+  const emp = requireSession_(token);
+  const seq = chatSeq_();
+  since = Number(since) || 0;
+  if (since && since >= seq) return { seq: seq, same: true };
+  const me = String(emp.ID);
+  const convs = readConvs_().filter(c => c.members.indexOf(me) !== -1);
+  const visible = {};
+  visible[FEED_ID] = true;
+  convs.forEach(c => { visible[c.id] = true; });
+  const sh = chatSheet_();
+  const last = sh.getLastRow();
+  let msgs = [];
+  if (last > 1) {
+    if (since) {
+      const seqs = sh.getRange(2, CHAT_COLS.indexOf('Seq') + 1, last - 1, 1).getValues();
+      let first = -1;
+      for (let i = 0; i < seqs.length; i++) { if (Number(seqs[i][0]) > since) { first = i; break; } }
+      if (first !== -1) {
+        msgs = sh.getRange(first + 2, 1, last - first - 1, CHAT_COLS.length).getValues()
+          .map(msgFromRow_).filter(m => m.seq > since && visible[m.conv]);
+      }
+    } else {
+      const per = {};
+      const all = sh.getRange(2, 1, last - 1, CHAT_COLS.length).getValues();
+      for (let i = all.length - 1; i >= 0; i--) {
+        const conv = String(all[i][CHAT_COLS.indexOf('ConvId')]);
+        if (!visible[conv]) continue;
+        const m = msgFromRow_(all[i]);
+        if ((per[conv] = (per[conv] || 0) + 1) <= CHAT_FIRST_LOAD || m.pinned) msgs.push(m);
+      }
+      msgs.reverse();
+    }
+  }
+  const reads = {};
+  readAllObjects_('ChatReads').rows.forEach(r => {
+    const c = String(r.ConvId);
+    if (!visible[c]) return;
+    (reads[c] = reads[c] || {})[String(r.EmployeeId)] = Number(r.LastSeq) || 0;
+  });
+  return {
+    seq: seq, msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads,
+    people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments })), depts: chatDepts_(),
+    full: !since,
+  };
+}
+
+/** Older messages of one chat (before the message number cseq), 50 at a time. */
+function chatOlder(token, convId, beforeCseq) {
+  const emp = requireSession_(token);
+  convFor_(emp, convId);
+  const sh = chatSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const out = [];
+  const all = sh.getRange(2, 1, last - 1, CHAT_COLS.length).getValues();
+  for (let i = all.length - 1; i >= 0 && out.length < 50; i--) {
+    if (String(all[i][CHAT_COLS.indexOf('ConvId')]) !== String(convId)) continue;
+    const m = msgFromRow_(all[i]);
+    if (m.cseq < Number(beforeCseq)) out.push(msgOut_(m));
+  }
+  return out.reverse();
+}
+
+/** Marks a chat read up to seq (others see ✓✓). */
+function chatRead(token, convId, seq) {
+  const emp = requireSession_(token);
+  convFor_(emp, convId);
+  seq = Number(seq) || 0;
+  return withLock_(() => {
+    const { sh, rows } = readAllObjects_('ChatReads');
+    const row = rows.find(r => String(r.ConvId) === String(convId) && String(r.EmployeeId) === String(emp.ID));
+    if (row && Number(row.LastSeq) >= seq) return { ok: true };
+    if (row) sh.getRange(row.__row, 3).setValue(seq);
+    else sh.appendRow([String(convId), String(emp.ID), seq]);
+    nextSeq_();
+    return { ok: true };
+  });
+}
+
+/* ── Sending ── */
+
+function cleanMentions_(m) {
+  m = m || {};
+  const people = chatPeople_().map(p => p.id), depts = chatDepts_().map(d => d.id);
+  const uniq = a => a.filter((x, i) => a.indexOf(x) === i);
+  return {
+    people: uniq((Array.isArray(m.people) ? m.people : []).map(String).filter(id => people.indexOf(id) !== -1)).slice(0, 30),
+    depts: uniq((Array.isArray(m.depts) ? m.depts : []).map(String).filter(id => depts.indexOf(id) !== -1)).slice(0, 20),
+  };
+}
+
+function chatFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('chat_folder');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* removed: make a new one */ } }
+  const f = DriveApp.getRootFolder().createFolder('Travalate Daily Task Chat Files');
+  props.setProperty('chat_folder', f.getId());
+  return f;
+}
+/** Saves the files of a message in Drive. att = [{ kind: image|voice|file, name, mime, data (base64), thumb, dur }]. */
+function saveChatFiles_(att) {
+  att = (Array.isArray(att) ? att : []).slice(0, 10);
+  if (!att.length) return [];
+  const folder = chatFolder_();
+  return att.map(a => {
+    const kind = ['image', 'voice', 'file'].indexOf(a.kind) !== -1 ? a.kind : 'file';
+    const name = String(a.name || (kind === 'voice' ? 'voice-note' : 'file')).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+    const mime = String(a.mime || 'application/octet-stream').slice(0, 100);
+    const bytes = Utilities.base64Decode(String(a.data || '').replace(/^data:[^,]*,/, ''));
+    if (!bytes.length) throw new Error('A file was empty: ' + name);
+    if (bytes.length > CHAT_MAX_FILE) throw new Error(name + ' is too big (8 MB at most).');
+    const file = folder.createFile(Utilities.newBlob(bytes, mime, name));
+    const thumb = /^data:image\/(jpeg|png|webp);base64,/.test(String(a.thumb || '')) && String(a.thumb).length < 40000 ? String(a.thumb) : '';
+    return { kind: kind, name: name, mime: mime, size: bytes.length, fileId: file.getId(), thumb: thumb, dur: Math.min(3600, Number(a.dur) || 0) };
+  });
+}
+
+/** Words of a task name, for "similar task" matching. */
+function simWords_(s) {
+  const stop = { the: 1, and: 1, for: 1, with: 1, from: 1, this: 1, that: 1, are: 1, has: 1, have: 1, please: 1, plz: 1, pls: 1, check: 0 };
+  const out = {};
+  String(s || '').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).forEach(w => { if (w.length >= 3 && !stop[w]) out[w] = 1; });
+  return Object.keys(out);
+}
+function similarity_(a, b) {
+  const A = simWords_(a), B = simWords_(b);
+  if (!A.length || !B.length) return 0;
+  const inter = A.filter(w => B.indexOf(w) !== -1).length;
+  return Math.max(inter / (A.length + B.length - inter), 0.85 * inter / Math.min(A.length, B.length));
+}
+
+/** The task name of a post: its text without the @tags. */
+function postTaskName_(text, mentions) {
+  let name = String(text || '');
+  const people = chatPeople_(), depts = chatDepts_();
+  mentions.people.forEach(id => { const p = people.find(x => x.id === id); if (p) name = name.split('@' + p.name).join(' '); });
+  mentions.depts.forEach(id => { const d = depts.find(x => x.id === id); if (d) name = name.split('@' + d.name).join(' '); });
+  name = name.replace(/\s+/g, ' ').replace(/^[\s,:;-]+|[\s,:;-]+$/g, '').trim();
+  return (name || String(text || '').trim() || 'Task from the whiteboard').slice(0, 500);
+}
+/** Which tasks a post makes: one per tagged person (in a tagged department they are in, else their own), or one per department. */
+function postTargets_(emp, mentions) {
+  const people = chatPeople_();
+  const own = safeParseArray_(emp.Departments).map(String);
+  const out = [];
+  if (mentions.people.length) {
+    mentions.people.forEach(pid => {
+      const p = people.find(x => x.id === pid);
+      if (!p) return;
+      const dept = mentions.depts.find(d => p.departments.indexOf(d) !== -1) || mentions.depts[0] || p.departments[0] || own[0] || (chatDepts_()[0] || {}).id;
+      if (dept) out.push({ dept: dept, assignee: pid });
+    });
+  } else {
+    mentions.depts.forEach(d => out.push({ dept: d, assignee: null }));
+  }
+  return out;
+}
+function allTasks_() {
+  const { headers, rows } = readAllObjects_('Tasks');
+  return rows.map(r => rowToTask_(headers, headers.map(h => r[h])));
+}
+/** Open tasks (last 30 days) in the target departments whose name is like `name`, best first. */
+function similarTasks_(all, name, targets, skipIds) {
+  const from = Utilities.formatDate(new Date(Date.now() - 30 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const depts = targets.map(t => t.dept);
+  return all.filter(t => t.status !== 'complete' && t.date >= from && depts.indexOf(t.departmentId) !== -1 && (skipIds || []).indexOf(t.id) === -1)
+    .map(t => ({ t: t, s: similarity_(t.name, name) })).filter(x => x.s >= 0.5)
+    .sort((a, b) => b.s - a.s).slice(0, 3).map(x => x.t);
+}
+function taskBrief_(t) {
+  return { id: t.id, name: t.name, status: t.status, assignedTo: t.assignedTo, departmentId: t.departmentId, date: t.date, deadline: t.deadline, createdBy: t.createdBy };
+}
+/** Appends tasks (inside withLock_). targets = [{ dept, assignee }]. Returns the new ids. */
+function appendTasks_(emp, all, name, targets) {
+  const sh = getSheet_('Tasks');
+  const today = todayStr_(), now = nowIso_();
+  return targets.map(tg => {
+    const siblings = all.filter(t => t.date === today && t.departmentId === tg.dept && t.status === 'todo');
+    const task = {
+      id: newId_(), departmentId: tg.dept, date: today, status: 'todo',
+      sortOrder: siblings.reduce((mx, t) => Math.max(mx, t.sortOrder), 0) + 1, name: name, priority: null, subtasks: [],
+      assignedTo: tg.assignee || null, createdBy: emp.ID, createdAt: normalizeDateStr_(now), deadline: null,
+    };
+    sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
+    all.push(task);
+    return task.id;
+  });
+}
+
+/** While typing a whiteboard post: the open tasks that look like it (shown before sending). */
+function chatSimilar(token, text, mentions) {
+  const emp = requireSession_(token);
+  mentions = cleanMentions_(mentions);
+  const targets = postTargets_(emp, mentions);
+  if (!targets.length) return [];
+  return similarTasks_(allTasks_(), postTaskName_(text, mentions), targets).map(taskBrief_);
+}
+
+/**
+ * Sends a message. p = { text, kind: 'msg' | 'announcement', replyTo, mentions: { people, depts },
+ * att: [...], poll: { options: [..] }, cuttings: [{ sku, qty }] }.
+ */
+function chatSend(token, convId, p) {
+  const emp = requireSession_(token);
+  p = p || {};
+  const conv = convFor_(emp, convId);
+  const text = String(p.text || '').replace(/\r/g, '').trim().slice(0, 4000);
+  const mentions = cleanMentions_(p.mentions);
+  let kind = p.kind === 'announcement' ? 'announcement' : 'msg';
+  if (kind === 'announcement' && (emp.Role !== 'admin' || conv.type !== 'feed')) throw new Error('Only admins can post announcements, on the whiteboard.');
+  let poll = null;
+  if (p.poll) {
+    const options = (Array.isArray(p.poll.options) ? p.poll.options : []).map(o => String(o || '').trim().slice(0, 100)).filter(String).slice(0, 10);
+    if (options.length < 2) throw new Error('A poll needs at least 2 options.');
+    if (!text) throw new Error('Type the poll question.');
+    poll = { options: options, votes: {} };
+    kind = 'poll';
+  }
+  const lines = (Array.isArray(p.cuttings) ? p.cuttings : []).map(l => ({ sku: String(l.sku || '').trim(), qty: Number(l.qty) }))
+    .filter(l => l.sku || l.qty).slice(0, 30);
+  if (lines.length) {
+    if (!publicEmployee_(emp).canCut) throw new Error('You may not send cuttings. An admin can allow it (Admin → Employees).');
+    lines.forEach(l => { if (!l.sku) throw new Error('Choose the SKU.'); if (!(l.qty > 0) || l.qty % 1) throw new Error('Enter the pieces for ' + l.sku + '.'); });
+  }
+  if (!text && !(p.att || []).length && !lines.length) throw new Error('Type a message.');
+  if (p.replyTo && !/^[\w-]{1,80}$/.test(String(p.replyTo))) throw new Error('Bad reply.');
+
+  // Outside the lock (slow, and a failure keeps the message unsent): files, then the Cutting Room.
+  const att = saveChatFiles_(p.att);
+  let cuttings = [];
+  if (lines.length) {
+    const r = productionCall_({ action: 'addCuttings', lines: lines, by: emp.Name, note: text.slice(0, 150) });
+    cuttings = (r.added || []).map(a => ({ sku: a.item, qty: a.qty, id: a.id }));
+  }
+
+  return withLock_(() => {
+    let taskIds = [], similar = [];
+    if (conv.type === 'feed' && kind !== 'poll' && (mentions.people.length || mentions.depts.length)) {
+      const targets = postTargets_(emp, mentions);
+      if (targets.length) {
+        const all = allTasks_();
+        const name = postTaskName_(text || 'Task from the whiteboard', mentions);
+        similar = similarTasks_(all, name, targets).map(t => t.id);
+        taskIds = appendTasks_(emp, all, name, targets);
+      }
+    }
+    if (conv.virtual) getSheet_('Conversations').appendRow([conv.id, 'direct', '', JSON.stringify(conv.members), String(emp.ID), nowIso_()]);
+    const seq = nextSeq_();
+    const m = {
+      id: newId_(), conv: conv.id, seq: seq, cseq: seq, from: String(emp.ID), kind: kind, text: text, replyTo: String(p.replyTo || ''),
+      mentions: mentions, att: att, taskIds: taskIds, similar: similar, cuttings: cuttings, poll: poll, reactions: {},
+      pinned: kind === 'announcement', deleted: false, at: nowIso_(),
+    };
+    chatSheet_().appendRow(msgToRow_(m));
+    return msgOut_(m);
+  });
+}
+
+/* ── Changing a message ── */
+
+function chatReact(token, msgId, emoji) {
+  if (CHAT_REACTIONS.indexOf(emoji) === -1) throw new Error('Unknown reaction.');
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    const me = String(emp.ID);
+    Object.keys(m.reactions).forEach(e => { m.reactions[e] = (m.reactions[e] || []).filter(id => id !== me || e === emoji); });
+    const list = m.reactions[emoji] || [];
+    m.reactions[emoji] = list.indexOf(me) !== -1 ? list.filter(id => id !== me) : list.concat([me]);
+    Object.keys(m.reactions).forEach(e => { if (!m.reactions[e].length) delete m.reactions[e]; });
+  });
+}
+function chatVote(token, msgId, option) {
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    if (!m.poll) throw new Error('That is not a poll.');
+    option = Number(option);
+    const me = String(emp.ID);
+    if (m.poll.votes[me] === option) delete m.poll.votes[me];
+    else if (option >= 0 && option < m.poll.options.length) m.poll.votes[me] = option;
+  });
+}
+/** Pin / unpin: admins anywhere; in a direct chat both people. */
+function chatPin(token, msgId, pinned) {
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    if (emp.Role !== 'admin' && conv.type !== 'direct') throw new Error('Only admins can pin here.');
+    m.pinned = !!pinned;
+  });
+}
+/** Delete: your own message, or any message for admins. Tasks it made stay. */
+function chatDelete(token, msgId) {
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    if (emp.Role !== 'admin' && m.from !== String(emp.ID)) throw new Error('You can only delete your own messages.');
+    m.deleted = true; m.text = ''; m.poll = null; m.pinned = false;
+    (m.att || []).forEach(a => { try { DriveApp.getFileById(a.fileId).setTrashed(true); } catch (e) { /* already gone */ } });
+    m.att = [];
+  });
+}
+/** "Make task" on a message: a task in that department (you must have access), for that person (optional). */
+function chatMakeTask(token, msgId, deptId, assigneeId) {
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    assertDepartmentAccess_(emp, String(deptId));
+    if (!chatDepts_().some(d => d.id === String(deptId))) throw new Error('Choose the department.');
+    const who = assigneeId ? String(assigneeId) : null;
+    if (who && !chatPeople_().some(x => x.id === who)) throw new Error('Unknown person.');
+    const name = postTaskName_(m.text || (m.att[0] && m.att[0].name) || 'Task from chat', cleanMentions_(m.mentions));
+    m.taskIds = (m.taskIds || []).concat(appendTasks_(emp, allTasks_(), name, [{ dept: String(deptId), assignee: who }]));
+  });
+}
+
+/** A file of a message, for members of that chat: { name, mime, data (base64) }. */
+function chatFile(token, msgId, index) {
+  const emp = requireSession_(token);
+  const sh = chatSheet_();
+  const found = findMsgRow_(sh, msgId);
+  if (!found) throw new Error('That message was not found.');
+  convFor_(emp, found.msg.conv);
+  const att = parseJson_(sh.getRange(found.rowNum, CHAT_COLS.indexOf('Attachments') + 1).getValue(), []);
+  const a = att[Number(index) || 0];
+  if (!a || found.msg.deleted) throw new Error('That file is no longer there.');
+  const blob = DriveApp.getFileById(a.fileId).getBlob();
+  return { name: a.name, mime: a.mime, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+/** Short task info (name, status, who) for the tasks shown on posts and messages. */
+function chatTaskBriefs(token, ids) {
+  requireSession_(token);
+  const want = {};
+  (Array.isArray(ids) ? ids : []).slice(0, 300).forEach(id => { want[String(id)] = 1; });
+  return allTasks_().filter(t => want[t.id]).map(taskBrief_);
+}
+
+/** Search in the caller's chats and the whiteboard (newest first, 50 at most). */
+function chatSearch(token, q) {
+  const emp = requireSession_(token);
+  q = String(q || '').trim().toLowerCase();
+  if (q.length < 2) return [];
+  const visible = {};
+  visible[FEED_ID] = true;
+  readConvs_().forEach(c => { if (c.members.indexOf(String(emp.ID)) !== -1) visible[c.id] = true; });
+  const sh = chatSheet_(), last = sh.getLastRow();
+  if (last < 2) return [];
+  const all = sh.getRange(2, 1, last - 1, CHAT_COLS.length).getValues(), out = [];
+  for (let i = all.length - 1; i >= 0 && out.length < 50; i--) {
+    const m = msgFromRow_(all[i]);
+    if (!visible[m.conv] || m.deleted) continue;
+    if (m.text.toLowerCase().indexOf(q) !== -1 || (m.att || []).some(a => String(a.name).toLowerCase().indexOf(q) !== -1)) out.push(msgOut_(m));
+  }
+  return out;
+}
+
+/* ── Groups (admins) ── */
+
+function chatSaveGroup(token, groupId, name, members) {
+  const emp = requireAdmin_(token);
+  name = String(name || '').trim().slice(0, 60);
+  if (!name) throw new Error('Give the group a name.');
+  const valid = chatPeople_().map(p => p.id);
+  members = (Array.isArray(members) ? members : []).map(String).filter((id, i, a) => valid.indexOf(id) !== -1 && a.indexOf(id) === i);
+  if (members.indexOf(String(emp.ID)) === -1) members.unshift(String(emp.ID));
+  if (members.length < 2) throw new Error('Add at least one other person.');
+  return withLock_(() => {
+    const sh = getSheet_('Conversations');
+    let conv;
+    if (groupId) {
+      conv = readConvs_().find(c => c.id === String(groupId) && c.type === 'group');
+      if (!conv) throw new Error('That group was not found.');
+      sh.getRange(conv.__row, 3, 1, 2).setValues([[name, JSON.stringify(members)]]);
+      conv.name = name; conv.members = members;
+    } else {
+      conv = { id: 'g_' + newId_(), type: 'group', name: name, members: members, createdBy: String(emp.ID) };
+      sh.appendRow([conv.id, 'group', name, JSON.stringify(members), String(emp.ID), nowIso_()]);
+    }
+    nextSeq_();
+    return publicConv_(conv);
+  });
+}
+
+/* ── Daily summary ── */
+
+/** The caller's day: their tasks today by status, overdue ones, and open tasks they gave to others today. */
+function dailySummary(token) {
+  const emp = requireSession_(token);
+  const me = String(emp.ID), today = todayStr_();
+  const all = allTasks_();
+  const mine = all.filter(t => String(t.assignedTo) === me);
+  const todays = mine.filter(t => t.date === today);
+  const count = st => todays.filter(t => t.status === st).length;
+  return {
+    date: today, todo: count('todo'), progress: count('progress'), complete: count('complete'),
+    overdue: mine.filter(t => t.status !== 'complete' && t.deadline && t.deadline < today).slice(0, 20).map(taskBrief_),
+    givenOpen: all.filter(t => String(t.createdBy) === me && t.date === today && t.status !== 'complete' && t.assignedTo && String(t.assignedTo) !== me).length,
+  };
+}
+
+/* ── Production app (Cutting Room) ── */
+
+function productionCall_(body) {
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperty('PROD_URL'), secret = props.getProperty('PROD_SECRET');
+  if (!url || !secret) throw new Error('The Production app is not connected yet (Admin → Production app).');
+  const res = UrlFetchApp.fetch(url, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify(Object.assign({ dt: 1, secret: secret }, body)),
+  });
+  let out;
+  try { out = JSON.parse(res.getContentText()); } catch (e) { throw new Error('The Production app did not answer (HTTP ' + res.getResponseCode() + ').'); }
+  if (!out || !out.ok) throw new Error('Production app: ' + ((out && out.error) || 'no answer'));
+  return out.result || {};
+}
+/** SKUs for "/" on the whiteboard (from the Production app, cached 10 minutes). */
+function chatSkus(token) {
+  const emp = requireSession_(token);
+  if (!publicEmployee_(emp).canCut) return [];
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('prod_skus');
+  if (hit) return JSON.parse(hit);
+  const skus = (productionCall_({ action: 'skus' }).skus || []).map(String);
+  try { cache.put('prod_skus', JSON.stringify(skus), 600); } catch (e) { /* too big */ }
+  return skus;
+}
+function getProductionLink(token) {
+  requireAdmin_(token);
+  const props = PropertiesService.getScriptProperties();
+  return { url: props.getProperty('PROD_URL') || '', connected: !!(props.getProperty('PROD_URL') && props.getProperty('PROD_SECRET')) };
+}
+/** Connects the Production app: its web-app link (/exec) and the same secret as its Settings → Daily Task Secret. */
+function setProductionLink(token, url, secret) {
+  requireAdmin_(token);
+  url = String(url || '').trim();
+  const props = PropertiesService.getScriptProperties();
+  if (!url) { props.deleteProperty('PROD_URL'); props.deleteProperty('PROD_SECRET'); return getProductionLink(token); }
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) throw new Error('Paste the Production app\'s web-app link (https://script.google.com/…/exec).');
+  secret = String(secret || '').trim() || props.getProperty('PROD_SECRET') || '';
+  if (secret.length < 12) throw new Error('Enter the secret (at least 12 characters).');
+  const before = { url: props.getProperty('PROD_URL'), secret: props.getProperty('PROD_SECRET') };
+  props.setProperties({ PROD_URL: url, PROD_SECRET: secret });
+  try { productionCall_({ action: 'skus' }); }
+  catch (e) {
+    if (before.url) props.setProperties({ PROD_URL: before.url, PROD_SECRET: before.secret || '' }); else { props.deleteProperty('PROD_URL'); props.deleteProperty('PROD_SECRET'); }
+    throw e;
+  }
+  CacheService.getScriptCache().remove('prod_skus');
+  return getProductionLink(token);
+}
+
+/** Run once in the Apps Script editor after this update (Run ▶ authorizeOnce) to allow Drive files and the Production link. */
+function authorizeOnce() {
+  DriveApp.getRootFolder();
+  UrlFetchApp.getRequest('https://script.google.com/');
+  Logger.log('Authorized.');
+}
+
+/** Everything the app needs to start, in one call: first-run check, the login, departments and people. */
+function appStart(token) {
+  if (needsBootstrap()) return { needsBootstrap: true };
+  if (!token) return {};
+  let emp;
+  try { emp = requireSession_(token); } catch (e) { return {}; }
+  return { employee: publicEmployee_(emp), departments: listDepartments(token), taggable: listTaggableEmployees(token) };
+}
+
 /* ════════════════════════════════════════════
    doPost — JSON API for the Android app
    ------------------------------------------------------------
@@ -844,6 +1496,8 @@ const API_FUNCTIONS = {
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
   getTasksForDate, createTask, saveTask, deleteTask, getTaskCountsForMonth, carryOverOpenTasks, getDashboardSummary,
   sendMessage, listInbox, listSent, markMessageRead, getUnreadCount,
+  appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
+  chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
 };
 
 function doPost(e) {

@@ -539,3 +539,10 @@ How it works:
 | Change Log | Every entry and change: who, when, what |
 
 Do not edit locked data in the Sheet by hand. Use the app, so that the change log stays complete.
+
+## Cuttings from the Daily Task Sheet
+
+The Daily Task Sheet's Whiteboard can add Cutting Room lines (`/` SKU + pieces). It calls `doPost` with
+`{dt: 1, secret, action}`; `action: 'skus'` lists SKUs and `action: 'addCuttings'` adds TODO cuttings, last in
+priority. The call is refused unless the **Daily Task Secret** row in Settings matches the secret saved in the
+Daily Task Sheet's Admin → Production app. Never put the real secret in this repo.
