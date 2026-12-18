@@ -36,3 +36,16 @@ editor when you need to run it, then remove it again.
    (the row is added by itself the first time it is called, if missing).
 3. In the Daily Task Sheet, **Admin → Production app**: paste the Production web-app link (ends in `/exec`)
    and the same secret, then **Save and test**. The secret is kept in Script Properties, never in this repo.
+
+## Task steps and who sees a task
+
+- **Who sees it:** admins see every task. A task an admin gives to one person is seen only by that person (and
+  admins). A task an admin gives to a department is seen by that department. Other tasks are seen by their
+  department, as before. The creator and the assignee always see their task.
+- **Steps:** every task starts as **To acknowledge**. The assignee (or, with no assignee, anyone in the department)
+  presses **Acknowledge** and chooses **Start now** (→ In Progress) or **Schedule** for a date and time
+  (→ Scheduled, then **Start** when it is time). In progress they add **progress pointers** (one per line) and
+  finally **Complete** it. The creator or an admin can **Reopen** a completed task.
+- Every step and change (acknowledged, scheduled, started, each progress pointer, completed, assignee/deadline/
+  priority changes, subtask ticks) is kept with who and when in the task's **History** (🕘). Stored in the Tasks
+  sheet's new `ScheduledFor` and `Log` columns.
