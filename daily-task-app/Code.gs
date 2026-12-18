@@ -619,7 +619,12 @@ function taskToRow_(headers, task, createdAt) {
       case 'CreatedAt': return createdAt;
       case 'UpdatedAt': return nowIso_();
       case 'ScheduledFor': return task.scheduledFor ? "'" + task.scheduledFor : ''; // ' keeps Sheets from turning it into a date
-      case 'Log': return JSON.stringify((task.log || []).slice(-TASK_LOG_MAX));
+      case 'Log': {
+        // Newest entries only, and well under a cell's 50,000-character limit.
+        let log = (task.log || []).slice(-TASK_LOG_MAX), json = JSON.stringify(log);
+        while (json.length > 45000 && log.length > 1) { log = log.slice(Math.ceil(log.length / 10)); json = JSON.stringify(log); }
+        return json;
+      }
       default: return '';
     }
   });
@@ -802,6 +807,10 @@ function taskAction(token, id, action, data) {
       need(actor, ['progress']);
       if (!text) throw new Error('Write the progress first.');
       L('note', text);
+    } else if (action === 'comment') {
+      // Anyone who can see the task may comment on it, at any step.
+      if (!text) throw new Error('Write the comment first.');
+      L('comment', text.slice(0, 500));
     } else if (action === 'complete') {
       need(actor, ['progress']);
       t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed');

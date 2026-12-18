@@ -454,6 +454,18 @@ tr.task-row:hover .quick-status{display:flex}
 .tlive .wf{justify-content:flex-start;margin:8px 0 0}
 .tprog-btn{display:block;width:100%;text-align:left;background:none;border:none;border-top:1px solid #f2f3f6;margin-top:8px;padding:8px 0 0;font-size:12.5px;font-weight:600;color:#6b7080;cursor:pointer}
 .tprog{margin-top:8px}
+.tact{display:flex;gap:2px;border-top:1px solid #f2f3f6;margin-top:8px;padding-top:4px}
+.tact button{flex:1;background:none;border:none;border-radius:7px;padding:7px 6px;font-size:12.5px;font-weight:600;color:#6b7080;cursor:pointer}
+.tact button:hover,.tact button.on{background:#f0f1f5;color:#0f3460}
+.tcmts{margin-top:6px}
+.tcmt{display:flex;gap:8px;margin-top:8px}
+.tcmt .avatar-badge{width:28px;height:28px;font-size:11px;flex:none}
+.tcmt .bub{background:#f0f2f5;border-radius:14px;padding:7px 11px;min-width:0;font-size:13px;line-height:1.4;word-wrap:break-word;white-space:pre-wrap}
+.tcmt .bub b{display:block;font-size:12.5px;white-space:normal}
+.tcmt .ct{font-size:11px;color:#9aa0ae;margin:2px 0 0 11px}
+.tcmt-new{display:flex;gap:8px;margin-top:8px;align-items:flex-end}
+.tcmt-new textarea{flex:1;min-width:0;border:1px solid #e2e8f0;border-radius:18px;padding:8px 13px;font:inherit;font-size:13.5px;resize:none;height:38px;max-height:120px;background:#f8fafc}
+.tcmt-new button{border:none;background:#0f3460;color:#fff;border-radius:18px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer}
 .tpost.done .post-body{text-decoration:line-through;color:#94a3b8}
 .tpost-in{border:1px solid #eef0f4;border-radius:10px;padding:8px 10px;margin-top:8px;background:#fafbfc}
 .wbt-bar{display:flex;gap:6px;align-items:center;margin:12px 0 0;font-size:12px;color:#64748b;flex-wrap:wrap}
@@ -1740,7 +1752,7 @@ function openAckDialog(t, rescheduleOnly) {
     if (saved) close();
   });
 }
-const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', complete: '✔', reopen: '↺', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
+const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', comment: '💬', complete: '✔', reopen: '↺', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
 /** The task's details and its full timestamped history; the people on it add progress pointers here. */
 function openTaskDetail(id, focusNote) {
   const t = findTask(id); if (!t) return;
@@ -1772,8 +1784,8 @@ function renderTaskDetail(t) {
         <button class="mini-btn primary" id="tdAdd" style="align-self:flex-start">+ Add progress</button></div>` : ''}
       <div class="dash-section-title" style="margin-top:0">History</div>
       <ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
-        ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
-        ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
+        ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : e.type === 'comment' ? 'commented' : escapeHtml(e.text)}
+        ${e.type === 'note' || e.type === 'comment' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
     </div></div>`;
   overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
   bindWf(overlay);
@@ -2560,7 +2572,7 @@ function extrasHtml(m) {
 }
 
 /* ── Whiteboard: tasks shown as posts (newest activity first), progress folded like comments ── */
-let wbTasks = [], wbTasksAt = 0, wbOpen = {}, wbFilter = localStorage.getItem('dtt_wb_tasks') || 'open';
+let wbTasks = [], wbTasksAt = 0, wbOpen = {}, wbCmt = {}, wbDraft = {}, wbFilter = localStorage.getItem('dtt_wb_tasks') || 'open';
 function loadWbTasks() {
   wbTasksAt = Date.now();
   srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); }).catch(() => { wbTasksAt = 0; });
@@ -2576,7 +2588,8 @@ function wbShownTasks() {
 /** Status, buttons and the folded progress of one task (used in a task card and inside the post that made it). */
 function taskLiveHtml(t) {
   const st = STATUS_META[t.status] || STATUS_META.todo;
-  const log = (t.log || []).slice().reverse();
+  const log = (t.log || []).filter(e => e.type !== 'comment').reverse();
+  const cmts = (t.log || []).filter(e => e.type === 'comment');
   const notes = (t.log || []).filter(e => e.type === 'note').length;
   return `<div class="tlive" data-tlive="${t.id}">
     <div class="tlive-meta"><span class="st-chip"><i style="background:${st.dot}"></i>${st.label}</span>
@@ -2584,10 +2597,15 @@ function taskLiveHtml(t) {
       ${t.deadline ? `<span>📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
       ${t.date && t.date < todayStr() ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''}</div>
     ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
-    <button class="tprog-btn" data-tprog="${t.id}">${wbOpen[t.id] ? '▾' : '▸'} Progress${notes ? ' (' + notes + ' update' + (notes > 1 ? 's' : '') + ')' : ''} · ${log.length} step${log.length === 1 ? '' : 's'}</button>
+    <div class="tact"><button data-tprog="${t.id}" class="${wbOpen[t.id] ? 'on' : ''}">📈 Progress${notes ? ' (' + notes + ')' : ''}</button>
+      <button data-tcmt="${t.id}" class="${wbCmt[t.id] ? 'on' : ''}">💬 Comment${cmts.length ? ' (' + cmts.length + ')' : ''}</button></div>
     ${wbOpen[t.id] ? `<div class="tprog"><ul class="tl">${log.map(e => `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
       ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${e.type === 'note' ? 'added progress' : escapeHtml(e.text)}
       ${e.type === 'note' ? `<div class="txt">${escapeHtml(e.text)}</div>` : ''}</li>`).join('') || '<li>No progress yet.</li>'}</ul></div>` : ''}
+    ${cmts.length || wbCmt[t.id] ? `<div class="tcmts">${(wbCmt[t.id] ? cmts : cmts.slice(-2)).map(e => { const p = personById(e.by) || { id: e.by, name: personLabel(e.by) };
+        return `<div class="tcmt"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(personLabel(e.by) === 'You' ? me.name : p.name)}</div><div style="min-width:0"><div class="bub"><b>${escapeHtml(personLabel(e.by))}</b>${escapeHtml(e.text)}</div><div class="ct">${escapeHtml(timeLabel(e.at))}</div></div></div>`; }).join('')}
+      ${!wbCmt[t.id] && cmts.length > 2 ? `<button class="tprog-btn" style="border:0;margin:6px 0 0;padding:0" data-tcmt="${t.id}">View all ${cmts.length} comments</button>` : ''}
+      ${wbCmt[t.id] ? `<div class="tcmt-new"><textarea data-cmt-in="${t.id}" maxlength="500" placeholder="Write a comment…" rows="1"></textarea><button data-cmt-send="${t.id}">Send</button></div>` : ''}</div>` : ''}
   </div>`;
 }
 function taskPostHtml(t) {
@@ -2609,6 +2627,25 @@ function bindTaskPosts(root) {
   root.querySelectorAll('[data-tprog]').forEach(el => el.addEventListener('click', () => { const id = el.getAttribute('data-tprog'); wbOpen[id] = !wbOpen[id]; renderFeed(true); }));
   root.querySelectorAll('[data-wbf]').forEach(b => b.addEventListener('click', () => { wbFilter = b.getAttribute('data-wbf'); localStorage.setItem('dtt_wb_tasks', wbFilter); renderFeed(true); }));
   root.querySelectorAll('.tlive').forEach(el => bindWf(el));
+  root.querySelectorAll('[data-tcmt]').forEach(el => el.addEventListener('click', () => {
+    const id = el.getAttribute('data-tcmt'); wbCmt[id] = !wbCmt[id]; renderFeed(true);
+    const ta = wbCmt[id] && document.querySelector(`[data-cmt-in="${id}"]`); if (ta) ta.focus();
+  }));
+  root.querySelectorAll('[data-cmt-in]').forEach(ta => {
+    const id = ta.getAttribute('data-cmt-in');
+    ta.value = wbDraft[id] || '';
+    const fit = () => { ta.style.height = '38px'; ta.style.height = Math.min(ta.scrollHeight + 2, 120) + 'px'; };
+    fit();
+    ta.addEventListener('input', () => { wbDraft[id] = ta.value; fit(); });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendTaskComment(id); } });
+  });
+  root.querySelectorAll('[data-cmt-send]').forEach(b => b.addEventListener('click', () => sendTaskComment(b.getAttribute('data-cmt-send'), b)));
+}
+async function sendTaskComment(id, btn) {
+  const text = (wbDraft[id] || '').trim();
+  if (!text) return showToast('Write the comment first.', 'error');
+  const saved = await runTaskAction(id, 'comment', { text }, btn);
+  if (saved) { wbDraft[id] = ''; renderFeed(true); }
 }
 
 /* ── Whiteboard ── */
@@ -2641,6 +2678,7 @@ function renderFeed(keepScroll) {
       .concat(wbShownTasks().filter(t => !linked.has(t.id) && (!oldest || taskActivityAt(t) >= oldest)).map(t => ({ at: taskActivityAt(t), html: taskPostHtml(t) })));
     items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     document.getElementById('wbTaskBar').innerHTML = wbTaskBarHtml();
+    const fa = document.activeElement, focusCmt = fa && fa.getAttribute && fa.getAttribute('data-cmt-in');
     document.getElementById('feedList').innerHTML = items.map(x => x.html).join('') ||
       `<div class="empty-day">Nothing on the whiteboard yet. Write something above — tag people with @ and they get a task.</div>`;
     if (posts.length > shown.length) document.getElementById('feedList').insertAdjacentHTML('beforeend', `<button class="more-btn" id="feedMore">Show older posts</button>`);
@@ -2649,6 +2687,7 @@ function renderFeed(keepScroll) {
   }
   bindMsgActions(wrap);
   bindTaskPosts(wrap);
+  if (typeof focusCmt === 'string' && focusCmt) { const ta = document.querySelector(`[data-cmt-in="${focusCmt}"]`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
   if (keepScroll) content.scrollTop = scroll;
   loadBriefs();
   markConvRead('feed');

@@ -22,6 +22,10 @@ editor when you need to run it, then remove it again.
   open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
   post instead of a second card. The bar above the feed picks which tasks show: **Open**, **Mine**, **All** or
   **Hide** (remembered). Today's tasks plus open ones from earlier days are included.
+- **💬 Comment** on any task card: anyone who can see the task can comment, at any step. The last two comments
+  show under the card; tap Comment to see all and write one. Comments are kept in the task's `Log` (type
+  `comment`, up to 500 characters) and show in its History too. The Log cell keeps the newest 150 entries and
+  stays under Google Sheets' 50,000-character cell limit.
 - **📝 Whiteboard**: a shared "What's on your mind" feed. Type `@` to tag people or departments: every post that
   tags someone makes a task for them (similar open tasks are shown too, and the task is still made). Admins can
   post 📢 announcements (pinned for everyone). Posts take photos, files, voice notes and polls, and can be liked,
