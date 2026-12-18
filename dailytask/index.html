@@ -1514,11 +1514,12 @@ async function deleteTaskLocal(id) {
 }
 /* ── Task steps: acknowledge → schedule or start → progress updates → complete (all timestamped) ──
    The server (taskAction in Code.gs) checks every step again; these helpers only decide what to show. */
-/** Tagged to people → only they work it. Tagged to a department → anyone in it, or an admin. */
+/** Admins always; tagged to people → those people; tagged to a department → anyone in it. */
 function canActOn(t) {
+  if (me.role === 'admin') return true;
   const a = assigneeIds(t);
   if (a.length) return a.indexOf(me.id) !== -1;
-  return me.role === 'admin' || (me.departments || []).indexOf(t.departmentId) !== -1;
+  return (me.departments || []).indexOf(t.departmentId) !== -1;
 }
 function givenByOther(t) { return !!t.createdBy && t.createdBy !== me.id; }
 function fmtWhen(w) {

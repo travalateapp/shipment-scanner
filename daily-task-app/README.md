@@ -55,7 +55,7 @@ editor when you need to run it, then remove it again.
 
 - **Who sees it:** admins see every task. A task an admin gives to people is seen only by those people (and
   admins). A task given to a department is seen by that department. The creator and the tagged people always see it.
-- **Who works it:** tagged to one or more people → **only those people** (not their department, not admins). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
+- **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
 - **Steps:** every task starts as **To acknowledge**. The people working it press **Acknowledge** and choose

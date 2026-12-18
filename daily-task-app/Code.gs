@@ -556,11 +556,12 @@ function canSeeTask_(emp, t, admins) {
 }
 
 /** The people who must acknowledge and work a task: its assignee, or (no assignee) its department. */
-/** Who works a task: tagged to people → only those people; tagged to a department → anyone in it, or an admin. */
+/** Who works a task: admins always; tagged to people → those people; tagged to a department → anyone in it. */
 function canActOnTask_(emp, t) {
+  if (emp.Role === 'admin') return true;
   const a = assigneesOf_(t);
   if (a.length) return a.indexOf(String(emp.ID)) !== -1;
-  return emp.Role === 'admin' || safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
+  return safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
 }
 
 function logEntry_(emp, type, text, extra) {
@@ -782,7 +783,7 @@ function taskAction(token, id, action, data) {
     if (!canSeeTask_(emp, t)) throw new Error('You do not have access to that task.');
     const actor = canActOnTask_(emp, t);
     const owner = emp.Role === 'admin' || String(t.createdBy) === String(emp.ID);
-    const who = t.assignedTo ? 'the people it is tagged to' : 'the people in its department (or an admin)';
+    const who = t.assignedTo ? 'the people it is tagged to (or an admin)' : 'the people in its department (or an admin)';
     const need = (ok, from) => {
       if (!ok) throw new Error('Only ' + who + ' can do this.');
       if (from.indexOf(t.status) === -1) throw new Error('This task has moved on already — refresh to see where it is.');
