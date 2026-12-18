@@ -62,7 +62,11 @@ function doGet(e) {
   // The daily QC portal scrape opens ?archiveDnPdfs=1 right after it writes new debit
   // notes, so their PDFs are copied while the portal's download links still work.
   if (e && e.parameter && e.parameter.archiveDnPdfs === "1") {
-    return ContentService.createTextOutput(JSON.stringify(archiveQcDnPdfs())).setMimeType(ContentService.MimeType.JSON);
+    const archived = archiveQcDnPdfs();
+    // The scrape opens this link right after writing the portal tabs: refresh the cached copy now,
+    // so the GRN & DN check shows the new data at once.
+    try { qcPortalTabs_(true); } catch (err) { archived.cacheError = err.message; }
+    return ContentService.createTextOutput(JSON.stringify(archived)).setMimeType(ContentService.MimeType.JSON);
   }
   const page = e.parameter.page || "login";
   const template = HtmlService.createTemplateFromFile("Index");
@@ -2712,7 +2716,7 @@ const PAGE_API_ = {
   syncRoInvoiceNumber, toggleEmployeeStatus, updateBlinkitWarehouse, updateEmployee, updateOwnProfile,
   updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
   uploadPod, uploadSwiggyPo, uploadZeptoPo,
-  getPicklistAccessories, savePicklistAccessories,
+  getPicklistAccessories, savePicklistAccessories, getGrnDnDashboard, setPoNote,
 };
 
 function pageApiCall_(body) {
@@ -6868,6 +6872,60 @@ function qcKey_(platform, ref) {
 }
 
 /** A QC tab as objects keyed by its header row ([] if the tab is missing). */
+// ── Cached copy of the QC Issues Tracker's portal tabs ──
+// Opening that spreadsheet and reading its four portal tabs was most of
+// the time the GRN & DN check took. The tabs are kept here in the script
+// cache (as JSON, in 90 KB pieces) for QC_PORTAL_CACHE_SECS_, and rebuilt
+// at once when the scrape opens ?archiveDnPdfs=1 after writing them, or
+// when someone clicks ↻ Refresh. In the copy, dates are already text
+// ("yyyy-MM-dd", or "yyyy-MM-dd HH:mm" for a column ending in "At") and
+// a PdfUrl is only a marker ("https://cached") saying a link exists: the
+// PDF copier (qcDnPdfSources_) still reads the real links from the sheet.
+const QC_PORTAL_CACHE_KEY_ = "QC_PORTAL_V1";
+const QC_PORTAL_CACHE_SECS_ = 900;
+const QC_PORTAL_TABS_ = ["PORTAL_GRN", "PORTAL_GRN_LINES", "PORTAL_DN_LINES", "PORTAL_DN"];
+const QC_PORTAL_PIECE_ = 90000;
+
+function qcPortalTabs_(rebuild) {
+  const cache = CacheService.getScriptCache();
+  if (!rebuild) {
+    try {
+      const n = parseInt(cache.get(QC_PORTAL_CACHE_KEY_ + "_N"), 10);
+      if (n > 0) {
+        const keys = [];
+        for (let i = 0; i < n; i++) keys.push(QC_PORTAL_CACHE_KEY_ + "_" + i);
+        const got = cache.getAll(keys);
+        if (keys.every(k => typeof got[k] === "string")) return JSON.parse(keys.map(k => got[k]).join(""));
+      }
+    } catch (e) { /* read the sheet instead */ }
+  }
+  const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
+  const out = {};
+  QC_PORTAL_TABS_.forEach(t => {
+    out[t] = qcReadTab_(qc, t).map(o => {
+      const r = {};
+      Object.keys(o).forEach(h => {
+        let v = o[h];
+        if (h === "PdfUrl") v = qcPdfUrl_(v) ? "https://cached" : "";
+        else if (v instanceof Date) v = qcDateText_(v, /At$/.test(h));
+        if (v !== "" && v !== null && v !== undefined) r[h] = v;
+      });
+      return r;
+    });
+  });
+  try {
+    const json = JSON.stringify(out);
+    if (json.length < 8000000) {
+      const pieces = {};
+      let n = 0;
+      for (let i = 0; i < json.length; i += QC_PORTAL_PIECE_) pieces[QC_PORTAL_CACHE_KEY_ + "_" + (n++)] = json.slice(i, i + QC_PORTAL_PIECE_);
+      cache.putAll(pieces, QC_PORTAL_CACHE_SECS_);
+      cache.put(QC_PORTAL_CACHE_KEY_ + "_N", String(n), QC_PORTAL_CACHE_SECS_);
+    }
+  } catch (e) { /* too big for the cache: it is simply read from the sheet next time too */ }
+  return out;
+}
+
 function qcReadTab_(ss, name) {
   const sh = ss.getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -7070,7 +7128,7 @@ function shippedByPoItem_(want) {
 /** The check: GRN and DN details for a list of POs.
  *  poKeys: [{platform, poNumber}]. Returns a JSON string (see getPoLineItems
  *  for why): {success, pos: {"platform|PO": {...}}, scrapedAt: {platform: "yyyy-MM-dd HH:mm"}}. */
-function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
+function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7085,10 +7143,10 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
     if (!keys.length) return JSON.stringify({ success: true, pos: {}, scrapedAt: {} });
     ensureDnPdfArchiveTrigger_();
 
-    const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
+    const qcp = qcPortalTabs_(!!fresh);
     const scrapedAt = {};
     const grnHdr = {}, grnLines = {}, dnLines = {}, dnHeads = {};
-    qcReadTab_(qc, "PORTAL_GRN").forEach(g => {
+    qcp.PORTAL_GRN.forEach(g => {
       const p = String(g.Platform || "").trim().toLowerCase();
       const at = qcDateText_(g.ScrapedAt, true);
       if (at > (scrapedAt[p] || "")) scrapedAt[p] = at;
@@ -7106,21 +7164,22 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         grnDate: row.grnDate > prev.grnDate ? row.grnDate : prev.grnDate
       }) : row;
     });
-    qcReadTab_(qc, "PORTAL_GRN_LINES").forEach(l => {
+    qcp.PORTAL_GRN_LINES.forEach(l => {
       const k = qcKey_(l.Platform, l.RefNo);
       if (want[k]) (grnLines[k] = grnLines[k] || []).push(l);
     });
-    qcReadTab_(qc, "PORTAL_DN_LINES").forEach(l => {
+    qcp.PORTAL_DN_LINES.forEach(l => {
       const k = qcKey_(l.Platform, l.RefNo);
       if (want[k]) (dnLines[k] = dnLines[k] || []).push(l);
     });
-    qcReadTab_(qc, "PORTAL_DN").forEach(d => {
+    qcp.PORTAL_DN.forEach(d => {
       const k = qcKey_(d.Platform, d.RefPO);
       if (String(d.RefPO || "").trim() && want[k]) (dnHeads[k] = dnHeads[k] || []).push(d);
     });
 
     // PO lines (PO Qty) from this app's own PO sheets, one read per platform.
     const poLines = {};
+    const orderDate = {};
     const platforms = {};
     keys.forEach(k => { platforms[want[k].platform] = true; });
     Object.keys(platforms).forEach(p => {
@@ -7130,6 +7189,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
         if (String(r[PO_COLS.STATUS - 1] || "").trim().toUpperCase() === "CANCELLED") continue;
         const k = qcKey_(p, r[PO_COLS.PO_NUMBER - 1]);
         if (!want[k]) continue;
+        const up = formatDateForCompare_(r[PO_COLS.UPLOAD_DATE - 1]);
+        if (up && (!orderDate[k] || up < orderDate[k])) orderDate[k] = up;
         (poLines[k] = poLines[k] || []).push({
           itemCode: String(r[PO_COLS.ITEM_CODE - 1] || "").trim(),
           upc: String(r[PO_COLS.UPC - 1] || "").trim(),
@@ -7151,6 +7212,7 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
     const dnReturns = dnReturnsIndex_();
+    const poNotes = poNotesIndex_();
 
     const pos = {};
     keys.forEach(k => {
@@ -7222,7 +7284,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
       const dns = Object.keys(dnMap).map(n => dnMap[n]).sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
       pos[k] = { platform: w.platform, poNumber: w.poNumber, grn: hdr, lines: allLines, totals: totals,
-        shipments: sh.shipments, dns: dns, dnTotal: dns.reduce((s, d) => s + d.total, 0) };
+        shipments: sh.shipments, dns: dns, dnTotal: dns.reduce((s, d) => s + d.total, 0),
+        orderDate: orderDate[k] || "", poNote: poNotes[k] || null };
     });
     return JSON.stringify({ success: true, pos: pos, scrapedAt: scrapedAt });
   } catch (e) {
@@ -7238,8 +7301,11 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys) {
 // (the debit note number it was entered under in Tally; the latest one
 // counts, so a wrong number is fixed by entering it again). Only people
 // with the DN_TALLY_ENTRY module (the finance person) can add TALLY.
+// ACCEPT / UNACCEPT (admins only): we agree the DN is correct, so its
+// whole amount comes off the open DN amount on the GRN & DN dashboard;
+// the latest of the two counts, so UNACCEPT takes an acceptance back.
 const SHEET_DN_NOTES = "DN_NOTES";
-const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING", "TALLY"];
+const DN_NOTE_TYPES_ = ["ACK", "NOTE", "TRACKING", "TALLY", "ACCEPT", "UNACCEPT"];
 const DN_TALLY_MAX_LEN_ = 60;
 const DN_NOTE_MAX_LEN_ = 500;
 
@@ -7286,9 +7352,13 @@ function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type,
     if (t === "TALLY" && !employeeHasModule_(requesterName, requesterRole, "DN_TALLY_ENTRY")) {
       return JSON.stringify({ success: false, message: "Only the finance team can enter the Tally number." });
     }
+    if ((t === "ACCEPT" || t === "UNACCEPT") && !isRequesterAdmin_(requesterName)) {
+      return JSON.stringify({ success: false, message: "Only admins can accept a debit note." });
+    }
     if (t === "TALLY") txt = txt.slice(0, DN_TALLY_MAX_LEN_);
-    if (t !== "ACK" && !txt) return JSON.stringify({ success: false, message: "Type something first." });
-    if (t === "ACK") txt = "";
+    const noText = t === "ACK" || t === "ACCEPT" || t === "UNACCEPT";
+    if (!noText && !txt) return JSON.stringify({ success: false, message: "Type something first." });
+    if (noText) txt = "";
     if (/^[=+\-@]/.test(txt)) txt = "'" + txt; // keep the sheet from reading it as a formula
 
     const key = qcKey_(p, no);
@@ -7526,7 +7596,7 @@ function getUnlinkedDns(requesterName, requesterRole) {
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
     const dnReturns = dnReturnsIndex_();
-    const qc = SpreadsheetApp.openById(QC_TRACKER_SS_ID);
+    const qcp = qcPortalTabs_(false);
     // Item lines, by platform and DN number (Swiggy's use the DN number as their reference).
     const skuByCode = {};
     skuRowsList_().forEach(s => {
@@ -7536,7 +7606,7 @@ function getUnlinkedDns(requesterName, requesterRole) {
       });
     });
     const linesByDn = {};
-    qcReadTab_(qc, "PORTAL_DN_LINES").forEach(l => {
+    qcp.PORTAL_DN_LINES.forEach(l => {
       const no = String(l.DNNo || "").trim();
       if (!no) return;
       const upc = String(l.UPC || "").trim();
@@ -7546,7 +7616,7 @@ function getUnlinkedDns(requesterName, requesterRole) {
     });
     const seen = {};
     const dns = [];
-    qcReadTab_(qc, "PORTAL_DN").forEach(d => {
+    qcp.PORTAL_DN.forEach(d => {
       const p = String(d.Platform || "").trim().toLowerCase();
       const no = String(d.DNNo || "").trim();
       if (!no || !poPlatformConfig_(p) || String(d.RefPO || "").trim()) return;
@@ -7617,5 +7687,127 @@ function savePicklistAccessories(requesterName, requesterRole, skus) {
     return { success: true, skus: clean };
   } catch (e) {
     return { success: false, message: e.message };
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  GRN & DN DASHBOARD
+//  The "GRN & DN" menu tab: one row per Blinkit / Zepto / Swiggy PO that
+//  has a shipment in the last GRN_DN_DASH_DAYS_ days (the portal scrape
+//  keeps about 60 days), with the same GRN / DN data the Shipments tab
+//  chips use (getGrnDnForShipments) plus the PO's invoice numbers,
+//  dispatch dates and its note.
+//  PO notes live in this sheet's PO_NOTES tab, one row per save, never
+//  edited from the app: PLATFORM | PO_NUMBER | TEXT | BY | AT. The latest
+//  row for a PO is its note (an empty TEXT clears it). The same note shows
+//  on the Shipments tab and on the dashboard; either can change it.
+// ════════════════════════════════════════════════════════════════
+const SHEET_PO_NOTES = "PO_NOTES";
+const PO_NOTE_MAX_LEN_ = 1000;
+const GRN_DN_DASH_DAYS_ = 120;
+
+function ensurePoNotesSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_PO_NOTES);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_PO_NOTES);
+    sh.appendRow(["PLATFORM", "PO_NUMBER", "TEXT", "BY", "AT"]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** "platform|PO" → {text, by, at}: the latest note of each PO that has one (cleared notes left out). */
+function poNotesIndex_() {
+  const sh = ensurePoNotesSheet_();
+  const n = sh.getLastRow() - 1;
+  const map = {};
+  if (n < 1) return map;
+  sh.getRange(2, 1, n, 5).getValues().forEach(r => {
+    if (!r[1]) return;
+    map[qcKey_(r[0], r[1])] = { text: String(r[2] || ""), by: String(r[3] || ""), at: qcDateText_(r[4], true) };
+  });
+  Object.keys(map).forEach(k => { if (!map[k].text) delete map[k]; });
+  return map;
+}
+
+/** Saves a PO's note (an empty text clears it). Returns a JSON string {success, note} or {success:false, message}. */
+function setPoNote(requesterName, requesterRole, platform, poNumber, text) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const p = String(platform || "").trim().toLowerCase();
+    const po = String(poNumber || "").trim();
+    if (!poPlatformConfig_(p) || !po) return JSON.stringify({ success: false, message: "Unknown PO." });
+    let txt = String(text || "").trim().slice(0, PO_NOTE_MAX_LEN_);
+    if (/^[=+\-@]/.test(txt)) txt = "'" + txt; // keep the sheet from reading it as a formula
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      ensurePoNotesSheet_().appendRow([p, po, txt, String(requesterName || "").trim(), new Date()]);
+    } finally {
+      lock.releaseLock();
+    }
+    return JSON.stringify({ success: true, note: poNotesIndex_()[qcKey_(p, po)] || null });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+/** The dashboard: every PO-driven PO shipped in the last GRN_DN_DASH_DAYS_ days. Returns a JSON string:
+ *  {success, rows: [{key, platform, poNumber, cities, invoices, shipDates, dispatchDates, shipments}],
+ *   pos: {key: (as getGrnDnForShipments)}, scrapedAt, days}. */
+function getGrnDnDashboard(requesterName, requesterRole, fresh) {
+  try {
+    if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
+      return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
+    }
+    const from = new Date();
+    from.setDate(from.getDate() - GRN_DN_DASH_DAYS_);
+    const fromText = formatDateForCompare_(from);
+    const sh = ensureShipmentsSheet_();
+    const n = sh.getLastRow() - 1;
+    const byKey = {};
+    const keyOfShipment = {};
+    const add = (list, v) => { v = String(v || "").trim(); if (v && list.indexOf(v) < 0) list.push(v); };
+    if (n > 0) {
+      const width = Math.min(sh.getLastColumn(), SHIP_COLS.DISPATCH_DATE);
+      sh.getRange(2, 1, n, width).getValues().forEach(r => {
+        if (r[SHIP_COLS.DELETED - 1] === true || r[SHIP_COLS.DELETED - 1] === "TRUE") return;
+        const p = String(r[SHIP_COLS.PLATFORM - 1] || "").trim().toLowerCase();
+        const po = String(r[SHIP_COLS.PO_NUMBER - 1] || "").trim();
+        if (!po || !poPlatformConfig_(p)) return;
+        const date = formatDateForCompare_(r[SHIP_COLS.DATE - 1]);
+        if (!date || date < fromText) return;
+        const k = qcKey_(p, po);
+        const row = byKey[k] || (byKey[k] = { key: k, platform: p, poNumber: po, cities: [], invoices: [],
+          shipDates: [], dispatchDates: [], shipments: 0 });
+        row.shipments++;
+        keyOfShipment[String(r[SHIP_COLS.ID - 1])] = k;
+        add(row.cities, r[SHIP_COLS.CITY - 1]);
+        add(row.invoices, r[SHIP_COLS.INVOICE_NUMBER - 1]);
+        add(row.shipDates, date);
+        if (width >= SHIP_COLS.DISPATCH_DATE) add(row.dispatchDates, formatDateForCompare_(r[SHIP_COLS.DISPATCH_DATE - 1]));
+      });
+    }
+    // RO invoice numbers (Blinkit) count as the PO's invoice too.
+    const ro = ensureRoInvoicesSheet_();
+    if (ro.getLastRow() >= 2) {
+      ro.getRange(2, 1, ro.getLastRow() - 1, 2).getValues().forEach(r => {
+        const k = keyOfShipment[String(r[0])];
+        if (k) add(byKey[k].invoices, r[1]);
+      });
+    }
+    const rows = Object.keys(byKey).map(k => byKey[k])
+      .sort((a, b) => String(b.shipDates.slice().sort().pop()).localeCompare(String(a.shipDates.slice().sort().pop())))
+      .slice(0, 500);
+    const data = JSON.parse(getGrnDnForShipments(requesterName, requesterRole,
+      rows.map(r => ({ platform: r.platform, poNumber: r.poNumber })), fresh));
+    if (!data.success) return JSON.stringify(data);
+    rows.forEach(r => { r.shipDates.sort(); r.dispatchDates.sort(); });
+    return JSON.stringify({ success: true, rows: rows, pos: data.pos, scrapedAt: data.scrapedAt, days: GRN_DN_DASH_DAYS_ });
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
   }
 }

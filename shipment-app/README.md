@@ -187,6 +187,45 @@ does not reload it. The block holds:
 - **Search by DN number:** the Shipments tab's **PO / DN Number** box also finds a shipment by any part of a DN number
   on its PO (once the GRN & DN data has loaded).
 
+## 🧾 GRN & DN dashboard (menu → GRN & DN)
+For admins and anyone with the **GRN & DN Check** module. It is a table laid out like a Google Sheet:
+- **Layout:** column letters, row numbers and a frozen header.
+- **Rows:** one per Blinkit, Zepto and Swiggy PO shipped in the last 120 days (`GRN_DN_DASH_DAYS_`). By default it
+  shows only POs short at GRN or with a debit note; untick the box to see all of them.
+- **Controls:** a search box and a platform filter.
+- **Sorting:** click a column name to sort; click it again to reverse. Empty cells always go last.
+
+| Column | Shows |
+|---|---|
+| PO Number | Platform, PO, warehouse / city and the number of shipments |
+| Invoice Number | Each shipment's invoice number, and the RO Invoice number |
+| Order Date | The PO's upload date |
+| Dispatch Date | Each shipment's 🚚 Dispatch Date, or *Not dispatched* |
+| GRN Date | From the portal |
+| Amount | The **DN amount still open** (click it for the debit notes) |
+| Balance Card | PO · Shipped · GRN and how many are short (click it for the per-SKU card) |
+| SKU details | SKUs short at GRN, and SKUs on the debit notes |
+| Notes | The PO's note: click the cell to write it, Ctrl+Enter saves, Esc cancels |
+
+**Open DN amount:** each DN's amount, minus:
+- **all of it** once an admin clicks **✔ Accept DN** in the DN popup (we agree it is correct). **↩ Undo accept**
+  takes it back. Both are kept in `DN_NOTES` as `ACCEPT` / `UNACCEPT`; the latest one counts.
+- otherwise, **the value of what was recorded as received back** (📦 Record items received). This is worked out per
+  SKU at the DN line's own rate, never more than the DN line.
+
+The Shipments tab's DN chip shows the same open amount once something has come off.
+
+**Notes:** one note per PO, in the `PO_NOTES` tab (`PLATFORM | PO_NUMBER | TEXT | BY | AT`). Every save adds a row and
+the latest one is the note. The same note is the **📝 chip** on the Shipments tab, so writing it in either place
+changes both.
+
+**Faster loading:**
+- **Cached portal data:** the four portal tabs of the QC Issues Tracker are kept in the script cache for 15 minutes
+  (`qcPortalTabs_`), so a load no longer opens that spreadsheet each time.
+- **Rebuilt after the scrape:** the cache is rebuilt when the scrape opens `…/exec?archiveDnPdfs=1`, and on **↻ Refresh**.
+- **Loaded at login:** the GRN & DN data starts loading in the background, so the Shipments chips and the dashboard
+  are usually ready when opened.
+
 ## Android app
 `shipment-android/` wraps this page as a phone app (teal app bar, bottom navigation). Inside the app the page's
 `google.script.run` calls go to `doPost` → `pageApiCall_` instead; only the functions in `PAGE_API_` (the ones the
