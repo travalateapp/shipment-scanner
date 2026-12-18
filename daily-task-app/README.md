@@ -1,7 +1,7 @@
 # Travalate Daily Task Sheet (Google Apps Script)
 
 Daily task sheet per department: To do / In progress / Complete, subtasks, deadlines, calendar, dashboard,
-inbox messages, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
+whiteboard and chats, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
 Android app ([`dailytask-android/`](../dailytask-android/README.md)), so the web app must be deployed with
 **Who has access: Anyone**.
 
@@ -49,3 +49,17 @@ editor when you need to run it, then remove it again.
 - Every step and change (acknowledged, scheduled, started, each progress pointer, completed, assignee/deadline/
   priority changes, subtask ticks) is kept with who and when in the task's **History** (🕘). Stored in the Tasks
   sheet's new `ScheduledFor` and `Log` columns.
+
+## Today's list, sorting and passwords
+
+- **No carry over.** A task stays on the day it was made. Tasks from earlier days that are not complete show at the
+  top of today's list under **Still open from earlier days** (with a "since" date), until they are completed.
+- **Sorting:** the **Sort** menu orders tasks by **My order**, priority, deadline, newest or name (remembered per
+  phone or computer). In **My order**, drag a task by its ⠿ handle to move it. The new order is saved for everyone.
+- **🔑 Change password** (left menu): enter the current password and the new one twice.
+- **Forgot password?** on the log-in screen: enter your email, get a 6-digit code by email (it works for 10
+  minutes, 5 tries), then set a new password. This logs the account out on all other phones and computers.
+  The email is sent from the Google account that owns the script, so after deploying this version run
+  `authorizeOnce` once more and allow "send email as you".
+- Removed: the old Inbox, Me mode, Group by, Hide columns and the Desktop-only setting. The `Messages` and
+  `DesktopOnly` columns stay in the sheet as a record but are no longer used.

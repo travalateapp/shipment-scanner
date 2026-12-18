@@ -21,7 +21,6 @@
      Directory.gs    — Employees + Departments (admin management)
      Tasks.gs        — task CRUD, department-scoped, RBAC-checked
      Dashboard.gs    — status/overdue summaries
-     Messages.gs     — Inbox: tag-anyone messaging
    Every privileged function takes a `token` (the session token the
    client got back from login) and re-derives the caller's identity
    /role/departments from the Sessions+Employees sheets server-side —
@@ -31,7 +30,8 @@
 const SCHEMAS = {
   // DesktopOnly appended at the END on purpose — migrateSheetHeaders_() back-fills
   // it onto the already-live sheet without touching/reordering any existing column, so
-  // every row already written stays exactly aligned.
+  // every row already written stays exactly aligned. DesktopOnly is no longer used (column kept for alignment);
+  // Messages is the old Inbox, kept only so its sheet stays as a record.
   Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly', 'CanCut'],
   Departments: ['ID', 'Name', 'CreatedAt'],
   Tasks:       ['ID', 'DepartmentId', 'Date', 'Status', 'SortOrder', 'Name', 'Priority', 'Tags', 'Labels', 'Subtasks', 'AssignedTo', 'CreatedBy', 'StartDate', 'DueDate', 'CreatedAt', 'UpdatedAt', 'ScheduledFor', 'Log'],
@@ -190,8 +190,6 @@ function publicEmployee_(emp) {
     role: emp.Role,
     departments: safeParseArray_(emp.Departments),
     active: emp.Active !== false && emp.Active !== 'FALSE',
-    // Device flag — meaningless (and always false) for admins, who always get full access on every device.
-    desktopOnly: emp.Role !== 'admin' && boolCell_(emp.DesktopOnly),
     // May send SKU quantities from the whiteboard ("/") to the Production app's Cutting Room. Admins always may.
     canCut: emp.Role === 'admin' || boolCell_(emp.CanCut),
   };
@@ -407,9 +405,6 @@ function updateEmployee(token, employeeId, patch) {
     }
     sh.getRange(emp.__row, headers.indexOf('Role') + 1).setValue(nextRole);
     sh.getRange(emp.__row, headers.indexOf('Active') + 1).setValue(nextActive);
-    if (typeof patch.desktopOnly === 'boolean') {
-      sh.getRange(emp.__row, headers.indexOf('DesktopOnly') + 1).setValue(patch.desktopOnly);
-    }
     if (typeof patch.canCut === 'boolean') {
       sh.getRange(emp.__row, headers.indexOf('CanCut') + 1).setValue(patch.canCut);
     }
@@ -431,6 +426,66 @@ function setEmployeePassword(token, employeeId, newPassword) {
     sh.getRange(emp.__row, headers.indexOf('Salt') + 1).setValue(salt);
     sh.getRange(emp.__row, headers.indexOf('PasswordHash') + 1).setValue(hashPassword_(newPassword, salt));
     return { success: true };
+  });
+}
+
+/* ── Forgot password: a 6-digit code emailed to the account, valid 10 minutes, 5 tries ── */
+const RESET_TTL_S = 600;
+function resetKey_(email) { return 'pwreset_' + String(email || '').trim().toLowerCase().slice(0, 200); }
+function codeHash_(code, salt) { return hashPassword_(String(code), salt); }
+
+/** Emails a reset code. Always answers the same way, so it never tells whether an email has an account. */
+function requestPasswordReset(email) {
+  email = String(email || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email.');
+  const cache = CacheService.getScriptCache(), key = resetKey_(email);
+  const old = cache.get(key);
+  if (old && Date.now() - JSON.parse(old).at < 60 * 1000) return { sent: true }; // at most one email a minute
+  const emp = findEmployeeByEmail_(email);
+  if (!emp || emp.Active === false || emp.Active === 'FALSE') return { sent: true };
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+  const n = ((bytes[0] & 0xff) << 24 | (bytes[1] & 0xff) << 16 | (bytes[2] & 0xff) << 8 | (bytes[3] & 0xff)) >>> 0;
+  const code = String(n % 1000000).padStart(6, '0');
+  const salt = newId_();
+  cache.put(key, JSON.stringify({ hash: codeHash_(code, salt), salt: salt, tries: 0, at: Date.now() }), RESET_TTL_S);
+  MailApp.sendEmail({
+    to: String(emp.Email),
+    subject: 'Travalate Daily Tasks — password reset code ' + code,
+    body: 'Hi ' + emp.Name + ',\n\nYour code to reset your Daily Task Sheet password is: ' + code +
+      '\n\nIt works for 10 minutes. If you did not ask for this, ignore this email — your password stays the same.\n\nTravalate',
+    name: 'Travalate Daily Tasks',
+  });
+  return { sent: true };
+}
+
+/** Checks the emailed code, sets the new password, logs out every other device and logs this one in. */
+function resetPasswordWithCode(email, code, newPassword) {
+  if (!newPassword || String(newPassword).length < 6) throw new Error('The new password needs at least 6 characters.');
+  return withLock_(() => {
+    const cache = CacheService.getScriptCache(), key = resetKey_(email);
+    const hit = cache.get(key);
+    const wrong = 'That code is wrong or has expired. Ask for a new one.';
+    if (!hit) throw new Error(wrong);
+    const rec = JSON.parse(hit);
+    if (rec.tries >= 5) { cache.remove(key); throw new Error('Too many wrong codes. Ask for a new one.'); }
+    if (codeHash_(String(code || '').trim(), rec.salt) !== rec.hash) {
+      rec.tries++;
+      cache.put(key, JSON.stringify(rec), Math.max(1, RESET_TTL_S - Math.floor((Date.now() - rec.at) / 1000)));
+      throw new Error(wrong);
+    }
+    cache.remove(key);
+    const emp = findEmployeeByEmail_(email);
+    if (!emp || emp.Active === false || emp.Active === 'FALSE') throw new Error(wrong);
+    const { sh, headers } = readAllObjects_('Employees');
+    const salt = newId_();
+    sh.getRange(emp.__row, headers.indexOf('Salt') + 1).setValue(salt);
+    sh.getRange(emp.__row, headers.indexOf('PasswordHash') + 1).setValue(hashPassword_(newPassword, salt));
+    // Log out every device that was logged in with the old password.
+    const sess = readAllObjects_('Sessions');
+    sess.rows.filter(r => String(r.EmployeeId) === String(emp.ID)).map(r => r.__row).sort((a, b) => b - a)
+      .forEach(row => { cache.remove('sess_' + String(sess.rows.find(r => r.__row === row).Token).slice(0, 200)); sess.sh.deleteRow(row); });
+    const token = createSession_(emp.ID);
+    return { token: token, employee: publicEmployee_(emp) };
   });
 }
 
@@ -571,7 +626,7 @@ function taskToRow_(headers, task, createdAt) {
 }
 
 /** departmentId === null means "everything I can see" (all departments for an admin, all of my tagged departments for an employee) — that's what powers the "All Departments" switcher option. */
-function getTasksForDate(token, dateStr, departmentId) {
+function getTasksForDate(token, dateStr, departmentId, ownDayOnly) {
   const emp = requireSession_(token);
   let deptFilter;
   if (departmentId) {
@@ -583,10 +638,17 @@ function getTasksForDate(token, dateStr, departmentId) {
   const { headers, rows } = readAllObjects_('Tasks');
   const dateCol = headers.indexOf('Date');
   const deptCol = headers.indexOf('DepartmentId');
+  const statusCol = headers.indexOf('Status');
+  const includeEarlier = dateStr === todayStr_() && !ownDayOnly;
   const admins = adminIds_();
   const raw = rows
     .map(r => headers.map(h => r[h]))
-    .filter(row => normalizeDateStr_(row[dateCol]) === dateStr && deptFilter.has(String(row[deptCol])));
+    .filter(row => deptFilter.has(String(row[deptCol])))
+    .filter(row => {
+      const d = normalizeDateStr_(row[dateCol]);
+      // Today also shows every unfinished task from earlier days (this replaced "carry over").
+      return d === dateStr || (includeEarlier && d < dateStr && row[statusCol] !== 'complete');
+    });
   return raw.map(row => rowToTask_(headers, row)).filter(t => canSeeTask_(emp, t, admins)).sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
@@ -599,7 +661,7 @@ function createTask(token, dateStr, departmentId, status) {
     const sh = getSheet_('Tasks');
     const id = newId_();
     const now = nowIso_();
-    const siblings = getTasksForDate(token, dateStr, departmentId).filter(t => t.status === 'todo');
+    const siblings = getTasksForDate(token, dateStr, departmentId, true).filter(t => t.status === 'todo');
     const sortOrder = siblings.length ? Math.max.apply(null, siblings.map(t => t.sortOrder)) + 1 : 1;
     const task = {
       id, departmentId, date: dateStr, status: 'todo', sortOrder, name: 'New task',
@@ -675,6 +737,25 @@ function saveTask(token, task) {
     const createdAt = found.row.CreatedAt;
     found.sh.getRange(found.row.__row, 1, 1, found.headers.length).setValues([taskToRow_(found.headers, merged, createdAt)]);
     return merged;
+  });
+}
+
+/** Saves a new order (drag ⠿): ids[0] gets SortOrder 1, and so on. Only tasks the caller can see. */
+function reorderTasks(token, ids) {
+  if (!Array.isArray(ids) || !ids.length) return { success: true };
+  return withLock_(() => {
+    const emp = requireSession_(token);
+    const { sh, headers, rows } = readAllObjects_('Tasks');
+    const col = headers.indexOf('SortOrder') + 1, admins = adminIds_();
+    const byId = {};
+    rows.forEach(r => { byId[String(r.ID)] = r; });
+    ids.slice(0, 500).forEach((id, i) => {
+      const r = byId[String(id)];
+      if (!r || Number(r.SortOrder) === i + 1) return;
+      const t = rowToTask_(headers, headers.map(h => r[h]));
+      if (canSeeTask_(emp, t, admins)) sh.getRange(r.__row, col).setValue(i + 1);
+    });
+    return { success: true };
   });
 }
 
@@ -782,52 +863,6 @@ function getTaskCountsForMonth(token, yearMonth, departmentId) {
   return counts;
 }
 
-function carryOverOpenTasks(token, dateStr, departmentId) {
-  if (!departmentId) throw new Error('Pick a specific department to carry tasks into.');
-  return withLock_(() => {
-    const emp = requireSession_(token);
-    assertDepartmentAccess_(emp, departmentId);
-    const sh = getSheet_('Tasks');
-    const { headers, rows } = readAllObjects_('Tasks');
-    const dateCol = headers.indexOf('Date');
-    const deptCol = headers.indexOf('DepartmentId');
-
-    const earlierDates = {};
-    rows.forEach(r => {
-      const rowDate = normalizeDateStr_(r[headers[dateCol]]);
-      if (String(r[headers[deptCol]]) === departmentId && rowDate < dateStr) {
-        earlierDates[rowDate] = true;
-      }
-    });
-    const dates = Object.keys(earlierDates).sort();
-    if (!dates.length) return { added: 0, sourceDate: null, message: 'No earlier day with tasks was found in this department.' };
-
-    const sourceDate = dates[dates.length - 1];
-    const sourceTasks = getTasksForDate(token, sourceDate, departmentId).filter(t => t.status !== 'complete');
-    if (!sourceTasks.length) return { added: 0, sourceDate, message: 'No open tasks found on ' + sourceDate + '.' };
-
-    const targetTasks = getTasksForDate(token, dateStr, departmentId);
-    const existingNames = new Set(targetTasks.map(t => t.name));
-    let sortOrder = targetTasks.filter(t => t.status === 'todo').reduce((max, t) => Math.max(max, t.sortOrder), 0) + 1;
-    const now = nowIso_();
-    let added = 0;
-    sourceTasks.forEach(t => {
-      if (existingNames.has(t.name)) return;
-      const newTask = {
-        id: newId_(), departmentId, date: dateStr, status: t.status, sortOrder: sortOrder++,
-        name: t.name, priority: t.priority,
-        subtasks: (t.subtasks || []).map(s => ({ id: newId_(), text: s.text, done: !!s.done })),
-        // Keeps who gave it, where it stands and its history, so an acknowledged task is not asked again.
-        assignedTo: t.assignedTo, createdBy: t.createdBy || emp.ID, createdAt: normalizeDateStr_(now), deadline: t.deadline,
-        scheduledFor: t.scheduledFor, log: (t.log || []).concat([logEntry_(emp, 'carry', 'Carried over from ' + sourceDate)]),
-      };
-      sh.appendRow(taskToRow_(SCHEMAS.Tasks, newTask, now));
-      added++;
-    });
-    return { added, sourceDate };
-  });
-}
-
 /* ────────────────────────────────────────────
    Dashboard.gs
 ──────────────────────────────────────────── */
@@ -882,90 +917,11 @@ function getDashboardSummary(token, dateStr) {
   return { scope: emp.Role === 'admin' ? 'admin' : 'employee', departments, totals };
 }
 
-/* ────────────────────────────────────────────
-   Messages.gs
-──────────────────────────────────────────── */
-/* ══════════════════════════════════════════════
-   MESSAGES — Inbox: tag anyone, about a task or anything else
-══════════════════════════════════════════════ */
-
+/* Names for a task's history. (The old Inbox was removed: Chats replaced it. Its Messages sheet is kept.) */
 function resolveEmployeeName_(id) {
   if (!id) return null;
   const emp = findById_('Employees', id);
   return emp ? emp.Name : '(removed employee)';
-}
-
-function resolveTaskName_(id) {
-  if (!id) return null;
-  const found = findTaskRow_(id);
-  return found ? found.row.Name : '(deleted task)';
-}
-
-function sendMessage(token, toEmployeeId, text, taskId) {
-  return withLock_(() => {
-    const emp = requireSession_(token);
-    const trimmed = (text || '').trim();
-    if (!trimmed) throw new Error('Message text is required.');
-    if (trimmed.length > 2000) throw new Error('Message is too long (2000 characters max).');
-    const recipient = findById_('Employees', toEmployeeId);
-    if (!recipient || recipient.Active === false || recipient.Active === 'FALSE') {
-      throw new Error('That person is not a valid recipient.');
-    }
-    const sh = getSheet_('Messages');
-    const id = newId_();
-    sh.appendRow([id, emp.ID, toEmployeeId, taskId || '', trimmed.slice(0, 2000), nowIso_(), false]);
-    return { id };
-  });
-}
-
-function decorateMessage_(r) {
-  return {
-    id: r.ID,
-    fromId: r.FromEmployeeId,
-    fromName: resolveEmployeeName_(r.FromEmployeeId),
-    toId: r.ToEmployeeId,
-    toName: resolveEmployeeName_(r.ToEmployeeId),
-    taskId: r.TaskId || null,
-    taskName: r.TaskId ? resolveTaskName_(r.TaskId) : null,
-    text: r.Text,
-    createdAt: r.CreatedAt,
-    read: r.Read === true || r.Read === 'TRUE',
-  };
-}
-
-function listInbox(token) {
-  const emp = requireSession_(token);
-  const { rows } = readAllObjects_('Messages');
-  return rows
-    .filter(r => String(r.ToEmployeeId) === String(emp.ID))
-    .sort((a, b) => new Date(b.CreatedAt) - new Date(a.CreatedAt))
-    .map(decorateMessage_);
-}
-
-function listSent(token) {
-  const emp = requireSession_(token);
-  const { rows } = readAllObjects_('Messages');
-  return rows
-    .filter(r => String(r.FromEmployeeId) === String(emp.ID))
-    .sort((a, b) => new Date(b.CreatedAt) - new Date(a.CreatedAt))
-    .map(decorateMessage_);
-}
-
-function markMessageRead(token, messageId) {
-  return withLock_(() => {
-    const emp = requireSession_(token);
-    const { sh, headers, rows } = readAllObjects_('Messages');
-    const msg = rows.find(r => String(r.ID) === String(messageId));
-    if (!msg || String(msg.ToEmployeeId) !== String(emp.ID)) throw new Error('Message not found.');
-    sh.getRange(msg.__row, headers.indexOf('Read') + 1).setValue(true);
-    return { success: true };
-  });
-}
-
-function getUnreadCount(token) {
-  const emp = requireSession_(token);
-  const { rows } = readAllObjects_('Messages');
-  return rows.filter(r => String(r.ToEmployeeId) === String(emp.ID) && r.Read !== true && r.Read !== 'TRUE').length;
 }
 
 /* ────────────────────────────────────────────
@@ -1595,6 +1551,7 @@ function setProductionLink(token, url, secret) {
 function authorizeOnce() {
   DriveApp.getRootFolder();
   UrlFetchApp.getRequest('https://script.google.com/');
+  MailApp.getRemainingDailyQuota(); // forgot-password codes are emailed
   Logger.log('Authorized.');
 }
 
@@ -1623,8 +1580,8 @@ const API_FUNCTIONS = {
   needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
-  getTasksForDate, createTask, saveTask, taskAction, deleteTask, getTaskCountsForMonth, carryOverOpenTasks, getDashboardSummary,
-  sendMessage, listInbox, listSent, markMessageRead, getUnreadCount,
+  getTasksForDate, createTask, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth, getDashboardSummary,
+  requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
 };
