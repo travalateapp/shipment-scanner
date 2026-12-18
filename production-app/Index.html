@@ -2300,6 +2300,12 @@ VIEWS.cutting = function () {
     var todo = r.list.filter(function (c) { return c.status === 'TODO' || c.status === 'PLANNED'; }), done = r.list.filter(function (c) { return c.status === 'DONE'; });
     var plan = cutPlan(todo, r.block);
     render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' +
+      (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
+        '<div class="row"><div><label class="f">SKU</label><select id="cuI"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + '</option>'; }).join('') + '</select></div>' +
+        '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
+        '<button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of the Cutting priority. The rolls cut are entered when it is marked Completed.</div>' +
+        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
+        '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
       '<div class="card"><h2>✂️ Cutting priority <span class="pill ' + (todo.length ? 'warn' : '') + '">' + todo.length + ' to cut · ' + todo.reduce(function (n, c) { return n + c.qty; }, 0) + ' pcs</span></h2>' +
       (todo.length ? (r.canCut ? '<div class="muted" style="margin-bottom:4px">Drag ⠿ to set the order: <b>1 is cut first</b>. Each line shows what it is for, against the Next jobs and the cutting already done.</div>' : '') +
         '<div id="cpList">' + todo.map(function (c, i) { return cutLine(c, i + 1, r.canCut, plan.of[c.id]); }).join('') + '</div>' : '<div class="muted">Nothing to cut.</div>') +
@@ -2308,12 +2314,6 @@ VIEWS.cutting = function () {
           (r.canCut ? '<button class="btn sm" onclick="cutPrefill(\'' + q(x.item) + '\',' + x.short + ')">+ Add cutting</button>' : '') + '</div>';
       }).join('') : '') + '</div>' +
       '<div class="card"><h2>Next jobs &amp; cuttings</h2>' + (r.block.length ? nextBlockTable(r.block) : '<div class="muted">No running or next jobs and no cutting available.</div>') + '</div>' +
-      (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
-        '<div class="row"><div><label class="f">SKU</label><select id="cuI"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + '</option>'; }).join('') + '</select></div>' +
-        '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
-        '<button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of the Cutting priority. The rolls cut are entered when it is marked Completed.</div>' +
-        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
-        '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
       '<div class="card"><h2>Completed (last 30 days)</h2>' + (done.length ? done.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') : '<div class="muted">No completed cutting yet.</div>') + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
