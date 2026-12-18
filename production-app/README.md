@@ -41,6 +41,14 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   card and the desktop row list every SKU ("2 SKUs"); the machine is free (and the next job starts) only when all its SKUs
   are done. The count from a machine offers the karigar's other SKUs on that machine as lines too. A job on hold can be
   resumed while the same karigar is running other SKUs on its machine.
+- **✏️ Change a running job's product / quantity (Machine Dashboard → machine, Dec 2026):** a super admin changes
+  it at once (with a reason); anyone else (machines / orders staff) sends a request: 🔔 alert, a notice on the
+  dashboard and in the machine window, and only a super admin approves or rejects it (the person who asked can
+  withdraw it). Raw material follows: quantity up → the extra is given, down → the material of those pieces comes
+  back; another product (only before any piece is counted) → all material given for the old product comes back,
+  the new product's BOM material is given, its rate is today's karigar / standard rate, cut pieces of the old product
+  go back to the Cutting Room. Requests are in the Qty Change Requests sheet (new column New Item). "More pieces" on a
+  running job is super admin only too.
 - **＋ Add a SKU to the Inventory App (any SKU box, Dec 2026):** typing a SKU that is not in the Inventory App shows
   "＋ Add “…” to the Inventory App" under the list (staff with store or masters). After a confirm it is added there as a
   new single SKU with 0 stock (the Inventory App's `addSku` action, same as its New SKU screen) and picked here. A SKU
