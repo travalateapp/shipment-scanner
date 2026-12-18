@@ -2272,6 +2272,7 @@ function plAfter(r) {
 /* A cutting's status: On table (default) · Planned (date) · Completed (date) · Remove (asks first). */
 var CUT_ST = [['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];
 function cutStatusCell(c, canCut) {
+  if (c.opening) return '<span class="pill">📦 Opening stock</span>' + (canCut ? ' <a class="lnk" style="font-size:12.5px" onclick="cutOpenRemove(\'' + esc(c.id) + '\',this)">remove</a>' : '');
   if (c.status === 'DONE') return '<span class="pill ok">✔ Completed</span> <b style="white-space:nowrap">' + d(String(c.doneAt || '').slice(0, 10)) + '</b>' +
     (c.doneByName ? '<div class="muted" style="font-size:12px">' + esc(c.doneByName) + '</div>' : '') +
     (canCut ? '<div><a class="lnk" style="font-size:12.5px" onclick="cutUndo(\'' + esc(c.id) + '\',this)">undo</a></div>' : '');
@@ -2311,7 +2312,8 @@ VIEWS.cutting = function () {
         '<div class="row"><div><label class="f">SKU</label><select id="cuI" onchange="S.data.cuRolls={};cutPreview()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="f">Total quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric" oninput="cutCalc()"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
         '<div id="cuP" class="muted" style="margin-top:8px">Choose the SKU: its CR materials show here.</div><input id="cuN" style="margin-top:8px" placeholder="Note (optional)">' +
-        '<button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">A new cutting goes to the end of the priority list.</div>' :
+        '<button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">A new cutting goes to the end of the priority list.</div>' +
+        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
         '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
       '<div class="card"><h2>Completed (last 30 days)</h2>' + (done.length ? done.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') : '<div class="muted">No completed cutting yet.</div>') + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
@@ -2339,6 +2341,31 @@ function cutLine(c, n, canCut, forText) {
     '<div style="font-size:12.5px">' + (forText ? forText : '') + (c.note ? (forText ? ' · ' : '') + '<span class="muted">' + esc(c.note) + '</span>' : '') + ' <a class="lnk" style="font-size:12px" onclick="cutDetail(\'' + esc(c.id) + '\')">details</a></div></div>' +
     '<div>' + cutStatusCell(c, canCut) + '</div></div>';
 }
+/* Cut pieces already there before the app: many SKUs at once, saved as completed "Opening stock" cuttings. */
+function cutOpening() {
+  modal('Already cut (opening stock)', '<div class="msg info">For cut pieces that were already there before the app. They are saved as <b>completed</b> cuttings, available for the jobs at once, and they do <b>not</b> take fabric from the store.</div>' +
+    '<label class="f">As of date</label><input id="coD" type="date" value="' + todayIso() + '">' +
+    '<div class="lines" style="margin-top:8px"><div class="ln hdr" style="grid-template-columns:1fr 110px 32px"><div>SKU</div><div>Pieces</div><div></div></div><div id="coL"></div></div>' +
+    '<button class="btn sec sm" onclick="cutOpenLine()">+ Add SKU</button><label class="f">Note (optional)</label><input id="coN" placeholder="e.g. counted in the cutting room on 18 Dec">' +
+    '<div id="coT" class="muted" style="margin-top:6px"></div><button class="btn block" onclick="cutOpenSave(this)">Save opening cuttings</button>');
+  cutOpenLine(); cutOpenLine(); cutOpenLine();
+}
+function cutOpenLine() {
+  var div = document.createElement('div'); div.className = 'ln'; div.style.gridTemplateColumns = '1fr 110px 32px';
+  div.innerHTML = '<select onchange="cutOpenTot()"><option value="">Choose SKU…</option>' + S.data.cv.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + '</option>'; }).join('') + '</select>' +
+    '<input type="number" inputmode="numeric" placeholder="0" oninput="cutOpenTot()"><button class="x" onclick="this.parentNode.remove();cutOpenTot()">×</button>';
+  $('coL').appendChild(div);
+}
+function cutOpenLines() { return Array.prototype.map.call(document.querySelectorAll('#coL .ln'), function (ln) { return { item: ln.children[0].value, qty: Number(ln.children[1].value) || 0 }; }).filter(function (l) { return l.item || l.qty; }); }
+function cutOpenTot() { var ls = cutOpenLines().filter(function (l) { return l.item && l.qty > 0; }); $('coT').innerHTML = ls.length ? ls.length + ' SKU' + (ls.length === 1 ? '' : 's') + ' · <b>' + ls.reduce(function (n, l) { return n + l.qty; }, 0) + '</b> pieces' : ''; }
+function cutOpenSave(btn) {
+  var ls = cutOpenLines();
+  if (!ls.length) return toast('Add at least one SKU with its pieces.');
+  if (ls.some(function (l) { return !l.item || !(l.qty > 0) || l.qty % 1; })) return toast('Each line needs the SKU and whole pieces.');
+  busy(btn, true);
+  api('saveOpeningCuttings', S.token, { date: val('coD'), note: val('coN').trim(), lines: ls }).then(function (r) { toast(ls.length + ' opening cutting' + (ls.length === 1 ? '' : 's') + ' saved'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
+}
+function cutOpenRemove(id, a) { if (confirm('Remove opening cutting ' + id + '? Its pieces are no longer available for the jobs.')) cutStatus(id, 'CANCELLED', '', a); }
 /* Drag a cutting by ⠿ (mouse or finger): dropped → the new order is saved. */
 function cpDrag(e, h) {
   e.preventDefault();
