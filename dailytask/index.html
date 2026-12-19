@@ -475,7 +475,7 @@ tr.task-row:hover .quick-status{display:flex}
 .poll-edit input{padding:6px 8px;border:1px solid #dfe2e8;border-radius:6px;font-size:13px}
 .sim-box{margin-top:8px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:7px 9px;font-size:12px;color:#9a3412}
 .sim-box .task-chip{margin-top:4px}
-.suggest{position:fixed;z-index:90;background:#fff;border:1px solid #e5e7ec;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto;min-width:220px;max-width:calc(100vw - 16px);padding:4px}
+.suggest{position:fixed;z-index:300;background:#fff;border:1px solid #e5e7ec;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto;min-width:220px;max-width:calc(100vw - 16px);padding:4px}
 .suggest .opt{display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:7px;font-size:13px;cursor:pointer}
 .suggest .opt.sel,.suggest .opt:hover{background:#eef2ff}
 .suggest .opt .kind{margin-left:auto;font-size:10.5px;color:#9aa0ae;font-weight:700;text-transform:uppercase}
@@ -3297,12 +3297,7 @@ function openMsgMenu(anchor, id) {
     else if (a === 'copy') { try { await navigator.clipboard.writeText(m.text); showToast('Copied.', 'success'); } catch (err) { showToast('Could not copy.', 'error'); } }
     else if (a === 'task') makeTaskFrom(id);
     else if (a === 'pin') msgAction('chatPin', id, !m.pinned);
-    else if (a === 'edit') {
-      const text = await showDialog({ title: 'Edit message', showInput: true, multiline: true, inputValue: m.text, confirmLabel: 'Save' });
-      if (text === null || text.trim() === m.text) return;
-      if (!text.trim() && !(m.att || []).length) return showToast('Type the message.', 'error');
-      msgAction('chatEdit', id, text.trim()).then(r => { if (r) showToast('Edited.', 'success'); });
-    }
+    else if (a === 'edit') openEditMessage(m);
     else if (a === 'info') {
       const rc = msgReceipts(m, c);
       const list = (ids, label) => ids.length ? label + '\n' + ids.map(id => '  • ' + personName(id)).join('\n') : '';
@@ -3587,7 +3582,7 @@ function pickSuggest(it) {
     ta.value = ta.value.slice(0, SUG.start) + ta.value.slice(pos);
     st.cuts.push({ sku: it.id, qty: '' });
     st.text = ta.value; closeSuggest(); st.render();
-    const q = document.querySelector(`#cTray_${st.conv} [data-cut-qty="${st.cuts.length - 1}"]`);
+    const q = (st.host || document).querySelector(`[data-cut-qty="${st.cuts.length - 1}"]`);
     if (q) q.focus();
     return;
   }
@@ -3596,6 +3591,60 @@ function pickSuggest(it) {
   ta.selectionStart = ta.selectionEnd = SUG.start + ins.length;
   st.mentions.push({ type: it.type === 'dept' ? 'dept' : 'person', id: it.id, name: it.name });
   st.text = ta.value; closeSuggest(); ta.focus(); similarFor(st);
+}
+
+/** ✎ Edit a message, with the same @ (people / departments) and / (SKUs) lists as the composer.
+ *  On the Whiteboard the post's task follows: new name, new people, a task for a newly tagged department. */
+function openEditMessage(m) {
+  const feed = m.conv === 'feed';
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  overlay.innerHTML = `<div class="modal" style="width:460px"><div class="modal-header"><h2>Edit ${feed ? 'post' : 'message'}</h2><button class="modal-close" data-x>✕</button></div>
+    <div class="modal-body"><textarea id="emText" rows="4" style="width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;resize:vertical"></textarea>
+    <div class="c-hint" style="margin-top:4px">${feed ? '@ to tag people or departments' + (me.canCut ? ', / for SKUs to cut' : '') + '. The task follows your changes.' : '@ to mention someone.'}</div>
+    <div class="c-tray" id="emTray"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="emSave" style="flex:1;padding:9px;font-size:13px">Save</button></div></div></div>`;
+  document.body.appendChild(overlay);
+  const ta = overlay.querySelector('#emText'), tray = overlay.querySelector('#emTray');
+  const mk = m.mentions || {};
+  const st = { conv: m.conv, text: m.text || '', att: [], cuts: [], poll: null, similar: [], ta: ta, host: overlay,
+    mentions: (mk.people || []).map(id => ({ type: 'person', id: id, name: (personById(id) || {}).name || '' })).concat((mk.depts || []).map(id => ({ type: 'dept', id: id, name: deptName(id) }))) };
+  st.render = () => {
+    tray.innerHTML = st.cuts.map((l, i) => `<div class="cut-line">✂ <b>${escapeHtml(l.sku)}</b> pieces <input type="number" min="1" step="1" value="${l.qty || ''}" data-cut-qty="${i}" placeholder="Qty"> <span class="x" data-x-cut="${i}" style="cursor:pointer">✕</span></div>`).join('');
+    tray.querySelectorAll('[data-cut-qty]').forEach(el => el.addEventListener('input', () => { st.cuts[Number(el.getAttribute('data-cut-qty'))].qty = Number(el.value); }));
+    tray.querySelectorAll('[data-x-cut]').forEach(el => el.addEventListener('click', () => { st.cuts.splice(Number(el.getAttribute('data-x-cut')), 1); st.render(); }));
+  };
+  ta.value = st.text;
+  ta.addEventListener('input', () => { st.text = ta.value; suggestFor(st); });
+  ta.addEventListener('keydown', e => {
+    if (!SUG.open || SUG.st !== st) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); }
+    else if ((e.key === 'Enter' || e.key === 'Tab') && SUG.items.length) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closeSuggest(); }
+  });
+  ta.addEventListener('blur', () => setTimeout(() => { if (!SUG.hover && SUG.st === st) closeSuggest(); }, 150));
+  const close = () => { if (SUG.st === st) closeSuggest(); overlay.remove(); };
+  overlay.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close));
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  overlay.querySelector('#emSave').addEventListener('click', async () => {
+    const text = ta.value.trim();
+    const cuts = st.cuts.map(l => ({ sku: l.sku, qty: Number(l.qty) }));
+    if (cuts.some(l => !(l.qty > 0) || l.qty % 1)) return showToast('Enter the pieces for every SKU.', 'error');
+    if (!text && !(m.att || []).length && !cuts.length && !(m.cuttings || []).length) return showToast('Type the message.', 'error');
+    const mentions = liveMentions(Object.assign(st, { text: ta.value }));
+    const btn = overlay.querySelector('#emSave'); const done = startButtonBusy(btn, 'Saving…');
+    try {
+      const r = await srv('chatEdit', token, m.id, text, mentions, cuts);
+      done(); close();
+      if (r) {
+        CH.msgs[r.id] = r; chatSave(); refreshChatScreens();
+        const more = (r.taskIds || []).length - (m.taskIds || []).length;
+        showToast(more > 0 ? 'Saved — ' + more + ' new task' + (more > 1 ? 's' : '') + ' made.' : cuts.length ? 'Saved and sent to the Cutting Room.' : 'Saved.', 'success');
+        if ((r.taskIds || []).length) { CH.briefsAt = 0; loadBriefs(true); wbTasksAt = 0; if (currentView === 'feed') loadWbTasks(); }
+      }
+    } catch (err) { done(); handleServerError(err); }
+  });
+  setTimeout(() => { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; }, 50);
 }
 
 /* ── Voice notes ── */

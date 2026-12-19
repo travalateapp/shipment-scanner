@@ -1460,13 +1460,64 @@ function chatPin(token, msgId, pinned) {
   });
 }
 /** Edit: only your own message's text (shown as "edited" with the time). Tasks it made stay as they are. */
-function chatEdit(token, msgId, text) {
+function chatEdit(token, msgId, text, mentionsIn, cutsIn) {
   text = String(text || '').replace(/\r/g, '').trim().slice(0, 4000);
-  return updateMsg_(token, msgId, (m, conv, emp) => {
+  const emp = requireSession_(token);
+  // SKUs added while editing (/ on the Whiteboard) go to the Cutting Room first, outside the lock, like a new post.
+  const lines = (Array.isArray(cutsIn) ? cutsIn : []).map(l => ({ sku: String(l.sku || '').trim(), qty: Number(l.qty) })).filter(l => l.sku || l.qty).slice(0, 30);
+  let cuttings = [];
+  if (lines.length) {
+    const found = findMsgRow_(chatSheet_(), msgId);
+    if (!found || found.msg.from !== String(emp.ID) || found.msg.conv !== FEED_ID) throw new Error('SKUs can only be added to your own Whiteboard posts.');
+    if (!publicEmployee_(emp).canCut) throw new Error('You may not send cuttings. An admin can allow it (Admin → Employees).');
+    lines.forEach(l => { if (!l.sku) throw new Error('Choose the SKU.'); if (!(l.qty > 0) || l.qty % 1) throw new Error('Enter the pieces for ' + l.sku + '.'); });
+    const r = productionCall_({ action: 'addCuttings', lines: lines, by: emp.Name, note: text.slice(0, 150) });
+    cuttings = (r.added || []).map(a => ({ sku: a.item, qty: a.qty, id: a.id }));
+  }
+  const out = updateMsg_(token, msgId, (m, conv, emp) => {
     if (m.from !== String(emp.ID)) throw new Error('You can only edit your own messages.');
-    if (!text && !(m.att || []).length) throw new Error('Type the message.');
+    if (!text && !(m.att || []).length && !cuttings.length && !(m.cuttings || []).length) throw new Error('Type the message.');
     m.text = text; m.editedAt = nowIso_();
+    if (cuttings.length) m.cuttings = (m.cuttings || []).concat(cuttings);
+    if (mentionsIn === undefined || mentionsIn === null) return;
+    m.mentions = cleanMentions_(mentionsIn);
+    if (conv.type === 'feed' && m.kind !== 'poll') m.taskIds = syncPostTasks_(emp, m);
   });
+  flushPush_();
+  return out;
+}
+/** After a Whiteboard post is edited: its tasks follow the post. The task name follows the text, a task for
+ *  tagged people gets the new set of people, and a newly tagged department or person gets a task.
+ *  Tasks for tags that were removed stay (they may already be worked); delete them on the Tasks screen. */
+function syncPostTasks_(emp, m) {
+  const targets = postTargets_(emp, m.mentions);
+  const ids = (m.taskIds || []).slice();
+  if (!targets.length) return ids;
+  const all = allTasks_();
+  const name = postTaskName_(m.text || 'Task from the whiteboard', m.mentions);
+  const linked = ids.map(id => all.find(t => t.id === id)).filter(Boolean);
+  const used = {}, fresh = [];
+  targets.forEach(tg => {
+    const t = linked.find(x => !used[x.id] && (tg.assignee ? !!x.assignedTo : (!x.assignedTo && String(x.departmentId) === tg.dept)));
+    if (!t) { fresh.push(tg); return; }
+    used[t.id] = 1;
+    const found = findTaskRow_(t.id);
+    if (!found) return;
+    const before = String(t.assignedTo || '');
+    const L = (type, txt) => t.log.push(logEntry_(emp, type, txt));
+    if (t.name !== name) { t.name = name; L('edit', 'Renamed to “' + name + '” (post edited)'); }
+    if (tg.assignee && String(t.departmentId) !== tg.dept) t.departmentId = tg.dept;
+    if (tg.assignee && before !== tg.assignee) {
+      t.assignedTo = tg.assignee;
+      L('assign', 'Assigned to ' + assigneesOf_(t).map(resolveEmployeeName_).join(', '));
+      const was = before.split(',');
+      const added = assigneesOf_(t).filter(id => was.indexOf(id) === -1);
+      if (added.length) queueTaskPush_(emp, Object.assign({}, t, { assignedTo: added.join(',') }), 'new');
+    }
+    found.sh.getRange(found.row.__row, 1, 1, found.headers.length).setValues([taskToRow_(found.headers, t, found.row.CreatedAt)]);
+    taskChanged_();
+  });
+  return fresh.length ? ids.concat(appendTasks_(emp, all, name, fresh)) : ids;
 }
 /** Delete: your own message, or any message for admins. Tasks it made stay. */
 function chatDelete(token, msgId) {
