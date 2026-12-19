@@ -53,12 +53,13 @@ editor when you need to run it, then remove it again.
 
 ## Task steps and who sees a task
 
-- **Who sees it:** admins see every task. A task an admin gives to people is seen only by those people (and
-  admins). A task given to a department is seen by that department. The creator and the tagged people always see it.
+- **Who sees it:** admins see every task. A task tagged to people (by anyone) is seen only by those people, its
+  creator and admins, not the rest of the department. A task given to a department is seen by that department.
 - **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
-- **Steps:** every task starts as **To acknowledge**. The people working it press **Acknowledge** and choose
+- **Steps:** every task starts as **To acknowledge**. Only the people tagged in it (for a department task: that
+  department's people, not admins) can press **Acknowledge** and choose
   **Start now** (→ In Progress) or **Schedule** (→ Scheduled, then **Start**). Once **In Progress**, and also after
   **Complete**, they add **progress steps** (one per line, each timestamped). Each person can **✎ edit** or
   **🗑 delete** their own steps; the step then shows "edited" or "deleted" with that time. The creator or an admin

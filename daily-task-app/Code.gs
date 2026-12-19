@@ -559,9 +559,9 @@ function assigneesOf_(t) {
 function canSeeTask_(emp, t, admins) {
   const me = String(emp.ID);
   if (emp.Role === 'admin' || String(t.createdBy) === me || assigneesOf_(t).indexOf(me) !== -1) return true;
-  if (safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) === -1) return false;
-  if (t.assignedTo && (admins || adminIds_()).indexOf(String(t.createdBy)) !== -1) return false;
-  return true;
+  // Tagged to people: only those people (plus its giver and admins) see it, not the rest of the department.
+  if (assigneesOf_(t).length) return false;
+  return safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
 }
 
 /** The people who must acknowledge and work a task: its assignee, or (no assignee) its department. */
@@ -571,6 +571,14 @@ function canActOnTask_(emp, t) {
   const a = assigneesOf_(t);
   if (a.length) return a.indexOf(String(emp.ID)) !== -1;
   return safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
+}
+
+/** Who may acknowledge a task: only the people tagged in it; tagged to a department → that department's people
+ *  (not admins, who are in every department). Admins can still work it after that (canActOnTask_). */
+function canAckTask_(emp, t) {
+  const a = assigneesOf_(t);
+  if (a.length) return a.indexOf(String(emp.ID)) !== -1;
+  return emp.Role !== 'admin' && safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
 }
 
 function logEntry_(emp, type, text, extra) {
@@ -802,7 +810,8 @@ function taskAction(token, id, action, data) {
     const L = (type, text, extra) => t.log.push(logEntry_(emp, type, text, extra));
     const text = String(data.text || '').trim().slice(0, 1000);
     if (action === 'ack') {
-      need(actor, ['todo']);
+      if (!canAckTask_(emp, t)) throw new Error('Only the people tagged in this task can acknowledge it.');
+      need(true, ['todo']);
       if (String(t.createdBy) !== String(emp.ID)) L('ack', 'Acknowledged');
       if (data.next === 'scheduled') {
         t.scheduledFor = cleanWhen_(data.when); t.status = 'scheduled';
@@ -1564,7 +1573,7 @@ function dailySummary(token) {
   return {
     date: today, todo: count('todo'), scheduled: count('scheduled'), progress: count('progress'), complete: count('complete'),
     // Given to me (or my department) and still waiting for an acknowledgement, any day.
-    toAck: all.filter(t => t.status === 'todo' && String(t.createdBy) !== me && canActOnTask_(emp, t) && canSeeTask_(emp, t)).slice(0, 20).map(taskBrief_),
+    toAck: all.filter(t => t.status === 'todo' && String(t.createdBy) !== me && canAckTask_(emp, t) && canSeeTask_(emp, t)).slice(0, 20).map(taskBrief_),
     overdue: mine.filter(t => t.status !== 'complete' && t.deadline && t.deadline < today).slice(0, 20).map(taskBrief_),
     givenOpen: all.filter(t => String(t.createdBy) === me && t.date === today && t.status !== 'complete' && t.assignedTo && assigneesOf_(t).indexOf(me) === -1).length,
   };
@@ -1977,7 +1986,7 @@ function sendDigestIfDue_() {
   people.forEach(p => {
     // Tasks this person works: tagged to them, or to their department with no one tagged.
     const mine = all.filter(t => { const a = assigneesOf_(t); return a.length ? a.indexOf(p.id) !== -1 : p.departments.indexOf(String(t.departmentId)) !== -1; });
-    const toAck = mine.filter(t => t.status === 'todo').length;
+    const toAck = mine.filter(t => t.status === 'todo' && (assigneesOf_(t).indexOf(p.id) !== -1 || p.role !== 'admin')).length;
     const overdue = mine.filter(t => t.deadline && t.deadline < today).length;
     const schedToday = mine.filter(t => t.status === 'scheduled' && String(t.scheduledFor).slice(0, 10) === today).length;
     if (!mine.length) return;

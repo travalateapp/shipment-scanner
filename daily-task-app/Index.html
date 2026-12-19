@@ -1559,6 +1559,12 @@ function canActOn(t) {
   if (a.length) return a.indexOf(me.id) !== -1;
   return (me.departments || []).indexOf(t.departmentId) !== -1;
 }
+/** Only the people tagged in the task acknowledge it; tagged to a department → its people, not admins. */
+function canAck(t) {
+  const a = assigneeIds(t);
+  if (a.length) return a.indexOf(me.id) !== -1;
+  return me.role !== 'admin' && (me.departments || []).indexOf(t.departmentId) !== -1;
+}
 function givenByOther(t) { return !!t.createdBy && t.createdBy !== me.id; }
 function fmtWhen(w) {
   if (!w) return '';
@@ -1620,7 +1626,7 @@ function wfHtml(t) {
   const b = (cls, act, label) => `<button class="qs-btn ${cls}" data-wf="${act}" data-id="${id}">${label}</button>`;
   let h = '';
   if (t.status === 'todo') {
-    if (a) h += b('qs-ack', 'ack', givenByOther(t) ? '✓ Acknowledge' : '▶ Start / schedule');
+    if (canAck(t)) h += b('qs-ack', 'ack', givenByOther(t) ? '✓ Acknowledge' : '▶ Start / schedule');
     else h += `<span class="wf-chip wait">Waiting for acknowledgement</span>`;
   } else if (t.status === 'scheduled') {
     const due = t.scheduledFor && new Date(t.scheduledFor.length === 10 ? t.scheduledFor + 'T00:00' : t.scheduledFor) <= new Date();
