@@ -50,6 +50,14 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **📅 Old entry (backdated) (Work orders, super admin, Dec 2026):** work done before it was entered, **up to 30 days
+  back** (not in the future). Karigar → a running work order, or **＋ New work order with an old date** (item, pieces
+  given, work order date, optional special rate; else the karigar / standard rate on that date) → optional **count**
+  (count date not before the work order date, good, rejected, "Mark the work order completed"). The count is saved
+  as a locked batch with that final date: the karigar's **pieces balance and pay** (that pay period) change. It is
+  **not** sent to the Inventory App (Inventory = MANUAL, note "Old entry (backdated)"), no raw material is issued or
+  taken from the store, and no cutting is used. Refused when that pay period is already approved for the karigar.
+  An old work order without a count stays running (its material shows as not given). Logged as OLD_ENTRY.
 - **Any SKU in New cutting; Available and Planned (Cutting Room, Dec 2026):** New cutting lists every SKU (the Inventory
   App's SKUs and the Production App's active SKU items). A SKU whose BOM has no cutting-room (CR) material yet is
   marked ⚠ (not in Items & rates / no BOM / no CR material in it): the cutting can still be added, and in the Cutting

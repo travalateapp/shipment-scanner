@@ -2509,6 +2509,37 @@ function cutStatus(id, st, date, btn) {
 
 /* ---------- work orders ---------- */
 // Filter: '' = Current (open, the default), 'all' (or 1 from older links), 'done' = Last completed, 'next' = coming later.
+/*
+ * 📅 Old entry (super admin): a work order with its old date (or a running one) and its count on its old date, up to
+ * 30 days back. Pieces balance and pay change; the Inventory App, the store and cutting do not.
+ */
+function oldEntry() {
+  var r = S.data.ol, oe = r.oldEntry, t = todayIso();
+  modal('📅 Old entry (backdated)', '<div class="msg info">For work done before it was entered, up to 30 days back (not before ' + d(oe.oldest) + '). The karigar\'s pieces balance and pay change. <b>Not</b> sent to the Inventory App, no raw material is issued or taken from the store, no cutting is used.</div>' +
+    '<label class="f">Karigar</label><select id="oeK" onchange="oeWos()"><option value="">Choose…</option>' + r.karigars.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.name) + ' (' + esc(k.id) + ')</option>'; }).join('') + '</select>' +
+    '<label class="f">Work order</label><select id="oeW" onchange="oeMode()"><option value="">＋ New work order with an old date</option></select>' +
+    '<div id="oeNew"><div class="row"><div><label class="f">Item</label><select id="oeI">' + itemOpts(r.items, '') + '</select></div><div><label class="f">Pieces given</label><input id="oeQ" type="number" inputmode="numeric"></div></div>' +
+    '<div class="row"><div><label class="f">Work order date</label><input id="oeD" type="date" min="' + oe.oldest + '" max="' + t + '"></div><div><label class="f">Special rate (optional)</label><input id="oeR" type="number" step="any" inputmode="decimal" placeholder="karigar / standard rate on that date"></div></div></div>' +
+    '<h3 style="margin-top:14px">Count (optional)</h3><div class="row"><div><label class="f">Count date</label><input id="oeCD" type="date" min="' + oe.oldest + '" max="' + t + '"></div><div><label class="f">Good</label><input id="oeG" type="number" inputmode="numeric"></div><div><label class="f">Rejected</label><input id="oeX" type="number" inputmode="numeric"></div></div>' +
+    '<div class="chk"><input type="checkbox" id="oeC"> Mark the work order completed (even with fewer pieces)</div>' +
+    '<label class="f">Note</label><input id="oeN" placeholder="e.g. given on 2 Dec, counted on 9 Dec, before the app">' +
+    '<button class="btn block" onclick="oeSave(this)">💾 Save old entry</button>');
+}
+function oeWos() {
+  var k = val('oeK'), list = S.data.ol.oldEntry.running.filter(function (o) { return o.karigarId === k; });
+  $('oeW').innerHTML = '<option value="">＋ New work order with an old date</option>' + list.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.id) + ' · ' + esc(o.item) + ' × ' + o.qty + ' (received ' + o.received + ', given ' + d(o.date) + ')</option>'; }).join('');
+  oeMode();
+}
+function oeMode() { $('oeNew').style.display = val('oeW') ? 'none' : ''; }
+function oeSave(btn) {
+  if (!val('oeK')) return toast('Choose the karigar.');
+  var data = { karigarId: val('oeK'), wo: val('oeW'), item: val('oeI'), qty: val('oeQ'), woDate: val('oeD'), rate: val('oeR'), countDate: val('oeCD'), good: val('oeG'), rejected: val('oeX'), complete: $('oeC').checked, note: val('oeN').trim() };
+  if (!data.wo && (!data.item || !(Number(data.qty) > 0) || !data.woDate)) return toast('Choose the item, the pieces given and the work order date.');
+  if ((data.good || data.rejected) && !data.countDate) return toast('Enter the count date.');
+  if (!confirm('Save this old entry?\n\nPay and the pieces balance change; the Inventory App and the store do not.')) return;
+  busy(btn, true);
+  api('saveOldEntry', S.token, data).then(function (res) { toast('Saved ' + res.wo + (res.batch ? ' + count ' + res.batch : '')); closeModal(); go('orders', 'all'); }).catch(function (e) { fail(e, btn); });
+}
 VIEWS.orders = function (f) {
   f = f === 1 || f === '1' ? 'all' : (f === 'all' || f === 'done' || f === 'next' || f === 'hold' ? f : '');
   (f ? api('orderList', S.token, f.toUpperCase()) : load('orderList', S.token)).then(function (r) {
@@ -2517,7 +2548,8 @@ VIEWS.orders = function (f) {
     var filters = '<div class="tabs" style="margin:0 0 10px">' + tab('all', 'All') + tab('', 'Current') + tab('done', 'Last completed') + tab('next', 'Next') + tab('hold', '⏸ On hold') + '</div>';
     var empty = { '': 'No running work orders.', all: 'No work orders.', done: 'No completed work orders yet.', next: 'No next jobs. Plan one on the Machine Dashboard (tap a machine → Next job).', hold: 'No jobs on hold. Put a running job on hold in its machine window (⏸ Put on hold).' }[f];
     render('<h1 class="page">🧵 Work orders (lots) <small>what each karigar is making, and at what rate</small></h1>' +
-      '<div class="muted" style="margin:-4px 0 10px">New work orders are started on a machine in the ' + (can('machines') ? '<a class="lnk" onclick="go(\'machines\')">Machine Dashboard</a>' : 'Machine Dashboard') + ' (tap an idle machine), with the special rate there.</div>' +
+      '<div class="muted" style="margin:-4px 0 10px">New work orders are started on a machine in the ' + (can('machines') ? '<a class="lnk" onclick="go(\'machines\')">Machine Dashboard</a>' : 'Machine Dashboard') + ' (tap an idle machine), with the special rate there.' +
+        (r.oldEntry ? ' <button class="btn sec sm" style="margin-left:6px" onclick="oldEntry()">📅 Old entry (backdated)</button>' : '') + '</div>' +
       '<div class="card scroll">' + filters + (f === 'next' ? woNextTable(r, empty) : '<table class="tbl"><tr><th>Product · lot</th><th>Karigar</th><th class="r">Rate</th><th class="r">Ordered</th><th class="r">Received</th><th class="r">To make</th><th>Material for the lot</th><th class="r">Karigar rate × Qty</th><th></th></tr>' +
       (r.list.map(function (o) {
         var rate = o.rate !== null ? money(o.rate) + '<div>' + srcPill(o.rateSource) + '</div>' : (o.rateNow !== null ? money(o.rateNow) : '<span class="pill warn">No rate</span>');

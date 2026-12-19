@@ -201,7 +201,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, karigarLedger, setMachineKarigar, poAppSync,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
@@ -3315,7 +3315,89 @@ function orderList(token, show) {
     cost: lotCost_(o, mats),
   }));
   return { list: list, karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name })),
-    items: activeItems_(), canEdit: can_(u, 'orders'), canRate: can_(u, 'masters'), canMachines: can_(u, 'machines'), inProduction: inProductionList_() };
+    items: activeItems_(), canEdit: can_(u, 'orders'), canRate: can_(u, 'masters'), canMachines: can_(u, 'machines'), inProduction: inProductionList_(),
+    oldEntry: u.role === 'SUPER' ? { oldest: plusDaysStr_(todayStr_(), -30), running: ordersWithProgress_().filter(o => o.open || o.hold).map(o => ({ id: o.id, karigarId: o.karigarId, item: o.item, qty: o.qty, received: o.received, date: o.date })) } : null };
+}
+
+/**
+ * 📅 Old entry (super admin, Dec 2026): work done before it was entered, up to 30 days back. A work order with its
+ * old date (or one already running) and, optionally, its count on its old date. The count is a locked batch with that
+ * final date: the karigar's pieces balance and pay (that pay period) change. Nothing goes to the Inventory App (the
+ * batch is MANUAL) and no raw material is issued or taken from the store, no cutting is used.
+ * data = { karigarId, wo (an open work order) | item + qty + woDate, rate (optional special rate),
+ *          countDate, good, rejected, complete (mark the work order completed), note }
+ */
+function saveOldEntry(token, data) {
+  const u = authStaff_(token, 'super');
+  if (u.role !== 'SUPER') throw new Error('Only a super admin can make old entries.');
+  data = data || {};
+  const today = todayStr_(), oldest = plusDaysStr_(today, -30);
+  const day = (v, what) => {
+    const x = toDateStr_(v);
+    if (!x) throw new Error('Enter the ' + what + '.');
+    if (x > today) throw new Error('The ' + what + ' cannot be in the future.');
+    if (x < oldest) throw new Error('The ' + what + ' cannot be more than 30 days old (not before ' + oldest + ').');
+    return x;
+  };
+  const k = readKarigars_().filter(x => x.id === String(data.karigarId || '').toUpperCase())[0];
+  if (!k) throw new Error('Choose the karigar.');
+  const note = String(data.note || '').trim().slice(0, 200);
+  let o = null, woDate, item, qty;
+  if (data.wo) {
+    o = ordersWithProgress_().filter(x => x.id === String(data.wo).toUpperCase())[0];
+    if (!o || o.karigarId !== k.id || ['OPEN', 'HOLD'].indexOf(o.status) < 0) throw new Error('Choose a running work order of ' + k.name + '.');
+    woDate = o.date; item = o.item; qty = o.qty;
+  } else {
+    item = String(data.item || '').trim();
+    if (!itemMap_()[item]) throw new Error('Choose the item (Items & rates).');
+    qty = Number(data.qty);
+    if (!(qty > 0) || qty % 1) throw new Error('Enter the pieces given (whole number).');
+    woDate = day(data.woDate, 'work order date');
+  }
+  const counting = data.countDate || Number(data.good) || Number(data.rejected);
+  let countDate = '', good = 0, rej = 0;
+  if (counting) {
+    countDate = day(data.countDate, 'count date');
+    if (countDate < String(woDate).slice(0, 10)) throw new Error('The count date cannot be before the work order date (' + woDate + ').');
+    good = Number(data.good) || 0; rej = Number(data.rejected) || 0;
+    if (good < 0 || rej < 0 || good % 1 || rej % 1) throw new Error('Counts must be whole numbers.');
+    if (!good && !rej) throw new Error('Enter the good (or rejected) pieces counted.');
+    const per = periodOf_(countDate);
+    if (readPay_().some(p => p.period === per && p.karigarId === k.id)) throw new Error('Pay for ' + periodInfo_(per).label + ' is already approved for ' + k.name + '. Undo the approval first.');
+  }
+  const special = data.rate !== '' && data.rate !== null && data.rate !== undefined;
+  if (special && !(Number(data.rate) >= 0)) throw new Error('Enter a valid rate.');
+  const res = withLock_(() => {
+    let wo = o ? o.id : '';
+    if (!o) {
+      const kr = karigarRateOn_(k.id, item, woDate), sr = standardRateOn_(item, woDate);
+      const rate = special ? Number(data.rate) : kr !== null ? kr : sr, source = special ? 'LOT' : kr !== null ? 'KARIGAR' : sr !== null ? 'STANDARD' : '';
+      wo = nextId_(SHEET.ORDERS, 'W-');
+      sheet_(SHEET.ORDERS).appendRow([wo, "'" + woDate, k.id, item, qty, 'OPEN', note ? 'Old entry: ' + note : 'Old entry (backdated)', u.id, nowStr_(), rate === null ? '' : rate, source, '', '', '', '', 0]);
+      forget_('orders'); forget_('orderprog');
+    }
+    let bid = '';
+    if (countDate) {
+      const at = countDate + ' 12:00', lines = [{ wo: wo, item: item, good: good, rejected: rej, half: 0 }];
+      bid = nextId_(SHEET.BATCHES, 'P-');
+      sheet_(SHEET.BATCHES).appendRow([bid, k.id, 'LOCKED', at, '', u.id, at, JSON.stringify(lines), '', u.id, at, JSON.stringify(lines), "'" + countDate,
+        'MANUAL', 'Old entry (backdated): not sent to the Inventory App', '', 'Old entry made ' + nowStr_() + ' by ' + u.name + (note ? ': ' + note : '')]);
+      forget_('batches');
+      writeLines_({ id: bid, karigarId: k.id, finalDate: countDate }, lines);
+      forget_('orderprog');
+      const p = ordersWithProgress_().filter(x => x.id === wo)[0];
+      if (p && (data.complete || p.received + (p.half || 0) >= p.qty) && p.status !== 'DONE') {
+        const sh = sheet_(SHEET.ORDERS);
+        sh.getRange(p.row, 6).setValue('DONE');
+        sh.getRange(p.row, 12).setValue("'" + countDate);
+        forget_('orders'); forget_('orderprog');
+      }
+    }
+    return { wo: wo, batch: bid };
+  });
+  log_(u, 'OLD_ENTRY', res.wo + (res.batch ? ' ' + res.batch : ''), k.id + ' ' + k.name + ': ' + (o ? res.wo : res.wo + ' ' + item + ' × ' + qty + ' given ' + woDate) +
+    (countDate ? ' · counted ' + countDate + ': ' + good + ' good' + (rej ? ' + ' + rej + ' rejected' : '') + (data.complete ? ' (completed)' : '') : '') + ' · no inventory / store change' + (note ? ' | ' + note : ''));
+  return res;
 }
 
 /**
