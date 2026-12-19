@@ -289,6 +289,19 @@ tr.task-row:hover .quick-status{display:flex}
 .tb-logo{width:30px;height:30px;border-radius:8px;background:#eaf6ff;display:flex;align-items:center;justify-content:center;flex:none}
 .tb-logo img{max-width:24px;max-height:24px;width:auto;height:auto;object-fit:contain;display:block}
 .me-wrap{position:relative;flex:none}
+.act-bell{position:relative;flex:none;border:0;background:#f1f5f9;border-radius:50%;width:32px;height:32px;font-size:15px;cursor:pointer;margin-right:6px}
+.act-n{position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;border-radius:9px;padding:1px 5px;min-width:16px}
+.act-list{display:flex;flex-direction:column;gap:2px;max-height:65vh;overflow:auto}
+.act-item{display:flex;gap:10px;padding:10px;border-radius:10px;cursor:pointer;align-items:flex-start}
+.act-item:hover{background:#f6f8fb}.act-item.new{background:#eef5ff}
+.act-item .ai-ic{font-size:18px;flex:none;width:24px;text-align:center}
+.act-item .ai-t{font-size:13px;color:#1f2433;line-height:1.4}.act-item .ai-s{font-size:12px;color:#6b7080;margin-top:2px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.act-item .ai-w{font-size:11px;color:#9aa0ae;margin-top:3px}
+.st-tag{font-size:11.5px;font-weight:600;color:#6b7080;margin-left:4px;white-space:nowrap}
+.pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.pick-grid button{padding:10px;border:1px solid #dfe2e8;border-radius:9px;background:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.pick-grid button.on{border-color:#2563eb;background:#eef5ff}
+.edited{font-size:10.5px;color:#9aa0ae;margin-left:4px}
 #topAvatar{border:none;cursor:pointer;font:inherit;font-weight:700;color:#fff}
 .me-menu{display:none;position:absolute;right:0;top:calc(100% + 8px);width:240px;background:#fff;border:1px solid #eceef2;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:6px;z-index:130}
 .me-menu.show{display:block}
@@ -470,6 +483,7 @@ tr.task-row:hover .quick-status{display:flex}
 
 .post{background:#fff;border:1px solid #eceef2;border-radius:14px;padding:12px 14px;margin-top:12px}
 .post.ann{border-color:#fcd34d;background:#fffdf5}
+#feedList > .post{content-visibility:auto;contain-intrinsic-size:auto 220px} /* long feeds: off-screen posts are drawn only when scrolled to */
 .post-head{display:flex;align-items:center;gap:9px}
 .post-head .avatar-badge{width:34px;height:34px;font-size:12.5px}
 .post-head .who{flex:1;min-width:0}
@@ -661,13 +675,16 @@ tr.task-row:hover .quick-status{display:flex}
       <div class="spacer"></div>
       <div class="search-box">🔍<input id="searchInput" placeholder="Search tasks…"></div>
       <div class="sync-status" id="syncStatus"></div>
+      <button class="act-bell" id="actBell" title="Activity">🔔<span class="act-n" id="actN" style="display:none"></span></button>
       <div class="me-wrap">
         <button class="avatar-badge" id="topAvatar" title="Menu"></button>
         <div class="me-menu" id="meMenu">
           <div class="me-row">
             <div class="avatar-badge" id="meAvatar"></div>
-            <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div></div>
+            <div class="who"><div class="nm" id="meName"></div><div class="rl" id="meRole"></div><div class="rl" id="meStatus"></div></div>
           </div>
+          <button class="nav-item" id="statusBtn"><span class="ic">🙂</span> Set status</button>
+          <button class="nav-item" id="remindersBtn"><span class="ic">⏰</span> My reminders</button>
           <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin settings</button>
           <button class="nav-item" id="notifBtn" style="display:none"><span class="ic">🔔</span> <span id="notifLbl">Turn on notifications</span></button>
           <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
@@ -936,7 +953,9 @@ function showDialog(opts) {
         <div class="modal-header"><h2>${escapeHtml(opts.title || '')}</h2></div>
         <div class="modal-body">
           <div style="font-size:13.5px;color:#43465a;line-height:1.5">${escapeHtml(opts.message || '')}</div>
-          ${opts.showInput ? `<input type="${opts.inputType || 'text'}" id="dialogInput" placeholder="${escapeHtml(opts.inputPlaceholder || '')}" style="width:100%;margin-top:12px;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font-size:13.5px;outline:none">` : ''}
+          ${opts.showInput ? (opts.multiline
+            ? `<textarea id="dialogInput" rows="4" placeholder="${escapeHtml(opts.inputPlaceholder || '')}" style="width:100%;margin-top:12px;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:13.5px;outline:none;resize:vertical">${escapeHtml(opts.inputValue || '')}</textarea>`
+            : `<input type="${opts.inputType || 'text'}" id="dialogInput" value="${escapeHtml(opts.inputValue || '')}" placeholder="${escapeHtml(opts.inputPlaceholder || '')}" style="width:100%;margin-top:12px;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font-size:13.5px;outline:none">`) : ''}
         </div>
         <div style="display:flex;gap:8px;padding:14px 20px;border-top:1px solid #eceef2">
           ${opts.hideCancel ? '' : `<button class="mini-btn" id="dialogCancel" style="flex:1;padding:9px;font-size:13px">${escapeHtml(opts.cancelLabel || 'Cancel')}</button>`}
@@ -948,7 +967,7 @@ function showDialog(opts) {
     const finish = val => { overlay.remove(); resolve(val); };
     if (input) {
       input.focus();
-      input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) finish(input.value); });
+      input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && !(opts.multiline && e.shiftKey)) { e.preventDefault(); finish(input.value); } });
     }
     const cancelBtn = overlay.querySelector('#dialogCancel');
     if (cancelBtn) cancelBtn.addEventListener('click', () => finish(opts.showInput ? null : false));
@@ -1068,7 +1087,7 @@ function returnToLogin() {
   collapsedGroups = new Set(); expandedSubtasks = new Set();
   searchQuery = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
   calendarMonth = firstOfMonth(new Date()); requestToken = 0;
-  adminTab = 'departments'; setPinUnlocked(false);
+  adminTab = 'departments'; setPinUnlocked(false); document.getElementById('actN').style.display = 'none';
   chatStop(); closeSuggest();
   ['feedView', 'chatsView'].forEach(id => { document.getElementById(id).innerHTML = ''; });
   document.querySelectorAll('#viewTabs .tbadge').forEach(b => b.remove());
@@ -1270,9 +1289,12 @@ function reloadCurrentView() {
   else if (currentView === 'chats') renderChats();
 }
 
+let loadedDate = null;
 function loadTasksForDate(dateStr) {
   const myToken = ++requestToken;
-  document.getElementById('loadingOverlay').classList.add('show');
+  // Refreshing the day already on screen happens quietly (no full-screen loader); only a new day shows it.
+  if (dateStr !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
+  loadedDate = dateStr;
   google.script.run
     .withSuccessHandler(list => {
       if (myToken !== requestToken) return;
@@ -1438,7 +1460,7 @@ function assigneeLabel(task) {
   return ids.map(id => {
     const person = id === me.id ? me : taggableById[id];
     const name = person ? person.name : 'Unknown';
-    return `<div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(id)}">${initials(name)}</div> ${escapeHtml(name)}`;
+    return `<div class="avatar-badge" style="width:18px;height:18px;font-size:9px;background:${avatarColor(id)}">${initials(name)}</div> ${escapeHtml(name)}${typeof statusOf === 'function' && CH.people ? statusTag(id) : ''}`;
   }).join(' ');
 }
 function deadlineLabel(task) {
@@ -1705,7 +1727,7 @@ function renderTaskDetail(t) {
   const dept = (departments.find(d => d.id === t.departmentId) || {}).name || '';
   const log = (t.log || []).slice().reverse();
   const canNote = (t.status === 'progress' || t.status === 'complete') && canActOn(t);
-  overlay.innerHTML = `<div class="modal" style="width:560px"><div class="modal-header"><h2>${escapeHtml(t.name)}</h2><button class="modal-close" data-x>✕</button></div>
+  overlay.innerHTML = `<div class="modal" style="width:560px"><div class="modal-header"><h2>${escapeHtml(t.name)}</h2><button class="mini-btn" data-remind-task title="Remind me">⏰</button><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body">
       <div class="td-meta">
         <span class="k">Status</span><span><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${STATUS_META[t.status].dot}"></span> ${STATUS_META[t.status].label}${t.status === 'scheduled' ? ' — ' + escapeHtml(fmtWhen(t.scheduledFor)) : ''}</span>
@@ -1721,6 +1743,7 @@ function renderTaskDetail(t) {
       <ul class="tl">${log.map(e => logItemHtml(e, t)).join('') || '<li>No history yet (this task was made before history was kept).</li>'}</ul>
     </div></div>`;
   overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
+  overlay.querySelector('[data-remind-task]').addEventListener('click', () => remindPicker('Task: ' + t.name, 'task:' + t.id));
   bindWf(overlay);
   const ta = overlay.querySelector('#tdNote');
   if (ta) ta.value = draft;
@@ -2102,7 +2125,10 @@ function renderAdminProduction() {
         .setProductionLink(token, document.getElementById('prodUrl').value, document.getElementById('prodSecret').value);
     });
     const clr = document.getElementById('prodClear');
-    if (clr) clr.addEventListener('click', () => google.script.run.withSuccessHandler(() => renderAdminProduction()).withFailureHandler(handleServerError).setProductionLink(token, '', ''));
+    if (clr) clr.addEventListener('click', async () => {
+      if (!await showDialog({ title: 'Disconnect the Production app?', message: 'Cuttings from the Whiteboard (/) stop until it is connected again.', confirmLabel: 'Disconnect', danger: true })) return;
+      google.script.run.withSuccessHandler(() => { showToast('Disconnected.', 'success'); renderAdminProduction(); }).withFailureHandler(handleServerError).setProductionLink(token, '', '');
+    });
   }).withFailureHandler(err => { if (!pinLockedAgain(err)) handleServerError(err); }).getProductionLink(token);
 }
 
@@ -2171,7 +2197,7 @@ function renderAdminDepartments() {
       const input = document.querySelector(`[data-rename-dept="${id}"]`);
       const done = startButtonBusy(btn, 'Saving…');
       google.script.run
-        .withSuccessHandler(() => { done(); refreshDirectory(() => {}); renderAdminDepartments(); })
+        .withSuccessHandler(() => { done(); refreshDirectory(() => {}); showToast('Saved.', 'success'); }) // no redraw: the name is already on screen
         .withFailureHandler(err => { done(); handleServerError(err); })
         .renameDepartment(token, id, input.value);
     }));
@@ -2212,8 +2238,10 @@ function renderAdminEmployees() {
     google.script.run.withSuccessHandler(depts => {
       const deptName = id => (depts.find(d => d.id === id) || {}).name || '?';
       if (!document.getElementById('adminEmpList')) return;
+      // Each row's changes (role, departments, cuttings) are kept on screen until its Save button is pressed.
+      const deptBoxes = e => e.role === 'admin' ? `<div class="em" data-admin-depts="${e.id}" style="width:100%">Admins are in all departments.</div>` : '';
       document.getElementById('adminEmpList').innerHTML = emps.map(e => `
-        <div class="admin-row" style="flex-wrap:wrap">
+        <div class="admin-row" style="flex-wrap:wrap" data-emp-row="${e.id}">
           <div style="flex:1;min-width:160px">
             <div class="nm">${escapeHtml(e.name)} ${e.id === me.id ? '(you)' : ''}</div>
             <div class="em">${escapeHtml(e.email)}</div>
@@ -2221,37 +2249,59 @@ function renderAdminEmployees() {
           <select data-role="${e.id}"><option value="employee" ${e.role==='employee'?'selected':''}>Employee</option><option value="admin" ${e.role==='admin'?'selected':''}>Admin</option></select>
           <button class="mini-btn ${e.active ? 'danger' : ''}" data-toggle-active="${e.id}">${e.active ? 'Deactivate' : 'Reactivate'}</button>
           <button class="mini-btn" data-reset-pw="${e.id}">Reset password</button>
-          <div class="dept-checks" style="width:100%">${depts.map(d => `<label class="dept-check"><input type="checkbox" data-emp-dept="${e.id}" value="${d.id}" ${e.departments.includes(d.id)?'checked':''}> ${escapeHtml(d.name)}</label>`).join('')}</div>
-          ${e.role === 'admin' ? `<div style="width:100%;font-size:11.5px;color:#9aa0ae">Admin — may always send cuttings.</div>` : `
-          <div class="dept-checks" style="width:100%">
+          <div class="dept-checks" data-dept-box="${e.id}" style="width:100%;${e.role === 'admin' ? 'display:none' : ''}">${depts.map(d => `<label class="dept-check"><input type="checkbox" data-emp-dept="${e.id}" value="${d.id}" ${e.role !== 'admin' && e.departments.includes(d.id)?'checked':''}> ${escapeHtml(d.name)}</label>`).join('')}</div>
+          ${deptBoxes(e)}
+          <div class="dept-checks" data-cut-box="${e.id}" style="width:100%;${e.role === 'admin' ? 'display:none' : ''}">
             <label class="dept-check"><input type="checkbox" data-can-cut="${e.id}" ${e.canCut?'checked':''}> Can send cuttings (/ on the Whiteboard)</label>
-          </div>`}
+          </div>
+          <div data-save-box="${e.id}" style="width:100%;display:none;gap:8px"><button class="mini-btn primary" data-save-emp="${e.id}">Save changes</button><button class="mini-btn" data-undo-emp="${e.id}">Cancel</button></div>
         </div>`).join('');
-
-      document.querySelectorAll('[data-role]').forEach(sel => sel.addEventListener('change', () => {
-        google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, sel.getAttribute('data-role'), { role: sel.value });
+      const rowState = id => {
+        const role = document.querySelector(`[data-role="${id}"]`).value;
+        return { role, departments: role === 'admin' ? [] : Array.from(document.querySelectorAll(`[data-emp-dept="${id}"]:checked`)).map(x => x.value),
+          canCut: role === 'admin' ? true : document.querySelector(`[data-can-cut="${id}"]`).checked };
+      };
+      const original = {}; emps.forEach(e => { original[e.id] = JSON.stringify(rowState(e.id)); });
+      const markDirty = id => {
+        const st = rowState(id), adm = st.role === 'admin';
+        document.querySelector(`[data-dept-box="${id}"]`).style.display = adm ? 'none' : '';
+        document.querySelector(`[data-cut-box="${id}"]`).style.display = adm ? 'none' : '';
+        const note = document.querySelector(`[data-admin-depts="${id}"]`); if (note) note.style.display = adm ? '' : 'none';
+        document.querySelector(`[data-save-box="${id}"]`).style.display = JSON.stringify(st) !== original[id] ? 'flex' : 'none';
+      };
+      document.querySelectorAll('[data-role]').forEach(el => el.addEventListener('change', () => markDirty(el.getAttribute('data-role'))));
+      document.querySelectorAll('[data-emp-dept]').forEach(el => el.addEventListener('change', () => markDirty(el.getAttribute('data-emp-dept'))));
+      document.querySelectorAll('[data-can-cut]').forEach(el => el.addEventListener('change', () => markDirty(el.getAttribute('data-can-cut'))));
+      document.querySelectorAll('[data-undo-emp]').forEach(btn => btn.addEventListener('click', () => renderAdminEmployees()));
+      document.querySelectorAll('[data-save-emp]').forEach(btn => btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-save-emp'), st = rowState(id), patch = { role: st.role };
+        if (st.role !== 'admin') { patch.departments = st.departments; patch.canCut = st.canCut; }
+        const done = startButtonBusy(btn, 'Saving…');
+        google.script.run.withSuccessHandler(() => {
+          done(); original[id] = JSON.stringify(st); markDirty(id); showToast('Saved.', 'success');
+          if (id === me.id) refreshDirectory(() => {});
+        }).withFailureHandler(err => { done(); handleServerError(err); }).updateEmployee(token, id, patch);
       }));
-      document.querySelectorAll('[data-toggle-active]').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-toggle-active]').forEach(btn => btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-toggle-active');
         const emp = emps.find(x => x.id === id);
-        google.script.run.withSuccessHandler(() => renderAdminEmployees()).withFailureHandler(handleServerError).updateEmployee(token, id, { active: !emp.active });
+        const ok = await showDialog({ title: emp.active ? 'Deactivate ' + emp.name + '?' : 'Reactivate ' + emp.name + '?', message: emp.active ? 'They will be logged out and can no longer sign in.' : 'They can sign in again.', confirmLabel: emp.active ? 'Deactivate' : 'Reactivate', danger: emp.active });
+        if (!ok) return;
+        const done = startButtonBusy(btn, '…');
+        google.script.run.withSuccessHandler(() => {
+          done(); emp.active = !emp.active; btn.textContent = emp.active ? 'Deactivate' : 'Reactivate'; btn.classList.toggle('danger', emp.active);
+          showToast(emp.active ? 'Reactivated.' : 'Deactivated.', 'success');
+        }).withFailureHandler(err => { done(); handleServerError(err); }).updateEmployee(token, id, { active: !emp.active });
       }));
       document.querySelectorAll('[data-reset-pw]').forEach(btn => btn.addEventListener('click', async () => {
         const pw = await showDialog({ title: 'Reset password', message: 'Enter a new temporary password for this employee.', showInput: true, inputType: 'text', inputPlaceholder: '6+ characters', confirmLabel: 'Reset password' });
         if (!pw) return;
         google.script.run.withSuccessHandler(() => showToast('Password reset.', 'success')).withFailureHandler(handleServerError).setEmployeePassword(token, btn.getAttribute('data-reset-pw'), pw);
       }));
-      document.querySelectorAll('[data-emp-dept]').forEach(cb => cb.addEventListener('change', () => {
-        const empId = cb.getAttribute('data-emp-dept');
-        const checked = Array.from(document.querySelectorAll(`[data-emp-dept="${empId}"]:checked`)).map(x => x.value);
-        google.script.run.withSuccessHandler(() => { if (empId === me.id) refreshDirectory(() => {}); }).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, empId, { departments: checked });
-      }));
-      document.querySelectorAll('[data-can-cut]').forEach(cb => cb.addEventListener('change', () => {
-        google.script.run.withSuccessHandler(() => {}).withFailureHandler(err => { handleServerError(err); renderAdminEmployees(); }).updateEmployee(token, cb.getAttribute('data-can-cut'), { canCut: cb.checked });
-      }));
     }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
   }).withFailureHandler(handleServerError).listEmployees(token);
 
+  document.getElementById('newEmpRole').addEventListener('change', e => { document.getElementById('newEmpDepts').style.display = e.target.value === 'admin' ? 'none' : ''; });
   document.getElementById('createEmpBtn').addEventListener('click', () => {
     const btn = document.getElementById('createEmpBtn');
     if (btn.disabled) return;
@@ -2259,7 +2309,7 @@ function renderAdminEmployees() {
     const email = document.getElementById('newEmpEmail').value.trim();
     const password = document.getElementById('newEmpPassword').value;
     const role = document.getElementById('newEmpRole').value;
-    const depts = Array.from(document.querySelectorAll('#newEmpDepts input:checked')).map(x => x.value);
+    const depts = role === 'admin' ? [] : Array.from(document.querySelectorAll('#newEmpDepts input:checked')).map(x => x.value);
     if (!name || !email) { showToast('Name and email are required.', 'error'); return; }
     if (password.length < 6) { showToast('Password must be at least 6 characters.', 'error'); return; }
     const done = startButtonBusy(btn, 'Adding…');
@@ -2297,6 +2347,14 @@ function srv(fn, ...args) {
 function chatKey_() { return 'dtt_chat_' + (me && me.id); }
 function personById(id) { return CH.people.find(p => p.id === id) || (taggableById[id]) || (me && me.id === id ? me : null); }
 function personName(id) { const p = personById(id); return p ? (p.id === me.id ? 'You' : p.name) : 'Someone'; }
+/** A person's status (On leave, In meeting, …), or null when none or it has ended. */
+function statusOf(id) {
+  const p = CH.people.find(x => x.id === id), st = p && p.status;
+  if (!st || !st.label) return null;
+  if (st.until && new Date(st.until) < new Date()) return null;
+  return st;
+}
+function statusTag(id) { const st = statusOf(id); return st ? `<span class="st-tag" title="${escapeHtml(st.label)}">${escapeHtml(st.label)}</span>` : ''; }
 function deptName(id) { const d = CH.depts.find(x => x.id === id) || departments.find(x => x.id === id); return d ? d.name : 'Department'; }
 function convMsgs(convId) { return Object.values(CH.msgs).filter(m => m.conv === convId).sort((a, b) => a.cseq - b.cseq || String(a.at).localeCompare(String(b.at))); }
 function myRead(convId) { return ((CH.reads[convId] || {})[me.id]) || 0; }
@@ -2320,12 +2378,14 @@ function convTitle(c) {
   if (!c) return '';
   if (c.type === 'feed') return 'Whiteboard';
   if (c.type === 'group') return c.name || 'Group';
+  if (c.type === 'dept') return '# ' + (c.name || 'Department');
   const other = (c.members || []).find(id => id !== me.id);
   return personName(other);
 }
 function convAvatar(c, size) {
   const st = size ? `width:${size}px;height:${size}px` : '';
   if (c.type === 'group') return `<div class="avatar-badge" style="background:#0f3460;${st}">👥</div>`;
+  if (c.type === 'dept') return `<div class="avatar-badge" style="background:#7c3aed;${st}">#</div>`;
   const other = (c.members || []).find(id => id !== me.id);
   const p = personById(other) || { id: other, name: '?' };
   return `<div class="avatar-badge" style="background:${avatarColor(p.id)};${st}">${initials(p.name)}</div>`;
@@ -2425,6 +2485,7 @@ function chatMerge(res, before) {
   refreshChatScreens();
 }
 function refreshChatScreens() {
+  updateActivityBadge(); showMyStatus();
   if (currentView === 'feed') renderFeed(true);
   else if (currentView === 'chats') { renderChatList(); if (CH.open) renderChatPane(true); }
 }
@@ -2456,7 +2517,7 @@ function notifyNew(list) {
     const important = m.conv !== 'feed' || mentionsMe || m.kind === 'announcement';
     if (!important || viewing) return;
     const c = convById(m.conv);
-    const title = m.conv === 'feed' ? (m.kind === 'announcement' ? '📢 ' + personName(m.from) : personName(m.from) + ' tagged you') : (c && c.type === 'group' ? convTitle(c) + ': ' + personName(m.from) : personName(m.from));
+    const title = m.conv === 'feed' ? (m.kind === 'announcement' ? '📢 ' + personName(m.from) : personName(m.from) + ' tagged you') : (c && (c.type === 'group' || c.type === 'dept') ? convTitle(c) + ': ' + personName(m.from) : personName(m.from));
     const body = m.text || (m.att && m.att[0] ? (m.att[0].kind === 'voice' ? '🎤 Voice note' : m.att[0].kind === 'image' ? '📷 Photo' : '📎 ' + m.att[0].name) : m.kind === 'poll' ? '📊 Poll' : '');
     // With phone push switched on, the server already sends this as a push: no second notification from here.
     let pushOn = false; try { pushOn = !!(window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken()); } catch (e) { /* older app */ }
@@ -2622,7 +2683,7 @@ function attHtml(m) {
   const att = m.att || [];
   if (!att.length) return '';
   return `<div class="att-grid">` + att.map((a, i) => {
-    if (a.kind === 'image') return `<img class="att-img" src="${a.thumb || ''}" alt="${escapeHtml(a.name)}" data-open-img="${m.id}" data-i="${i}">`;
+    if (a.kind === 'image') return `<img class="att-img" loading="lazy" src="${a.thumb || ''}" alt="${escapeHtml(a.name)}" data-open-img="${m.id}" data-i="${i}">`;
     if (a.kind === 'voice') {
       const f = CH.files[m.id + ':' + i];
       return f ? `<div class="att-voice"><audio controls autoplay src="${f.url}"></audio></div>`
@@ -2668,7 +2729,7 @@ function loadWbTasks() {
   wbTasksAt = Date.now();
   srv('getTasksForDate', token, todayStr(), null).then(list => { wbTasks = list || []; renderWbTasks(); focusPushedTask(); }).catch(() => { wbTasksAt = 0; });
 }
-function renderWbTasks() { if (currentView === 'feed') renderFeed(true); }
+function renderWbTasks() { updateActivityBadge(); if (currentView === 'feed') renderFeed(true); }
 function taskActivityAt(t) { const l = t.log || []; return (l.length && l[l.length - 1].at) || (t.createdAt ? t.createdAt + 'T00:00' : ''); }
 function wbShownTasks() {
   if (wbFilter === 'off') return [];
@@ -2772,7 +2833,7 @@ function renderFeed(keepScroll) {
       `<div class="empty-day">Nothing on the whiteboard yet. Write something above — tag people with @ and they get a task.</div>`;
     if (posts.length > shown.length) document.getElementById('feedList').insertAdjacentHTML('beforeend', `<button class="more-btn" id="feedMore">Show older posts</button>`);
     const more = document.getElementById('feedMore');
-    if (more) more.addEventListener('click', () => { CH.feedLimit += 40; if (posts.length <= CH.feedLimit) loadOlder('feed'); renderFeed(true); });
+    if (more) { more.addEventListener('click', () => { CH.feedLimit += 40; if (posts.length <= CH.feedLimit) loadOlder('feed'); renderFeed(true); }); autoLoad(more); }
   }
   bindMsgActions(wrap);
   bindTaskPosts(wrap);
@@ -2787,7 +2848,7 @@ function postHtml(m) {
   const myReact = Object.keys(m.reactions || {}).find(k => (m.reactions[k] || []).indexOf(me.id) !== -1);
   return `<div class="post ${m.kind === 'announcement' ? 'ann' : ''}" data-mid="${m.id}">
     <div class="post-head"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div>
-      <div class="who"><div class="nm">${escapeHtml(personName(m.from))}${m.kind === 'announcement' ? ' · 📢 Announcement' : ''}${m.pinned ? ' · 📌' : ''}</div><div class="tm">${m.pending ? '🕓 Sending…' : timeLabel(m.at)}</div></div>
+      <div class="who"><div class="nm">${escapeHtml(personName(m.from))}${statusTag(m.from)}${m.kind === 'announcement' ? ' · 📢 Announcement' : ''}${m.pinned ? ' · 📌' : ''}</div><div class="tm">${m.pending ? '🕓 Sending…' : timeLabel(m.at)}${m.editedAt ? ' · <span class="edited">edited</span>' : ''}</div></div>
       ${m.pending ? '' : `<button class="c-btn" data-msg-menu="${m.id}" title="More">⋯</button>`}</div>
     ${replyHtml(m)}
     ${m.text ? `<div class="post-body">${richText(m)}</div>` : ''}
@@ -2815,15 +2876,16 @@ function renderSummary() {
   }
   if (Date.now() - CH.summaryAt > 60000) {
     CH.summaryAt = Date.now();
-    srv('dailySummary', token).then(r => { CH.summary = r; renderSummary(); }).catch(() => {});
+    srv('dailySummary', token).then(r => { CH.summary = r; renderSummary(); updateActivityBadge(); }).catch(() => {});
   }
 }
+const noOlder = {}; // chats with nothing older left (stops the auto-loading)
 function loadOlder(convId) {
   const list = convMsgs(convId).filter(m => !m.pending);
-  if (!list.length) return;
+  if (!list.length || noOlder[convId]) return;
   srv('chatOlder', token, convId, list[0].cseq).then(older => {
     older.forEach(m => { if (!CH.msgs[m.id]) CH.msgs[m.id] = m; });
-    if (!older.length) showToast('No older messages.', 'info');
+    if (!older.length) noOlder[convId] = true;
     refreshChatScreens();
   }).catch(handleServerError);
 }
@@ -2896,7 +2958,7 @@ function renderChatList() {
   box.innerHTML = list.map(({ c, last }) => {
     const n = unreadCount(c.id);
     return `<div class="chat-item ${CH.open === c.id ? 'active' : ''}" data-open-conv="${c.id}">${convAvatar(c)}
-      <div class="mid"><div class="nm">${escapeHtml(convTitle(c))}</div><div class="pv">${escapeHtml(previewText(last))}</div></div>
+      <div class="mid"><div class="nm">${escapeHtml(convTitle(c))}${c.type === 'direct' ? statusTag((c.members || []).find(id => id !== me.id)) : ''}</div><div class="pv">${escapeHtml(previewText(last))}</div></div>
       <div class="rt">${last ? timeLabel(last.at).replace(/^.* (\d)/, '$1') : ''}${n ? `<span class="unread">${n}</span>` : ''}</div></div>`;
   }).join('') || `<div class="empty-day">No chats yet. Tap <b>+ Chat</b> to message someone${me.role === 'admin' ? ', or <b>+ Group</b> to make a group' : ''}.</div>`;
   box.querySelectorAll('[data-open-conv]').forEach(el => el.addEventListener('click', () => openConv(el.getAttribute('data-open-conv'))));
@@ -2923,7 +2985,10 @@ function renderChatPane(keepScroll) {
   if (!c) { pane.innerHTML = `<div class="chat-empty">💬<br>Pick a chat on the left, or start a new one.</div>`; pane.removeAttribute('data-conv'); return; }
   if (pane.getAttribute('data-conv') !== c.id) {
     pane.setAttribute('data-conv', c.id);
-    const sub = c.type === 'group' ? c.members.map(personName).join(', ') : ((personById((c.members || []).find(id => id !== me.id)) || {}).role === 'admin' ? 'Admin' : '');
+    const other = (c.members || []).find(id => id !== me.id);
+    const sub = c.type === 'dept' ? 'Department channel · ' + c.members.length + ' people (everyone in ' + (c.name || 'the department') + ')'
+      : c.type === 'group' ? c.members.map(personName).join(', ')
+      : [(personById(other) || {}).role === 'admin' ? 'Admin' : '', (statusOf(other) || {}).label || ''].filter(String).join(' · ');
     pane.innerHTML = `<div class="chat-pane-head"><button class="c-btn chat-back" id="chatBack">←</button>${convAvatar(c)}
         <div class="who"><div class="nm">${escapeHtml(convTitle(c))}</div><div class="sub">${escapeHtml(sub)}</div></div>
         ${c.type === 'group' && me.role === 'admin' ? `<button class="mini-btn" id="editGroupBtn">Edit group</button>` : ''}</div>
@@ -2940,7 +3005,7 @@ function renderChatPane(keepScroll) {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const prevH = box.scrollHeight, prevTop = box.scrollTop;
   const msgs = convMsgs(c.id);
-  let html = msgs.length >= 50 ? `<button class="more-btn" data-older="${c.id}">Load older messages</button>` : '';
+  let html = msgs.length >= 50 && !noOlder[c.id] ? `<button class="more-btn" data-older="${c.id}">Load older messages</button>` : '';
   let lastDay = '';
   msgs.forEach(m => {
     const d = dayLabel(m.at || new Date().toISOString());
@@ -2953,6 +3018,7 @@ function renderChatPane(keepScroll) {
   if (cpin) cpin.innerHTML = pinned.length ? `<div class="chat-pinned" data-jump="${pinned[pinned.length - 1].id}">📌 ${escapeHtml(previewText(pinned[pinned.length - 1]).slice(0, 120))}</div>` : '';
   bindMsgActions(pane);
   const older = box.querySelector('[data-older]');
+  if (older) autoLoad(older);
   if (older) older.addEventListener('click', () => loadOlder(c.id));
   if (!keepScroll || atBottom) box.scrollTop = box.scrollHeight;
   else box.scrollTop = prevTop + (box.scrollHeight - prevH) * 0;
@@ -2974,11 +3040,151 @@ function bubbleHtml(m, c) {
     }
   }
   return `<div class="bubble ${mine ? 'mine' : ''}" data-mid="${m.id}">
-    ${!mine && c.type === 'group' ? `<div class="from" style="color:${avatarColor(p.id)}">${escapeHtml(p.name)}</div>` : ''}
+    ${!mine && (c.type === 'group' || c.type === 'dept') ? `<div class="from" style="color:${avatarColor(p.id)}">${escapeHtml(p.name)}</div>` : ''}
     ${m.pending ? '' : `<button class="bmenu" data-msg-menu="${m.id}">⌄</button>`}
     ${replyHtml(m)}${m.text ? `<span class="btxt">${richText(m)}</span>` : ''}${attHtml(m)}${pollHtml(m)}${extrasHtml(m)}${reactsHtml(m)}
-    <span class="meta">${m.pinned ? '<span class="pin">📌</span>' : ''}${timeLabel(m.at).replace(/^.* (\d)/, '$1')} ${tick}</span></div>`;
+    <span class="meta">${m.pinned ? '<span class="pin">📌</span>' : ''}${m.editedAt ? '<span class="edited">edited</span> ' : ''}${timeLabel(m.at).replace(/^.* (\d)/, '$1')} ${tick}</span></div>`;
 }
+
+/** Lazy loading: a "show older" button loads the next part by itself when it scrolls into view. */
+function autoLoad(btn) {
+  if (!('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver(entries => {
+    if (entries.some(en => en.isIntersecting)) { io.disconnect(); if (btn.isConnected) btn.click(); }
+  }, { rootMargin: '300px' });
+  setTimeout(() => { if (btn.isConnected) io.observe(btn); }, 400); // not while the screen is still drawing
+}
+
+/* ── Remind me (a push at the chosen time) ── */
+function pickerDialog(title, bodyHtml, bind) {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  overlay.innerHTML = `<div class="modal" style="width:400px;max-width:94vw"><div class="modal-header"><h2>${escapeHtml(title)}</h2><button class="modal-close" data-x>✕</button></div><div class="modal-body">${bodyHtml}</div></div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-x]').addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  bind(overlay, close);
+}
+function localInput(d) { const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; }
+function remindPicker(text, ref) {
+  const tom = new Date(); tom.setDate(tom.getDate() + 1); tom.setHours(10, 0, 0, 0);
+  const opts = [['In 30 minutes', 30 * 60e3], ['In 1 hour', 60 * 60e3], ['In 3 hours', 180 * 60e3], ['Tomorrow 10:00', tom.getTime() - Date.now()]];
+  pickerDialog('⏰ Remind me', `<div class="c-hint" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(text.slice(0, 120))}</div>
+    <div class="pick-grid">${opts.map((o, i) => `<button data-rm="${i}">${o[0]}</button>`).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:12px"><input type="datetime-local" id="rmAt" value="${localInput(new Date(Date.now() + 3600e3))}" style="flex:1;min-width:0;padding:8px;border:1px solid #dfe2e8;border-radius:8px"><button class="mini-btn primary" id="rmGo">Set</button></div>`,
+    (ov, close) => {
+      const save = at => srv('remindMe', token, at.toISOString(), text, ref)
+        .then(r => { close(); showToast('⏰ Reminder set for ' + fmtStamp(r.at) + '.', 'success'); }).catch(err => showToast(String(err && err.message || err), 'error'));
+      ov.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => save(new Date(Date.now() + opts[Number(b.getAttribute('data-rm'))][1]))));
+      ov.querySelector('#rmGo').addEventListener('click', () => { const v = ov.querySelector('#rmAt').value; if (!v) return showToast('Choose when.', 'error'); save(new Date(v)); });
+    });
+}
+document.getElementById('remindersBtn').addEventListener('click', () => {
+  document.getElementById('meMenu').classList.remove('show');
+  const draw = (ov, list) => {
+    ov.querySelector('.modal-body').innerHTML = list.length ? list.map(r => `<div class="admin-row"><div style="flex:1;min-width:0"><div class="nm">${escapeHtml(fmtStamp(r.at))}</div><div class="em" style="overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.text)}</div></div><button class="mini-btn danger" data-cancel-rm="${r.id}">Cancel</button></div>`).join('')
+      : '<div class="empty-day">No reminders. Use ⏰ Remind me on a message (⋯ menu) or on a task.</div>';
+    ov.querySelectorAll('[data-cancel-rm]').forEach(b => b.addEventListener('click', () => srv('cancelReminder', token, b.getAttribute('data-cancel-rm')).then(l => draw(ov, l)).catch(handleServerError)));
+  };
+  pickerDialog('⏰ My reminders', '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>', ov => srv('myReminders', token).then(l => draw(ov, l)).catch(handleServerError));
+});
+
+/* ── Status (On leave, In meeting, …) ── */
+const STATUS_CHOICES = [['leave', '🌴 On leave'], ['meeting', '📅 In meeting'], ['warehouse', '🏭 At warehouse'], ['field', '🚚 Out on field'],
+  ['lunch', '🍽 At lunch'], ['busy', '⛔ Busy'], ['wfh', '🏠 Working from home'], ['sick', '🤒 Off sick']];
+function showMyStatus() {
+  const st = me && statusOf(me.id), el = document.getElementById('meStatus');
+  if (el) el.textContent = st ? st.label + (st.until ? ' · until ' + fmtStamp(st.until) : '') : '';
+}
+document.getElementById('statusBtn').addEventListener('click', () => {
+  document.getElementById('meMenu').classList.remove('show');
+  const cur = statusOf(me.id);
+  let kind = cur ? cur.kind : '';
+  pickerDialog('🙂 Set status', `<div class="pick-grid">${STATUS_CHOICES.map(c => `<button data-st="${c[0]}" class="${kind === c[0] ? 'on' : ''}">${c[1]}</button>`).join('')}</div>
+    <input id="stText" maxlength="40" placeholder="…or type your own status" value="${cur && cur.kind === 'custom' ? escapeHtml(cur.label.replace(/^💬 /, '')) : ''}" style="width:100%;margin-top:10px;padding:9px;border:1px solid #dfe2e8;border-radius:8px">
+    <div class="c-hint" style="margin-top:12px">Clear it</div>
+    <select id="stUntil" style="width:100%;margin-top:4px;padding:9px;border:1px solid #dfe2e8;border-radius:8px">
+      <option value="">Don't clear — until I change it</option><option value="1h">In 1 hour</option><option value="today">At the end of today</option>
+      <option value="tomorrow">At the end of tomorrow</option><option value="pick">Pick a date…</option></select>
+    <input type="date" id="stDate" style="display:none;width:100%;margin-top:6px;padding:9px;border:1px solid #dfe2e8;border-radius:8px">
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="mini-btn primary" id="stSave" style="flex:1;padding:9px">Save</button>${cur ? '<button class="mini-btn" id="stClear" style="flex:1;padding:9px">Clear status</button>' : ''}</div>`,
+    (ov, close) => {
+      ov.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { kind = b.getAttribute('data-st'); ov.querySelector('#stText').value = ''; ov.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('on', x === b)); }));
+      ov.querySelector('#stText').addEventListener('input', () => { kind = 'custom'; ov.querySelectorAll('[data-st]').forEach(x => x.classList.remove('on')); });
+      const sel = ov.querySelector('#stUntil'), date = ov.querySelector('#stDate');
+      sel.addEventListener('change', () => { date.style.display = sel.value === 'pick' ? '' : 'none'; });
+      const send = (k, text, until) => srv('setMyStatus', token, k, text, until).then(st => {
+        const p = CH.people.find(x => x.id === me.id); if (p) p.status = st;
+        close(); showMyStatus(); refreshChatScreens(); showToast(st ? 'Status: ' + st.label : 'Status cleared.', 'success');
+      }).catch(err => showToast(String(err && err.message || err), 'error'));
+      ov.querySelector('#stSave').addEventListener('click', () => {
+        if (!kind) return showToast('Pick a status, or type one.', 'error');
+        const end = new Date();
+        let until = '';
+        if (sel.value === '1h') until = new Date(Date.now() + 3600e3).toISOString();
+        else if (sel.value === 'today') { end.setHours(23, 59, 0, 0); until = end.toISOString(); }
+        else if (sel.value === 'tomorrow') { end.setDate(end.getDate() + 1); end.setHours(23, 59, 0, 0); until = end.toISOString(); }
+        else if (sel.value === 'pick') { if (!date.value) return showToast('Pick the date.', 'error'); until = new Date(date.value + 'T23:59').toISOString(); }
+        send(kind, ov.querySelector('#stText').value, until);
+      });
+      const clr = ov.querySelector('#stClear'); if (clr) clr.addEventListener('click', () => send('', '', ''));
+    });
+});
+
+/* ── Activity: everything that needs you, in one list ── */
+function actSeenKey() { return 'dtt_act_seen_' + (me && me.id); }
+function activityItems() {
+  if (!me) return [];
+  const since = new Date(Date.now() - 14 * 864e5).toISOString(), out = [];
+  Object.values(CH.msgs).forEach(m => {
+    if (m.from === me.id || m.deleted || m.pending || String(m.at) < since) return;
+    const men = m.mentions || {}, where = m.conv === 'feed' ? 'on the Whiteboard' : 'in ' + convTitle(convById(m.conv));
+    const tagged = (men.people || []).indexOf(me.id) !== -1, deptTag = (men.depts || []).some(d => (me.departments || []).indexOf(d) !== -1);
+    const parent = m.replyTo && CH.msgs[m.replyTo];
+    if (tagged || deptTag) out.push({ at: m.at, ic: '@', t: `<b>${escapeHtml(personName(m.from))}</b> ${tagged ? 'mentioned you' : 'mentioned your department'} ${escapeHtml(where)}`, s: m.text, msg: m });
+    else if (parent && parent.from === me.id) out.push({ at: m.at, ic: '↩', t: `<b>${escapeHtml(personName(m.from))}</b> replied to you ${escapeHtml(where)}`, s: m.text, msg: m });
+    else if (m.kind === 'announcement') out.push({ at: m.at, ic: '📢', t: `<b>${escapeHtml(personName(m.from))}</b> posted an announcement`, s: m.text, msg: m });
+  });
+  const seen = {}, words = { comment: 'commented on', note: 'added progress to', ack: 'acknowledged', start: 'started', schedule: 'scheduled', complete: 'completed', reopen: 'reopened', assign: 'changed who works on', created: 'gave you' };
+  const icons = { comment: '💬', note: '📝', ack: '✓', start: '▶', schedule: '🕒', complete: '✔', reopen: '↺', assign: '👥', created: '📋' };
+  (wbTasks || []).concat(tasks || []).forEach(t => {
+    if (seen[t.id]) return; seen[t.id] = 1;
+    const mineToDo = assigneeIds(t).indexOf(me.id) !== -1, gave = t.createdBy === me.id;
+    if (!mineToDo && !gave) return;
+    (t.log || []).forEach(e => {
+      if (e.by === me.id || String(e.at) < since || !words[e.type] || (e.type === 'created' && !mineToDo) || (e.type === 'note' && e.deleted)) return;
+      out.push({ at: e.at, ic: icons[e.type], t: `<b>${escapeHtml(personLabel(e.by))}</b> ${words[e.type]} ${e.type === 'created' ? 'a task' : 'the task'}: ${escapeHtml(t.name)}`, s: e.type === 'comment' || e.type === 'note' ? e.text : '', task: t.id });
+    });
+  });
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 80);
+}
+function updateActivityBadge() {
+  const n = document.getElementById('actN'); if (!n || !me) return;
+  const seen = localStorage.getItem(actSeenKey()) || '';
+  const k = activityItems().filter(x => String(x.at) > seen).length + ((CH.summary && CH.summary.toAck) || []).length;
+  n.textContent = k > 99 ? '99+' : k; n.style.display = k ? '' : 'none';
+}
+document.getElementById('actBell').addEventListener('click', () => {
+  const seen = localStorage.getItem(actSeenKey()) || '';
+  const items = activityItems(), toAck = (CH.summary && CH.summary.toAck) || [];
+  localStorage.setItem(actSeenKey(), new Date().toISOString());
+  pickerDialog('🔔 Activity', `<div class="act-list">
+      ${toAck.length ? `<div class="act-item new" data-act-ack><div class="ai-ic">⏳</div><div><div class="ai-t"><b>${toAck.length} task${toAck.length > 1 ? 's' : ''} waiting for you to acknowledge</b></div><div class="ai-s">${escapeHtml(toAck.slice(0, 3).map(b => b.name).join(' · '))}</div></div></div>` : ''}
+      ${items.map((x, i) => `<div class="act-item ${String(x.at) > seen ? 'new' : ''}" data-act="${i}"><div class="ai-ic">${x.ic}</div><div style="min-width:0"><div class="ai-t">${x.t}</div>${x.s ? `<div class="ai-s">${escapeHtml(String(x.s).slice(0, 200))}</div>` : ''}<div class="ai-w">${escapeHtml(timeLabel(x.at))}</div></div></div>`).join('')
+        || (toAck.length ? '' : '<div class="empty-day">Nothing new. Mentions, replies and updates on your tasks show up here.</div>')}</div>`,
+    (ov, close) => {
+      const ack = ov.querySelector('[data-act-ack]');
+      if (ack) ack.addEventListener('click', () => { close(); currentDate = todayStr(); switchView('table'); });
+      ov.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', () => {
+        const x = items[Number(el.getAttribute('data-act'))]; close();
+        if (x.task) return window.openChatFromNotification('task:' + x.task);
+        window.openChatFromNotification(x.msg.conv);
+        setTimeout(() => jumpTo(x.msg.id), 500);
+      }));
+    });
+  updateActivityBadge();
+});
 
 /* ── Actions on messages (shared by whiteboard and chats) ── */
 function bindMsgActions(root) {
@@ -3016,6 +3222,8 @@ function openMsgMenu(anchor, id) {
     <div class="opt" data-a="reply">↩ Reply</div>
     ${m.text ? `<div class="opt" data-a="copy">📋 Copy text</div>` : ''}
     ${(m.taskIds || []).length ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
+    ${m.from === me.id && (!m.kind || m.kind === 'msg' || m.kind === 'announcement') ? `<div class="opt" data-a="edit">✎ Edit</div>` : ''}
+    <div class="opt" data-a="remind">⏰ Remind me</div>
     ${canPin ? `<div class="opt" data-a="pin">📌 ${m.pinned ? 'Unpin' : 'Pin'}</div>` : ''}
     ${canDel ? `<div class="opt danger" data-a="del">🗑 Delete</div>` : ''}`;
   positionMenu(menu, anchor);
@@ -3027,6 +3235,13 @@ function openMsgMenu(anchor, id) {
     else if (a === 'copy') { try { await navigator.clipboard.writeText(m.text); showToast('Copied.', 'success'); } catch (err) { showToast('Could not copy.', 'error'); } }
     else if (a === 'task') makeTaskFrom(id);
     else if (a === 'pin') msgAction('chatPin', id, !m.pinned);
+    else if (a === 'edit') {
+      const text = await showDialog({ title: 'Edit message', showInput: true, multiline: true, inputValue: m.text, confirmLabel: 'Save' });
+      if (text === null || text.trim() === m.text) return;
+      if (!text.trim() && !(m.att || []).length) return showToast('Type the message.', 'error');
+      msgAction('chatEdit', id, text.trim()).then(r => { if (r) showToast('Edited.', 'success'); });
+    }
+    else if (a === 'remind') remindPicker((personName(m.from) === 'You' ? '' : personName(m.from) + ': ') + (m.text || previewText(m)), m.conv);
     else if (a === 'del') {
       const ok = await showDialog({ title: 'Delete message', message: 'Delete this message for everyone? Tasks made from it stay.', confirmLabel: 'Delete', danger: true });
       if (ok) msgAction('chatDelete', id);

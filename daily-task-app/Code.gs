@@ -30,7 +30,7 @@ const SCHEMAS = {
   // it onto the already-live sheet without touching/reordering any existing column, so
   // every row already written stays exactly aligned. DesktopOnly is no longer used (column kept for alignment);
   // Messages is the old Inbox, kept only so its sheet stays as a record.
-  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly', 'CanCut'],
+  Employees:   ['ID', 'Name', 'Email', 'PasswordHash', 'Salt', 'Role', 'Departments', 'Active', 'CreatedAt', 'DesktopOnly', 'CanCut', 'Status'],
   Departments: ['ID', 'Name', 'CreatedAt'],
   Tasks:       ['ID', 'DepartmentId', 'Date', 'Status', 'SortOrder', 'Name', 'Priority', 'Tags', 'Labels', 'Subtasks', 'AssignedTo', 'CreatedBy', 'StartDate', 'DueDate', 'CreatedAt', 'UpdatedAt', 'ScheduledFor', 'Log'],
   Sessions:    ['Token', 'EmployeeId', 'CreatedAt', 'ExpiresAt'],
@@ -38,10 +38,12 @@ const SCHEMAS = {
   // Feed + chats (see Chat.gs section). Conversation 'feed' (the whiteboard everyone sees) has no row here.
   Conversations: ['ID', 'Type', 'Name', 'Members', 'CreatedBy', 'CreatedAt'],
   ChatMessages:  ['ID', 'ConvId', 'Seq', 'CSeq', 'FromId', 'Kind', 'Text', 'ReplyTo', 'Mentions', 'Attachments',
-                  'TaskIds', 'Similar', 'Cuttings', 'Poll', 'Reactions', 'Pinned', 'Deleted', 'CreatedAt'],
+                  'TaskIds', 'Similar', 'Cuttings', 'Poll', 'Reactions', 'Pinned', 'Deleted', 'CreatedAt', 'EditedAt'],
   ChatReads:     ['ConvId', 'EmployeeId', 'LastSeq'],
   // Phones that get push notifications (Firebase): one row per phone, the newest login on it.
   Devices:       ['EmployeeId', 'Token', 'UpdatedAt'],
+  // "Remind me" on a message or task: a push to that person at the time (sent by cronTick).
+  Reminders:     ['ID', 'EmployeeId', 'At', 'Text', 'Ref', 'CreatedAt', 'Done'],
 };
 // Columns that MUST stay plain "YYYY-MM-DD" text — Sheets' auto-detection (especially on
 // non-US locales) otherwise silently converts a freshly-appended "2026-08-25" string into a
@@ -194,7 +196,7 @@ function publicEmployee_(emp) {
     name: emp.Name,
     email: emp.Email,
     role: emp.Role,
-    departments: safeParseArray_(emp.Departments),
+    departments: emp.Role === 'admin' ? allDeptIds_() : safeParseArray_(emp.Departments), // admins are in every department
     active: emp.Active !== false && emp.Active !== 'FALSE',
     // May send SKU quantities from the whiteboard ("/") to the Production app's Cutting Room. Admins always may.
     canCut: emp.Role === 'admin' || boolCell_(emp.CanCut),
@@ -956,10 +958,12 @@ function chatPeople_() {
   if (hit) return JSON.parse(hit);
   const { rows } = readAllObjects_('Employees');
   const out = rows.filter(r => r.Active !== false && r.Active !== 'FALSE' && r.ID)
-    .map(r => ({ id: String(r.ID), name: String(r.Name || ''), role: String(r.Role || ''), departments: safeParseArray_(r.Departments).map(String) }));
+    .map(r => ({ id: String(r.ID), name: String(r.Name || ''), role: String(r.Role || ''), departments: r.Role === 'admin' ? allDeptIds_() : safeParseArray_(r.Departments).map(String), status: liveStatus_(r.Status) }));
   try { cache.put('chat_people', JSON.stringify(out), 60); } catch (e) { /* too big: read again */ }
   return out;
 }
+/** Every department id (admins automatically belong to all of them). */
+function allDeptIds_() { return chatDepts_().map(d => d.id); }
 function chatDepts_() {
   const cache = CacheService.getScriptCache();
   const hit = cache.get('chat_depts');
@@ -975,7 +979,13 @@ function readConvs_() {
   return rows.filter(r => r.ID).map(r => ({
     id: String(r.ID), type: String(r.Type || 'group'), name: String(r.Name || ''),
     members: safeParseArray_(r.Members).map(String), createdBy: String(r.CreatedBy || ''), createdAt: String(r.CreatedAt || ''), __row: r.__row,
-  }));
+  })).concat(deptConvs_());
+}
+/** One automatic channel per department (id dept_<departmentId>): its members are the people in that department,
+ *  so they change by themselves when an admin changes someone's departments. No sheet row. */
+function deptConvs_() {
+  const people = chatPeople_();
+  return chatDepts_().map(d => ({ id: 'dept_' + d.id, type: 'dept', name: d.name, members: people.filter(p => p.departments.indexOf(d.id) !== -1).map(p => p.id), createdBy: '', createdAt: '' }));
 }
 function dmId_(a, b) { return 'dm_' + [String(a), String(b)].sort().join('_'); }
 /** The conversation, if the employee is in it (the whiteboard: everyone). A direct chat may not have a row yet. */
@@ -1005,7 +1015,7 @@ function msgFromRow_(row) {
     replyTo: String(c('ReplyTo') || ''), mentions: parseJson_(c('Mentions'), { people: [], depts: [] }),
     att: deleted ? [] : parseJson_(c('Attachments'), []), taskIds: parseJson_(c('TaskIds'), []), similar: parseJson_(c('Similar'), []),
     cuttings: parseJson_(c('Cuttings'), []), poll: deleted ? null : parseJson_(c('Poll'), null), reactions: parseJson_(c('Reactions'), {}),
-    pinned: boolCell_(c('Pinned')), deleted: deleted, at: String(c('CreatedAt') || ''),
+    pinned: boolCell_(c('Pinned')), deleted: deleted, at: String(c('CreatedAt') || ''), editedAt: String(c('EditedAt') || ''),
   };
 }
 function msgToRow_(m) {
@@ -1014,7 +1024,7 @@ function msgToRow_(m) {
     ID: m.id, ConvId: m.conv, Seq: m.seq, CSeq: m.cseq, FromId: m.from, Kind: m.kind, Text: text, ReplyTo: m.replyTo || '',
     Mentions: JSON.stringify(m.mentions || { people: [], depts: [] }), Attachments: JSON.stringify(m.att || []),
     TaskIds: JSON.stringify(m.taskIds || []), Similar: JSON.stringify(m.similar || []), Cuttings: JSON.stringify(m.cuttings || []),
-    Poll: m.poll ? JSON.stringify(m.poll) : '', Reactions: JSON.stringify(m.reactions || {}), Pinned: !!m.pinned, Deleted: !!m.deleted, CreatedAt: m.at,
+    Poll: m.poll ? JSON.stringify(m.poll) : '', Reactions: JSON.stringify(m.reactions || {}), Pinned: !!m.pinned, Deleted: !!m.deleted, CreatedAt: m.at, EditedAt: m.editedAt || '',
   };
   return CHAT_COLS.map(h => v[h]);
 }
@@ -1070,6 +1080,7 @@ function updateMsg_(token, msgId, fn) {
  */
 function chatSync(token, since) {
   const emp = requireSession_(token);
+  maybeCron_();
   const seq = chatSeq_();
   since = Number(since) || 0;
   if (since && since >= seq) return { seq: seq, same: true };
@@ -1110,7 +1121,7 @@ function chatSync(token, since) {
   });
   return {
     seq: seq, msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads,
-    people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments })), depts: chatDepts_(),
+    people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments, status: p.status })), depts: chatDepts_(),
     full: !since,
   };
 }
@@ -1341,7 +1352,7 @@ function chatSend(token, convId, p) {
       const to = (conv.members || []).map(String).filter(id => id !== String(emp.ID));
       const first = String(emp.Name || 'Someone').split(' ')[0];
       const body = (kind === 'poll' ? '📊 Poll: ' : '') + (text || (att.length ? (att[0].kind === 'voice' ? '🎤 Voice note' : att[0].kind === 'image' ? '📷 Photo' : '📎 ' + (att[0].name || 'File')) : ''));
-      if (to.length) PUSH_QUEUE_.push({ to: to, title: conv.type === 'group' ? '💬 ' + (conv.name || 'Group') + ': ' + first : '💬 ' + first,
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: conv.type === 'group' ? '💬 ' + (conv.name || 'Group') + ': ' + first : conv.type === 'dept' ? '💬 #' + conv.name + ': ' + first : '💬 ' + first,
         body: body.slice(0, 300), data: { kind: 'chat', taskId: '', conv: String(conv.id) } });
     }
     return msgOut_(m);
@@ -1376,6 +1387,15 @@ function chatPin(token, msgId, pinned) {
   return updateMsg_(token, msgId, (m, conv, emp) => {
     if (emp.Role !== 'admin' && conv.type !== 'direct') throw new Error('Only admins can pin here.');
     m.pinned = !!pinned;
+  });
+}
+/** Edit: only your own message's text (shown as "edited" with the time). Tasks it made stay as they are. */
+function chatEdit(token, msgId, text) {
+  text = String(text || '').replace(/\r/g, '').trim().slice(0, 4000);
+  return updateMsg_(token, msgId, (m, conv, emp) => {
+    if (m.from !== String(emp.ID)) throw new Error('You can only edit your own messages.');
+    if (!text && !(m.att || []).length) throw new Error('Type the message.');
+    m.text = text; m.editedAt = nowIso_();
   });
 }
 /** Delete: your own message, or any message for admins. Tasks it made stay. */
@@ -1785,6 +1805,128 @@ function pushNow_(empIds, title, body, data) {
   return { phones: devices.length, sent: sent };
 }
 
+/* ── Status (On leave, In meeting, …) ── */
+const STATUS_KINDS = { leave: '🌴 On leave', meeting: '📅 In meeting', warehouse: '🏭 At warehouse', field: '🚚 Out on field',
+  lunch: '🍽 At lunch', busy: '⛔ Busy', wfh: '🏠 Working from home', sick: '🤒 Off sick' };
+/** The stored status, or null when there is none or its end time has passed. */
+function liveStatus_(cell) {
+  const st = parseJson_(cell, null);
+  if (!st || !st.label) return null;
+  if (st.until && new Date(st.until).getTime() < Date.now()) return null;
+  return { kind: String(st.kind || ''), label: String(st.label), until: String(st.until || '') };
+}
+/** kind = one of STATUS_KINDS, 'custom' (with text) or '' to clear. until = ISO time, or '' for no end. */
+function setMyStatus(token, kind, text, until) {
+  const emp = requireSession_(token);
+  kind = String(kind || '');
+  let label = '';
+  if (kind === 'custom') label = '💬 ' + String(text || '').trim().slice(0, 40);
+  else if (STATUS_KINDS[kind]) label = STATUS_KINDS[kind];
+  else if (kind) throw new Error('Unknown status.');
+  if (kind === 'custom' && label.length < 4) throw new Error('Type your status.');
+  until = until && !isNaN(new Date(until)) ? new Date(until).toISOString() : '';
+  return withLock_(() => {
+    const { sh, headers, rows } = readAllObjects_('Employees');
+    const row = rows.find(r => String(r.ID) === String(emp.ID));
+    if (!row) throw new Error('Account not found.');
+    const st = label ? { kind: kind, label: label, until: until, at: nowIso_() } : null;
+    sh.getRange(row.__row, headers.indexOf('Status') + 1).setValue(st ? JSON.stringify(st) : '');
+    CacheService.getScriptCache().remove('chat_people');
+    nextSeq_(); // phones pick the new status up on their next sync
+    return st ? liveStatus_(JSON.stringify(st)) : null;
+  });
+}
+
+/* ── Remind me ── */
+/** ref = 'task:<id>' or a chat id ('feed', 'g_…', 'dm_…', 'dept_…'); tapping the push opens it. */
+function remindMe(token, at, text, ref) {
+  const emp = requireSession_(token);
+  const when = new Date(at);
+  if (isNaN(when)) throw new Error('Choose when.');
+  if (when.getTime() < Date.now() - 60000) throw new Error('That time has passed.');
+  if (when.getTime() > Date.now() + 366 * 864e5) throw new Error('Choose a time within a year.');
+  ref = /^(task:[\w-]{1,80}|feed|[gd]m?_[\w-]{1,120}|dept_[\w-]{1,80})$/.test(String(ref || '')) ? String(ref) : '';
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Reminder';
+  const r = { id: newId_(), at: when.toISOString(), text: text, ref: ref };
+  getSheet_('Reminders').appendRow([r.id, String(emp.ID), r.at, /^[=+]/.test(text) ? "'" + text : text, ref, nowIso_(), false]);
+  return r;
+}
+function myReminders(token) {
+  const emp = requireSession_(token);
+  return readAllObjects_('Reminders').rows.filter(r => String(r.EmployeeId) === String(emp.ID) && !boolCell_(r.Done))
+    .map(r => ({ id: String(r.ID), at: String(r.At instanceof Date ? r.At.toISOString() : r.At), text: String(r.Text), ref: String(r.Ref || '') }))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+function cancelReminder(token, id) {
+  const emp = requireSession_(token);
+  return withLock_(() => {
+    const { sh, headers, rows } = readAllObjects_('Reminders');
+    const r = rows.find(x => String(x.ID) === String(id) && String(x.EmployeeId) === String(emp.ID));
+    if (r) sh.getRange(r.__row, headers.indexOf('Done') + 1).setValue(true);
+    return myReminders(token);
+  });
+}
+
+/* ── Timed jobs: reminders and the morning digest ──
+   Run from the phones' regular sync (at most once a minute, whoever has the app open). For exact timing even when
+   nobody has the app open, the script owner can add a time trigger in the Apps Script editor:
+   Triggers → Add trigger → cronTick → Time-driven → every 5 minutes. */
+const DIGEST_HOUR = 9; // the morning digest goes out from 9:00 (script time zone)
+function maybeCron_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('cron_at')) return;
+    cache.put('cron_at', '1', 60);
+    cronTick();
+  } catch (e) { /* never break a sync */ }
+}
+function cronTick() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return;
+  try {
+    sendDueReminders_();
+    sendDigestIfDue_();
+  } finally { lock.releaseLock(); }
+  flushPush_();
+}
+function sendDueReminders_() {
+  const sh = getSheet_('Reminders');
+  if (sh.getLastRow() < 2) return;
+  const { headers, rows } = readAllObjects_('Reminders');
+  const now = Date.now(), doneCol = headers.indexOf('Done') + 1;
+  rows.forEach(r => {
+    if (boolCell_(r.Done) || new Date(r.At).getTime() > now) return;
+    const ref = String(r.Ref || ''), task = /^task:/.test(ref) ? ref.slice(5) : '';
+    PUSH_QUEUE_.push({ to: [String(r.EmployeeId)], title: '⏰ Reminder', body: String(r.Text).slice(0, 300),
+      data: { kind: 'reminder', taskId: task, conv: task ? '' : ref } });
+    sh.getRange(r.__row, doneCol).setValue(true);
+  });
+}
+function sendDigestIfDue_() {
+  const tz = Session.getScriptTimeZone(), now = new Date();
+  if (Number(Utilities.formatDate(now, tz, 'H')) < DIGEST_HOUR) return;
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd'), props = PropertiesService.getScriptProperties();
+  if (props.getProperty('digest_day') === today) return;
+  props.setProperty('digest_day', today);
+  const devices = {}; readAllObjects_('Devices').rows.forEach(d => { devices[String(d.EmployeeId)] = 1; });
+  const people = chatPeople_().filter(p => devices[p.id]);
+  if (!people.length) return;
+  const all = allTasks_().filter(t => t.status !== 'complete');
+  people.forEach(p => {
+    // Tasks this person works: tagged to them, or to their department with no one tagged.
+    const mine = all.filter(t => { const a = assigneesOf_(t); return a.length ? a.indexOf(p.id) !== -1 : p.departments.indexOf(String(t.departmentId)) !== -1; });
+    const toAck = mine.filter(t => t.status === 'todo').length;
+    const overdue = mine.filter(t => t.deadline && t.deadline < today).length;
+    const schedToday = mine.filter(t => t.status === 'scheduled' && String(t.scheduledFor).slice(0, 10) === today).length;
+    if (!mine.length) return;
+    const parts = [mine.length + ' open'];
+    if (toAck) parts.push(toAck + ' to acknowledge');
+    if (schedToday) parts.push(schedToday + ' scheduled today');
+    if (overdue) parts.push(overdue + ' overdue');
+    PUSH_QUEUE_.push({ to: [p.id], title: '☀ Good morning, ' + p.name.split(' ')[0], body: 'Your tasks: ' + parts.join(' · '), data: { kind: 'digest', taskId: '' } });
+  });
+}
+
 /** Run once in the Apps Script editor after this update (Run ▶ authorizeOnce) to allow Drive files and the Production link. */
 function authorizeOnce() {
   DriveApp.getRootFolder();
@@ -1824,11 +1966,12 @@ const API_FUNCTIONS = {
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
   pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
   settingsPinStatus, unlockSettings, setSettingsPin, lockSettings,
+  chatEdit, setMyStatus, remindMe, myReminders, cancelReminder,
 };
 
 const READ_ONLY_FNS_ = { chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
   getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
-  listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1 };
+  listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1, myReminders: 1 };
 
 function doPost(e) {
   let json, rid = '';
