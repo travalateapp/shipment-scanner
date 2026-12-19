@@ -196,6 +196,9 @@ select,input,textarea,img{max-width:100%}
 .pmpo{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.pmpo input{width:auto;margin-top:4px}
 @media(max-width:699px){.pof2,.pof4{grid-template-columns:minmax(0,1fr)}.pof4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pofr{text-align:left;margin-left:0}}
 .sdt2{display:none;font-size:11.5px}@media(max-width:699px){.sdt{display:none}.sdt2{display:block}}
+.klab{display:inline-block;min-width:18px;padding:0 5px;border-radius:5px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:11px;font-weight:800;line-height:16px;text-align:center;vertical-align:1px}
+.kmc{display:inline-block;padding:0 5px;border-radius:5px;background:#e0e7ff;color:#3730a3;font-size:11px;font-weight:700;line-height:16px;vertical-align:1px}
+.mtbl td,.mtbl th{padding:7px 8px}.mtbl tr.idle td{opacity:.5}.mtbl tr.idle:hover td{opacity:.8}
 .bomgap{display:inline-block;color:#eab308;font-size:17px;line-height:1;vertical-align:-1px;cursor:help}
 .cprow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--line);flex-wrap:wrap;background:var(--card,#fff)}
 .cprow .grow{flex:1;min-width:180px}.cph{cursor:grab;touch-action:none;user-select:none;font-size:20px;color:var(--muted);padding:2px 4px}
@@ -1205,7 +1208,7 @@ VIEWS.machines = function (f) {
     var card = function (m) {
       var st = mState(m), j = m.job || m.pending[0], js = mJobs(m);
       var head = '<div class="mtop"><span class="mid">' + esc(m.name) + '</span><span class="mst ' + st + '">● ' + lab[st] + '</span></div>';
-      var nx = m.next ? '<div class="mnx">Next: ' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</div>' : '';
+      var nx = mNexts(m).map(function (x, i) { return '<div class="mnx">Next-' + (i + 1) + ': ' + esc(x.item) + ' × ' + x.qty + (x.karigarId !== (j || {}).karigarId ? ' · ' + esc(x.karigar) : '') + '</div>'; }).join('');
       var hl = m.hold && m.hold.length ? '<div class="ms" style="color:#7c3aed;margin-top:4px">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item) + ' (' + p.remaining + ' to make)'; }).join(', ') + '</div>' : '';
       var fk = machFixed(m);
       if (fk) head += '<div class="ms" style="margin-top:2px">📌 ' + esc(fk.name) + teamText(fk) + '</div>';
@@ -1221,7 +1224,7 @@ VIEWS.machines = function (f) {
           (x.matShort && x.matShort.length ? '<div class="mshortl">⚠ Material pending: ' + x.matShort.map(function (y) { return esc(y.name) + ' ' + num(y.short) + ' ' + esc(y.unit); }).join(', ') + '</div>' : '') + '</div>';
       };
       return '<div class="mc' + (ms ? ' mshort' : st === 'c2' ? ' c2b' : st === 'late' ? ' lateb' : '') + '" onclick="machWin(\'' + m.id + '\')">' + head +
-        '<div class="mk">' + esc(j.karigar) + (js.length > 1 ? ' <span class="pill info" style="font-size:11px">' + js.length + ' SKUs</span>' : '') + '</div>' +
+        '<div class="mk">' + esc(j.karigar) + kLab(kInfo(j.karigarId)) + (js.length > 1 ? ' <span class="pill info" style="font-size:11px">' + js.length + ' SKUs</span>' : '') + '</div>' +
         (js.length ? js.map(jobHtml).join('') : '<div class="mj"><b>' + esc(j.item) + '</b> × ' + j.qty + ' <span class="muted" style="font-size:11.5px">' + esc(j.id) + '</span></div>') +
         m.pending.map(function (p) { return '<div class="ms" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again (count 1 was removed)') + '</div>'; }).join('') + nx + hl + '</div>';
     };
@@ -1229,22 +1232,20 @@ VIEWS.machines = function (f) {
     var row = function (m) {
       var st = mState(m), j = m.job || m.pending[0], fk = machFixed(m), js = mJobs(m).length ? mJobs(m) : j ? [j] : [];
       var per = function (f) { return js.map(function (x) { return '<div' + (js.length > 1 ? ' style="min-height:38px"' : '') + '>' + f(x) + '</div>'; }).join(''); };
-      var bar = function (x) { var pct = Math.min(100, Math.round(100 * x.received / Math.max(1, x.qty))); return '<div style="display:flex;gap:6px;align-items:center"><div class="mbar" style="flex:1;margin:0"><i style="width:' + pct + '%"></i></div><span class="muted">' + x.received + '/' + x.qty + '</span></div>'; };
       var notes = mJobs(m).map(function (x) {
         return (x.qtyReq ? '<div class="muted" style="color:#b45309">' + (js.length > 1 && !x.qtyReq.newItem ? esc(x.item) + ': ' : '') + qrText(x, x.qtyReq) + ' waiting for admin</div>' : '') +
           (x.matShort && x.matShort.length ? '<div class="muted" style="color:var(--err)">⚠ Material pending' + (js.length > 1 ? ' (' + esc(x.item) + ')' : '') + ': ' + x.matShort.map(function (y) { return esc(y.name) + ' ' + num(y.short) + ' ' + esc(y.unit); }).join(', ') + '</div>' : '');
       }).join('') +
         m.pending.map(function (p) { return '<div class="muted" style="color:#b45309">' + esc(p.id) + ': ' + (p.batch ? 'count 1 done, waiting for count 2' : 'count again') + '</div>'; }).join('') +
         (m.hold && m.hold.length ? '<div class="muted" style="color:#7c3aed">⏸ On hold: ' + m.hold.map(function (p) { return esc(p.item); }).join(', ') + '</div>' : '');
-      return '<tr class="mrow" onclick="machWin(\'' + m.id + '\')"><td><b style="color:#3730a3">' + esc(m.name) + '</b>' + (fk ? '<div class="muted">📌 fixed</div>' : '') + '</td>' +
-        '<td>' + (j ? '<b>' + esc(j.karigar) + '</b>' : fk ? esc(fk.name) : '<span class="muted">–</span>') + (fk ? '<div class="muted">' + esc(teamText(fk).replace(/^ \+ /, '+ ')) + '</div>' : '') + '</td>' +
-        '<td style="min-width:200px">' + (j ? per(function (x) { return '<b>' + esc(x.item) + '</b><div class="muted">' + esc(x.id) + '</div>'; }) : '<span class="muted">Tap to start a job</span>') + '</td>' +
-        '<td class="r">' + (j ? per(function (x) { return x.qty; }) : '<span class="muted">–</span>') + '</td>' +
-        '<td style="min-width:110px">' + (j ? per(bar) : '') + '</td>' +
-        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return d(x.date); }) : '<span class="muted">–</span>') + '</td>' +
-        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return x.target ? (x.late ? '<b style="color:var(--err)">' + d(x.target) + '</b>' : d(x.target)) : '<span class="muted">–</span>'; }) : '<span class="muted">–</span>') + '</td>' +
-        '<td><span class="mst ' + st + '">● ' + lab[st] + '</span>' + notes + '</td>' +
-        '<td>' + (m.next ? '<span class="muted">' + esc(m.next.item) + ' × ' + m.next.qty + (m.next.karigarId !== (j || {}).karigarId ? ' · ' + esc(m.next.karigar) : '') + '</span>' : '<span class="muted">–</span>') + '</td></tr>';
+      var kid = j ? j.karigarId : fk ? fk.id : '', nq = mNexts(m);
+      return '<tr class="mrow' + (st === 'idle' ? ' idle' : '') + '" onclick="machWin(\'' + m.id + '\')"><td><b style="color:#3730a3">' + esc(m.name) + '</b>' + (fk ? ' <span title="fixed karigar">📌</span>' : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (j ? '<b>' + esc(j.karigar) + '</b>' : fk ? esc(fk.name) : '<span class="muted">–</span>') + (kid ? kLab(kInfo(kid)) : '') + (fk && teamText(fk) ? '<div class="muted" style="font-size:11.5px">' + esc(teamText(fk).replace(/^ \+ /, '+ ')) + '</div>' : '') + '</td>' +
+        '<td>' + (j ? per(function (x) { return '<b title="' + esc(x.id) + '">' + esc(x.item) + '</b>'; }) : '<span class="muted">idle · tap to start</span>') + notes + '</td>' +
+        '<td class="r">' + (j ? per(function (x) { return x.qty; }) : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return d(x.date); }) : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (m.job ? per(function (x) { return x.target ? (x.late ? '<b style="color:var(--err)">' + d(x.target) + '</b>' : d(x.target)) : '<span class="muted">–</span>'; }) : '') + '</td>' +
+        [0, 1, 2].map(function (i) { return '<td style="font-size:12.5px">' + nextCell(nq[i], j) + '</td>'; }).join('') + '</tr>';
     };
     var toMake = r.list.reduce(function (s, m) { return s + mJobs(m).reduce(function (t, x) { return t + Math.max(0, x.qty - x.received); }, 0); }, 0);
     render('<h1 class="page">🏭 Machine Dashboard <small>tap a machine to start a job, count the goods or plan the next job</small></h1>' +
@@ -1259,7 +1260,7 @@ VIEWS.machines = function (f) {
       (function () { var w = []; r.list.forEach(function (m) { mJobs(m).forEach(function (x) { if (x.qtyReq) w.push({ m: m, x: x }); }); }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">✏️ Job changes waiting for an admin: ' + w.map(function (p) { return '<a class="lnk" onclick="machWin(\'' + p.m.id + '\')">' + esc(p.m.name) + (mJobs(p.m).length > 1 && !p.x.qtyReq.newItem ? ' ' + esc(p.x.item) : '') + ' ' + qrText(p.x, p.x.qtyReq) + '</a>'; }).join(' · ') + '</div>' : ''; })() +
       '<div class="card"><h2>Machines</h2>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All (' + r.list.length + ')') + tab('run', 'Running (' + n('run') + ')') + (c2On() || n('c2') ? tab('c2', 'Count 2 pending (' + n('c2') + ')') : '') + tab('late', 'Late (' + n('late') + ')') + tab('idle', 'Idle (' + n('idle') + ')') + '</div>' +
-      (list.length ? '<div class="only-desk scroll"><table class="tbl"><tr><th>Machine</th><th>Karigar</th><th>Job</th><th class="r">Qty</th><th>Received</th><th>Started</th><th>Due</th><th>Status</th><th>Next job</th></tr>' + list.map(row).join('') + '</table></div>' +
+      (list.length ? '<div class="only-desk scroll"><table class="tbl mtbl"><tr><th>Machine</th><th>Karigar</th><th>Job</th><th class="r">Qty</th><th>Start</th><th>Due</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + list.map(row).join('') + '</table></div>' +
         '<div class="only-phone"><div class="mgrid">' + list.map(card).join('') + '</div></div>' : '<div class="muted">No machine here.</div>') +
       '<div class="muted" style="margin-top:6px">Tap a machine to start a job, count the goods, give material or plan the next job.</div></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
@@ -1298,6 +1299,22 @@ function machKarOpts(m, sel, forStart) {
     return '<option value="' + esc(k.id) + '"' + (k.id === sel ? ' selected' : '') + '>' + esc(k.name) + (busy ? ' (on ' + esc(k.on) + ')' : '') + '</option>';
   }).join('');
 }
+/*
+ * Karigar label no. (the small number label inside each bag) and machines run (shown only), Dec 2026; and the next-job
+ * queue of a machine (Next-1, Next-2, Next-3).
+ */
+function kInfo(id) { return ((S.data.mv || {}).karigars || []).filter(function (k) { return k.id === id; })[0] || {}; }
+function kLab(k, mc) {
+  k = k || {};
+  return (k.label ? ' <span class="klab" title="Label no. (inside the bag)">' + esc(k.label) + '</span>' : '') +
+    (mc !== false && k.machines ? ' <span class="kmc" title="Machines he runs">⚙' + k.machines + '</span>' : '');
+}
+function mNexts(m) { return m.nexts || (m.next ? [m.next] : []); }
+function nextCell(x, j) {
+  if (!x) return '<span class="muted">–</span>';
+  return '<span title="' + esc(x.id) + (x.target ? ' · by ' + d(x.target) : '') + '"><b style="font-weight:600">' + esc(x.item) + '</b> × ' + x.qty + '</span>' +
+    (x.karigarId !== (j || {}).karigarId ? '<div class="muted" style="font-size:11.5px">' + esc(x.karigar) + kLab(kInfo(x.karigarId), false) + '</div>' : '');
+}
 function machWin(id) {
   var r = S.data.mv, m = machOf(id); if (!m) return;
   var js = mJobs(m), j = js[0], h = '', multi = js.length > 1;
@@ -1331,17 +1348,23 @@ function machWin(id) {
         machCountBtn(p.id, p.karigarId, p.remaining, 'Count 1 again')) + '</div>';
   });
   h += machHoldHtml(m, j);
-  if (!j && !m.next) h += machStartForm(m, null, h ? 16 : 0);
+  var nq = mNexts(m);
+  if (!j && !nq.length) h += machStartForm(m, null, h ? 16 : 0);
   else if (j) h += '<button class="btn sec block" id="mwAddB" onclick="this.style.display=\'none\';$(\'mwForm\').style.display=\'\'">+ Add another SKU for ' + esc(j.karigar) + '</button>' + machStartForm(m, j, 16);
-  if (m.next) {
-    var nx = m.next;
-    h += '<h2 style="margin-top:16px">Next job on ' + esc(m.name) + '</h2><div class="mstep"><div class="grow"><b>' + esc(nx.id) + '</b> · ' + esc(nx.karigar) + ' · ' + esc(nx.item) + ' × ' + nx.qty + (nx.rate !== null && nx.rate !== undefined ? ' · special rate ' + money(nx.rate) : '') + (nx.target ? ' · target ' + d(nx.target) : '') +
-      '<div class="muted">' + (j ? 'Starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of ' + (multi ? 'the last of its ' + js.length + ' jobs' : esc(j.id)) + '.' : m.pending.length ? 'Starts by itself at ' + (c2On() ? 'count 2' : 'the count') + ' of ' + esc(m.pending[0].id) + ', or start it now.' : 'Waiting to start' + (nx.karigarId && S.data.mv.karigars.some(function (k) { return k.id === nx.karigarId && k.on && k.on !== m.name; }) ? ': ' + esc(nx.karigar) + ' is still on another machine' : '') + '.') + '</div></div>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + (!j ? '<button class="btn sm" onclick="machNextStart(\'' + nx.id + '\',this)">▶ Start now</button>' : '') +
-      '<button class="btn sec sm" onclick="machNextEdit(\'' + m.id + '\')">Edit</button><button class="btn sec sm" onclick="machNextRemove(\'' + nx.id + '\',this)">Remove</button></div></div>';
-  } else if (j || m.pending.length) {
-    var base = j || m.pending[0];
-    h += '<h2 style="margin-top:16px">Next job on ' + esc(m.name) + '</h2>' +
+  var when = function (nx, ni) {
+    if (ni) return 'Starts after Next-' + ni + '.';
+    return j ? 'Starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of ' + (multi ? 'the last of its ' + js.length + ' jobs' : esc(j.id)) + '.' : m.pending.length ? 'Starts by itself at ' + (c2On() ? 'count 2' : 'the count') + ' of ' + esc(m.pending[0].id) + ', or start it now.' : 'Waiting to start' + (nx.karigarId && S.data.mv.karigars.some(function (k) { return k.id === nx.karigarId && k.on && k.on !== m.name; }) ? ': ' + esc(nx.karigar) + ' is still on another machine' : '') + '.';
+  };
+  if (nq.length) h += '<h2 style="margin-top:16px">Next jobs on ' + esc(m.name) + ' <small class="muted" style="font-weight:600">' + nq.length + ' of 3 · they start in this order</small></h2>';
+  nq.forEach(function (nx, ni) {
+    h += '<div class="mstep"><div class="n">' + (ni + 1) + '</div><div class="grow"><b>Next-' + (ni + 1) + '</b> · ' + esc(nx.karigar) + kLab(kInfo(nx.karigarId), false) + ' · ' + esc(nx.item) + ' × ' + nx.qty + (nx.rate !== null && nx.rate !== undefined ? ' · special rate ' + money(nx.rate) : '') + (nx.target ? ' · target ' + d(nx.target) : '') +
+      ' <span class="muted" style="font-size:11.5px">' + esc(nx.id) + '</span><div class="muted">' + when(nx, ni) + '</div></div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + (!j && !ni ? '<button class="btn sm" onclick="machNextStart(\'' + nx.id + '\',this)">▶ Start now</button>' : '') +
+      '<button class="btn sec sm" onclick="machNextEdit(\'' + m.id + '\',\'' + nx.id + '\')">Edit</button><button class="btn sec sm" onclick="machNextRemove(\'' + nx.id + '\',this)">Remove</button></div></div>';
+  });
+  if (nq.length < 3 && (j || m.pending.length || nq.length)) {
+    var base = nq.length ? nq[nq.length - 1] : j || m.pending[0];
+    h += '<h2 style="margin-top:16px">' + (nq.length ? '+ Add Next-' + (nq.length + 1) : 'Next job on ' + esc(m.name)) + '</h2>' +
       '<div class="row"><div><label class="f">Karigar</label><select id="mnK">' + machKarOpts(m, base.karigarId) + '</select></div><div><label class="f">Item</label><select id="mnI">' + itemOpts(r.items, base.item) + '</select></div></div>' +
       '<div class="row"><div><label class="f">Qty</label><input id="mnQ" type="number" inputmode="numeric"></div><div><label class="f">Target date (optional)</label><input id="mnT" type="date"></div></div>' +
       machRateHtml('mn') +
@@ -1552,8 +1575,8 @@ function machNext(id, andComplete, btn) {
     if (andComplete && j) machComplete(j.id, j.karigarId, j.remaining); else machReload(r);
   }).catch(function (e) { fail(e, btn); });
 }
-function machNextEdit(id) {
-  var m = machOf(id), nx = m.next, r = S.data.mv;
+function machNextEdit(id, wo) {
+  var m = machOf(id), nx = mNexts(m).filter(function (x) { return x.id === wo; })[0] || m.next, r = S.data.mv;
   modal('Next job · ' + m.name, '<div class="row"><div><label class="f">Karigar</label><select id="mnK">' + machKarOpts(m, nx.karigarId) + '</select></div><div><label class="f">Item</label><select id="mnI">' + itemOpts(r.items, nx.item) + '</select></div></div>' +
     '<div class="row"><div><label class="f">Qty</label><input id="mnQ" type="number" inputmode="numeric" value="' + nx.qty + '"></div><div><label class="f">Target date (optional)</label><input id="mnT" type="date" value="' + (nx.target || '') + '"></div></div>' +
     machRateHtml('mne', nx.rate) +
@@ -1567,7 +1590,7 @@ function machNextSave(wo, btn) {
   api('saveNextOrder', S.token, wo, nd).then(function () { toast('Next job changed'); machReload(); }).catch(function (e) { fail(e, btn); });
 }
 function machNextStart(wo, btn) {
-  var m = (S.data.mv.list || []).filter(function (x) { return x.next && x.next.id === wo; })[0], nx = m.next;
+  var m = (S.data.mv.list || []).filter(function (x) { return mNexts(x).some(function (y) { return y.id === wo; }); })[0], nx = mNexts(m).filter(function (y) { return y.id === wo; })[0];
   modal('Start ' + wo + ' · ' + m.name, '<h2>Raw material to give · ' + esc(nx.item) + ' × ' + nx.qty + '</h2>' + matIssueHtml(nx.item, nx.qty) +
     '<button class="btn block ok" onclick="machNextStartGo(\'' + wo + '\',this)">✔ Confirm &amp; start job</button>');
   modalBack(function () { machWin(m.id); });
@@ -1926,6 +1949,31 @@ function pjAddItemSave(sku, btn) {
     closeModal(); toast(sku + ' added to Items & rates ✓'); preload('projectionView', S.data.pj); go('proj', S.arg);
   }).catch(function (e) { fail(e, btn); });
 }
+/*
+ * Projections search (Dec 2026): the search box suggests every Inventory App SKU. Picking one that is not in the
+ * table (the planner needs none of it) adds it as a row with 0 needed, to set Jaipur / Vendor and Plan it. Setting its
+ * Source keeps it in the table after a reload (it is then a product of this app).
+ */
+function pjFindList() {
+  var box = $('findQ'); if (!box) return;
+  box.setAttribute('list', 'pjInvDl');
+  var dl = $('pjInvDl');
+  if (!dl) { dl = document.createElement('datalist'); dl.id = 'pjInvDl'; document.body.appendChild(dl); }
+  var fill = function (k) { if (!dl.options.length) dl.innerHTML = k.inv.map(function (s) { return '<option value="' + esc(s) + '">'; }).join(''); };
+  if (S.data.pjSkus) return fill(S.data.pjSkus);
+  api('projectionSkus', S.token).then(function (k) { S.data.pjSkus = k; fill(k); }).catch(function () { /* the search still works on the table */ });
+}
+function pjFindPick() {
+  var k = S.data.pjSkus, r = S.data.pj, q = val('findQ').trim().toUpperCase();
+  if (!k || !r || !q) return;
+  var sku = k.inv.filter(function (s) { return s.toUpperCase() === q; })[0];
+  if (!sku || r.list.some(function (x) { return x.sku.toUpperCase() === q; })) return;
+  var jp = k.items.some(function (c) { return c.toUpperCase() === q; });
+  r.list.push({ sku: sku, name: '', sales: {}, toShip: 0, blPlanned: 0, total: 0, daily: 0, stock: null, inProd: 0, next: 0, nextJobs: [], onOrder: 0, orders: [],
+    cover: null, suggest: 0, jaipur: jp, source: jp ? 'JAIPUR' : 'VENDOR', manMinutes: null, extra: true });
+  S.find = S.find || {}; S.find.proj = val('findQ'); // keep the search: the new row shows by itself
+  preload('projectionView', r); go('proj', S.arg);
+}
 function pjTable(list, r) {
   var src = function (x, desk) {
     if (!r.canEdit) return x.source === 'JAIPUR' ? pjGap(x) + ' Jaipur Factory' : 'Other vendor';
@@ -1959,6 +2007,7 @@ function pjTable(list, r) {
 }
 /* Needed, split: each platform's To ship and Blinkit ROs not shipped yet (short: B, S, Z, M and RO, for the table). */
 function pjSplit(x, r, short) {
+  if (x.extra || !x.total) return short ? 'not in planner' : 'not in the shipment planner';
   return r.channels.filter(function (c) { return x.sales[c]; }).map(function (c) { return (short ? c.charAt(0) : c) + ' ' + num(x.sales[c]); })
     .concat(x.blPlanned ? [(short ? 'RO ' : 'Blinkit ROs not shipped ') + num(x.blPlanned)] : []).join(' · ');
 }
@@ -2017,7 +2066,7 @@ function plAddJ() {
   var r = S.data.pj, left = Math.max(0, S.data.pl.need - plPlanned());
   var div = document.createElement('div'); div.className = 'plrow plj';
   div.innerHTML = '<div class="plm"><label class="f">Machine</label><select class="plMa" onchange="plMachine(this)"><option value="">Choose machine…</option>' + r.machines.filter(function (m) { return !m.next; }).map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.name) + (m.job ? ' · running ' + esc(m.job.item) + ' (' + esc(m.job.karigar) + ', ' + m.job.remaining + ' to make)' : m.idle ? ' · idle: starts at once' : '') + '</option>';
+      return '<option value="' + m.id + '">' + esc(m.name) + (m.job ? ' · running ' + esc(m.job.item) + ' (' + esc(m.job.karigar) + ', ' + m.job.remaining + ' to make)' : m.idle && !m.nextCount ? ' · idle: starts at once' : '') + (m.nextCount ? ' · ' + m.nextCount + ' next waiting' : '') + '</option>';
     }).join('') + '</select></div>' +
     '<div class="plk"><label class="f">Karigar</label><select class="plK"><option value="">Karigar…</option>' + r.karigars.map(function (k) { return '<option value="' + k.id + '">' + esc(k.name) + '</option>'; }).join('') + '</select></div>' +
     '<div><label class="f">Pieces</label><input class="plq" type="number" inputmode="numeric" value="' + (left || '') + '" oninput="plCalc()"></div>' +
@@ -2962,12 +3011,12 @@ VIEWS.karigars = function () {
   load('karigarList', S.token).then(function (r) {
     S.data.kl = r;
     render('<h1 class="page">👷 Karigars & rates</h1>' +
-      (r.canEdit ? '<div class="card"><h2>Add a karigar</h2><div class="row"><input id="kN" placeholder="Name"><input id="kP" placeholder="Phone"></div><div class="row" style="margin-top:8px"><input id="kI" placeholder="ID (blank = automatic)"><input id="kPin" inputmode="numeric" placeholder="PIN (4–8 digits)"><button class="btn fix" onclick="addKarigar(this)">Add</button></div></div>' : '') +
+      (r.canEdit ? '<div class="card"><h2>Add a karigar</h2><div class="row"><input id="kN" placeholder="Name"><input id="kP" placeholder="Phone"></div><div class="row" style="margin-top:8px"><input id="kI" placeholder="ID (blank = automatic)"><input id="kPin" inputmode="numeric" placeholder="PIN (4–8 digits)"></div><div class="row" style="margin-top:8px"><input id="kL" placeholder="Label no. (bag label, optional)"><input id="kM" type="number" min="1" inputmode="numeric" placeholder="Machines he runs (optional)"><button class="btn fix" onclick="addKarigar(this)">Add</button></div></div>' : '') +
       '<div class="card"><h2>⏱ Man hours a month <span class="pill info">' + num(r.totalManHours) + ' h</span></h2><div class="muted">Per karigar: ' + r.shiftHours + ' h shift × ' + r.workDays + ' days × (mains + helpers). A main counts 1, a helper 0.4, 0.5 or 0.6. Total of the active karigars.' +
         (r.canEdit ? ' <a class="lnk" onclick="mhSettings()">change shift / days</a>' : '') + '</div></div>' +
       '<div class="card scroll"><table class="tbl"><tr><th>ID</th><th>Name</th><th>Phone</th><th>Team</th><th class="r">Man hours</th><th>Joined</th><th>Status</th><th></th></tr>' + r.list.map(function (k) {
         var tm = k.team.main + ' main' + (k.team.helpers.length ? ' + ' + k.team.helpers.length + ' helper' + (k.team.helpers.length > 1 ? 's' : '') + ' <span class="muted">(' + k.team.helpers.join(', ') + ')</span>' : '');
-        return '<tr><td><b>' + esc(k.id) + '</b></td><td>' + esc(k.name) + '</td><td>' + esc(k.phone) + '</td><td style="white-space:nowrap">' + tm + (r.canEdit ? ' <a class="lnk" style="font-size:12.5px" onclick="kTeam(\'' + k.id + '\')">edit</a>' : '') + '</td>' +
+        return '<tr><td><b>' + esc(k.id) + '</b></td><td style="white-space:nowrap">' + esc(k.name) + kLab(k) + '</td><td>' + esc(k.phone) + '</td><td style="white-space:nowrap">' + tm + (r.canEdit ? ' <a class="lnk" style="font-size:12.5px" onclick="kTeam(\'' + k.id + '\')">edit</a>' : '') + '</td>' +
           '<td class="r" style="white-space:nowrap"><b>' + num(k.manHours) + '</b> h</td><td>' + d(k.joined) + '</td><td>' + (k.active ? '<span class="pill ok">active</span>' : '<span class="pill">inactive</span>') +
           (k.active ? (k.away ? ' <span class="pill warn">gone home ' + d(k.away) + '</span>' : ' <span class="pill info">present</span>') +
             (r.canEdit || can('machines') ? ' <a class="lnk" style="font-size:12.5px;white-space:nowrap" onclick="machAway(\'' + k.id + '\',' + (k.away ? 'false' : 'true') + ',1)">' + (k.away ? 'mark present' : 'gone home') + '</a>' : '') : '') + '</td>' +
@@ -3009,13 +3058,15 @@ function mhSave(btn) {
   busy(btn, true);
   api('setManHourSettings', S.token, val('mhH'), val('mhD')).then(function (r) { preload('karigarList', r); closeModal(); toast('Saved'); go('karigars'); }).catch(function (e) { fail(e, btn); });
 }
-function addKarigar(btn) { busy(btn, true); api('saveKarigar', S.token, { name: val('kN'), phone: val('kP'), newId: val('kI'), pin: val('kPin') }).then(function () { toast('Karigar added'); go('karigars'); }).catch(function (e) { fail(e, btn); }); }
+function addKarigar(btn) { busy(btn, true); api('saveKarigar', S.token, { name: val('kN'), phone: val('kP'), newId: val('kI'), pin: val('kPin'), label: val('kL'), machines: val('kM') }).then(function () { toast('Karigar added'); go('karigars'); }).catch(function (e) { fail(e, btn); }); }
 function editKarigar(id) {
   var k = S.data.kl.list.filter(function (x) { return x.id === id; })[0];
   modal('Edit ' + k.id, '<label class="f">Name</label><input id="ekN" value="' + esc(k.name) + '"><label class="f">Phone</label><input id="ekP" value="' + esc(k.phone) + '"><label class="f">Note</label><input id="ekO" value="' + esc(k.note) + '">' +
+    '<div class="row"><div><label class="f">Label no. <span class="muted">(the small label inside the bag)</span></label><input id="ekL" value="' + esc(k.label || '') + '" placeholder="e.g. 3"></div>' +
+    '<div><label class="f">Machines he runs <span class="muted">(shown only)</span></label><input id="ekM" type="number" min="1" inputmode="numeric" value="' + (k.machines || '') + '" placeholder="e.g. 2"></div></div>' +
     '<div class="chk"><input type="checkbox" id="ekA"' + (k.active ? ' checked' : '') + '> Active</div><button class="btn block" id="ekB">Save</button>' +
     '<h3>Reset PIN</h3><div class="row"><input id="ekPin" inputmode="numeric" placeholder="New PIN"><button class="btn sec fix" id="ekR">Reset</button></div>');
-  $('ekB').onclick = function () { busy(this, true); apiBg($('ekB'), 'saveKarigar', S.token, { id: id, name: val('ekN'), phone: val('ekP'), note: val('ekO'), active: $('ekA').checked }).then(function () { closeModal(); go('karigars'); }).catch(function (e) { fail(e, $('ekB')); }); };
+  $('ekB').onclick = function () { busy(this, true); apiBg($('ekB'), 'saveKarigar', S.token, { id: id, name: val('ekN'), phone: val('ekP'), note: val('ekO'), active: $('ekA').checked, label: val('ekL'), machines: val('ekM') }).then(function () { closeModal(); go('karigars'); }).catch(function (e) { fail(e, $('ekB')); }); };
   $('ekR').onclick = function () { busy(this, true); api('resetPin', S.token, id, val('ekPin')).then(function () { busy($('ekR'), false); toast('PIN reset'); }).catch(function (e) { fail(e, $('ekR')); }); };
 }
 function rates(id) {
@@ -3343,6 +3394,7 @@ function findSetup(focus) {
   d.innerHTML = '<input id="findQ" type="search" autocomplete="off" placeholder="🔍 Search this list…' + (window.matchMedia && matchMedia('(pointer:fine)').matches ? ' (Ctrl+F)' : '') + '" oninput="findRun()" onkeydown="findKey(event)"><small id="findN"></small>';
   var h = main.querySelector('h1.page');
   if (h) h.insertAdjacentElement('afterend', d); else main.insertBefore(d, main.firstChild);
+  if (S.view === 'proj') pjFindList();
   var q = (S.find || {})[S.view];
   if (q) { $('findQ').value = q; findRun(); }
   if (focus) { var i = $('findQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
@@ -3374,6 +3426,7 @@ document.addEventListener('keydown', function (e) {
   closeModalByUser();
 }, true);
 function findRun() {
+  if (S.view === 'proj') pjFindPick();
   var q = val('findQ'), words = findWords(q), rows = findRows();
   S.find = S.find || {}; S.find[S.view] = q;
   rows.forEach(function (r) { r.classList.remove('hl'); r.classList.toggle('nofind', !!words.length && !findHit(r.textContent, words)); });

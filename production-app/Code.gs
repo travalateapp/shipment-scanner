@@ -54,7 +54,9 @@ HEADERS[SHEET.SETTINGS] = ['Setting', 'Value', 'Notes'];
 // Gone Home = the day a karigar went home (empty = present): no new machine job and their next job waits. Active = No is
 // for a karigar who left (cannot log in, not in the lists).
 // Team = the karigar's team for man hours: {"main":1,"helpers":[0.5,0.4]} (a main counts 1, a helper 0.4 / 0.5 / 0.6).
-HEADERS[SHEET.KARIGARS] = ['ID', 'Name', 'Phone', 'PIN', 'Active', 'Joined', 'Note', 'Gone Home', 'Team'];
+HEADERS[SHEET.KARIGARS] = ['ID', 'Name', 'Phone', 'PIN', 'Active', 'Joined', 'Note', 'Gone Home', 'Team', 'Label No', 'Machines'];
+// Label No: the small number label the karigar sticks inside each bag. Machines: how many machines he runs (shown only;
+// it does not change the machines he is given). Dec 2026.
 HEADERS[SHEET.STAFF] = ['ID', 'Name', 'Phone', 'PIN', 'Role', 'Permissions', 'Active'];
 HEADERS[SHEET.ITEMS] = ['Code', 'Name', 'Type', 'Active', 'Selling Price'];
 // Karigar ID * = the STANDARD rate (all karigars). A karigar ID = that karigar's own rate for future lots; Rate STD = back to standard.
@@ -201,7 +203,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, karigarLedger, setMachineKarigar, poAppSync,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, projectionSkus, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
@@ -1113,6 +1115,14 @@ function sendPipelineToPlanner_(force) {
 }
 
 /** Inventory SKUs for the Items screen (cached 10 minutes). */
+/** Projections search (Dec 2026): every Inventory App SKU, and which are items of this app (can be made in Jaipur). */
+function projectionSkus(token) {
+  authStaff_(token, 'projections');
+  let inv = [], err = '';
+  try { inv = invSkuList_(); } catch (e) { err = e.message; }
+  const items = itemMap_();
+  return { inv: inv, items: Object.keys(items).filter(k => items[k].type !== 'PART'), error: err };
+}
 function inventorySkus(token) {
   authStaff_(token, 'masters');
   return invSkuList_();
@@ -1352,6 +1362,7 @@ function ensureMachines_(u) {
   });
 }
 
+const NEXT_MAX = 3; // next jobs a machine can have waiting (Next-1, Next-2, Next-3)
 function machineState_() {
   return memo_('mstate', () => {
     const prog = ordersWithProgress_(), names = karigarNames_(), waiting = {};
@@ -1367,10 +1378,11 @@ function machineState_() {
     };
     return readMachines_().map(m => {
       const mine = prog.filter(o => o.machine === m.id);
-      const jobs = mine.filter(o => o.open && !o.offMachine), next = mine.filter(o => o.next)[0];
+      // Next jobs: a queue of up to NEXT_MAX per machine (Dec 2026), started in the order they were planned.
+      const jobs = mine.filter(o => o.open && !o.offMachine), nexts = mine.filter(o => o.next).sort((a, b) => a.row - b.row), next = nexts[0];
       const jv = jobs.map(view); // several SKUs can run on one machine at once (same karigar); job = the first
       return { id: m.id, name: m.name, active: m.active, job: jv[0] || null, jobs: jv, also: jobs.slice(1).map(o => o.id),
-        pending: mine.filter(o => o.open && o.offMachine).map(view), next: next ? view(next) : null,
+        pending: mine.filter(o => o.open && o.offMachine).map(view), next: next ? view(next) : null, nexts: nexts.map(view),
         hold: mine.filter(o => o.hold).map(o => Object.assign(view(o), { heldOn: o.heldOn, note: o.note })) };
     });
   });
@@ -1721,7 +1733,7 @@ function machineView(token) {
   const making = {};
   ordersWithProgress_().filter(o => o.open).forEach(o => { (making[o.karigarId] = making[o.karigarId] || []).indexOf(o.item) < 0 && making[o.karigarId].push(o.item); });
   return { list: st.filter(m => m.active).map(m => Object.assign({}, m, { fixedId: fx.byMachine[m.id] || '' })),
-    karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away, team: k.team,
+    karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away, team: k.team, label: k.label, machines: k.machines,
       fixed: fx.byKarigar[k.id] ? mn[fx.byKarigar[k.id]] || fx.byKarigar[k.id] : '', fixedId: fx.byKarigar[k.id] || '', balances: balanceLines_(k.id, making[k.id]) })),
     items: activeItems_(), nextAt: getSettings_().nextAt, canSetup: can_(u, 'machinesetup'), canCount: can_(u, 'count'), canCount2: can_(u, 'count2'), canRate: can_(u, 'masters'),
     me: u.id, today: todayStr_(), count2: getSettings_().count2,
@@ -2915,7 +2927,7 @@ function projectionData_(u) {
   return { channels: PLATFORMS, planner: planner, blinkitLinked: !!s.blinkitUrl, unmapped: unmapped.sort((a, b) => b.qty - a.qty), mapped: mapped,
     list: list, projDays: 30, stockError: fg.error, stockAsOf: fg.asOf, capacity: factoryLoad_(), skus: Object.keys(ourSkus).map(k => ourSkus[k]).sort(),
     machines: st.map(m => ({ id: m.id, name: m.name, job: m.job ? { id: m.job.id, item: m.job.item, karigarId: m.job.karigarId, karigar: m.job.karigar, remaining: m.job.remaining } : null,
-      next: m.next ? m.next.id : '', idle: !m.job && !m.pending.length })),
+      next: m.nexts.length >= NEXT_MAX ? m.next.id : '', nextCount: m.nexts.length, idle: !m.job && !m.pending.length })),
     karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name })), suppliers: supplierList_().map(x => x.name),
     canEdit: can_(u, 'projections'), canPlan: can_(u, 'projections') && can_(u, 'machines'), today: todayStr_(),
     poApp: !!(s.poAppUrl && s.poAppSecret) };
@@ -3115,10 +3127,10 @@ function planProduct(token, data) {
     if (!m || !m.active) throw new Error(n + 'choose the machine.');
     if (!k) throw new Error(n + 'choose the karigar.');
     if (!(q > 0) || q % 1) throw new Error(n + 'enter the quantity.');
-    if (m.next) throw new Error(m.name + ' already has a next job (' + m.next.id + '). Change that one.');
-    if (seenM[m.id]) throw new Error(m.name + ' is on two lines: one next job per machine.');
+    seenM[m.id] = (seenM[m.id] || 0) + 1;
+    if (m.nexts.length + seenM[m.id] > NEXT_MAX) throw new Error(m.name + ' can have ' + NEXT_MAX + ' next jobs waiting' + (m.nexts.length ? ' (it has ' + m.nexts.length + ')' : '') + '.');
     if (seenK[k.id]) throw new Error(k.name + ' is on two lines.');
-    seenM[m.id] = 1; seenK[k.id] = 1;
+    seenK[k.id] = 1;
     const fixedK = fx.byMachine[m.id], fixedM = fx.byKarigar[k.id];
     if (fixedK && fixedK !== k.id) throw new Error(m.name + ' is fixed to ' + (karigarNames_()[fixedK] || fixedK) + '.');
     if (fixedM && fixedM !== m.id) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fixedM] || fixedM) + '.');
@@ -3450,7 +3462,7 @@ function saveOrders(token, data) {
     if (fixedK && fixedK !== k.id) throw new Error(st.name + ' is fixed to ' + (karigarNames_()[fixedK] || fixedK) + '.');
     if (fixedM && fixedM !== machine) throw new Error(k.name + ' is fixed to ' + (machineNames_()[fixedM] || fixedM) + '.');
     if (data.next) {
-      if (st.next) throw new Error(st.name + ' already has a next job (' + st.next.id + '). Change that one.');
+      if (st.nexts.length >= NEXT_MAX) throw new Error(st.name + ' already has ' + NEXT_MAX + ' next jobs waiting (Next-1 to Next-' + NEXT_MAX + '). Change or remove one.');
     } else {
       // More SKUs on a running machine: only for the karigar already on it (several SKUs given to him at once).
       if (st.job && st.job.karigarId !== k.id) throw new Error(st.name + ' is running ' + st.job.id + ' with ' + st.job.karigar + '. Add more SKUs for ' + st.job.karigar + ', or complete that job first.');
@@ -3951,7 +3963,7 @@ function karigarList(token) {
   const u = authStaff_(token, 'masters|reports|advances|approve');
   const s = getSettings_();
   const fxm = fixedMap_().byKarigar, mn = machineNames_();
-  const list = readKarigars_().map(k => ({ id: k.id, name: k.name, phone: k.phone, active: k.active, joined: k.joined, note: k.note, away: k.away,
+  const list = readKarigars_().map(k => ({ id: k.id, name: k.name, phone: k.phone, active: k.active, joined: k.joined, note: k.note, away: k.away, label: k.label, machines: k.machines,
     team: k.team, manHours: manHours_(k.team, s), machine: fxm[k.id] ? mn[fxm[k.id]] || fxm[k.id] : '' }));
   return { list: list, canEdit: can_(u, 'masters'), shiftHours: s.shiftHours, workDays: s.workDays,
     totalManHours: round2_(list.filter(k => k.active).reduce((n, k) => n + k.manHours, 0)) };
@@ -3998,7 +4010,13 @@ function saveKarigar(token, data) {
   const name = String(data.name || '').trim();
   if (!name) throw new Error('Enter the name.');
   const existing = data.id ? readKarigars_().filter(k => k.id === data.id)[0] : null;
+  const label = String(data.label === undefined || data.label === null ? '' : data.label).trim().slice(0, 10);
+  const mc = data.machines === '' || data.machines === null || data.machines === undefined ? '' : Number(data.machines);
+  if (mc !== '' && (!(mc > 0) || mc % 1)) throw new Error('Machines run: a whole number (or leave it empty).');
+  if (label && readKarigars_().some(k => k.active && k.label === label && (!existing || k.id !== existing.id))) throw new Error('Label ' + label + ' is already used by ' + readKarigars_().filter(k => k.active && k.label === label)[0].name + '.');
+  if (data.label !== undefined || data.machines !== undefined) ensureHeaders_(sheet_(SHEET.KARIGARS), HEADERS[SHEET.KARIGARS]);
   if (existing) {
+    if (data.label !== undefined || data.machines !== undefined) sheet_(SHEET.KARIGARS).getRange(existing.row, 10, 1, 2).setValues([[label, mc]]);
     sheet_(SHEET.KARIGARS).getRange(existing.row, 2, 1, 2).setValues([[name, String(data.phone || '')]]);
     sheet_(SHEET.KARIGARS).getRange(existing.row, 5).setValue(data.active !== false);
     sheet_(SHEET.KARIGARS).getRange(existing.row, 7).setValue(String(data.note || ''));
@@ -4009,7 +4027,7 @@ function saveKarigar(token, data) {
     if (findUser_(id)) throw new Error('The ID ' + id + ' is already used.');
     const pin = String(data.pin || '').trim();
     if (!/^\d{4,8}$/.test(pin)) throw new Error('The PIN must be 4 to 8 digits.');
-    sheet_(SHEET.KARIGARS).appendRow([id, name, String(data.phone || ''), hashPin_(pin), true, "'" + todayStr_(), String(data.note || '')]);
+    sheet_(SHEET.KARIGARS).appendRow([id, name, String(data.phone || ''), hashPin_(pin), true, "'" + todayStr_(), String(data.note || ''), '', '', label, mc]);
     log_(u, 'ADD_KARIGAR', id, name);
   }
   forget_('karigars');
@@ -4935,7 +4953,8 @@ function bool_(v) { return !(v === false || /^(false|no|0)$/i.test(String(v).tri
 function readKarigars_() {
   return memo_('karigars', () => rows_(SHEET.KARIGARS).map((r, i) => ({ row: i + 2, kind: 'K', id: String(r[0]).trim().toUpperCase(),
     name: String(r[1]).trim(), phone: String(r[2]), pin: String(r[3]), active: bool_(r[4]), joined: toDateStr_(r[5]), note: String(r[6] || ''), away: toDateStr_(r[7]),
-    team: (t => ({ main: t && Number(t.main) >= 0 ? Number(t.main) : 1, helpers: (t && Array.isArray(t.helpers) ? t.helpers : []).map(Number).filter(x => x > 0) }))(parseJson_(r[8], null)) }))
+    team: (t => ({ main: t && Number(t.main) >= 0 ? Number(t.main) : 1, helpers: (t && Array.isArray(t.helpers) ? t.helpers : []).map(Number).filter(x => x > 0) }))(parseJson_(r[8], null)),
+    label: String(r[9] === undefined || r[9] === null ? '' : r[9]).trim(), machines: Number(r[10]) > 0 ? Number(r[10]) : null }))
     .filter(k => k.id));
 }
 

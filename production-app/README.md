@@ -50,6 +50,16 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Machine Dashboard table, Next-1/2/3 queue, karigar label no. (Dec 2026):** the table is Machine, Karigar, Job,
+  Qty, Start, Due, Next-1, Next-2, Next-3 (no Received or Status; the work order no. shows on hover; idle machines are
+  greyed). A machine can have **up to 3 next jobs** waiting (NEXT_MAX), started in the order they were planned
+  (Next-1 when the running job ends, then Next-2 …); the machine window lists them with Edit / Remove and "+ Add
+  Next-N". Karigars & rates: **Label no.** (the small number label the karigar sticks inside each bag, unique among
+  active karigars) and **Machines he runs** (shown only, no effect on the machines given): Karigars sheet columns
+  10 "Label No" and 11 "Machines". Shown as a yellow label and ⚙N next to the karigar on the Machine Dashboard.
+- **Every Inventory App SKU in the Projections search (Dec 2026):** the search box suggests every Inventory App SKU
+  (API projectionSkus). Picking one that is not in the table adds it as a row with 0 needed ("not in planner"), to set
+  Jaipur / Vendor and Plan it. It stays after a reload once its Source is set or it has a job / vendor order.
 - **Jaipur for any SKU, with a yellow ⚠ (Projections, Dec 2026):** Source → Jaipur Factory can be chosen for any
   SKU. A SKU not in Items & rates yet shows a yellow **⚠** next to Source (and in its Plan window); tap it to add the
   SKU to Items & rates with its standard rate (admins with Items & rates; others are told to ask). Until then it
