@@ -794,6 +794,15 @@ function reorderTasks(token, ids) {
  *  Only the assignee (or, with no assignee, the department's people) may do the steps. */
 function taskAction(token, id, action, data) {
   data = data || {};
+  // Optional photos when completing (up to 3): saved to Drive first, outside the lock, only for someone who may complete it.
+  let photos = [];
+  if (action === 'complete' && Array.isArray(data.photos) && data.photos.length) {
+    const emp0 = requireSession_(token), f0 = findTaskRow_(id);
+    if (!f0) throw new Error('Task not found — it may have been deleted elsewhere.');
+    if (!canActOnTask_(emp0, rowToTask_(f0.headers, f0.headers.map(h => f0.row[h])))) throw new Error('Only the people working this task can complete it.');
+    photos = saveChatFiles_(data.photos.slice(0, 3).map(p => ({ kind: 'image', name: p.name || 'photo.jpg', mime: p.mime || 'image/jpeg', data: p.data })))
+      .map(a => ({ name: a.name, mime: a.mime, size: a.size, fileId: a.fileId }));
+  }
   const out = withLock_(() => {
     const emp = requireSession_(token);
     const found = findTaskRow_(id);
@@ -843,7 +852,7 @@ function taskAction(token, id, action, data) {
       L('comment', text.slice(0, 500));
     } else if (action === 'complete') {
       need(actor, ['progress']);
-      t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed');
+      t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed', photos.length ? { photos: photos } : null);
     } else if (action === 'reopen') {
       need(actor || owner, ['complete']);
       t.status = 'progress'; L('reopen', text ? 'Reopened — ' + text : 'Reopened');
@@ -1557,6 +1566,20 @@ function chatFile(token, msgId, index) {
   return { name: a.name, mime: a.mime, data: Utilities.base64Encode(blob.getBytes()) };
 }
 
+/** A photo added to a task's history (e.g. when it was completed): anyone who can see the task may open it. */
+function taskPhoto(token, taskId, at, index) {
+  const emp = requireSession_(token);
+  const found = findTaskRow_(taskId);
+  if (!found) throw new Error('Task not found.');
+  const t = rowToTask_(found.headers, found.headers.map(h => found.row[h]));
+  if (!canSeeTask_(emp, t)) throw new Error('You do not have access to that task.');
+  const e = (t.log || []).find(x => String(x.at) === String(at) && Array.isArray(x.photos));
+  const a = e && e.photos[Number(index) || 0];
+  if (!a) throw new Error('That photo is no longer there.');
+  const blob = DriveApp.getFileById(a.fileId).getBlob();
+  return { name: a.name, mime: a.mime, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
 /** Short task info (name, status, who) for the tasks shown on posts and messages. */
 function chatTaskBriefs(token, ids) {
   const emp = requireSession_(token);
@@ -2088,10 +2111,10 @@ const API_FUNCTIONS = {
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
   pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
   settingsPinStatus, unlockSettings, setSettingsPin, lockSettings,
-  chatEdit, chatDelivered, setMyStatus, remindMe, myReminders, cancelReminder,
+  chatEdit, chatDelivered, taskPhoto, setMyStatus, remindMe, myReminders, cancelReminder,
 };
 
-const READ_ONLY_FNS_ = { chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
+const READ_ONLY_FNS_ = { taskPhoto: 1, chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
   getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
   listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1, myReminders: 1 };
 

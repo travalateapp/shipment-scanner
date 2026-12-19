@@ -16,6 +16,7 @@
 <meta name="theme-color" content="#0f3460">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{overflow:hidden} /* the page itself never scrolls sideways (a phone would shrink it and cut off bottom sheets) */
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#f7f8fa;color:#1a1a2e;height:100vh;height:100dvh;overflow:hidden}
 button,input,select{font-family:inherit}
 
@@ -347,7 +348,8 @@ tr.task-row:hover .quick-status{display:flex}
   .btn-chip{padding:9px 12px;font-size:13px}
   #datePicker{max-width:150px}
 
-  .toolbar{flex-wrap:nowrap;overflow-x:auto;padding:6px 12px;scrollbar-width:none}
+  .toolbar{flex-wrap:nowrap;overflow-x:auto;padding:6px 12px;scrollbar-width:none;max-width:100vw;box-sizing:border-box}
+  .main{max-width:100vw}
   .toolbar::-webkit-scrollbar{display:none}
   .toolbar > *{flex:none;white-space:nowrap}
   .icon-btn{padding:8px 10px}
@@ -1634,8 +1636,9 @@ function logItemHtml(e, t) {
         <button class="mini-btn primary" data-note-save="${t.id}" data-at="${escapeHtml(e.at)}">Save</button><button class="mini-btn" data-note-cancel>Cancel</button></div>`
       : `<div class="txt">${escapeHtml(e.text)}${mine ? ` <button class="edit-pen" data-note-edit="${t.id}" data-at="${escapeHtml(e.at)}" title="Edit">✎</button><button class="edit-pen" data-note-del="${t.id}" data-at="${escapeHtml(e.at)}" title="Delete">🗑</button>` : ''}</div>`)
     : '';
+  const pics = (e.photos || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${e.photos.map((p, i) => `<button class="mini-btn" data-task-photo="${escapeHtml(t.id)}" data-at="${escapeHtml(e.at)}" data-i="${i}">📷 Photo${e.photos.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}</div>` : '';
   return `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
-    ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${head}${edited}${body}</li>`;
+    ${LOG_ICON[e.type] || '•'} <span class="who">${escapeHtml(personLabel(e.by))}</span> ${head}${edited}${body}${pics}</li>`;
 }
 let editingNote = null;
 function redrawTaskViews(t) {
@@ -1687,16 +1690,65 @@ function bindWf(root) {
     if (t) wfClick(t, el.getAttribute('data-wf'), el);
   }));
 }
+/** Mark as complete: an optional closing note and optional photos (up to 3, e.g. proof of the work). */
+function openCompleteDialog(t, btn) {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  overlay.innerHTML = `<div class="modal" style="width:420px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>Mark as complete</h2><button class="modal-close" data-x>✕</button></div>
+    <div class="modal-body"><div class="c-hint" style="margin-bottom:6px">Add a closing note and a photo if you like — both optional.</div>
+    <input id="cpNote" maxlength="1000" placeholder="e.g. Delivered to the warehouse" style="width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><div id="cpPhotos" style="display:contents"></div>
+    <button class="mini-btn" id="cpAdd" style="height:56px;padding:0 12px;font-size:13px">📷 Add photo</button></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="cpOk" style="flex:1;padding:9px;font-size:13px">✔ Complete</button></div></div></div>`;
+  document.body.appendChild(overlay);
+  const photos = [];
+  const draw = () => {
+    overlay.querySelector('#cpPhotos').innerHTML = photos.map((p, i) => `<div style="position:relative"><img src="${p.thumb}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid #e5e7ec"><span data-rm="${i}" style="position:absolute;top:-6px;right:-6px;background:#111;color:#fff;border-radius:50%;width:20px;height:20px;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer">✕</span></div>`).join('');
+    overlay.querySelectorAll('[data-rm]').forEach(el => el.addEventListener('click', () => { photos.splice(Number(el.getAttribute('data-rm')), 1); draw(); }));
+    overlay.querySelector('#cpAdd').style.display = photos.length >= 3 ? 'none' : '';
+  };
+  const close = () => overlay.remove();
+  overlay.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close));
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  overlay.querySelector('#cpAdd').addEventListener('click', () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+    inp.addEventListener('change', async () => {
+      for (const f of Array.from(inp.files || []).slice(0, 3 - photos.length)) {
+        try { const a = await fileToAtt(f); if (a.kind === 'image') photos.push(a); else showToast('Only photos can be added here.', 'error'); }
+        catch (err) { showToast(err.message || 'Could not read the photo.', 'error'); }
+      }
+      draw();
+    });
+    inp.click();
+  });
+  overlay.querySelector('#cpOk').addEventListener('click', async () => {
+    const ok = overlay.querySelector('#cpOk');
+    const saved = await runTaskAction(t.id, 'complete', { text: overlay.querySelector('#cpNote').value.trim(), photos: photos.map(p => ({ name: p.name, mime: p.mime, data: p.data })) }, ok);
+    if (saved) close();
+  });
+  setTimeout(() => overlay.querySelector('#cpNote').focus(), 50);
+}
+/** Opens a photo from a task's history (full size, from Drive). */
+const TASK_PHOTOS = {};
+function openTaskPhoto(taskId, at, i) {
+  const key = taskId + '|' + at + '|' + i;
+  if (TASK_PHOTOS[key]) return showLightbox(TASK_PHOTOS[key]);
+  showToast('Opening…', 'info');
+  srv('taskPhoto', token, taskId, at, i).then(f => {
+    TASK_PHOTOS[key] = { url: URL.createObjectURL(b64ToBlob(f.data, f.mime)), name: f.name, mime: f.mime, b64: f.data };
+    showLightbox(TASK_PHOTOS[key]);
+  }).catch(handleServerError);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-task-photo]');
+  if (b) { e.stopPropagation(); openTaskPhoto(b.getAttribute('data-task-photo'), b.getAttribute('data-at'), Number(b.getAttribute('data-i'))); }
+});
 async function wfClick(t, act, btn) {
   if (act === 'history' || act === 'note') return openTaskDetail(t.id, act === 'note');
   if (act === 'ack') return openAckDialog(t, false);
   if (act === 'schedule') return openAckDialog(t, true);
   if (act === 'start') return runTaskAction(t.id, 'start', {}, btn);
-  if (act === 'complete') {
-    const text = await showDialog({ title: 'Mark as complete', message: 'Add a closing note if you like (optional).', showInput: true, inputPlaceholder: 'e.g. Delivered to the warehouse', confirmLabel: 'Complete' });
-    if (text === false || text === null || text === undefined) return;
-    return runTaskAction(t.id, 'complete', { text: typeof text === 'string' ? text : '' }, btn);
-  }
+  if (act === 'complete') return openCompleteDialog(t, btn);
   if (act === 'reopen') {
     const ok = await showDialog({ title: 'Reopen task?', message: 'It goes back to In Progress.', confirmLabel: 'Reopen' });
     if (ok) runTaskAction(t.id, 'reopen', {}, btn);
