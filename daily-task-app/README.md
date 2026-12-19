@@ -139,6 +139,37 @@ is closed (or after 15 minutes). Five wrong PINs lock it for 15 minutes. **Chang
 the Production app tab (needs the current PIN). **Forgot the PIN:** in the Apps Script editor open **Project
 settings → Script properties**, delete `SETTINGS_PIN`, then set a new one in the app.
 
+## Activity, status, reminders, digest and department channels
+
+- **🔔 Activity** (bell, top right): everything that needs you from the last 14 days, newest first: @mentions (you or
+  your department), replies to you, announcements, tasks given to you, and updates on tasks you give or work
+  (comments, progress, acknowledged, started, completed…). Tasks waiting for your acknowledgement stay at the top.
+  The red number counts what is new since you last opened it.
+- **✎ Edit** a sent message: ⋯ menu on your own message. It then shows "edited". Tasks it made stay as they are.
+- **⏰ Remind me**: on any message (⋯ menu) or task (⏰ in the task window): in 30 min, 1 hour, 3 hours, tomorrow
+  10:00 or a picked time. A push arrives then; tapping it opens the message's chat or the task. **⏰ My reminders**
+  (initials menu) lists and cancels them. Kept in the `Reminders` sheet.
+- **🙂 Set status** (initials menu): On leave, In meeting, At warehouse, Out on field, At lunch, Busy, Working from
+  home, Off sick, or your own text, optionally clearing itself (in 1 hour, end of today/tomorrow, a date). Shown next
+  to your name on posts, chats and tasks. Kept in the Employees sheet's `Status` column.
+- **☀ Morning digest**: from 9:00 each day, everyone with notifications gets one push with their open tasks, how
+  many to acknowledge, scheduled today and overdue.
+- **# Department channels**: every department has its own chat (in Chats) with everyone in it; people join and leave
+  as their departments change. Admins are in every department, so in every channel.
+- Reminders and the digest run from the phones' regular refresh (at most once a minute, whenever anyone has the app
+  open). For exact times even when nobody has it open, add a time trigger once in the Apps Script editor:
+  **Triggers → Add trigger → `cronTick` → Time-driven → Every 5 minutes**.
+
+## Admins and settings
+
+- Admins are automatically in **all departments** (tasks, channels, pushes); Admin → Employees shows no department
+  boxes for them.
+- Admin → Employees: changes to a person (role, departments, cuttings) show **Save changes / Cancel** and are only
+  stored on Save. Deactivate, Disconnect and Turn off ask for confirmation first.
+- Saving does not redraw or reload the screen; refreshing the day already shown happens quietly.
+- Long screens load in parts: older Whiteboard posts and chat messages load by themselves as you scroll, and
+  off-screen posts are drawn only when scrolled to.
+
 ## Tags on the Whiteboard
 
 Tagging someone with `@` makes their task when the post is sent, with no extra step. A tag counts whether it is
