@@ -34,7 +34,7 @@ public class PushService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage msg) {
         Map<String, String> d = msg.getData();
-        String title = d.containsKey("title") ? d.get("title") : "Daily Tasks";
+        String title = d.containsKey("title") ? d.get("title") : "TravalBook";
         String body = d.containsKey("body") ? d.get("body") : "";
         String taskId = d.containsKey("taskId") ? d.get("taskId") : "";
         String kind = d.containsKey("kind") ? d.get("kind") : "";

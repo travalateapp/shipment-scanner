@@ -1,13 +1,13 @@
-# Daily Task Sheet — Android app
+# TravalBook — Android app for the Daily Task Sheet
 
 A full-screen Android app for the [Travalate Daily Task Sheet](../daily-task-app/README.md): its own icon (Travalate
 logo on light navy), no browser bar, no Google "created by an Apps Script user" bar. Same screens as the web app.
 
 ## Install (each phone, once)
 
-1. On the phone, open **https://github.com/travalateapp/shipment-scanner/releases/download/dailytask-apk/DailyTask.apk**
+1. On the phone, open **https://github.com/travalateapp/shipment-scanner/releases/download/dailytask-apk/TravalBook.apk**
 2. Open the downloaded file and tap **Install**. If Android asks, allow **Install unknown apps** for the browser.
-3. Open **Daily Tasks** and log in with your email and password.
+3. Open **TravalBook** and log in with your email and password.
    If the app asks for the web-app link, paste the Daily Task Sheet link (Apps Script → Deploy → Manage
    deployments → Web app URL, ending in `/exec`) once.
 
