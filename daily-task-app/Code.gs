@@ -852,6 +852,9 @@ function taskAction(token, id, action, data) {
     } else if (action === 'comment') {
       // Anyone who can see the task may comment on it, at any step.
       if (!text) throw new Error('Write the comment first.');
+      // The same comment from the same person within 30 s is a double send: keep one.
+      const prev = t.log.filter(e => e.type === 'comment' && String(e.by) === String(emp.ID)).slice(-1)[0];
+      if (prev && prev.text === text.slice(0, 500) && Date.now() - new Date(prev.at).getTime() < 30000) return t;
       const mk = cleanMentions_(data.mentions);
       L('comment', text.slice(0, 500), (mk.people.length || mk.depts.length) ? { tags: mk.people, tagDepts: mk.depts } : null);
     } else if (action === 'complete') {

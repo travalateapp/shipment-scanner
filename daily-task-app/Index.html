@@ -102,6 +102,33 @@ select.filter-select{border:none;background:none;font-size:12.5px;color:#6b7080;
 #splitRight{flex:1;min-width:0;display:flex;flex-direction:column}
 #splitRight>#tableView{flex:1;overflow:auto}
 #splitRight .split-title{padding:12px 20px 0;font-size:16px;font-weight:700;color:#1f2330}
+/* Desktop split: the Tasks column is half a screen wide, so tasks show as cards (as on phones). */
+#splitRight table.sheet,#splitRight table.sheet tbody{display:block}
+#splitRight table.sheet thead{display:none}
+#splitRight table.sheet tr{display:block}
+#splitRight table.sheet tr > td{display:block}
+#splitRight .group-header{padding:11px 12px;font-size:13.5px}
+#splitRight table.sheet tr.task-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px;position:relative}
+#splitRight tr.task-row td.created-cell::before{content:'Created ';color:#9aa0ae}
+#splitRight tr.task-row td{padding:0}
+#splitRight tr.task-row td:nth-child(2){flex:1 1 100%;padding-right:34px}
+#splitRight tr.task-row td:last-child{display:none}
+#splitRight tr.task-row .numcell{position:absolute;top:10px;right:8px;width:auto}
+#splitRight .numcell .rownum{display:none}
+#splitRight .trash-btn{display:block;font-size:16px;padding:4px}
+#splitRight .task-cell{flex-wrap:wrap;align-items:flex-start}
+#splitRight .chk{width:20px;height:20px}
+#splitRight .task-name{font-size:15px;font-weight:600}
+#splitRight .quick-status{display:flex;flex:1 1 100%;margin-left:0}
+#splitRight .wf{flex:1 1 100%;margin-left:0}
+#splitRight .qs-btn{padding:8px 12px;font-size:12px}
+#splitRight tr.task-row td.sub-cell{flex:1 1 100%}
+#splitRight .pri-pill,#splitRight .deadline-chip{padding:6px 9px}
+#splitRight .subtask-panel td{padding:4px 12px 12px 32px}
+#splitRight .subtask-item{font-size:14px;padding:4px 0}
+#splitRight .subtask-item .chk{width:18px;height:18px}
+#splitRight .subtask-item .rm{opacity:1;font-size:14px;padding:4px 6px}
+#splitRight .add-subtask input{max-width:none}
 .loading-overlay{position:absolute;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;font-size:13px;color:#6b7080;z-index:5}
 .loading-overlay.show{display:flex}
 
@@ -2956,12 +2983,21 @@ function bindTaskPosts(root) {
   });
   root.querySelectorAll('[data-cmt-send]').forEach(b => b.addEventListener('click', () => sendTaskComment(b.getAttribute('data-cmt-send'), b)));
 }
+const CMT_SENDING = {};
 async function sendTaskComment(id, btn) {
   closeSuggest();
+  if (CMT_SENDING[id]) return; // a second Enter / tap while the first is still sending
   const text = (wbDraft[id] || '').trim();
   if (!text) return showToast('Write the comment first.', 'error');
-  const saved = await runTaskAction(id, 'comment', { text, mentions: liveMentions({ text: text, mentions: [] }) }, btn);
-  if (saved) { wbDraft[id] = ''; renderFeed(true); }
+  CMT_SENDING[id] = true;
+  // Empty the box at once so the comment can't be sent twice; it comes back if sending fails.
+  wbDraft[id] = '';
+  const ta = document.querySelector(`[data-cmt-in="${id}"]`); if (ta) ta.value = '';
+  try {
+    const saved = await runTaskAction(id, 'comment', { text, mentions: liveMentions({ text: text, mentions: [] }) }, btn);
+    if (saved) renderFeed(true);
+    else { wbDraft[id] = text; const t2 = document.querySelector(`[data-cmt-in="${id}"]`); if (t2 && !t2.value) t2.value = text; }
+  } finally { CMT_SENDING[id] = false; }
 }
 
 /* ── Whiteboard ── */
