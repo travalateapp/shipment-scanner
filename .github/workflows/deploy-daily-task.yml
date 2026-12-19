@@ -1,7 +1,7 @@
 # Deploys daily-task-app/ to its Apps Script web app after every merge to main that changes it (same app link).
 # Can also be run by hand from the Actions tab ("dry run" only checks the setup).
 # Setup: see _new-app-template/AUTO-DEPLOY.md. Secrets: CLASPRC_JSON, DAILY_TASK_SCRIPT_ID, DAILY_TASK_DEPLOYMENT_ID
-name: Deploy Daily Task Sheet
+name: Deploy TravalBook
 
 on:
   push:

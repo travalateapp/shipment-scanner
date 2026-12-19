@@ -1,5 +1,5 @@
-/* Travalate Daily Tasks — service worker for the iPhone / browser version (GitHub Pages).
- * Shows the Daily Task Sheet's pushes (sent through Firebase Cloud Messaging) as phone notifications, also on the
+/* TravalBook — service worker for the iPhone / browser version (GitHub Pages).
+ * Shows TravalBook's pushes (sent through Firebase Cloud Messaging) as phone notifications, also on the
  * lock screen, and opens the task when one is tapped. It does not cache the page: the app always loads fresh. */
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -8,7 +8,7 @@ self.addEventListener('push', e => {
   let j = {};
   try { j = e.data ? e.data.json() : {}; } catch (err) { j = { data: { body: e.data ? e.data.text() : '' } }; }
   const d = j.data || j.notification || j;
-  const title = d.title || 'Daily Tasks';
+  const title = d.title || 'TravalBook';
   const opts = {
     body: d.body || '',
     icon: 'icon-192.png',

@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <base target="_top">
-<title>Daily Task Sheet Tracker — Travalate</title>
+<title>TravalBook — Travalate</title>
 <link rel="icon" id="favicon" type="image/png">
 <!-- iPhone / browser version (GitHub Pages copy in dailytask/): add to the Home Screen as an app, with notifications. -->
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Daily Tasks">
+<meta name="apple-mobile-web-app-title" content="TravalBook">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#0f3460">
 <style>
@@ -632,7 +632,7 @@ tr.task-row:hover .quick-status{display:flex}
 <div class="center-screen" id="loginScreen" style="display:none">
   <div class="auth-card">
     <div class="logo-row"><div class="logo"><img class="tlogo" alt="Travalate"></div><span>Travalate</span></div>
-    <h1>Daily Task Sheet Tracker</h1>
+    <h1>TravalBook</h1>
     <div class="sub">Sign in to continue</div>
     <div class="auth-error" id="loginError"></div>
     <div class="field"><label>Email</label><input id="loginEmail" type="email" placeholder="you@company.com"></div>
@@ -770,7 +770,7 @@ tr.task-row:hover .quick-status{display:flex}
 
 <script>
 /* ══════════════════════════════════════════════
-   DAILY TASK SHEET TRACKER — front end
+   TRAVALBOOK — front end
    ------------------------------------------------------------
    Runs inside the Apps Script HtmlService sandbox, talking to
    Code.gs
@@ -792,7 +792,7 @@ tr.task-row:hover .quick-status{display:flex}
     try { id = new URLSearchParams(location.search).get('id'); built = !!id; } catch (e) { /* old browser */ }
     try { if (id) localStorage.setItem(API_KEY, id); else id = localStorage.getItem(API_KEY); } catch (e) { /* no storage */ }
     if (!id) {
-      const v = (window.prompt('Paste the Daily Task Sheet web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in /exec):') || '').trim();
+      const v = (window.prompt('Paste the TravalBook web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in /exec):') || '').trim();
       const m = v.match(/\/macros\/s\/([A-Za-z0-9_-]+)/);
       id = m ? m[1] : v;
       if (!/^[A-Za-z0-9_-]{40,}$/.test(id)) return null;
@@ -803,7 +803,7 @@ tr.task-row:hover .quick-status{display:flex}
   function call(fn, args, ok, fail) {
     const onFail = err => { if (fail) fail(err); else console.error(err); };
     const api = apiUrl();
-    if (!api) return onFail(new Error('The app is not connected to the Daily Task Sheet yet. Close and reopen the app to paste the link.'));
+    if (!api) return onFail(new Error('The app is not connected to TravalBook yet. Close and reopen the app to paste the link.'));
     const body = JSON.stringify({ fn, args, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
     const attempt = n => fetch(api.url, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
       .then(r => {
@@ -811,7 +811,7 @@ tr.task-row:hover .quick-status{display:flex}
         return r.text().then(t => {
           try { return JSON.parse(t); } catch (e) {
             if (!api.built) { try { localStorage.removeItem(API_KEY); } catch (e2) {} } // wrong pasted link: ask again next time
-            throw new Error('The Daily Task Sheet link did not answer correctly.');
+            throw new Error('The TravalBook link did not answer correctly.');
           }
         });
       }, () => { throw Object.assign(new Error('No internet connection, or the server could not be reached.'), { retry: true }); })
@@ -1091,7 +1091,7 @@ function returnToLogin() {
   chatStop(); closeSuggest();
   ['feedView', 'chatsView'].forEach(id => { document.getElementById(id).innerHTML = ''; });
   document.querySelectorAll('#viewTabs .tbadge').forEach(b => b.remove());
-  document.title = 'Daily Task Sheet Tracker — Travalate';
+  document.title = 'TravalBook — Travalate';
 
   document.getElementById('app').classList.remove('show');
   document.getElementById('loginEmail').value = '';
@@ -2497,7 +2497,7 @@ function updateChatBadges() {
   setTabBadge('chats', chats);
   setTabBadge('feed', feed);
   const total = chats + feed;
-  document.title = (total ? '(' + total + ') ' : '') + 'Daily Task Sheet Tracker — Travalate';
+  document.title = (total ? '(' + total + ') ' : '') + 'TravalBook — Travalate';
 }
 function setTabBadge(view, n) {
   const tab = document.querySelector(`#viewTabs .tab[data-view="${view}"]`);
@@ -2596,12 +2596,12 @@ function webPushStart() {
 }
 document.getElementById('notifBtn').addEventListener('click', async () => {
   if (isIos() && !isHomeScreenApp()) {
-    return showDialog({ title: 'Add to Home Screen first', message: 'On iPhone, notifications work in the Home Screen app: tap Share (the square with the arrow ⬆) → "Add to Home Screen" → Add. Open Daily Tasks from the Home Screen, log in, then tap your initials → Turn on notifications. (iPhone needs iOS 16.4 or newer.)', confirmLabel: 'OK', hideCancel: true });
+    return showDialog({ title: 'Add to Home Screen first', message: 'On iPhone, notifications work in the Home Screen app: tap Share (the square with the arrow ⬆) → "Add to Home Screen" → Add. Open TravalBook from the Home Screen, log in, then tap your initials → Turn on notifications. (iPhone needs iOS 16.4 or newer.)', confirmLabel: 'OK', hideCancel: true });
   }
   if (!('PushManager' in window) || typeof Notification === 'undefined') return showToast('This browser cannot show notifications. On iPhone, update to iOS 16.4 or newer.', 'error');
   // Asked straight away: iPhone only shows the question in direct answer to a tap.
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return showToast('Notifications are blocked. Allow them for Daily Tasks in the phone Settings → Notifications.', 'error');
+  if (perm !== 'granted') return showToast('Notifications are blocked. Allow them for TravalBook in the phone Settings → Notifications.', 'error');
   try { await webPushRegister(false); } catch (e) { showToast('Could not turn on notifications: ' + (e.message || e), 'error'); }
 });
 if ('serviceWorker' in navigator) {
@@ -3537,7 +3537,7 @@ async function toggleVoice(st) {
   if (!navigator.mediaDevices || !window.MediaRecorder) return showToast('Voice notes need the Android app or a newer browser.', 'error');
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { return showToast('Microphone not allowed. ' + (window.DailyTaskApp ? 'Allow it for Daily Tasks in the phone settings.' : 'In the web version use the Android app for voice notes.'), 'error'); }
+  catch (e) { return showToast('Microphone not allowed. ' + (window.DailyTaskApp ? 'Allow it for TravalBook in the phone settings.' : 'In the web version use the Android app for voice notes.'), 'error'); }
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : undefined);
   Object.assign(REC, { rec: rec, st: st, chunks: [], start: Date.now() });

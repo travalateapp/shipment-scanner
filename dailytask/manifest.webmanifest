@@ -1,6 +1,6 @@
 {
-  "name": "Travalate Daily Tasks",
-  "short_name": "Daily Tasks",
+  "name": "TravalBook",
+  "short_name": "TravalBook",
   "display": "standalone",
   "background_color": "#0f3460",
   "theme_color": "#0f3460",

@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// Passed in by the "Build Daily Task APK" workflow (-PdeploymentId=… -PversionCode=… -PversionName=…).
+// Passed in by the "Build TravalBook APK" workflow (-PdeploymentId=… -PversionCode=… -PversionName=…).
 def prop = { String name, String fallback -> (project.findProperty(name) ?: fallback).toString().replace('"', '') }
 
 android {
@@ -15,7 +15,7 @@ android {
         targetSdk 34
         versionCode prop('versionCode', '1').toInteger()
         versionName prop('versionName', '1.0')
-        // The Daily Task Sheet's Apps Script deployment ID (AKfycb…). Empty = the app asks for the link on first start.
+        // The TravalBook's Apps Script deployment ID (AKfycb…). Empty = the app asks for the link on first start.
         buildConfigField 'String', 'DEPLOYMENT_ID', '"' + prop('deploymentId', '') + '"'
         // owner/repo whose "dailytask-apk" release holds the newest APK (for in-app updates).
         buildConfigField 'String', 'UPDATE_REPO', '"' + prop('updateRepo', '') + '"'
@@ -49,10 +49,10 @@ android {
 }
 
 dependencies {
-    // Serves the bundled Daily Task Sheet page from https://appassets.androidplatform.net/ (a normal web origin:
+    // Serves the bundled TravalBook page from https://appassets.androidplatform.net/ (a normal web origin:
     // localStorage, fetch to Apps Script and the CDN libraries all work as in a browser).
     implementation 'androidx.webkit:webkit:1.11.0'
-    // Push notifications. Firebase is started at run time with settings from the Daily Task Sheet
+    // Push notifications. Firebase is started at run time with settings from TravalBook
     // (Admin → Push notifications), so there is no google-services.json or Google Services plugin in the build.
     implementation platform('com.google.firebase:firebase-bom:33.1.2')
     implementation 'com.google.firebase:firebase-messaging'

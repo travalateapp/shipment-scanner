@@ -18,7 +18,7 @@ import org.json.JSONObject;
 import java.util.Map;
 
 /**
- * Receives the Daily Task Sheet's pushes (new task, acknowledged, progress, completed, comment…). With the app on
+ * Receives the TravalBook's pushes (new task, acknowledged, progress, completed, comment…). With the app on
  * screen the page just refreshes; otherwise a notification is shown, also on the lock screen. Tapping it opens the
  * app on that task.
  */

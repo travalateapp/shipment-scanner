@@ -1,6 +1,6 @@
-# Daily Task Sheet — iPhone Home Screen app
+# TravalBook — iPhone Home Screen app
 
-GitHub Pages copy of the Daily Task Sheet, so iPhones can add it to the Home Screen and get push notifications.
+GitHub Pages copy of TravalBook, so iPhones can add it to the Home Screen and get push notifications.
 
 - `index.html` — identical copy of `daily-task-app/Index.html`. Copy it again whenever that file changes.
 - `sw.js` — service worker: shows each push as a notification and opens the task when it is tapped.

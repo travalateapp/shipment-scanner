@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════
-   DAILY TASK SHEET TRACKER — backend (single file)
+   TRAVALBOOK — backend (single file)
    ------------------------------------------------------------
    Everything Code.gs/Auth.gs/Directory.gs/Tasks.gs used to be, combined into one script file for
    easier copy-pasting into the Apps Script editor. Sectioned
@@ -12,7 +12,7 @@
    Code.gs
 ──────────────────────────────────────────── */
 /* ══════════════════════════════════════════════
-   DAILY TASK SHEET TRACKER — shared backend plumbing
+   TRAVALBOOK — shared backend plumbing
    ------------------------------------------------------------
    Split across several .gs files that share one global scope:
      Code.gs        — this file: doGet, sheet schemas, generic helpers
@@ -54,7 +54,7 @@ const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days of inactivity b
 
 function doGet(e) {
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Daily Task Sheet Tracker')
+    .setTitle('TravalBook')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -457,10 +457,10 @@ function requestPasswordReset(email) {
   cache.put(key, JSON.stringify({ hash: codeHash_(code, salt), salt: salt, tries: 0, at: Date.now() }), RESET_TTL_S);
   MailApp.sendEmail({
     to: String(emp.Email),
-    subject: 'Travalate Daily Tasks — password reset code ' + code,
-    body: 'Hi ' + emp.Name + ',\n\nYour code to reset your Daily Task Sheet password is: ' + code +
+    subject: 'TravalBook — password reset code ' + code,
+    body: 'Hi ' + emp.Name + ',\n\nYour code to reset your TravalBook password is: ' + code +
       '\n\nIt works for 10 minutes. If you did not ask for this, ignore this email — your password stays the same.\n\nTravalate',
-    name: 'Travalate Daily Tasks',
+    name: 'TravalBook',
   });
   return { sent: true };
 }
@@ -1175,7 +1175,7 @@ function chatFolder_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('chat_folder');
   if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* removed: make a new one */ } }
-  const f = DriveApp.getRootFolder().createFolder('Travalate Daily Task Chat Files');
+  const f = DriveApp.getRootFolder().createFolder('TravalBook Chat Files');
   props.setProperty('chat_folder', f.getId());
   return f;
 }
@@ -1719,7 +1719,7 @@ function savePushSettings(token, googleServicesText, serviceAccountText, clear, 
 function testPush(token) {
   const emp = requireSettingsPin_(token);
   const res = pushNow_([String(emp.ID)], '🔔 Test notification', 'Push notifications work on this phone.', { kind: 'test' });
-  if (!res.phones) throw new Error('Your account has no phone signed up for pushes yet. Open the Daily Tasks Android app (newest version), allow notifications, then try again.');
+  if (!res.phones) throw new Error('Your account has no phone signed up for pushes yet. Open the TravalBook Android app (newest version), allow notifications, then try again.');
   return res;
 }
 
