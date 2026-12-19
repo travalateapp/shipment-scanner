@@ -674,6 +674,13 @@ function saveCount(token, batchId, data) {
     if (b.status !== 'COUNT2') throw new Error('This batch is not waiting for a count.');
     if (!can_(u, 'count2')) throw new Error('You do not have permission for count 2.');
     if (b.count1By === u.id) throw new Error('Count 2 must be done by a different person.');
+    // Count 2 is for the same work orders as count 1 (the numbers may differ). 19 Dec: count 2 of P-0113 was saved on
+    // W-0099 (already final in P-0095) instead of W-0112, so W-0099 went to pay and inventory twice.
+    const k1 = {}; (b.count1 || []).forEach(l => { k1[l.wo || l.item] = 1; });
+    const k2 = {}; lines.forEach(l => { k2[l.wo || l.item] = 1; });
+    const extra = Object.keys(k2).filter(k => !k1[k]), missing = Object.keys(k1).filter(k => !k2[k]);
+    if (extra.length) throw new Error(extra.join(', ') + ' is not in count 1 of ' + b.id + '. Count 2 is only for: ' + Object.keys(k1).join(', ') + '.');
+    if (missing.length) throw new Error('Count ' + missing.join(', ') + ' too: ' + (missing.length > 1 ? 'they are' : 'it is') + ' in this batch.');
     return lockBatch_(u, b, lines, false);
   });
   if (res.status === 'LOCKED' || res.machines) machineAdvance_(u);
@@ -5665,7 +5672,8 @@ function countedJobs(token, day) {
   const names = karigarNames_(), orders = orderMap_(), by = {};
   const prog = {}; ordersWithProgress_().forEach(o => { prog[o.id] = o; });
   readLines_().filter(l => l.finalDate === day).forEach(l => {
-    const key = l.batchId + '|' + (l.workOrder || l.item);
+    // One entry per work order for the day, even when it was counted in more than one batch (part counts).
+    const key = l.workOrder ? 'W|' + l.workOrder : l.batchId + '|' + l.item;
     const o = l.workOrder ? orders[l.workOrder] : null;
     const e = by[key] = by[key] || { key: key, batch: l.batchId, karigar: names[l.karigarId] || l.karigarId, item: l.item, wo: l.workOrder,
       given: o ? o.qty : 0, good: 0, half: 0, rejected: 0, repair: 0, done: !!(o && prog[o.id] && prog[o.id].done) };
@@ -5676,7 +5684,10 @@ function countedJobs(token, day) {
     const e = Object.keys(by).map(k => by[k]).filter(j => names[x.karigarId] === j.karigar && j.item === x.item)[0];
     if (e) e.repair += x.qty;
   });
-  return { day: day, label: dayLabel_(day), list: Object.keys(by).map(k => by[k]).sort((a, b) => a.karigar.localeCompare(b.karigar) || a.item.localeCompare(b.item)) };
+  // Blocked for review: batches waiting for count 2 (not final, not in pay or inventory yet). Blind: no count 1 numbers.
+  const review = readBatches_().filter(b => b.status === 'COUNT2').map(b => ({ batch: b.id, karigar: names[b.karigarId] || b.karigarId,
+    lines: (b.count1 || []).map(l => ({ wo: l.wo || '', item: l.item })) }));
+  return { day: day, label: dayLabel_(day), list: Object.keys(by).map(k => by[k]).sort((a, b) => a.karigar.localeCompare(b.karigar) || a.item.localeCompare(b.item)), review: review };
 }
 
 /* ------------------------------------------------------------------ */

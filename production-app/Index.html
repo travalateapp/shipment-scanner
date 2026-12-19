@@ -763,7 +763,7 @@ VIEWS.count = function () {
     S.data.cq = r;
     c2Set(r);
     var rnd = r.count2Mode === 'RANDOM';
-    var groups = [['COUNT1', rnd ? 'Waiting for the count (with photo): usually final, now and then a random count 2' : c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', 'Waiting for count 2: final count (a different person, blind)']];
+    var groups = [['COUNT1', rnd ? 'Waiting for the count (with photo): usually final, now and then a random count 2' : c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', '🔒 Blocked for review · waiting for count 2: final count (a different person, blind)']];
     if (!c2On() && !r.list.some(function (b) { return b.status === 'COUNT2'; })) groups.pop();
     render('<h1 class="page">✅ Count received goods</h1>' +
       (rnd ? '<div class="msg info">Random count 2: one count out of every 5th to 7th gets a second, blind count by a different person. All other counts are final at once.</div>' : c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
@@ -781,6 +781,7 @@ VIEWS.count = function () {
           return '<div class="it"><div class="grow"><b>' + esc(b.id) + ' · ' + esc(b.karigar) + '</b><div class="muted">' + d(b.createdAt) +
             (b.claim.length ? ' · Karigar says: ' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') : '') +
             (b.count1By ? ' · Count 1 by ' + esc(b.count1By) : '') + '</div>' +
+            (b.status === 'COUNT2' ? '<div class="pill warn" style="margin-top:4px">🔒 Blocked for review: not in pay or inventory until count 2</div>' : '') +
             (b.noOrder && b.status === 'COUNT1' ? '<div class="pill warn" style="margin-top:4px">No running work order</div>' : '') +
             '</div>' + act + '</div>';
         }).join('') + '</div>' : '<div class="muted">Nothing waiting.</div>') + '</div>';
@@ -812,7 +813,7 @@ function newBatch(btn) {
 function countForm(id, which) {
   var b = S.data.cq.list.filter(function (x) { return x.id === id; })[0] || { id: id, claim: [], items: [] };
   // Counted against the karigar's work orders (W-0008): each line is one work order.
-  var wos = ((S.data.cq.wos || {})[b.karigarId] || []).filter(function (o) { return which === 2 ? (b.items.indexOf(o.id) >= 0 || !o.inBatch || o.inBatch === id) : !o.inBatch || o.inBatch === id; });
+  var wos = ((S.data.cq.wos || {})[b.karigarId] || []).filter(function (o) { return which === 2 ? b.items.indexOf(o.id) >= 0 : !o.inBatch || o.inBatch === id; }); // count 2: only count 1's work orders
   var pre = which === 2 ? b.items.filter(function (x) { return wos.some(function (o) { return o.id === x; }); }) : [];
   S.data.countWos = wos; S.data.countItems = null; S.data.completeWo = null;
   S.data.photo = null;
@@ -894,14 +895,14 @@ function saveCountNow(id, which, btn, repeatOk) {
     return S.data.batchP.then(function (rid) { busy(btn, false); S.data.completeWo = cw; saveCountNow(rid, which, btn, repeatOk); }).catch(function (e) { fail(e, btn); });
   }
   busy(btn, true);
-  var complete = which === 1 && S.data.completeWo ? [S.data.completeWo] : null, back = S.view === 'machines';
+  var complete = which === 1 && S.data.completeWo ? [].concat(S.data.completeWo) : null, back = S.view === 'machines';
   apiBg(btn, 'saveCount', S.token, id, { lines: lines, photo: which === 1 ? S.data.photo : null, repeatOk: !!repeatOk, complete: complete }).then(function (r) {
     closeModal();
-    if (complete && r.status !== 'LOCKED') toast('Count 1 saved: the machine is free. A different person does count 2.');
+    if (complete && r.status !== 'LOCKED') toast('🔒 Blocked for review: count 1 saved and the machine is free. A different person does count 2.');
     else if (which === 1 && back && !complete) toast('Part count saved: ' + lines.reduce(function (n, l) { return n + l.good; }, 0) + ' pieces received, the job stays on the machine' + (r.status === 'LOCKED' ? '' : ' (count 2 next)'));
     else if (which === 1 && r.status === 'LOCKED') toast('Count saved: batch locked' + (complete ? ', job completed' : '') + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : ''));
     else if (r.status === 'LOCKED') toast('Final count saved: batch locked' + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : '') + (r.differs && r.differs.length ? '. Count 1 was different on ' + r.differs.join(', ') + ' (noted).' : ''));
-    else toast(r.random ? 'Count 1 saved. This count was picked for a random count 2: a different person does it now.' : 'Count 1 saved. Now a different person does count 2.');
+    else toast(r.random ? '🔒 Blocked for review: this count was picked for a random count 2. A different person does it now; until then it is not in pay or inventory.' : '🔒 Blocked for review: count 1 saved. Now a different person does count 2.');
     if (back) go('machines', S.arg); else go('count');
   }).catch(function (e) {
     var m = /^REPEAT:(.+)$/.exec(e.message || '');
@@ -1022,6 +1023,9 @@ function shareJobs(day) {
         return '<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox"' + (S.data.sjPick[j.key] ? ' checked' : '') + ' onchange="if(this.checked)S.data.sjPick[\'' + esc(j.key) + '\']=1;else delete S.data.sjPick[\'' + esc(j.key) + '\'];$(\'waBox\').textContent=waText()">' +
           '<span><b>' + esc(j.item) + '</b> · ' + esc(j.karigar) + '<br><span class="muted">' + esc(j.wo || j.batch) + ' · ' + j.good + ' received' + (j.given ? ' of ' + j.given : '') + (j.done ? '' : ' · part count') + '</span></span></label>';
       }).join('') : '<div class="muted">No counts finished on this day.</div>') +
+      (r.review && r.review.length ? '<h3>🔒 Blocked for review</h3><div class="muted">Waiting for count 2: not in pay or inventory yet. Listed in the message under its own heading, not in the total.</div>' + r.review.map(function (b) {
+        return '<div style="margin:6px 0"><b>' + esc(b.lines.map(function (l) { return l.item; }).join(', ')) + '</b> · ' + esc(b.karigar) + '<br><span class="muted">' + esc(b.batch) + (b.lines.some(function (l) { return l.wo; }) ? ' · ' + esc(b.lines.map(function (l) { return l.wo; }).filter(String).join(', ')) : '') + ' · waiting for count 2</span></div>';
+      }).join('') : '') +
       '<h3>Message</h3><div class="wa" id="waBox"></div>' +
       '<div class="row" style="margin-top:10px"><button class="btn ok" onclick="waShare()">📤 Share on WhatsApp</button><button class="btn sec fix" onclick="waCopy()">Copy text</button></div>');
     $('waBox').textContent = waText();
@@ -1033,7 +1037,10 @@ function waText() {
   // Pramil's layout (14 Dec): WhatsApp shows *text* in bold; one line per job with the received pieces.
   return '*Production completed · ' + r.label + '*\n' + sel.map(function (j, i) {
     return (i + 1) + '. ' + j.karigar + ' · ' + j.item + ' - ' + j.good;
-  }).join('\n') + '\nTotal received: ' + sel.reduce(function (n, j) { return n + j.good; }, 0) + ' pcs\n\n*Inventory done*';
+  }).join('\n') + '\nTotal received: ' + sel.reduce(function (n, j) { return n + j.good; }, 0) + ' pcs\n\n*Inventory done*' +
+    (r.review && r.review.length ? '\n\n*Blocked for review (count 2 pending)*\n' + r.review.map(function (b, i) {
+      return (i + 1) + '. ' + b.karigar + ' · ' + b.lines.map(function (l) { return l.item; }).join(', ');
+    }).join('\n') : '');
 }
 function waShare() { waSend(waText(), S.data.sj.list.some(function (j) { return S.data.sjPick[j.key]; })); }
 function waCopy() { waCopyText(waText()); }
@@ -1318,7 +1325,8 @@ function nextCell(x, j) {
 function machWin(id) {
   var r = S.data.mv, m = machOf(id); if (!m) return;
   var js = mJobs(m), j = js[0], h = '', multi = js.length > 1;
-  if (multi) h += '<div class="msg info" style="margin-bottom:4px"><b>' + js.length + ' SKUs</b> on ' + esc(m.name) + ' with ' + esc(j.karigar) + ': count, change or finish each one below. ' + esc(m.name) + ' is free when all of them are done.</div>';
+  if (multi) h += '<div class="msg info" style="margin-bottom:4px"><b>' + js.length + ' SKUs</b> on ' + esc(m.name) + ' with ' + esc(j.karigar) + ': count, change or finish each one below. ' + esc(m.name) + ' is free when all of them are done.</div>' +
+    (S.data.mv.canCount && js.every(function (x) { return !(x.matShort && x.matShort.length); }) ? (isMobile() ? '<button class="btn ok block" style="margin:0 0 8px" onclick="machCompleteAll(\'' + m.id + '\')">' + (c2On() ? 'Count 1' : 'Count &amp; complete') + ': all ' + js.length + ' SKUs at once</button>' : '<div class="muted" style="margin-bottom:8px">All ' + js.length + ' SKUs can be counted at once in the app on a phone.</div>') : '');
   js.forEach(function (j, ix) {
     var h0 = h; h = '';
     h += '<div class="kv"><div>Karigar</div><div><b>' + esc(j.karigar) + '</b></div><div>Job</div><div><b>' + esc(j.id) + '</b> · ' + esc(j.item) + ' × ' + j.qty + (j.rate !== null && j.rate !== undefined ? ' · ' + money(j.rate) + ' / piece' : '') + '</div>' +
@@ -1343,7 +1351,7 @@ function machWin(id) {
   m.pending.forEach(function (p) {
     var can2 = r.canCount2 && p.batch && p.count1By !== r.me;
     h += '<div class="mstep wait"><div class="n">2</div><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
-      '<div class="muted">' + (p.batch ? 'Count 1 done (' + esc(p.batch) + (p.count1ByName ? ', by ' + esc(p.count1ByName) : '') + '): waiting for count 2 by a different person' : 'Count 1 was removed: count it again') + '</div></div>' +
+      '<div class="muted">' + (p.batch ? '🔒 <b>Blocked for review</b>: count 1 done (' + esc(p.batch) + (p.count1ByName ? ', by ' + esc(p.count1ByName) : '') + '), waiting for count 2 by a different person' : 'Count 1 was removed: count it again') + '</div></div>' +
       (p.batch ? (can2 ? '<button class="btn sm" onclick="machCount2(\'' + p.batch + '\')">Count 2</button>' : r.canCount2 ? '<span class="muted">You did count 1</span>' : '') :
         machCountBtn(p.id, p.karigarId, p.remaining, 'Count 1 again')) + '</div>';
   });
@@ -1632,17 +1640,29 @@ function machComplete(wo, karigarId, remaining, part) {
   countForm(tmp, 1);
   if (!$('cLines')) return;
   var ln = $('cLines').lastChild;
+  if (ln.children[0].value !== wo) { ln.children[0].value = wo; countHint(ln.children[0]); } // several SKUs: open with this job, not an empty choice
   if (part) { ln.children[1].focus(); countHint(ln.children[1]); S.data.completeWo = null; S.data.partWo = wo; return; } // type the pieces ready now
   ln.children[1].value = remaining; countHint(ln.children[1]);
   S.data.completeWo = wo; S.data.partWo = null;
 }
+/* All SKUs on a machine in one count (one batch, one photo): each line opens with its job and the pieces still to make. */
+function machCompleteAll(mid) {
+  var m = machOf(mid); if (!m) return toast('Machine not found: refresh the screen.');
+  var js = mJobs(m); if (!js.length) return;
+  machComplete(js[0].id, js[0].karigarId, js[0].remaining);
+  if (!$('cLines')) return;
+  $('cLines').innerHTML = '';
+  js.forEach(function (x) { addCountLine(x.id); var ln = $('cLines').lastChild; ln.children[1].value = x.remaining; countHint(ln.children[1]); });
+  S.data.completeWo = js.map(function (x) { return x.id; }); S.data.partWo = null;
+}
 /* Count 2 from the machine window: opens at once from what the Machine Dashboard already has (blind: work order only). */
 function machCount2(batchId) {
-  var p = null; (S.data.mv.list || []).forEach(function (m) { m.pending.forEach(function (x) { if (x.batch === batchId) p = x; }); });
+  var ps = []; (S.data.mv.list || []).forEach(function (m) { m.pending.forEach(function (x) { if (x.batch === batchId) ps.push(x); }); });
+  var p = ps[0]; // a batch can hold several SKUs (counted at once): count 2 opens with all of them
   if (!p) return toast('Batch not found: refresh the screen.');
   S.data.cq = S.data.cq || {}; S.data.cq.wos = S.data.cq.wos || {};
-  S.data.cq.wos[p.karigarId] = [{ id: p.id, item: p.item, qty: p.qty, received: p.received, remaining: p.remaining, inBatch: batchId }];
-  S.data.cq.list = (S.data.cq.list || []).filter(function (x) { return x.id !== batchId; }).concat([{ id: batchId, karigarId: p.karigarId, karigar: p.karigar, claim: [], status: 'COUNT2', items: [p.id] }]);
+  S.data.cq.wos[p.karigarId] = ps.map(function (x) { return { id: x.id, item: x.item, qty: x.qty, received: x.received, remaining: x.remaining, inBatch: batchId }; });
+  S.data.cq.list = (S.data.cq.list || []).filter(function (x) { return x.id !== batchId; }).concat([{ id: batchId, karigarId: p.karigarId, karigar: p.karigar, claim: [], status: 'COUNT2', items: ps.map(function (x) { return x.id; }) }]);
   countForm(batchId, 2);
 }
 function machSetting(v) {
