@@ -95,6 +95,12 @@ button:disabled .spinner{opacity:.9}
 select.filter-select{border:none;background:none;font-size:12.5px;color:#6b7080;font-weight:600;cursor:pointer}
 
 .content{flex:1;overflow:auto;background:#fff;position:relative}
+/* Desktop: Whiteboard on the left half, the Tasks list (with its day bar and filters) on the right half. */
+.content.split{display:flex;overflow:hidden}
+.content.split>#feedView{flex:0 0 50%;max-width:50%;overflow:auto;border-right:1px solid #eceef2}
+#splitRight{flex:1;min-width:0;display:flex;flex-direction:column}
+#splitRight>#tableView{flex:1;overflow:auto}
+#splitRight .split-title{padding:12px 20px 0;font-size:16px;font-weight:700;color:#1f2330}
 .loading-overlay{position:absolute;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;font-size:13px;color:#6b7080;z-index:5}
 .loading-overlay.show{display:flex}
 
@@ -1281,12 +1287,44 @@ function switchView(view) {
   document.getElementById('daybar').style.display = (view === 'calendar' || view === 'feed' || view === 'chats') ? 'none' : 'flex';
   closeSuggest();
   document.getElementById('toolbar').style.display = view === 'table' ? 'flex' : 'none';
+  applySplit();
   reloadCurrentView();
 }
+/** Desktop (wide screens): the Whiteboard and the Tasks list side by side. Moves the day bar, filters and the
+ *  task table into a right-hand column while the Whiteboard is open, and back when another screen opens. */
+let SPLIT = false;
+function applySplit() {
+  const on = currentView === 'feed' && window.innerWidth >= 1100;
+  const content = document.getElementById('content'), daybar = document.getElementById('daybar'),
+    toolbar = document.getElementById('toolbar'), table = document.getElementById('tableView');
+  if (on === SPLIT) { if (on) { daybar.style.display = 'flex'; toolbar.style.display = 'flex'; table.style.display = 'block'; } return; }
+  SPLIT = on;
+  if (on) {
+    const right = document.createElement('div'); right.id = 'splitRight';
+    right.innerHTML = '<div class="split-title">📋 Tasks</div>';
+    right.append(daybar, toolbar, table);
+    content.appendChild(right);
+    content.classList.add('split');
+    daybar.style.display = 'flex'; toolbar.style.display = 'flex'; table.style.display = 'block';
+  } else {
+    content.parentNode.insertBefore(daybar, content);
+    content.parentNode.insertBefore(toolbar, content);
+    document.getElementById('loadingOverlay').after(table);
+    const right = document.getElementById('splitRight'); if (right) right.remove();
+    content.classList.remove('split');
+    daybar.style.display = (currentView === 'table') ? 'flex' : 'none';
+    toolbar.style.display = currentView === 'table' ? 'flex' : 'none';
+    table.style.display = currentView === 'table' ? 'block' : 'none';
+  }
+}
+let splitResize = null;
+window.addEventListener('resize', () => { clearTimeout(splitResize); splitResize = setTimeout(() => { const was = SPLIT; applySplit(); if (SPLIT && !was) loadTasksForDate(currentDate); }, 200); });
+/** The Tasks list is on screen: its own screen, or the right half next to the Whiteboard. */
+function tasksOnScreen() { return currentView === 'table' || SPLIT; }
 function reloadCurrentView() {
   if (currentView === 'table') loadTasksForDate(currentDate);
   else if (currentView === 'calendar') loadCalendarMonth();
-  else if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); }
+  else if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); if (SPLIT) loadTasksForDate(currentDate); }
   else if (currentView === 'chats') renderChats();
 }
 
@@ -1312,7 +1350,7 @@ function renderCurrent() {
   document.getElementById('datePicker').value = currentDate;
   const openCount = tasks.filter(t => t.status !== 'complete').length;
   // Home nav badge repurposed to show open task count in current context — quick at-a-glance signal.
-  if (currentView === 'table') renderTable();
+  if (tasksOnScreen()) renderTable();
 }
 
 function persistTask(task) {
@@ -1360,7 +1398,7 @@ function bindSortDrag(root) {
     const item = h.closest('[data-sort-item]');
     const group = item.getAttribute('data-sgroup');
     const peers = () => Array.from(root.querySelectorAll(`[data-sort-item][data-sgroup="${group}"]`));
-    const scroller = document.getElementById('content');
+    const scroller = SPLIT ? document.getElementById('tableView') : document.getElementById('content');
     let target = null, after = false, raf = 0, lastY = e.clientY;
     item.classList.add('dragging');
     try { h.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
@@ -2481,7 +2519,7 @@ function tasksChangedElsewhere() {
   tasksReloadAt = Date.now();
   wbTasksAt = 0;
   if (currentView === 'feed') loadWbTasks();
-  else if (currentView === 'table') loadTasksForDate(currentDate);
+  if (tasksOnScreen()) loadTasksForDate(currentDate);
   else if (currentView === 'calendar') loadCalendarMonth();
   CH.briefsAt = 0; loadBriefs(true);
 }
@@ -2498,7 +2536,7 @@ function peopleChanged() {
   if (roleChanged) document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
   refreshDirectory(() => {
     if (roleChanged) showToast('Your account is now ' + (me.role === 'admin' ? 'an admin' : 'an employee') + '.', 'info');
-    if (currentView === 'table') loadTasksForDate(currentDate); else if (currentView === 'feed') { wbTasksAt = 0; loadWbTasks(); }
+    if (tasksOnScreen()) loadTasksForDate(currentDate); if (currentView === 'feed') { wbTasksAt = 0; loadWbTasks(); }
   });
 }
 function scheduleChatPoll(slow) {
@@ -2594,7 +2632,8 @@ window.onPushEvent = function (json) {
   let d = {}; try { d = JSON.parse(json); } catch (e) { /* ignore */ }
   if (d.kind === 'chat' || d.kind === 'post' || d.kind === 'announcement') { chatPoll(); return; } // the chat refresh shows it
   wbTasksAt = 0;
-  if (currentView === 'feed') loadWbTasks(); else if (currentView === 'table') reloadCurrentView();
+  if (currentView === 'feed') loadWbTasks();
+  if (tasksOnScreen()) loadTasksForDate(currentDate);
   if (d.title) showToast(d.title + (d.body ? ' — ' + d.body.slice(0, 80) : ''), 'info');
 };
 /* ── iPhone / browser version (the GitHub Pages copy): notifications through a service worker + Firebase ── */
@@ -2862,7 +2901,7 @@ async function sendTaskComment(id, btn) {
 /* ── Whiteboard ── */
 function renderFeed(keepScroll) {
   const wrap = document.getElementById('feedView');
-  const content = document.getElementById('content');
+  const content = SPLIT ? document.getElementById('feedView') : document.getElementById('content');
   const scroll = content.scrollTop;
   const posts = convMsgs('feed').filter(m => !m.replyTo || true).reverse();
   const pinned = posts.filter(m => m.pinned && !m.deleted);
