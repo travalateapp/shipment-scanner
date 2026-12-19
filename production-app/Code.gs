@@ -129,7 +129,7 @@ HEADERS[SHEET.STORE] = ['Material Code', 'Opening Qty', 'Date', 'Note', 'By', 'A
 // Purchase bills: Lines = [{ material, qty (bought, in its purchase unit), price (per purchase unit), units (BOM units), amount }].
 // Category (14 Dec): blank / RM = raw material (as before); FG = finished goods bought ready (Lines = [{ sku, qty, price, amount }]),
 // added to the Inventory App, never to the raw material store. Inventory = DONE / PENDING / SKIPPED for FG bills.
-HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory', 'WhatsApp Sent', 'Excess / Short'];
+HEADERS[SHEET.BILLS] = ['ID', 'Date', 'Supplier', 'Bill No', 'Lines', 'Items Total', 'Charges', 'Charges Note', 'Total', 'Note', 'By', 'At', 'Edited', 'Category', 'Inventory', 'WhatsApp Sent', 'Excess / Short', 'Challan No', 'No Bill'];
 HEADERS[SHEET.TAKES] = ['ID', 'Date', 'Karigar ID', 'Material Code', 'Expected', 'Counted', 'Difference', 'Note', 'By', 'At'];
 HEADERS[SHEET.ALERTS] = ['ID', 'At', 'Type', 'Text', 'Ref'];
 // A supplier is saved the first time a bill uses it; renaming one also renames it on all its bills.
@@ -201,7 +201,7 @@ const API_FUNCTIONS = {
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
-  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, karigarLedger, setMachineKarigar, poAppSync,
+  addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
@@ -4455,7 +4455,8 @@ function readAllBills_() {
     billNo: String(r[3] || ''), lines: parseJson_(r[4], []), itemsTotal: Number(r[5]) || 0, charges: Number(r[6]) || 0, chargesNote: String(r[7] || ''),
     total: Number(r[8]) || 0, note: String(r[9] || ''), by: String(r[10] || ''), at: String(r[11] || ''), edited: String(r[12] || ''),
     category: String(r[13] || '').trim().toUpperCase() === 'FG' ? 'FG' : 'RM', inventory: String(r[14] || ''), sent: String(r[15] || ''),
-    adj: parseJson_(r[16], []).filter(a => a && !a.removed), adjPending: String(r[16] || '').indexOf('"PENDING"') >= 0 })).filter(b => b.id));
+    adj: parseJson_(r[16], []).filter(a => a && !a.removed), adjPending: String(r[16] || '').indexOf('"PENDING"') >= 0,
+    challanNo: String(r[17] || ''), noBill: String(r[18] || '').toUpperCase() === 'YES' })).map(b => Object.assign(b, { billPending: !b.billNo && !b.noBill })).filter(b => b.id));
 }
 /** Every excess / short entry of a bill, also the removed ones (kept until their reversal reached the Inventory App). */
 function fgAdjAll_(b) {
@@ -4576,6 +4577,39 @@ function setOpeningStock(token, code, qty, note) {
 }
 
 /**
+ * Bill / challan (Dec 2026): goods come with a bill, with only a challan, or with nothing. data.docType = BILL (bill no.
+ * needed) | CHALLAN (challan no. needed, bill later) | NONE (bill later). noBill = no bill will ever come (not pending).
+ * Without docType (older pages) only the bill no. is used, as before.
+ */
+function billDoc_(data) {
+  const t = String(data.docType || '').toUpperCase();
+  let billNo = String(data.billNo || '').trim().slice(0, 50);
+  const challan = String(data.challanNo || '').trim().slice(0, 50);
+  if (t === 'BILL' && !billNo) throw new Error('Enter the bill number (or choose Challan / Nothing).');
+  if (t === 'CHALLAN' && !challan) throw new Error('Enter the challan number.');
+  if (t && t !== 'BILL') billNo = '';
+  return { billNo: billNo, challan: challan, noBill: !billNo && data.noBill ? 'YES' : '' };
+}
+/** Bill no. received later for a challan / no-bill entry (or mark that no bill will come). */
+function setBillNo(token, id, billNo, noBill) {
+  const u = authStaff_(token, 'store');
+  const b = readAllBills_().filter(x => x.id === String(id || ''))[0];
+  if (!b) throw new Error('Bill not found.');
+  billNo = String(billNo || '').trim().slice(0, 50);
+  if (!billNo && !noBill) throw new Error('Enter the bill number.');
+  const sh = sheet_(SHEET.BILLS);
+  ensureHeaders_(sh, HEADERS[SHEET.BILLS]);
+  withLock_(() => {
+    sh.getRange(b.row, 4).setValue(billNo);
+    sh.getRange(b.row, 19).setValue(billNo ? '' : 'YES');
+    sh.getRange(b.row, 13).setValue((b.edited ? b.edited + '\n' : '') + nowStr_() + ' ' + u.name);
+  });
+  forget_('bills', 'fgbills', 'allbills');
+  log_(u, 'BILL_NO', id, (b.supplier || '') + (b.challanNo ? ' challan ' + b.challanNo : '') + ': ' + (billNo ? 'bill no. ' + billNo : 'no bill will come'));
+  return storeView(token);
+}
+
+/**
  * A purchase bill (new, or an edit when data.id is given):
  * data = { id?, date, supplier, billNo, note, charges, chargesNote, lines: [{ material, qty, price }] }
  *   qty and price are per PURCHASE unit (roll / kg / pack / unit, as set in the material's Price).
@@ -4618,14 +4652,17 @@ function saveBill(token, data) {
   if (data.id && !ex) throw new Error('Bill not found.');
   const id = ex ? ex.id : withLock_(() => nextId_(SHEET.BILLS, 'B-'));
   const supplier = saveSupplier_(u, data.supplier);
-  const row = [id, "'" + date, supplier, String(data.billNo || '').trim().slice(0, 50), JSON.stringify(lines), itemsTotal,
+  const doc = billDoc_(data);
+  ensureHeaders_(sheet_(SHEET.BILLS), HEADERS[SHEET.BILLS]);
+  const row = [id, "'" + date, supplier, doc.billNo, JSON.stringify(lines), itemsTotal,
     charges, String(data.chargesNote || '').slice(0, 200), total, String(data.note || '').slice(0, 300)];
   if (ex) {
     sheet_(SHEET.BILLS).getRange(ex.row, 1, 1, row.length).setValues([row]);
     sheet_(SHEET.BILLS).getRange(ex.row, 13).setValue((ex.edited ? ex.edited + '\n' : '') + nowStr_() + ' ' + u.name);
+    if (data.docType) sheet_(SHEET.BILLS).getRange(ex.row, 18, 1, 2).setValues([[doc.challan, doc.noBill]]); // older pages keep them
     log_(u, 'EDIT_BILL', id, billText_(ex) + ' → ' + billText_({ lines: lines, charges: charges, total: total, supplier: row[2], billNo: row[3], date: date }));
   } else {
-    sheet_(SHEET.BILLS).appendRow(row.concat([u.id + ' ' + u.name, nowStr_(), '']));
+    sheet_(SHEET.BILLS).appendRow(row.concat([u.id + ' ' + u.name, nowStr_(), '', '', '', '', '', doc.challan, doc.noBill]));
     log_(u, 'NEW_BILL', id, billText_({ lines: lines, charges: charges, total: total, supplier: row[2], billNo: row[3], date: date }));
   }
   forget_('bills');
@@ -5672,21 +5709,24 @@ function saveFgBill(token, data) {
   const ex = data.id ? readFgBills_().filter(b => b.id === data.id)[0] : null;
   if (data.id && !ex) throw new Error('Bill not found.');
   const supplier = saveSupplier_(u, data.supplier);
+  const doc = billDoc_(data);
+  ensureHeaders_(sheet_(SHEET.BILLS), HEADERS[SHEET.BILLS]);
   const text = (sup, no, ls) => sup + (no ? ' bill ' + no : '') + ': ' + ls.map(l => l.sku + ' ' + l.qty + ' @ ' + l.price).join(', ');
   const id = withLock_(() => {
     const id = ex ? ex.id : nextId_(SHEET.BILLS, 'B-');
-    const row = [id, "'" + date, supplier, String(data.billNo || '').trim().slice(0, 50), JSON.stringify(lines), itemsTotal,
+    const row = [id, "'" + date, supplier, doc.billNo, JSON.stringify(lines), itemsTotal,
       charges, String(data.chargesNote || '').slice(0, 200), total, String(data.note || '').slice(0, 300)];
     if (ex) {
       sheet_(SHEET.BILLS).getRange(ex.row, 1, 1, row.length).setValues([row]);
       sheet_(SHEET.BILLS).getRange(ex.row, 13, 1, 3).setValues([[(ex.edited ? ex.edited + '\n' : '') + nowStr_() + ' ' + u.name, 'FG', 'PENDING']]);
+      if (data.docType) sheet_(SHEET.BILLS).getRange(ex.row, 18, 1, 2).setValues([[doc.challan, doc.noBill]]); // older pages keep them
     } else {
-      sheet_(SHEET.BILLS).appendRow(row.concat([u.id + ' ' + u.name, nowStr_(), '', 'FG', 'PENDING']));
+      sheet_(SHEET.BILLS).appendRow(row.concat([u.id + ' ' + u.name, nowStr_(), '', 'FG', 'PENDING', '', '', doc.challan, doc.noBill]));
     }
     forget_('bills');
     return id;
   });
-  log_(u, ex ? 'EDIT_BILL' : 'NEW_BILL', id, 'Finished goods · ' + (ex ? text(ex.supplier, ex.billNo, ex.lines) + ' → ' : '') + text(supplier, data.billNo, lines));
+  log_(u, ex ? 'EDIT_BILL' : 'NEW_BILL', id, 'Finished goods · ' + (ex ? text(ex.supplier, ex.billNo, ex.lines) + ' → ' : '') + text(supplier, doc.billNo || (doc.challan ? 'challan ' + doc.challan : ''), lines));
   const b = readFgBills_().filter(x => x.id === id)[0];
   const st = fgBillStock_(b, u.name);
   // Finished goods orders ticked "complete with this bill": received now, even when fewer came.

@@ -4091,14 +4091,53 @@ function storeVendors() {
     }).join('') : '<div class="card muted">No vendors with orders or bills yet.</div>';
   }).catch(function (e) { var box = $('vendRep'); if (box) box.innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
+/*
+ * Bill / challan (Dec 2026): goods come with a bill, only a challan, or nothing. Challan and "nothing" are bill pending
+ * until the bill no. is added (🧾 Add bill no. in the list) or marked "no bill will come".
+ */
+function docFields(p, b) {
+  var t = b ? (b.billNo ? 'BILL' : b.challanNo ? 'CHALLAN' : 'NONE') : 'BILL';
+  var o = function (v, l) { return '<option value="' + v + '"' + (t === v ? ' selected' : '') + '>' + l + '</option>'; };
+  return '<div><label class="f">Came with</label><select id="' + p + 'Doc" onchange="docMode(\'' + p + '\')">' + o('BILL', '🧾 Bill') + o('CHALLAN', '📄 Challan (bill later)') + o('NONE', '— Nothing (bill later)') + '</select>' +
+    '<div id="' + p + 'NB"><input id="' + p + 'N" placeholder="Bill no." style="margin-top:6px" value="' + esc(b ? b.billNo : '') + '"></div>' +
+    '<div id="' + p + 'CB"><input id="' + p + 'Ch" placeholder="Challan no." style="margin-top:6px" value="' + esc(b ? b.challanNo || '' : '') + '"></div>' +
+    '<div class="chk" id="' + p + 'XB" style="margin-top:4px"><input type="checkbox" id="' + p + 'X"' + (b && b.noBill ? ' checked' : '') + '> No bill will come</div></div>';
+}
+function docMode(p) {
+  var t = val(p + 'Doc');
+  $(p + 'NB').style.display = t === 'BILL' ? '' : 'none';
+  $(p + 'CB').style.display = t === 'CHALLAN' || (t === 'BILL' && val(p + 'Ch')) ? '' : 'none';
+  $(p + 'XB').style.display = t === 'BILL' ? 'none' : '';
+}
+function docVals(p) { return { docType: val(p + 'Doc'), billNo: val(p + 'N'), challanNo: val(p + 'Ch'), noBill: $(p + 'X').checked }; }
+function docTag(b, r) {
+  return (b.billNo ? ' · bill ' + esc(b.billNo) : '') + (b.challanNo ? ' · challan ' + esc(b.challanNo) : '') +
+    (b.billPending ? ' <span class="pill warn">⏳ Bill pending</span>' + (r && r.canEdit ? ' <button class="btn sm" onclick="billNoForm(\'' + b.id + '\')">🧾 Add bill no.</button>' : '') : b.noBill ? ' <span class="pill">No bill</span>' : '');
+}
+function billNoForm(id) {
+  var st = S.data.st, b = (st.bills || []).concat(st.fgBills || []).filter(function (x) { return x.id === id; })[0];
+  modal('🧾 Bill no. · ' + esc(b.supplier), '<div class="muted">' + esc(b.id) + ' · ' + d(b.date) + (b.challanNo ? ' · challan ' + esc(b.challanNo) : ' · came without a challan or bill') + ' · ' + money(b.total) + '</div>' +
+    '<label class="f">Bill no.</label><input id="bnN" placeholder="Bill no.">' +
+    '<button class="btn block" onclick="billNoSave(\'' + id + '\',this,false)">💾 Save bill no.</button>' +
+    '<button class="btn sec block" style="margin-top:6px" onclick="billNoSave(\'' + id + '\',this,true)">No bill will come</button>');
+  setTimeout(function () { var x = $('bnN'); if (x) x.focus(); }, 50);
+}
+function billNoSave(id, btn, none) {
+  var n = val('bnN').trim();
+  if (!none && !n) return toast('Enter the bill number.');
+  if (none && !confirm('Mark that no bill will come for this entry?')) return;
+  busy(btn, true);
+  api('setBillNo', S.token, id, none ? '' : n, none).then(function (r) { preload('storeView', r); closeModal(); toast(none ? 'Marked: no bill' : 'Bill no. saved'); go('store', 'bills'); }).catch(function (e) { fail(e, btn); });
+}
 function storeBills(r) {
   var cat = S.data.bCat || '', fg = (r.fgBills || []).map(function (b) { return Object.assign({}, b, { category: 'FG' }); });
-  var all = cat === 'FG' ? fg : cat === 'RM' ? r.bills : r.bills.concat(fg).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)); });
+  var pend = r.bills.concat(fg).filter(function (b) { return b.billPending; });
+  var all = cat === 'FG' ? fg : cat === 'RM' ? r.bills : cat === 'PEND' ? pend : r.bills.concat(fg).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)); });
   var tab = function (k, l, n) { return '<a class="' + (cat === k ? 'on' : '') + '" onclick="S.data.bCat=\'' + k + '\';go(\'store\',\'bills\')">' + l + ' (' + n + ')</a>'; };
   return (r.canEdit ? '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="billCat()">+ New purchase bill</button><button class="btn sec" onclick="fgShare()">📤 Share finished goods on WhatsApp</button></div></div>' : '') +
-    '<div class="card"><div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.bills.length + fg.length) + tab('RM', 'Raw material', r.bills.length) + tab('FG', 'Finished goods', fg.length) + '</div><div class="list">' + (all.map(function (b) {
+    '<div class="card"><div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.bills.length + fg.length) + tab('RM', 'Raw material', r.bills.length) + tab('FG', 'Finished goods', fg.length) + (pend.length || cat === 'PEND' ? tab('PEND', '⏳ Bill pending', pend.length) : '') + '</div><div class="list">' + (all.map(function (b) {
       if (b.category === 'FG') return fgBillItem(b, r);
-      return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill info">Raw material</span>' +
+      return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + docTag(b, r) + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill info">Raw material</span>' +
         '<div class="muted">' + b.lines.map(function (l) { return esc(l.name) + ' ' + num(l.qty) + ' ' + esc(l.purchaseUnit) + ' @ ' + money(l.price); }).join(' · ') + '</div>' +
         (b.orders && b.orders.length ? '<div style="margin-top:3px">' + b.orders.map(function (x) { return '<span class="pill info" style="font-size:11px">' + esc(x) + '</span>'; }).join(' ') + '</div>' : '') +
         (b.charges ? '<div class="muted">+ ' + esc(b.chargesNote || 'Bilty / loading / unloading') + ' ' + money(b.charges) + '</div>' : '') + (b.edited ? '<div class="muted">edited ' + esc(b.edited.split('\n').pop()) + '</div>' : '') + '</div>' +
@@ -4120,7 +4159,7 @@ function fgBillItem(b, r) {
     }).join(' · ') + (a.note ? ' <span class="muted">· ' + esc(a.note) + '</span>' : '') + ' ' + fgInvPill(a.inv, 'Inventory updated', 1) +
       (r.canEdit ? ' <a class="lnk" style="cursor:pointer;font-size:12px" onclick="fgAdjRemove(\'' + b.id + '\',' + a.n + ')">Remove</a>' : '') + '</div>';
   }).join('');
-  return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + (b.billNo ? ' · bill ' + esc(b.billNo) : '') + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill" style="background:#ede9fe;color:#5b21b6">Finished goods</span>' +
+  return '<div class="it"><div class="grow"><b>' + esc(b.supplier || 'Supplier') + '</b>' + docTag(b, r) + ' <span class="muted">' + b.id + ' · ' + d(b.date) + '</span> <span class="pill" style="background:#ede9fe;color:#5b21b6">Finished goods</span>' +
     '<div class="muted">' + b.lines.map(function (l) { return esc(l.sku) + ' ' + l.qty + ' pcs @ ' + money(l.price); }).join(' · ') + '</div>' + adj +
     '<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">' + fgInvPill(b.inventory, 'Added to the inventory') +
       (b.sent ? '<span class="pill" style="background:#dcf8c6;color:#075e54">✓ Sent on WhatsApp ' + esc(fgWhen(b.sent)) + '</span>' : '<span class="pill">Not sent on WhatsApp</span>') + '</div>' +
@@ -4212,7 +4251,7 @@ function fgBillForm(id, pre) {
   S.data.fbDone = {}; // finished goods orders ticked: complete with this bill
   var t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
   modal(b ? 'Edit bill ' + b.id + ' · finished goods' : 'New purchase bill · finished goods',
-    '<div class="row"><div><label class="f">Date</label><input id="fbD" type="date" max="' + ds + '" value="' + (b ? b.date : ds) + '"></div><div><label class="f">Bill no.</label><input id="fbN" value="' + esc(b ? b.billNo : '') + '"></div></div>' +
+    '<div class="row"><div><label class="f">Date</label><input id="fbD" type="date" max="' + ds + '" value="' + (b ? b.date : ds) + '"></div>' + docFields('fb', b) + '</div>' +
     '<label class="f">Supplier</label><input id="fbS" list="fbSup" value="' + esc(b ? b.supplier : pre && pre.supplier ? pre.supplier : '') + '" oninput="fgOrders()" onchange="fgOrders()"><div id="fbO"></div><datalist id="fbSup">' + (S.data.st.suppliers || []).map(function (x) { return '<option value="' + esc(x.name || x) + '">'; }).join('') + '</datalist>' +
     '<datalist id="fbSkus">' + (S.data.st.skus || []).map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
     '<label class="f">Finished goods bought (SKUs from the Inventory App)</label><div class="muted" id="fbH" style="margin-bottom:4px">Loading the SKUs from the Inventory App…</div><div class="lines"><div class="ln bill hdr"><div>SKU</div><div>Pieces</div><div>Rate ₹ / piece</div><div></div></div><div id="fbL"></div></div><button class="btn sec sm" onclick="fgLine()">+ Add SKU</button>' +
@@ -4222,7 +4261,7 @@ function fgBillForm(id, pre) {
     '<div class="muted" style="margin-top:6px">Saving adds these pieces to each SKU in the Inventory App on the bill date, with a note like "120 pieces received from Al Noor Bags". They do not go into the raw material store or change any material price.' + (b ? ' Editing changes the Inventory App by the difference only.' : '') + '</div>');
   (b ? b.lines : pre && pre.orders && pre.orders.length ? [] : [{}]).forEach(function (l) { fgLine(l.sku, l.qty, l.price); });
   if (pre && pre.orders) pre.orders.forEach(function (oid) { fgFromOrder(oid); });
-  fgSum(); fgOrders();
+  fgSum(); fgOrders(); docMode('fb');
   // Every SKU in the Inventory App (bought-in goods need not be made here); the Production app's own SKUs meanwhile.
   var fill = function (r) {
     S.data.fgSkus = r;
@@ -4264,7 +4303,7 @@ function fgSum() {
 function saveFg(id, btn) {
   busy(btn, true);
   var done = Object.keys(S.data.fbDone || {}).filter(function (k) { return S.data.fbDone[k]; });
-  api('saveFgBill', S.token, { id: id, date: val('fbD'), billNo: val('fbN'), supplier: val('fbS'), lines: fgRead(), charges: val('fbC'), chargesNote: val('fbCN'), note: val('fbNote'), completeOrders: done }).then(function (r) {
+  api('saveFgBill', S.token, Object.assign(docVals('fb'), { id: id, date: val('fbD'), supplier: val('fbS'), lines: fgRead(), charges: val('fbC'), chargesNote: val('fbCN'), note: val('fbNote'), completeOrders: done })).then(function (r) {
     closeModal(); preload('storeView', r); S.data.bCat = '';
     var msg = 'Bill saved' + (r.inventory === 'DONE' ? ': pieces added to the inventory' : r.inventory === 'SKIPPED' ? ': some SKUs are not in the Inventory App' : ': inventory will be updated shortly');
     go('store', 'bills');
@@ -4340,7 +4379,7 @@ function billForm(id, pre) {
   S.data.bfDone = {}; // orders ticked: complete with this bill
   var t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
   modal(b ? 'Edit bill ' + b.id : 'New purchase bill',
-    '<div class="row"><div><label class="f">Date</label><input id="bfD" type="date" value="' + (b ? b.date : ds) + '"></div><div><label class="f">Bill no.</label><input id="bfN" value="' + esc(b ? b.billNo : '') + '"></div></div>' +
+    '<div class="row"><div><label class="f">Date</label><input id="bfD" type="date" value="' + (b ? b.date : ds) + '"></div>' + docFields('bf', b) + '</div>' +
     '<label class="f">Supplier</label><div class="sugg"><input id="bfS" autocomplete="off" placeholder="Start typing: saved suppliers show here" value="' + esc(b ? b.supplier : '') + '" oninput="supSuggest();billOrders()" onkeydown="sugKey(event,this,\'bfSS\')" onblur="setTimeout(function(){var x=document.getElementById(\'bfSS\');if(x)x.style.display=\'none\';billOrders()},180)"><div class="box" id="bfSS" style="display:none"></div></div><div id="supRen"></div><div id="bfO"></div>' +
     '<label class="f">Materials bought</label><div class="lines"><div class="ln bill hdr"><div>Material</div><div>Qty bought</div><div>Rate ₹ / unit</div><div></div></div><div id="bfL"></div></div><button class="btn sec sm" onclick="billLine()">+ Add material</button>' +
     '<label class="f">Bilty / loading / unloading charges (not part of any material\'s price)</label><div class="row"><input id="bfC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="billSum()"><input id="bfCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
@@ -4349,7 +4388,7 @@ function billForm(id, pre) {
   (b ? b.lines : pre && pre.orders && pre.orders.length ? [] : [{}]).forEach(function (l) { billLine(l.material, l.qty, l.price, l.material ? { per: l.perPurchase, length: l.length, width: l.width } : null); });
   if (pre && pre.supplier) $('bfS').value = pre.supplier;
   if (pre && pre.orders) pre.orders.forEach(function (oid) { billFromOrder(oid, true); });
-  billSum(); billOrders();
+  billSum(); billOrders(); docMode('bf');
   $('bfB').onclick = function () {
     var lines = Array.prototype.map.call(document.querySelectorAll('#bfL .ln'), function (ln) {
       var L = ln.querySelector('.bL'), W = ln.querySelector('.bW'), P = ln.querySelector('.bP');
@@ -4358,7 +4397,7 @@ function billForm(id, pre) {
     }).filter(function (l) { return l.material; });
     busy(this, true);
     var done = Object.keys(S.data.bfDone || {}).filter(function (k) { return S.data.bfDone[k]; });
-    apiBg($('bfB'), 'saveBill', S.token, { id: id || '', date: val('bfD'), billNo: val('bfN'), supplier: val('bfS'), lines: lines, charges: val('bfC'), chargesNote: val('bfCN'), note: val('bfNote'), completeOrders: done })
+    apiBg($('bfB'), 'saveBill', S.token, Object.assign(docVals('bf'), { id: id || '', date: val('bfD'), supplier: val('bfS'), lines: lines, charges: val('bfC'), chargesNote: val('bfCN'), note: val('bfNote'), completeOrders: done }))
       .then(function (r) {
         preload('storeView', r); closeModal();
         var f = r.ordersFilled || [];
