@@ -1406,7 +1406,7 @@ function chatSend(token, convId, p) {
 
   const sent = withLock_(() => {
     let taskIds = [], similar = [];
-    if (conv.type === 'feed' && kind !== 'poll' && (mentions.people.length || mentions.depts.length)) {
+    if (conv.type === 'feed' && kind !== 'poll' && !p.replyTo && (mentions.people.length || mentions.depts.length)) {
       const targets = postTargets_(emp, mentions);
       if (targets.length) {
         const all = allTasks_();
@@ -1435,8 +1435,13 @@ function chatSend(token, convId, p) {
       const rootId = root ? root.id : m.replyTo;
       const inThread = x => { let r = x, k = 0; while (r && r.replyTo && k++ < 20) { if (r.replyTo === rootId) return true; r = byId[r.replyTo]; } return false; };
       const ids = [root ? root.from : ''].concat(rows.filter(x => x.id !== m.id && inThread(x)).map(x => x.from));
-      const to = ids.map(String).filter((id, i) => id && id !== String(emp.ID) && !tasked[id] && ids.map(String).indexOf(id) === i);
+      let to = ids.map(String).filter((id, i) => id && id !== String(emp.ID) && !tasked[id] && ids.map(String).indexOf(id) === i);
       const first = String(emp.Name || 'Someone').split(' ')[0];
+      // Tagging someone in a reply doesn't make a task: they just get a "mentioned you" push.
+      const tagged = (mentions.people || []).map(String).filter(id => id !== String(emp.ID));
+      if (tagged.length) PUSH_QUEUE_.push({ to: tagged, title: '@ ' + first + ' mentioned you on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '' } });
+      tagged.forEach(id => { tasked[id] = 1; });
+      if (to.length) to = to.filter(id => !tasked[id]);
       if (to.length) PUSH_QUEUE_.push({ to: to, title: '↩ ' + first + ' replied on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '' } });
     } else if (conv.type === 'feed') {
       const ann = kind === 'announcement', tasked = {};
