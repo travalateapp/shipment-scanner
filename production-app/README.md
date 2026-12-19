@@ -51,9 +51,10 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
 - **Bill / challan / nothing (Purchase bills, Dec 2026):** both bill forms (raw material and finished goods) ask
-  what the goods **came with**: 🧾 Bill (bill no.), 📄 Challan (challan no., bill later) or — Nothing (bill later).
-  Challan and Nothing entries show **⏳ Bill pending** with a **🧾 Add bill no.** button (also a "⏳ Bill pending" tab);
-  the challan no. stays on the bill after the bill no. is added. "No bill will come" stops it showing as pending.
+  what the goods **came with**: 🧾 Bill (bill no.), 📄 Challan (challan no., bill later) or Without Challan (bill later).
+  Challan and Without Challan entries show **⏳ Bill pending** with a **🧾 Add bill no.** button (also a "⏳ Bill pending" tab);
+  the challan no. stays on the bill after the bill no. is added. "No bill will come" (in the Add bill no. window)
+  stops it showing as pending.
   Stock, prices and the Inventory App work the same with or without a bill no. Bills sheet: new columns 18
   "Challan No" and 19 "No Bill" (YES). Logged as BILL_NO.
 - **📅 Old entry (backdated) (Work orders, super admin, Dec 2026):** work done before it was entered, **up to 30 days

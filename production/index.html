@@ -4098,25 +4098,23 @@ function storeVendors() {
 function docFields(p, b) {
   var t = b ? (b.billNo ? 'BILL' : b.challanNo ? 'CHALLAN' : 'NONE') : 'BILL';
   var o = function (v, l) { return '<option value="' + v + '"' + (t === v ? ' selected' : '') + '>' + l + '</option>'; };
-  return '<div><label class="f">Came with</label><select id="' + p + 'Doc" onchange="docMode(\'' + p + '\')">' + o('BILL', '🧾 Bill') + o('CHALLAN', '📄 Challan (bill later)') + o('NONE', '— Nothing (bill later)') + '</select>' +
+  return '<div><label class="f">Came with</label><select id="' + p + 'Doc" onchange="docMode(\'' + p + '\')">' + o('BILL', '🧾 Bill') + o('CHALLAN', '📄 Challan (bill later)') + o('NONE', 'Without Challan') + '</select>' +
     '<div id="' + p + 'NB"><input id="' + p + 'N" placeholder="Bill no." style="margin-top:6px" value="' + esc(b ? b.billNo : '') + '"></div>' +
-    '<div id="' + p + 'CB"><input id="' + p + 'Ch" placeholder="Challan no." style="margin-top:6px" value="' + esc(b ? b.challanNo || '' : '') + '"></div>' +
-    '<div class="chk" id="' + p + 'XB" style="margin-top:4px"><input type="checkbox" id="' + p + 'X"' + (b && b.noBill ? ' checked' : '') + '> No bill will come</div></div>';
+    '<div id="' + p + 'CB"><input id="' + p + 'Ch" placeholder="Challan no." style="margin-top:6px" value="' + esc(b ? b.challanNo || '' : '') + '"></div><input type="hidden" id="' + p + 'X" value="' + (b && b.noBill ? '1' : '') + '"></div>';
 }
 function docMode(p) {
   var t = val(p + 'Doc');
   $(p + 'NB').style.display = t === 'BILL' ? '' : 'none';
   $(p + 'CB').style.display = t === 'CHALLAN' || (t === 'BILL' && val(p + 'Ch')) ? '' : 'none';
-  $(p + 'XB').style.display = t === 'BILL' ? 'none' : '';
 }
-function docVals(p) { return { docType: val(p + 'Doc'), billNo: val(p + 'N'), challanNo: val(p + 'Ch'), noBill: $(p + 'X').checked }; }
+function docVals(p) { return { docType: val(p + 'Doc'), billNo: val(p + 'N'), challanNo: val(p + 'Ch'), noBill: val(p + 'X') === '1' }; /* "no bill will come" is set from the list (Add bill no.) and kept on edit */ }
 function docTag(b, r) {
   return (b.billNo ? ' · bill ' + esc(b.billNo) : '') + (b.challanNo ? ' · challan ' + esc(b.challanNo) : '') +
     (b.billPending ? ' <span class="pill warn">⏳ Bill pending</span>' + (r && r.canEdit ? ' <button class="btn sm" onclick="billNoForm(\'' + b.id + '\')">🧾 Add bill no.</button>' : '') : b.noBill ? ' <span class="pill">No bill</span>' : '');
 }
 function billNoForm(id) {
   var st = S.data.st, b = (st.bills || []).concat(st.fgBills || []).filter(function (x) { return x.id === id; })[0];
-  modal('🧾 Bill no. · ' + esc(b.supplier), '<div class="muted">' + esc(b.id) + ' · ' + d(b.date) + (b.challanNo ? ' · challan ' + esc(b.challanNo) : ' · came without a challan or bill') + ' · ' + money(b.total) + '</div>' +
+  modal('🧾 Bill no. · ' + esc(b.supplier), '<div class="muted">' + esc(b.id) + ' · ' + d(b.date) + (b.challanNo ? ' · challan ' + esc(b.challanNo) : ' · without challan') + ' · ' + money(b.total) + '</div>' +
     '<label class="f">Bill no.</label><input id="bnN" placeholder="Bill no.">' +
     '<button class="btn block" onclick="billNoSave(\'' + id + '\',this,false)">💾 Save bill no.</button>' +
     '<button class="btn sec block" style="margin-top:6px" onclick="billNoSave(\'' + id + '\',this,true)">No bill will come</button>');
