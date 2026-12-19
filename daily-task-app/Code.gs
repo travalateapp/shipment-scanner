@@ -336,6 +336,7 @@ function createDepartment(token, name) {
     }
     const id = newId_();
     sh.appendRow([id, trimmed, nowIso_()]);
+    directoryChanged_();
     return { id, name: trimmed };
   });
 }
@@ -352,6 +353,7 @@ function renameDepartment(token, id, newName) {
       throw new Error('A department with that name already exists.');
     }
     sh.getRange(dept.__row, headers.indexOf('Name') + 1).setValue(trimmed);
+    directoryChanged_();
     return { id, name: trimmed };
   });
 }
@@ -381,6 +383,7 @@ function addEmployee(token, input) {
     const salt = newId_();
     const id = newId_();
     sh.appendRow([id, name, email, hashPassword_(password, salt), salt, role, JSON.stringify(departments), true, nowIso_()]);
+    directoryChanged_();
     return publicEmployee_({ ID: id, Name: name, Email: email, Role: role, Departments: JSON.stringify(departments), Active: true });
   });
 }
@@ -416,7 +419,7 @@ function updateEmployee(token, employeeId, patch) {
       sh.getRange(emp.__row, headers.indexOf('CanCut') + 1).setValue(patch.canCut);
     }
 
-    CacheService.getScriptCache().removeAll(['admin_ids', 'chat_people']);
+    directoryChanged_();
     const updated = findById_('Employees', employeeId);
     return publicEmployee_(updated);
   });
@@ -951,6 +954,12 @@ function parseJson_(s, fallback) {
   try { const v = JSON.parse(s); return v === null ? fallback : v; } catch (e) { return fallback; }
 }
 
+/** Departments or people changed: drop the cached lists and bump the chat number so every phone's next sync
+ *  (a few seconds) brings the new @ list, department channels and people. Call inside withLock_. */
+function directoryChanged_() {
+  CacheService.getScriptCache().removeAll(['admin_ids', 'chat_people', 'chat_depts']);
+  nextSeq_();
+}
 /** Every active employee (chats reach everyone, unlike task assignment), cached 60 s. */
 function chatPeople_() {
   const cache = CacheService.getScriptCache();

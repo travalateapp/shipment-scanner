@@ -1217,6 +1217,7 @@ function refreshDirectory(then) {
       taggable = emps.filter(e => e.id !== me.id);
       taggableById = {}; emps.forEach(e => taggableById[e.id] = e);
       renderAssigneeFilterOptions();
+      if (typeof chatPoll === 'function') chatPoll(); // brings the new departments / people into the @ list now
       if (then) then();
     }).withFailureHandler(handleServerError).listTaggableEmployees(token);
   }).withFailureHandler(handleServerError).listDepartments(token);
