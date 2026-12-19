@@ -179,6 +179,7 @@ const PERMS = {
   cutting: 'Cutting Room: enter cuttings and mark them completed',
   machinesetup: 'Add, rename and remove machines; when the next job starts',
   projections: 'Projections: upload channel sales, map SKUs, plan products in Jaipur, order from vendors',
+  oldentry: '📅 Old entry (backdated): work orders and counts up to 30 days back (pay changes, no inventory change)',
 };
 
 /* ------------------------------------------------------------------ */
@@ -1545,6 +1546,8 @@ function addOrderNote_(o, text) {
 
 function completeShort(token, id, reason) {
   const u = authStaff_(token, 'machines');
+  // Ending a job with fewer pieces works like a final count: only staff who can do count 1 (Dec 2026).
+  if (!can_(u, 'count')) throw new Error('Complete short needs the Count 1 permission. Ask someone who counts the goods.');
   reason = String(reason || '').trim();
   if (reason.length < 3) throw new Error('Write the reason.');
   const o = withLock_(() => {
@@ -3328,11 +3331,11 @@ function orderList(token, show) {
   }));
   return { list: list, karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name })),
     items: activeItems_(), canEdit: can_(u, 'orders'), canRate: can_(u, 'masters'), canMachines: can_(u, 'machines'), inProduction: inProductionList_(),
-    oldEntry: u.role === 'SUPER' ? { oldest: plusDaysStr_(todayStr_(), -30), running: ordersWithProgress_().filter(o => o.open || o.hold).map(o => ({ id: o.id, karigarId: o.karigarId, item: o.item, qty: o.qty, received: o.received, date: o.date })) } : null };
+    oldEntry: can_(u, 'oldentry') ? { oldest: plusDaysStr_(todayStr_(), -30), running: ordersWithProgress_().filter(o => o.open || o.hold).map(o => ({ id: o.id, karigarId: o.karigarId, item: o.item, qty: o.qty, received: o.received, date: o.date })) } : null };
 }
 
 /**
- * 📅 Old entry (super admin, Dec 2026): work done before it was entered, up to 30 days back. A work order with its
+ * 📅 Old entry (super admin, or staff with the "Old entry" permission; Dec 2026): work done before it was entered, up to 30 days back. A work order with its
  * old date (or one already running) and, optionally, its count on its old date. The count is a locked batch with that
  * final date: the karigar's pieces balance and pay (that pay period) change. Nothing goes to the Inventory App (the
  * batch is MANUAL) and no raw material is issued or taken from the store, no cutting is used.
@@ -3340,8 +3343,7 @@ function orderList(token, show) {
  *          countDate, good, rejected, complete (mark the work order completed), note }
  */
 function saveOldEntry(token, data) {
-  const u = authStaff_(token, 'super');
-  if (u.role !== 'SUPER') throw new Error('Only a super admin can make old entries.');
+  const u = authStaff_(token, 'oldentry'); // super admins, and staff given "Old entry (backdated)" (Dec 2026)
   data = data || {};
   const today = todayStr_(), oldest = plusDaysStr_(today, -30);
   const day = (v, what) => {

@@ -50,6 +50,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Complete short needs Count 1 (Dec 2026):** ending a running job with fewer pieces (Complete short) works like a
+  final count, so it needs the **Count 1** permission (and Machine Dashboard); others see "Count 1 staff only".
 - **Machine Dashboard table, Next-1/2/3 queue, karigar label no. (Dec 2026):** the table is Machine, Karigar, Job,
   Qty, Start, Due, Next-1, Next-2, Next-3 (no Received or Status; the work order no. shows on hover; idle machines are
   greyed). A machine can have **up to 3 next jobs** waiting (NEXT_MAX), started in the order they were planned
@@ -72,7 +74,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   stops it showing as pending.
   Stock, prices and the Inventory App work the same with or without a bill no. Bills sheet: new columns 18
   "Challan No" and 19 "No Bill" (YES). Logged as BILL_NO.
-- **📅 Old entry (backdated) (Work orders, super admin, Dec 2026):** work done before it was entered, **up to 30 days
+- **📅 Old entry (backdated) (Work orders, super admin or the "📅 Old entry (backdated)" staff permission, Dec 2026):** work done before it was entered, **up to 30 days
   back** (not in the future). Karigar → a running work order, or **＋ New work order with an old date** (item, pieces
   given, work order date, optional special rate; else the karigar / standard rate on that date) → optional **count**
   (count date not before the work order date, good, rejected, "Mark the work order completed"). The count is saved
