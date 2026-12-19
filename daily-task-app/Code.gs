@@ -419,6 +419,10 @@ function updateEmployee(token, employeeId, patch) {
       sh.getRange(emp.__row, headers.indexOf('CanCut') + 1).setValue(patch.canCut);
     }
 
+    if (!nextActive) {
+      const keys = readAllObjects_('Sessions').rows.filter(r => String(r.EmployeeId) === String(emp.ID)).map(r => 'sess_' + String(r.Token).slice(0, 200));
+      if (keys.length) CacheService.getScriptCache().removeAll(keys);
+    }
     directoryChanged_();
     const updated = findById_('Employees', employeeId);
     return publicEmployee_(updated);
@@ -749,6 +753,7 @@ function saveTask(token, task) {
     else if (!merged.assignedTo && existing.name === 'New task' && merged.name !== 'New task') queueTaskPush_(emp, merged, 'new');
     return merged;
   });
+  taskChanged_();
   flushPush_();
   return out;
 }
@@ -768,6 +773,7 @@ function reorderTasks(token, ids) {
       const t = rowToTask_(headers, headers.map(h => r[h]));
       if (canSeeTask_(emp, t, admins)) sh.getRange(r.__row, col).setValue(i + 1);
     });
+    taskChanged_();
     return { success: true };
   });
 }
@@ -839,6 +845,7 @@ function taskAction(token, id, action, data) {
     if (action !== 'editnote' && action !== 'delnote') queueTaskPush_(emp, t, action, text);
     return t;
   });
+  taskChanged_();
   flushPush_();
   return out;
 }
@@ -858,6 +865,7 @@ function deleteTask(token, id) {
     const isCreator = String(existing.createdBy) === String(emp.ID);
     if (!isCreator && emp.Role !== 'admin') throw new Error('Only the person who created this task or an admin can delete it.');
     found.sh.deleteRow(found.row.__row);
+    taskChanged_();
     return { success: true };
   });
 }
@@ -938,6 +946,21 @@ function chatSeq_() {
   if (hit !== null) return Number(hit) || 0;
   const v = Number(PropertiesService.getScriptProperties().getProperty('chat_seq')) || 0;
   cache.put('chat_seq', String(v), 21600);
+  return v;
+}
+/** Tasks changed (made, edited, moved, deleted): phones see a new task version in their next chat sync and
+ *  reload their task lists. A time stamp, so no lock is needed. */
+function taskChanged_() {
+  const v = String(Date.now());
+  PropertiesService.getScriptProperties().setProperty('task_ver', v);
+  CacheService.getScriptCache().put('task_ver', v, 21600);
+}
+function taskVer_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('task_ver');
+  if (hit !== null) return hit;
+  const v = PropertiesService.getScriptProperties().getProperty('task_ver') || '0';
+  cache.put('task_ver', v, 21600);
   return v;
 }
 /** The next sequence number. Call inside withLock_. */
@@ -1092,7 +1115,7 @@ function chatSync(token, since) {
   maybeCron_();
   const seq = chatSeq_();
   since = Number(since) || 0;
-  if (since && since >= seq) return { seq: seq, same: true };
+  if (since && since >= seq) return { seq: seq, same: true, tv: taskVer_() };
   const me = String(emp.ID);
   const convs = readConvs_().filter(c => c.members.indexOf(me) !== -1);
   const visible = {};
@@ -1131,7 +1154,7 @@ function chatSync(token, since) {
     (delivered[c] = delivered[c] || {})[String(r.EmployeeId)] = Math.max(rd, Number(r.DeliveredSeq) || 0);
   });
   return {
-    seq: seq, msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads, delivered: delivered,
+    seq: seq, tv: taskVer_(), msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads, delivered: delivered,
     people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments, status: p.status })), depts: chatDepts_(),
     full: !since,
   };
@@ -1303,6 +1326,7 @@ function appendTasks_(emp, all, name, targets) {
       scheduledFor: '', log: [logEntry_(emp, 'created', 'Created from the Whiteboard / chat')],
     };
     sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
+    taskChanged_();
     all.push(task);
     queueTaskPush_(emp, task, 'new');
     return task.id;
@@ -1454,6 +1478,7 @@ function chatMakeTask(token, msgId, deptId, assigneeId) {
     const name = postTaskName_(m.text || (m.att[0] && m.att[0].name) || 'Task from chat', cleanMentions_(m.mentions));
     m.taskIds = (m.taskIds || []).concat(appendTasks_(emp, allTasks_(), name, [{ dept: String(deptId), assignee: who }]));
   });
+  taskChanged_();
   flushPush_();
   return out;
 }

@@ -2434,7 +2434,7 @@ function chatStop() {
   CH.started = false;
   clearTimeout(CH.timer);
   document.removeEventListener('visibilitychange', chatVisibility);
-  Object.assign(CH, { seq: 0, msgs: {}, convs: [], reads: {}, delivered: {}, people: [], depts: [], open: null, briefs: {}, skus: null, summary: null, readSent: {}, delivSent: {}, files: {}, notified: {}, search: '' });
+  Object.assign(CH, { seq: 0, msgs: {}, convs: [], reads: {}, delivered: {}, people: [], depts: [], open: null, briefs: {}, skus: null, summary: null, readSent: {}, delivSent: {}, files: {}, notified: {}, search: '', tv: '' }); peopleSig = '';
   Object.keys(COMPOSERS).forEach(k => delete COMPOSERS[k]);
 }
 function chatSave() {
@@ -2456,11 +2456,43 @@ function chatPoll() {
     CH.inFlight = false;
     if (!CH.started) return;
     if (!res.same) chatMerge(res, before);
+    if (res.tv) { if (CH.tv && res.tv !== CH.tv) tasksChangedElsewhere(); CH.tv = res.tv; }
     scheduleChatPoll();
   }).catch(err => {
     CH.inFlight = false;
     if (/session has expired|not logged in|no longer active/i.test(String(err && err.message || err))) { handleServerError(err); return; }
     scheduleChatPoll(true);
+  });
+}
+/** Someone changed a task: reload the task lists on screen (at most every 10 s; not while typing in one). */
+let tasksReloadAt = 0, tasksReloadTimer = null;
+function tasksChangedElsewhere() {
+  clearTimeout(tasksReloadTimer);
+  const wait = tasksReloadAt + 10000 - Date.now();
+  const ae = document.activeElement;
+  const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#tableView, #feedView, #calendarView');
+  if (wait > 0 || typing || document.getElementById('activePopMenu')) { tasksReloadTimer = setTimeout(tasksChangedElsewhere, Math.max(wait, 3000)); return; }
+  tasksReloadAt = Date.now();
+  wbTasksAt = 0;
+  if (currentView === 'feed') loadWbTasks();
+  else if (currentView === 'table') loadTasksForDate(currentDate);
+  else if (currentView === 'calendar') loadCalendarMonth();
+  CH.briefsAt = 0; loadBriefs(true);
+}
+/** The people list from a sync: new employees reach the assign lists, and my own role / departments follow an admin's change. */
+let peopleSig = '';
+function peopleChanged() {
+  const sig = CH.people.map(p => p.id + ':' + p.role + ':' + (p.departments || []).join(',')).sort().join('|');
+  if (!peopleSig) { peopleSig = sig; return; }
+  if (sig === peopleSig) return;
+  peopleSig = sig;
+  const mine = CH.people.find(p => p.id === me.id);
+  const roleChanged = mine && mine.role && mine.role !== me.role;
+  if (mine) { me.role = mine.role || me.role; me.departments = mine.departments || me.departments; }
+  if (roleChanged) document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
+  refreshDirectory(() => {
+    if (roleChanged) showToast('Your account is now ' + (me.role === 'admin' ? 'an admin' : 'an employee') + '.', 'info');
+    if (currentView === 'table') loadTasksForDate(currentDate); else if (currentView === 'feed') { wbTasksAt = 0; loadWbTasks(); }
   });
 }
 function scheduleChatPoll(slow) {
@@ -2478,7 +2510,7 @@ function chatMerge(res, before) {
   if (res.convs) CH.convs = res.convs;
   if (res.reads) CH.reads = res.reads;
   if (res.delivered) CH.delivered = res.delivered;
-  if (res.people) CH.people = res.people;
+  if (res.people) { CH.people = res.people; peopleChanged(); }
   if (res.depts) CH.depts = res.depts;
   CH.seq = res.seq;
   chatSave();
