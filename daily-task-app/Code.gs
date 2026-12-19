@@ -39,7 +39,7 @@ const SCHEMAS = {
   Conversations: ['ID', 'Type', 'Name', 'Members', 'CreatedBy', 'CreatedAt'],
   ChatMessages:  ['ID', 'ConvId', 'Seq', 'CSeq', 'FromId', 'Kind', 'Text', 'ReplyTo', 'Mentions', 'Attachments',
                   'TaskIds', 'Similar', 'Cuttings', 'Poll', 'Reactions', 'Pinned', 'Deleted', 'CreatedAt', 'EditedAt'],
-  ChatReads:     ['ConvId', 'EmployeeId', 'LastSeq'],
+  ChatReads:     ['ConvId', 'EmployeeId', 'LastSeq', 'DeliveredSeq'],
   // Phones that get push notifications (Firebase): one row per phone, the newest login on it.
   Devices:       ['EmployeeId', 'Token', 'UpdatedAt'],
   // "Remind me" on a message or task: a push to that person at the time (sent by cronTick).
@@ -1113,14 +1113,16 @@ function chatSync(token, since) {
       msgs.reverse();
     }
   }
-  const reads = {};
+  const reads = {}, delivered = {};
   readAllObjects_('ChatReads').rows.forEach(r => {
     const c = String(r.ConvId);
     if (!visible[c]) return;
-    (reads[c] = reads[c] || {})[String(r.EmployeeId)] = Number(r.LastSeq) || 0;
+    const rd = Number(r.LastSeq) || 0;
+    (reads[c] = reads[c] || {})[String(r.EmployeeId)] = rd;
+    (delivered[c] = delivered[c] || {})[String(r.EmployeeId)] = Math.max(rd, Number(r.DeliveredSeq) || 0);
   });
   return {
-    seq: seq, msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads,
+    seq: seq, msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads, delivered: delivered,
     people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments, status: p.status })), depts: chatDepts_(),
     full: !since,
   };
@@ -1153,8 +1155,34 @@ function chatRead(token, convId, seq) {
     const row = rows.find(r => String(r.ConvId) === String(convId) && String(r.EmployeeId) === String(emp.ID));
     if (row && Number(row.LastSeq) >= seq) return { ok: true };
     if (row) sh.getRange(row.__row, 3).setValue(seq);
-    else sh.appendRow([String(convId), String(emp.ID), seq]);
+    else sh.appendRow([String(convId), String(emp.ID), seq, seq]);
     nextSeq_();
+    return { ok: true };
+  });
+}
+
+/** Marks messages as reached this phone (others see grey ✓✓). upto = { convId: cseq }, from one sync. */
+function chatDelivered(token, upto) {
+  const emp = requireSession_(token);
+  const me = String(emp.ID);
+  const mine = {};
+  readConvs_().forEach(c => { if (c.members.indexOf(me) !== -1) mine[c.id] = true; });
+  const want = {};
+  Object.keys(upto || {}).slice(0, 200).forEach(id => { const n = Number(upto[id]) || 0; if (mine[id] && n > 0) want[id] = n; });
+  if (!Object.keys(want).length) return { ok: true };
+  return withLock_(() => {
+    const { sh, rows } = readAllObjects_('ChatReads');
+    const col = SCHEMAS.ChatReads.indexOf('DeliveredSeq') + 1;
+    let changed = false;
+    Object.keys(want).forEach(id => {
+      const row = rows.find(r => String(r.ConvId) === id && String(r.EmployeeId) === me);
+      if (row) {
+        if (Math.max(Number(row.LastSeq) || 0, Number(row.DeliveredSeq) || 0) >= want[id]) return;
+        sh.getRange(row.__row, col).setValue(want[id]);
+      } else sh.appendRow([id, me, 0, want[id]]);
+      changed = true;
+    });
+    if (changed) nextSeq_();
     return { ok: true };
   });
 }
@@ -1966,7 +1994,7 @@ const API_FUNCTIONS = {
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
   pushConfig, webPushConfig, registerDevice, unregisterDevice, getPushSettings, savePushSettings, testPush,
   settingsPinStatus, unlockSettings, setSettingsPin, lockSettings,
-  chatEdit, setMyStatus, remindMe, myReminders, cancelReminder,
+  chatEdit, chatDelivered, setMyStatus, remindMe, myReminders, cancelReminder,
 };
 
 const READ_ONLY_FNS_ = { chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,

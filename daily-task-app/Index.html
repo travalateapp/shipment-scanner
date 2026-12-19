@@ -952,7 +952,7 @@ function showDialog(opts) {
       <div class="modal" style="width:380px;max-width:92vw">
         <div class="modal-header"><h2>${escapeHtml(opts.title || '')}</h2></div>
         <div class="modal-body">
-          <div style="font-size:13.5px;color:#43465a;line-height:1.5">${escapeHtml(opts.message || '')}</div>
+          <div style="font-size:13.5px;color:#43465a;line-height:1.5;white-space:pre-line">${escapeHtml(opts.message || '')}</div>
           ${opts.showInput ? (opts.multiline
             ? `<textarea id="dialogInput" rows="4" placeholder="${escapeHtml(opts.inputPlaceholder || '')}" style="width:100%;margin-top:12px;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:13.5px;outline:none;resize:vertical">${escapeHtml(opts.inputValue || '')}</textarea>`
             : `<input type="${opts.inputType || 'text'}" id="dialogInput" value="${escapeHtml(opts.inputValue || '')}" placeholder="${escapeHtml(opts.inputPlaceholder || '')}" style="width:100%;margin-top:12px;padding:9px 11px;border:1px solid #dfe2e8;border-radius:8px;font-size:13.5px;outline:none">`) : ''}
@@ -2335,9 +2335,9 @@ function renderAdminEmployees() {
 ══════════════════════════════════════════════ */
 const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
 const CH = {
-  seq: 0, msgs: {}, convs: [], reads: {}, people: [], depts: [], open: null, briefs: {}, briefsAt: 0,
+  seq: 0, msgs: {}, convs: [], reads: {}, delivered: {}, people: [], depts: [], open: null, briefs: {}, briefsAt: 0,
   skus: null, timer: null, inFlight: false, summary: null, summaryAt: 0, feedLimit: 40, search: '', started: false,
-  readSent: {}, files: {}, notified: {},
+  readSent: {}, delivSent: {}, files: {}, notified: {},
 };
 const COMPOSERS = {};
 
@@ -2420,7 +2420,7 @@ function chatStart() {
   try {
     const saved = JSON.parse(localStorage.getItem(chatKey_()) || 'null');
     if (saved && saved.v === 1) {
-      Object.assign(CH, { seq: saved.seq || 0, convs: saved.convs || [], reads: saved.reads || {}, people: saved.people || [], depts: saved.depts || [] });
+      Object.assign(CH, { seq: saved.seq || 0, convs: saved.convs || [], reads: saved.reads || {}, delivered: saved.delivered || {}, people: saved.people || [], depts: saved.depts || [] });
       CH.msgs = {}; (saved.msgs || []).forEach(m => { CH.msgs[m.id] = m; });
     }
   } catch (e) { /* bad cache: full load */ }
@@ -2433,14 +2433,14 @@ function chatStop() {
   CH.started = false;
   clearTimeout(CH.timer);
   document.removeEventListener('visibilitychange', chatVisibility);
-  Object.assign(CH, { seq: 0, msgs: {}, convs: [], reads: {}, people: [], depts: [], open: null, briefs: {}, skus: null, summary: null, readSent: {}, files: {}, notified: {}, search: '' });
+  Object.assign(CH, { seq: 0, msgs: {}, convs: [], reads: {}, delivered: {}, people: [], depts: [], open: null, briefs: {}, skus: null, summary: null, readSent: {}, delivSent: {}, files: {}, notified: {}, search: '' });
   Object.keys(COMPOSERS).forEach(k => delete COMPOSERS[k]);
 }
 function chatSave() {
   try {
     const per = {}, keep = [];
     Object.values(CH.msgs).filter(m => !m.pending).sort((a, b) => b.cseq - a.cseq).forEach(m => { if ((per[m.conv] = (per[m.conv] || 0) + 1) <= 60 || m.pinned) keep.push(m); });
-    let data = { v: 1, seq: CH.seq, convs: CH.convs, reads: CH.reads, people: CH.people, depts: CH.depts, msgs: keep };
+    let data = { v: 1, seq: CH.seq, convs: CH.convs, reads: CH.reads, delivered: CH.delivered, people: CH.people, depts: CH.depts, msgs: keep };
     let json = JSON.stringify(data);
     if (json.length > 3500000) { data.msgs = keep.map(m => Object.assign({}, m, { att: (m.att || []).map(a => Object.assign({}, a, { thumb: '' })) })); json = JSON.stringify(data); }
     localStorage.setItem(chatKey_(), json);
@@ -2476,11 +2476,13 @@ function chatMerge(res, before) {
   });
   if (res.convs) CH.convs = res.convs;
   if (res.reads) CH.reads = res.reads;
+  if (res.delivered) CH.delivered = res.delivered;
   if (res.people) CH.people = res.people;
   if (res.depts) CH.depts = res.depts;
   CH.seq = res.seq;
   chatSave();
   notifyNew(fresh);
+  markDelivered();
   updateChatBadges();
   refreshChatScreens();
 }
@@ -2632,6 +2634,26 @@ function focusPushedTask() {
   if (!el) return showToast('That task is not on today\'s list — find it on the Tasks screen.', 'info');
   el.scrollIntoView({ block: 'start' });
   el.style.boxShadow = '0 0 0 3px #93c5fd'; setTimeout(() => { el.style.boxShadow = ''; }, 2500);
+}
+/** Tells the server which chat messages reached this phone, so their senders see grey ✓✓. */
+function markDelivered() {
+  const upto = {};
+  let any = false;
+  CH.convs.forEach(c => {
+    if (c.type === 'feed' || c.id === 'feed') return;
+    const top = convMsgs(c.id).reduce((n, m) => (!m.pending && m.from !== me.id && m.cseq > n ? m.cseq : n), 0);
+    const mine = ((CH.delivered[c.id] || {})[me.id]) || 0;
+    if (top > mine && top > myRead(c.id) && (CH.delivSent[c.id] || 0) < top) { upto[c.id] = top; CH.delivSent[c.id] = top; any = true; }
+  });
+  if (any) srv('chatDelivered', token, upto).catch(() => { Object.keys(upto).forEach(id => { CH.delivSent[id] = 0; }); });
+}
+/** Who of the chat's other members has read / received message m. */
+function msgReceipts(m, c) {
+  const others = (c.members || []).filter(id => id !== me.id);
+  const r = CH.reads[c.id] || {}, d = CH.delivered[c.id] || {};
+  const read = others.filter(id => (r[id] || 0) >= m.cseq);
+  const got = others.filter(id => read.indexOf(id) === -1 && Math.max(d[id] || 0, r[id] || 0) >= m.cseq);
+  return { others, read, got, waiting: others.filter(id => read.indexOf(id) === -1 && got.indexOf(id) === -1) };
 }
 function markConvRead(convId) {
   if (document.hidden || !convId) return;
@@ -3033,10 +3055,10 @@ function bubbleHtml(m, c) {
   if (mine) {
     if (m.pending) tick = '🕓';
     else {
-      const others = (c.members || []).filter(id => id !== me.id);
-      const r = CH.reads[c.id] || {};
-      const read = others.length && others.every(id => (r[id] || 0) >= m.cseq);
-      tick = `<span class="tick ${read ? 'read' : ''}">✓✓</span>`;
+      const rc = msgReceipts(m, c);
+      const read = rc.others.length && !rc.got.length && !rc.waiting.length;
+      const got = rc.others.length && !rc.waiting.length;
+      tick = `<span class="tick ${read ? 'read' : ''}" title="${read ? 'Read' : got ? 'Delivered' : 'Sent'}">${got ? '✓✓' : '✓'}</span>`;
     }
   }
   return `<div class="bubble ${mine ? 'mine' : ''}" data-mid="${m.id}">
@@ -3224,6 +3246,7 @@ function openMsgMenu(anchor, id) {
     ${(m.taskIds || []).length ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
     ${m.from === me.id && (!m.kind || m.kind === 'msg' || m.kind === 'announcement') ? `<div class="opt" data-a="edit">✎ Edit</div>` : ''}
     <div class="opt" data-a="remind">⏰ Remind me</div>
+    ${m.from === me.id && c.id && c.type !== 'feed' && m.conv !== 'feed' ? `<div class="opt" data-a="info">ⓘ Info (read by)</div>` : ''}
     ${canPin ? `<div class="opt" data-a="pin">📌 ${m.pinned ? 'Unpin' : 'Pin'}</div>` : ''}
     ${canDel ? `<div class="opt danger" data-a="del">🗑 Delete</div>` : ''}`;
   positionMenu(menu, anchor);
@@ -3240,6 +3263,12 @@ function openMsgMenu(anchor, id) {
       if (text === null || text.trim() === m.text) return;
       if (!text.trim() && !(m.att || []).length) return showToast('Type the message.', 'error');
       msgAction('chatEdit', id, text.trim()).then(r => { if (r) showToast('Edited.', 'success'); });
+    }
+    else if (a === 'info') {
+      const rc = msgReceipts(m, c);
+      const list = (ids, label) => ids.length ? label + '\n' + ids.map(id => '  • ' + personName(id)).join('\n') : '';
+      const msg = [list(rc.read, '✓✓ Read by (blue)'), list(rc.got, '✓✓ Delivered to (grey)'), list(rc.waiting, '✓ Not delivered yet')].filter(Boolean).join('\n\n') || 'No one else is in this chat.';
+      showDialog({ title: 'Message info', message: msg, confirmLabel: 'OK', hideCancel: true });
     }
     else if (a === 'remind') remindPicker((personName(m.from) === 'You' ? '' : personName(m.from) + ': ') + (m.text || previewText(m)), m.conv);
     else if (a === 'del') {
