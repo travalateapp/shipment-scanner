@@ -470,6 +470,10 @@ tr.task-row:hover .quick-status{display:flex}
 .tcmt .bub b{display:block;font-size:12.5px;white-space:normal}
 .tcmt .ct{font-size:11px;color:#9aa0ae;margin:2px 0 0 11px}
 .tcmt-new{display:flex;gap:8px;margin-top:8px;align-items:flex-end}
+.thread{border-top:1px solid #f0f1f4;margin-top:8px;padding-top:4px}
+.thread .thread-more{font-size:12.5px;font-weight:600;color:#475569;cursor:pointer;margin-top:6px}
+.thread .t-act{font-weight:600;color:#64748b;cursor:pointer;margin-left:8px}
+.thread .att-grid{margin-top:6px}
 .tcmt-new textarea{flex:1;min-width:0;border:1px solid #e2e8f0;border-radius:18px;padding:8px 13px;font:inherit;font-size:13.5px;resize:none;height:38px;max-height:120px;background:#f8fafc}
 .tcmt-new button{border:none;background:#0f3460;color:#fff;border-radius:18px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer}
 .tpost.done .post-body{text-decoration:line-through;color:#94a3b8}
@@ -3005,7 +3009,13 @@ function renderFeed(keepScroll) {
   const wrap = document.getElementById('feedView');
   const content = SPLIT ? document.getElementById('feedView') : document.getElementById('content');
   const scroll = content.scrollTop;
-  const posts = convMsgs('feed').filter(m => !m.replyTo || true).reverse();
+  const all = convMsgs('feed').slice().reverse();
+  // Replies sit under the post they answer (its thread), not as posts of their own.
+  const byId = {}; all.forEach(m => { byId[m.id] = m; });
+  const rootOf = m => { let r = m, n = 0; while (r.replyTo && byId[r.replyTo] && n++ < 20) r = byId[r.replyTo]; return r; };
+  FEED_THREADS = {};
+  all.slice().reverse().forEach(m => { if (m.replyTo && byId[m.replyTo]) { const r = rootOf(m); (FEED_THREADS[r.id] = FEED_THREADS[r.id] || []).push(m); } });
+  const posts = all.filter(m => !(m.replyTo && byId[m.replyTo]));
   const pinned = posts.filter(m => m.pinned && !m.deleted);
   const shown = CH.search ? [] : posts.slice(0, CH.feedLimit);
   if (!wrap.querySelector('.feed-wrap')) {
@@ -3024,13 +3034,13 @@ function renderFeed(keepScroll) {
   document.getElementById('feedPinned').innerHTML = pinned.length ? `<div class="pinned-box"><div class="ptitle">📌 Pinned / announcements</div>` +
     pinned.slice(0, 5).map(m => `<div class="pinned-item" data-jump="${m.id}">${m.kind === 'announcement' ? '📢 ' : ''}<b>${escapeHtml(personName(m.from))}:</b> ${escapeHtml((m.text || '').slice(0, 140))}</div>`).join('') + `</div>` : '';
   if (!CH.search) {
-    const linked = new Set(); posts.forEach(m => (m.taskIds || []).forEach(id => linked.add(id)));
+    const linked = new Set(); all.forEach(m => (m.taskIds || []).forEach(id => linked.add(id)));
     const oldest = shown.length && posts.length > shown.length ? shown[shown.length - 1].at : '';
     const items = shown.map(m => ({ at: m.at, html: postHtml(m) }))
       .concat(wbShownTasks().filter(t => !linked.has(t.id) && (!oldest || taskActivityAt(t) >= oldest)).map(t => ({ at: taskActivityAt(t), html: taskPostHtml(t) })));
     items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     document.getElementById('wbTaskBar').innerHTML = wbTaskBarHtml();
-    const fa = document.activeElement, focusCmt = fa && fa.getAttribute && fa.getAttribute('data-cmt-in');
+    const fa = document.activeElement, focusCmt = fa && fa.getAttribute && (fa.getAttribute('data-cmt-in') || (fa.getAttribute('data-rin') ? 'R:' + fa.getAttribute('data-rin') : null));
     document.getElementById('feedList').innerHTML = items.map(x => x.html).join('') ||
       `<div class="empty-day">Nothing on the whiteboard yet. Write something above — tag people with @ and they get a task.</div>`;
     if (posts.length > shown.length) document.getElementById('feedList').insertAdjacentHTML('beforeend', `<button class="more-btn" id="feedMore">Show older posts</button>`);
@@ -3039,7 +3049,8 @@ function renderFeed(keepScroll) {
   }
   bindMsgActions(wrap);
   bindTaskPosts(wrap);
-  if (typeof focusCmt === 'string' && focusCmt) { const ta = document.querySelector(`[data-cmt-in="${focusCmt}"]`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
+  if (typeof focusCmt === 'string' && focusCmt) { const ta = focusCmt.indexOf('R:') === 0 ? document.querySelector(`[data-rin="${focusCmt.slice(2)}"]`) : document.querySelector(`[data-cmt-in="${focusCmt}"]`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
+  bindThreads(wrap);
   if (keepScroll) content.scrollTop = scroll;
   loadBriefs();
   markConvRead('feed');
@@ -3057,10 +3068,81 @@ function postHtml(m) {
     ${attHtml(m)}${pollHtml(m)}${extrasHtml(m)}${reactsHtml(m)}
     ${m.pending ? '' : `<div class="post-actions">
       <button data-quick-react="${m.id}">${myReact || '👍'} ${myReact ? 'Reacted' : 'Like'}</button>
-      <button data-reply="${m.id}">↩ Reply</button>
-      ${(m.taskIds || []).length ? '' : `<button data-make-task="${m.id}">✅ Make task</button>`}
+      <button data-reply="${m.id}">↩ Reply${(FEED_THREADS[m.id] || []).length ? ' (' + FEED_THREADS[m.id].length + ')' : ''}</button>
     </div>`}
+    ${m.conv === 'feed' && !m.pending ? threadHtml(m) : ''}
   </div>`;
+}
+/* ── Whiteboard threads: replies under the post, with a reply box there ── */
+let FEED_THREADS = {};
+const THREAD = { open: {}, all: {}, draft: {}, sending: {} };
+function threadHtml(m) {
+  const reps = FEED_THREADS[m.id] || [];
+  if (!reps.length && !THREAD.open[m.id]) return '';
+  const showAll = THREAD.all[m.id] || reps.length <= 3;
+  const list = showAll ? reps : reps.slice(-3);
+  return `<div class="thread">
+    ${showAll ? '' : `<div class="thread-more" data-thread-all="${m.id}">View all ${reps.length} replies</div>`}
+    ${list.map(r => { const p = personById(r.from) || { id: r.from, name: 'Someone' };
+      return r.deleted ? `<div class="tcmt"><div class="bub c-hint">This reply was deleted.</div></div>`
+        : `<div class="tcmt" data-mid="${r.id}"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div><div style="min-width:0;flex:1"><div class="bub"><b>${escapeHtml(personName(r.from))}${statusTag(r.from)}</b>${r.text ? richText(r) : ''}${attHtml(r)}${extrasHtml(r)}</div>
+          <div class="ct">${r.pending ? '🕓 Sending…' : escapeHtml(timeLabel(r.at))}${r.editedAt ? ' · edited' : ''}${reactsHtml(r)} ${r.pending ? '' : `<span class="t-act" data-quick-react="${r.id}">Like</span> <span class="t-act" data-reply="${m.id}">Reply</span> <span class="t-act" data-msg-menu="${r.id}">⋯</span>`}</div></div></div>`; }).join('')}
+    ${THREAD.open[m.id] ? `<div class="tcmt-new"><textarea data-rin="${m.id}" maxlength="4000" rows="1" placeholder="Write a reply… @ to tag someone"></textarea><button data-rsend="${m.id}">Send</button></div>` : ''}
+  </div>`;
+}
+function bindThreads(root) {
+  root.querySelectorAll('[data-thread-all]').forEach(el => el.addEventListener('click', () => { THREAD.all[el.getAttribute('data-thread-all')] = true; renderFeed(true); }));
+  root.querySelectorAll('[data-rin]').forEach(ta => {
+    const id = ta.getAttribute('data-rin');
+    ta.value = THREAD.draft[id] || '';
+    const fit = () => { ta.style.height = '38px'; ta.style.height = Math.min(ta.scrollHeight + 2, 120) + 'px'; };
+    fit();
+    const st = { conv: 'reply_' + id, text: ta.value, mentions: [], att: [], cuts: [], similar: [], ta: ta, host: ta.parentNode, render: () => {}, onChange: () => { THREAD.draft[id] = ta.value; fit(); } };
+    ta.addEventListener('input', () => { THREAD.draft[id] = ta.value; st.text = ta.value; fit(); suggestFor(st); });
+    ta.addEventListener('blur', () => setTimeout(() => { if (!SUG.hover && SUG.st === st) closeSuggest(); }, 150));
+    ta.addEventListener('keydown', e => {
+      if (SUG.open && SUG.st === st) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.moved = true; SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); return; }
+        if (sugPickKey(e)) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); return; }
+        if (e.key === 'Escape') { dismissSuggest(); return; }
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendThreadReply(id); }
+    });
+  });
+  root.querySelectorAll('[data-rsend]').forEach(b => b.addEventListener('click', () => sendThreadReply(b.getAttribute('data-rsend'))));
+}
+/** Opens the reply box under a Whiteboard post (or, in chats, the usual reply above the message box). */
+function openThreadReply(id) {
+  let m = CH.msgs[id];
+  if (!m || m.conv !== 'feed') return startReply(id);
+  let n = 0; while (m.replyTo && CH.msgs[m.replyTo] && n++ < 20) m = CH.msgs[m.replyTo]; // the thread's post
+  id = m.id;
+  THREAD.open[id] = true; renderFeed(true);
+  const ta = document.querySelector(`[data-rin="${id}"]`); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'nearest' }); }
+}
+async function sendThreadReply(id) {
+  closeSuggest();
+  if (THREAD.sending[id]) return; // double Enter / tap while sending
+  const text = (THREAD.draft[id] || '').trim();
+  if (!text) return showToast('Write the reply first.', 'error');
+  THREAD.sending[id] = true;
+  THREAD.draft[id] = '';
+  const ta = document.querySelector(`[data-rin="${id}"]`); if (ta) ta.value = '';
+  const mentions = liveMentions({ text: text, mentions: [] });
+  const tempId = 'tmp_' + uid();
+  CH.msgs[tempId] = { id: tempId, conv: 'feed', seq: 0, cseq: 1e12 + Date.now(), from: me.id, kind: 'msg', text: text, replyTo: id, mentions: mentions, att: [], taskIds: [], similar: [], cuttings: [], reactions: {}, at: new Date().toISOString(), pending: true };
+  renderFeed(true);
+  try {
+    const m = await srv('chatSend', token, 'feed', { text: text, mentions: mentions, replyTo: id, att: [], cuttings: [], kind: 'msg' });
+    delete CH.msgs[tempId]; CH.msgs[m.id] = m;
+    if (CH.seq === m.seq - 1) CH.seq = m.seq;
+    chatSave();
+    if ((m.taskIds || []).length) { loadBriefs(true); showToast(m.taskIds.length + ' task' + (m.taskIds.length > 1 ? 's' : '') + ' made.', 'success'); }
+  } catch (err) {
+    delete CH.msgs[tempId];
+    THREAD.draft[id] = text;
+    handleServerError(err);
+  } finally { THREAD.sending[id] = false; renderFeed(true); const t2 = document.querySelector(`[data-rin="${id}"]`); if (t2 && document.activeElement !== t2 && !THREAD.draft[id]) t2.focus(); }
 }
 function renderSummary() {
   const box = document.getElementById('sumCard');
@@ -3397,7 +3479,7 @@ function bindMsgActions(root) {
     const mine = Object.keys(m.reactions || {}).find(k => (m.reactions[k] || []).indexOf(me.id) !== -1);
     react(m.id, mine || '👍');
   }));
-  root.querySelectorAll('[data-reply]').forEach(el => el.addEventListener('click', () => startReply(el.getAttribute('data-reply'))));
+  root.querySelectorAll('[data-reply]').forEach(el => el.addEventListener('click', () => openThreadReply(el.getAttribute('data-reply'))));
   root.querySelectorAll('[data-make-task]').forEach(el => el.addEventListener('click', () => makeTaskFrom(el.getAttribute('data-make-task'))));
   root.querySelectorAll('[data-vote]').forEach(el => el.addEventListener('click', () => vote(el.getAttribute('data-vote'), Number(el.getAttribute('data-i')))));
   root.querySelectorAll('[data-goto-task]').forEach(el => el.addEventListener('click', () => gotoTask(el.getAttribute('data-goto-task'))));
@@ -3423,7 +3505,7 @@ function openMsgMenu(anchor, id) {
   menu.innerHTML = `<div class="emoji-row">${CHAT_REACTIONS.map(e => `<span data-e="${e}">${e}</span>`).join('')}</div>
     <div class="opt" data-a="reply">↩ Reply</div>
     ${m.text ? `<div class="opt" data-a="copy">📋 Copy text</div>` : ''}
-    ${(m.taskIds || []).length ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
+    ${(m.taskIds || []).length || m.conv === 'feed' ? '' : `<div class="opt" data-a="task">✅ Make task</div>`}
     ${m.from === me.id && (!m.kind || m.kind === 'msg' || m.kind === 'announcement') ? `<div class="opt" data-a="edit">✎ Edit</div>` : ''}
     <div class="opt" data-a="remind">⏰ Remind me</div>
     ${m.from === me.id && c.id && c.type !== 'feed' && m.conv !== 'feed' ? `<div class="opt" data-a="info">ⓘ Info (read by)</div>` : ''}
@@ -3434,7 +3516,7 @@ function openMsgMenu(anchor, id) {
   menu.querySelectorAll('[data-a]').forEach(el => el.addEventListener('click', async e => {
     e.stopPropagation(); closePopMenu();
     const a = el.getAttribute('data-a');
-    if (a === 'reply') startReply(id);
+    if (a === 'reply') openThreadReply(id);
     else if (a === 'copy') { try { await navigator.clipboard.writeText(m.text); showToast('Copied.', 'success'); } catch (err) { showToast('Could not copy.', 'error'); } }
     else if (a === 'task') makeTaskFrom(id);
     else if (a === 'pin') msgAction('chatPin', id, !m.pinned);
