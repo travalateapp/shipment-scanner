@@ -2583,7 +2583,7 @@ function cutStatus(id, st, date, btn) {
 /* ---------- work orders ---------- */
 // Filter: '' = Current (open, the default), 'all' (or 1 from older links), 'done' = Last completed, 'next' = coming later.
 /*
- * 📅 Old entry (super admin): a work order with its old date (or a running one) and its count on its old date, up to
+ * 📅 Old entry (super admin, or staff with the "Old entry" permission): a work order with its old date (or a running one) and its count on its old date, up to
  * 30 days back. Pieces balance and pay change; the Inventory App, the store and cutting do not.
  */
 function oldEntry() {
@@ -2696,7 +2696,7 @@ function machEndHtml(m, j) {
   return '<h2 style="margin-top:14px">Can\'t finish this job now?</h2>' +
     '<div class="mstep"><div class="n">✔</div><div class="grow"><b>Complete short</b> <span class="muted">(fewer pieces came back)</span><div class="muted">Ends the job at ' + j.received + ' of ' + j.qty +
     '; the ' + sh + ' missing piece' + (sh === 1 ? ' stays' : 's stay') + ' with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
-    '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\',\'' + j.id + '\')">Complete short</button></div>' +
+    (S.data.mv.canCount ? '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\',\'' + j.id + '\')">Complete short</button>' : '<span class="pill" style="white-space:nowrap" title="Only staff with the Count 1 permission">Count 1 staff only</span>') + '</div>' +
     '<div class="mstep"><div class="n">⏸</div><div class="grow"><b>Put on hold</b> <span class="muted">(switch to another product)</span><div class="muted">The job goes on the wait list with its material; resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + '.</div></div>' +
     '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\',\'' + j.id + '\')">Put on hold</button></div>';
 }
