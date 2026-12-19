@@ -1425,7 +1425,20 @@ function chatSend(token, convId, p) {
     chatSheet_().appendRow(msgToRow_(m));
     // Every Whiteboard post reaches every active person's phone (lock screen too), except the sender.
     // People who were tagged already get the "New task" push for it, so they don't get a second one.
-    if (conv.type === 'feed') {
+    if (conv.type === 'feed' && m.replyTo) {
+      // A reply in a Whiteboard thread reaches the post's author and the others who replied in it (not everyone).
+      const tasked = {}; PUSH_QUEUE_.forEach(q => q.to.forEach(id => { tasked[id] = 1; }));
+      const sh = chatSheet_(), last = sh.getLastRow();
+      const rows = last > 1 ? sh.getRange(Math.max(2, last - 2000), 1, last - Math.max(2, last - 2000) + 1, CHAT_COLS.length).getValues().map(msgFromRow_) : [];
+      const byId = {}; rows.forEach(x => { byId[x.id] = x; });
+      let root = byId[m.replyTo], n = 0; while (root && root.replyTo && byId[root.replyTo] && n++ < 20) root = byId[root.replyTo];
+      const rootId = root ? root.id : m.replyTo;
+      const inThread = x => { let r = x, k = 0; while (r && r.replyTo && k++ < 20) { if (r.replyTo === rootId) return true; r = byId[r.replyTo]; } return false; };
+      const ids = [root ? root.from : ''].concat(rows.filter(x => x.id !== m.id && inThread(x)).map(x => x.from));
+      const to = ids.map(String).filter((id, i) => id && id !== String(emp.ID) && !tasked[id] && ids.map(String).indexOf(id) === i);
+      const first = String(emp.Name || 'Someone').split(' ')[0];
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: '↩ ' + first + ' replied on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '' } });
+    } else if (conv.type === 'feed') {
       const ann = kind === 'announcement', tasked = {};
       if (!ann) PUSH_QUEUE_.forEach(q => q.to.forEach(id => { tasked[id] = 1; }));
       const to = chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID) && !tasked[id]);
