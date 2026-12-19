@@ -50,6 +50,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Jaipur for any SKU, with a yellow ⚠ (Projections, Dec 2026):** Source → Jaipur Factory can be chosen for any
+  SKU. A SKU not in Items & rates yet shows a yellow **⚠** next to Source (and in its Plan window); tap it to add the
+  SKU to Items & rates with its standard rate (admins with Items & rates; others are told to ask). Until then it
+  cannot be planned on the machines. Its BOM is added later in Items & rates: its cutting shows the Cutting Room ⚠
+  and cannot be completed until the BOM has its CR materials.
 - **Bill / challan / nothing (Purchase bills, Dec 2026):** both bill forms (raw material and finished goods) ask
   what the goods **came with**: 🧾 Bill (bill no.), 📄 Challan (challan no., bill later) or Without Challan (bill later).
   Challan and Without Challan entries show **⏳ Bill pending** with a **🧾 Add bill no.** button (also a "⏳ Bill pending" tab);

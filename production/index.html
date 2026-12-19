@@ -1903,11 +1903,34 @@ function pjLinkSave(btn) {
   busy(btn, true);
   api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Shipment planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
+/*
+ * Jaipur chosen for a SKU not in Items & rates (Dec 2026): a yellow ⚠ next to Source; tap it to add the SKU there
+ * (standard rate) so it can be planned on the machines. Its BOM is added later in Items & rates (needed for cutting).
+ */
+function pjGap(x) {
+  return x.source === 'JAIPUR' && !x.jaipur ? '<span class="bomgap" style="cursor:pointer" title="Not in Items & rates yet: tap to add it before planning in Jaipur" onclick="pjAddItem(\'' + q(x.sku) + '\')">⚠</span>' : '';
+}
+function pjAddItem(sku) {
+  if (!can('masters')) return alert(sku + ' is not in Items & rates yet. Ask an admin to add it there (Items & rates) before planning it in Jaipur.');
+  modal('⚠ Add ' + esc(sku) + ' to Items & rates', '<div class="msg warn">' + esc(sku) + ' is set to <b>Jaipur Factory</b> but is not an item of this app yet. Add it to plan it on the machines. Add its BOM later in Items & rates (needed before cutting).</div>' +
+    '<label class="f">Standard rate ₹ / piece (paid to every karigar)</label><input id="paR" type="number" step="any" inputmode="decimal" placeholder="e.g. 45">' +
+    '<label class="f">Name (optional)</label><input id="paN" placeholder="e.g. Toiletry bag black">' +
+    '<button class="btn block" onclick="pjAddItemSave(\'' + q(sku) + '\',this)">➕ Add to Items & rates</button>');
+  setTimeout(function () { var i = $('paR'); if (i) i.focus(); }, 50);
+}
+function pjAddItemSave(sku, btn) {
+  if (val('paR') === '' || !(Number(val('paR')) >= 0)) return toast('Enter the standard rate.');
+  busy(btn, true);
+  api('saveItem', S.token, { code: sku, name: val('paN').trim(), type: 'SKU', rate: val('paR'), active: true }).then(function () {
+    var x = pjItem(sku); if (x) x.jaipur = true;
+    closeModal(); toast(sku + ' added to Items & rates ✓'); preload('projectionView', S.data.pj); go('proj', S.arg);
+  }).catch(function (e) { fail(e, btn); });
+}
 function pjTable(list, r) {
   var src = function (x, desk) {
-    if (!r.canEdit) return x.source === 'JAIPUR' ? 'Jaipur Factory' : 'Other vendor';
-    return '<select onchange="pjSource(\'' + q(x.sku) + '\',this)" style="width:auto;margin:0"' + (desk && !x.jaipur ? ' title="not made in Jaipur"' : '') + '><option value="JAIPUR"' + (x.source === 'JAIPUR' ? ' selected' : '') + (x.jaipur ? '' : ' disabled') + '>' + (desk ? 'Jaipur' : 'Jaipur Factory') + '</option><option value="VENDOR"' + (x.source === 'VENDOR' ? ' selected' : '') + '>' + (desk ? 'Vendor' : 'Other vendor') + '</option></select>' +
-      (x.jaipur || desk ? '' : '<div class="muted" style="font-size:11.5px">not made in Jaipur</div>');
+    if (!r.canEdit) return x.source === 'JAIPUR' ? pjGap(x) + ' Jaipur Factory' : 'Other vendor';
+    return pjGap(x) + (pjGap(x) ? ' ' : '') + '<select onchange="pjSource(\'' + q(x.sku) + '\',this)" style="width:auto;margin:0"><option value="JAIPUR"' + (x.source === 'JAIPUR' ? ' selected' : '') + '>' + (desk ? 'Jaipur' : 'Jaipur Factory') + '</option><option value="VENDOR"' + (x.source === 'VENDOR' ? ' selected' : '') + '>' + (desk ? 'Vendor' : 'Other vendor') + '</option></select>' +
+      (x.source === 'JAIPUR' && !x.jaipur && !desk ? '<div class="muted" style="font-size:11.5px;white-space:nowrap">not in Items & rates</div>' : '');
   };
   var act = function (x, desk) {
     if (!r.canEdit) return '';
@@ -1981,7 +2004,8 @@ function pjPlan(sku) {
     (jp ? '<h3 class="plh">🏭 Jaipur factory <small>next job on each machine</small></h3>' +
       '<label class="f">Man minutes per piece</label><input id="plM" type="number" step="any" inputmode="decimal" value="' + (x.manMinutes || '') + '" placeholder="e.g. 25" oninput="plCalc()">' +
       '<div id="plJ"></div><button class="btn sm sec" onclick="plAddJ()">+ Add a karigar</button><div class="msg info" id="plR" style="margin-top:8px"></div>'
-      : x.jaipur ? '' : '<div class="muted" style="margin-top:8px">Not made in the Jaipur factory: order it from vendors.</div>') +
+      : x.jaipur ? '' : '<div class="msg warn" style="margin-top:8px"><span class="bomgap">⚠</span> ' + esc(sku) + ' is not in Items & rates yet, so it cannot be planned on the machines. ' +
+        '<a class="lnk" onclick="closeModal();pjAddItem(\'' + q(sku) + '\')">Add it now</a>, or order it from vendors below.</div>') +
     '<h3 class="plh">🚚 Vendors <small>vendor, rate and PO come next</small></h3><div id="plV"></div><button class="btn sm sec" onclick="plAddV()">+ Add a vendor order</button>' +
     '<div class="plsum" id="plS"></div><button class="btn block ok" onclick="plSave(this)">✔ Save plan</button>');
   if (jp && x.source === 'JAIPUR') plAddJ(); else plAddV();

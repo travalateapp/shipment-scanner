@@ -2907,7 +2907,7 @@ function projectionData_(u) {
       orders: (orders[sku] || []).map(o => ({ id: o.id, vendor: o.vendor, date: o.date, qty: o.qty, note: o.note, received: o.received, poNo: o.poNo || '',
         expected: o.expected, late: lateDays_(o) })),
       cover: daily > 0 ? Math.floor(pipe / daily) : null, suggest: Math.max(0, Math.ceil(need - pipe)),
-      jaipur: jaipur, source: p.source === 'VENDOR' || !jaipur ? 'VENDOR' : 'JAIPUR', manMinutes: p.manMinutes || null };
+      jaipur: jaipur, source: p.source === 'VENDOR' ? 'VENDOR' : jaipur || p.source === 'JAIPUR' ? 'JAIPUR' : 'VENDOR', manMinutes: p.manMinutes || null };
   }).sort((a, b) => (b.suggest > 0) - (a.suggest > 0) || b.daily - a.daily || a.sku.localeCompare(b.sku));
   const st = machineState_().filter(m => m.active);
   const planner = { linked: !!s.blinkitUrl, error: pp.error === 'NOLINK' ? '' : pp.error, savedAt: pp.savedAt || 0, savedBy: pp.savedBy || '',
@@ -2947,7 +2947,7 @@ function setProduct(token, sku, data) {
   if (!sku) throw new Error('Product not found.');
   const ex = readProducts_()[sku.toUpperCase()] || {};
   const source = data.source !== undefined ? (data.source === 'JAIPUR' ? 'JAIPUR' : 'VENDOR') : (ex.source || '');
-  if (source === 'JAIPUR' && !itemMap_()[sku]) throw new Error(sku + ' is not made in the Jaipur factory (not an item of this app): order it from a vendor.');
+  // Jaipur may be chosen for a SKU not in Items & rates yet: Projections shows a yellow ⚠ until it is added (Dec 2026).
   const mm = data.manMinutes !== undefined ? (data.manMinutes === '' || data.manMinutes === null ? '' : Number(data.manMinutes)) : (ex.manMinutes || '');
   if (mm !== '' && !(mm > 0)) throw new Error('Enter the man minutes per piece.');
   const sh = sheet_(SHEET.PRODUCTS), row = [ex.sku || sku, source, mm, ex.note || '', u.id, nowStr_()];
