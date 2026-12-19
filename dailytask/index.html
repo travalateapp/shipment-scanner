@@ -1634,7 +1634,7 @@ function logItemHtml(e, t) {
   const body = (note && !e.deleted) || e.type === 'comment'
     ? (editing ? `<div class="edit-box"><textarea class="edit-in" data-note-in rows="2" maxlength="1000">${escapeHtml(e.text)}</textarea>
         <button class="mini-btn primary" data-note-save="${t.id}" data-at="${escapeHtml(e.at)}">Save</button><button class="mini-btn" data-note-cancel>Cancel</button></div>`
-      : `<div class="txt">${escapeHtml(e.text)}${mine ? ` <button class="edit-pen" data-note-edit="${t.id}" data-at="${escapeHtml(e.at)}" title="Edit">✎</button><button class="edit-pen" data-note-del="${t.id}" data-at="${escapeHtml(e.at)}" title="Delete">🗑</button>` : ''}</div>`)
+      : `<div class="txt">${e.type === 'comment' ? commentHtml(e) : escapeHtml(e.text)}${mine ? ` <button class="edit-pen" data-note-edit="${t.id}" data-at="${escapeHtml(e.at)}" title="Edit">✎</button><button class="edit-pen" data-note-del="${t.id}" data-at="${escapeHtml(e.at)}" title="Delete">🗑</button>` : ''}</div>`)
     : '';
   const pics = (e.photos || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${e.photos.map((p, i) => `<button class="mini-btn" data-task-photo="${escapeHtml(t.id)}" data-at="${escapeHtml(e.at)}" data-i="${i}">📷 Photo${e.photos.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}</div>` : '';
   return `<li class="${escapeHtml(e.type)}"><span class="when">${escapeHtml(fmtStamp(e.at))}</span><br>
@@ -2497,6 +2497,8 @@ function convById(id) { return id === 'feed' ? { id: 'feed', type: 'feed', name:
 function dmIdWith(otherId) { return 'dm_' + [me.id, otherId].sort().join('_'); }
 
 /* ── Text with @mentions and links ── */
+/** A task comment's text with its @tags highlighted. */
+function commentHtml(e) { return richText({ text: e.text, mentions: { people: e.tags || [], depts: e.tagDepts || [] } }); }
 function richText(m) {
   let html = escapeHtml(m.text || '');
   const marks = [];
@@ -2905,7 +2907,7 @@ function taskLiveHtml(t) {
       <button data-tcmt="${t.id}" class="${wbCmt[t.id] ? 'on' : ''}">💬 Comment${cmts.length ? ' (' + cmts.length + ')' : ''}</button></div>
     ${wbOpen[t.id] ? `<div class="tprog"><ul class="tl">${log.map(e => logItemHtml(e, t)).join('') || '<li>No progress yet.</li>'}</ul></div>` : ''}
     ${cmts.length || wbCmt[t.id] ? `<div class="tcmts">${(wbCmt[t.id] ? cmts : cmts.slice(-2)).map(e => { const p = personById(e.by) || { id: e.by, name: personLabel(e.by) };
-        return `<div class="tcmt"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(personLabel(e.by) === 'You' ? me.name : p.name)}</div><div style="min-width:0"><div class="bub"><b>${escapeHtml(personLabel(e.by))}</b>${escapeHtml(e.text)}</div><div class="ct">${escapeHtml(timeLabel(e.at))}</div></div></div>`; }).join('')}
+        return `<div class="tcmt"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(personLabel(e.by) === 'You' ? me.name : p.name)}</div><div style="min-width:0"><div class="bub"><b>${escapeHtml(personLabel(e.by))}</b>${commentHtml(e)}</div><div class="ct">${escapeHtml(timeLabel(e.at))}</div></div></div>`; }).join('')}
       ${!wbCmt[t.id] && cmts.length > 2 ? `<button class="tprog-btn" style="border:0;margin:6px 0 0;padding:0" data-tcmt="${t.id}">View all ${cmts.length} comments</button>` : ''}
       ${wbCmt[t.id] ? `<div class="tcmt-new"><textarea data-cmt-in="${t.id}" maxlength="500" placeholder="Write a comment…" rows="1"></textarea><button data-cmt-send="${t.id}">Send</button></div>` : ''}</div>` : ''}
   </div>`;
@@ -2936,17 +2938,29 @@ function bindTaskPosts(root) {
   root.querySelectorAll('[data-cmt-in]').forEach(ta => {
     const id = ta.getAttribute('data-cmt-in');
     ta.value = wbDraft[id] || '';
+    ta.placeholder = 'Write a comment… @ to tag someone';
     const fit = () => { ta.style.height = '38px'; ta.style.height = Math.min(ta.scrollHeight + 2, 120) + 'px'; };
     fit();
-    ta.addEventListener('input', () => { wbDraft[id] = ta.value; fit(); });
-    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendTaskComment(id); } });
+    // @ lists people and departments here too (the same list as the Whiteboard composer).
+    const st = { conv: 'cmt_' + id, text: ta.value, mentions: [], att: [], cuts: [], similar: [], ta: ta, host: ta.parentNode, render: () => {}, onChange: () => { wbDraft[id] = ta.value; fit(); } };
+    ta.addEventListener('input', () => { wbDraft[id] = ta.value; st.text = ta.value; fit(); suggestFor(st); });
+    ta.addEventListener('blur', () => setTimeout(() => { if (!SUG.hover && SUG.st === st) closeSuggest(); }, 150));
+    ta.addEventListener('keydown', e => {
+      if (SUG.open && SUG.st === st) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.moved = true; SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); return; }
+        if (sugPickKey(e)) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); return; }
+        if (e.key === 'Escape') { dismissSuggest(); return; }
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendTaskComment(id); }
+    });
   });
   root.querySelectorAll('[data-cmt-send]').forEach(b => b.addEventListener('click', () => sendTaskComment(b.getAttribute('data-cmt-send'), b)));
 }
 async function sendTaskComment(id, btn) {
+  closeSuggest();
   const text = (wbDraft[id] || '').trim();
   if (!text) return showToast('Write the comment first.', 'error');
-  const saved = await runTaskAction(id, 'comment', { text }, btn);
+  const saved = await runTaskAction(id, 'comment', { text, mentions: liveMentions({ text: text, mentions: [] }) }, btn);
   if (saved) { wbDraft[id] = ''; renderFeed(true); }
 }
 
@@ -3540,9 +3554,9 @@ function mountComposer(convId, host) {
   ta.addEventListener('input', () => { st.text = ta.value; autosize(); suggestFor(st); similarFor(st); });
   ta.addEventListener('keydown', e => {
     if (SUG.open && SUG.st === st) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); return; }
-      if ((e.key === 'Enter' || e.key === 'Tab') && SUG.items.length) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); return; }
-      if (e.key === 'Escape') { closeSuggest(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.moved = true; SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); return; }
+      if (sugPickKey(e)) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); return; }
+      if (e.key === 'Escape') { dismissSuggest(); return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.innerWidth > 768 && !isFeed) { e.preventDefault(); sendFrom(st); }
   });
@@ -3619,12 +3633,36 @@ function similarFor(st) {
 
 /* ── @ and / suggestions ── */
 const SUG = { open: false, st: null, items: [], sel: 0, start: 0, kind: '', hover: false };
+/** Tab, or Enter: picks from the list. A list that opened by itself on a typed name (no @) takes Enter only
+ *  after an arrow key, so Enter still sends / makes a new line for ordinary words. */
+function sugPickKey(e) {
+  if (!SUG.items.length) return false;
+  if (e.key === 'Tab') return true;
+  return e.key === 'Enter' && (SUG.kind !== 'name' || SUG.moved);
+}
+/** A name typed without @: the last word, 3+ letters, that starts someone's first or last name. */
+function nameSuggest(st, before, pos) {
+  const w = /(^|[\s(,])([A-Za-z\u0900-\u097F]{3,20})$/.exec(before);
+  if (!w) return false;
+  const prev = before.slice(0, before.length - w[2].length).trimEnd().split(/\s/).pop() || '';
+  if (prev.charAt(0) === '@') return false; // the last name of a tag already written
+  const q = w[2].toLowerCase();
+  if (SUG.dismissedAt === pos - w[2].length) return false; // Esc on this word
+  const people = (CH.people.length ? CH.people : [me].concat(taggable)).filter(p => p.id !== me.id);
+  const items = people.filter(p => String(p.name || '').toLowerCase().split(/\s+/).some(part => part.indexOf(q) === 0)).slice(0, 6)
+    .map(p => ({ type: 'person', id: p.id, name: p.name }));
+  if (!items.length) return false;
+  Object.assign(SUG, { st: st, start: pos - w[2].length, kind: 'name', sel: 0, moved: false, items: items });
+  drawSuggest();
+  return true;
+}
 function suggestFor(st) {
   const ta = st.ta, pos = ta.selectionStart, before = ta.value.slice(0, pos);
   const m = /(^|\s)([@/])([^\s@/]{0,30}(?: [^\s@/]{0,20})?)$/.exec(before);
-  if (!m || (m[2] === '/' && (st.conv !== 'feed' || !me.canCut))) return closeSuggest();
+  if (!m) { if (!nameSuggest(st, before, pos)) closeSuggest(); return; }
+  if (m[2] === '/' && (st.conv !== 'feed' || !me.canCut)) return closeSuggest();
   const q = m[3].toLowerCase();
-  SUG.st = st; SUG.start = pos - m[3].length - 1; SUG.kind = m[2]; SUG.sel = 0;
+  SUG.st = st; SUG.start = pos - m[3].length - 1; SUG.kind = m[2]; SUG.sel = 0; SUG.moved = false;
   if (m[2] === '@') {
     const people = CH.people.length ? CH.people : [me].concat(taggable);
     SUG.items = people.filter(p => p.id !== me.id && p.name.toLowerCase().indexOf(q) !== -1).slice(0, 8).map(p => ({ type: 'person', id: p.id, name: p.name }))
@@ -3665,6 +3703,7 @@ function drawSuggest(note) {
   box.style.top = top + 'px';
   box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - (box.offsetWidth || 240) - 8)) + 'px';
 }
+function dismissSuggest() { if (SUG.kind === 'name') SUG.dismissedAt = SUG.start; closeSuggest(); }
 function closeSuggest() { SUG.open = false; SUG.hover = false; const b = document.getElementById('suggestBox'); if (b) b.remove(); }
 function pickSuggest(it) {
   const st = SUG.st, ta = st.ta, pos = ta.selectionStart;
@@ -3682,6 +3721,7 @@ function pickSuggest(it) {
   ta.selectionStart = ta.selectionEnd = SUG.start + ins.length;
   st.mentions.push({ type: it.type === 'dept' ? 'dept' : 'person', id: it.id, name: it.name });
   st.text = ta.value; closeSuggest(); ta.focus(); similarFor(st);
+  if (st.onChange) st.onChange();
 }
 
 /** ✎ Edit a message, with the same @ (people / departments) and / (SKUs) lists as the composer.
@@ -3709,9 +3749,9 @@ function openEditMessage(m) {
   ta.addEventListener('input', () => { st.text = ta.value; suggestFor(st); });
   ta.addEventListener('keydown', e => {
     if (!SUG.open || SUG.st !== st) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); }
-    else if ((e.key === 'Enter' || e.key === 'Tab') && SUG.items.length) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); }
-    else if (e.key === 'Escape') { e.stopPropagation(); closeSuggest(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.moved = true; SUG.sel = Math.max(0, Math.min(SUG.items.length - 1, SUG.sel + (e.key === 'ArrowDown' ? 1 : -1))); drawSuggest(); }
+    else if (sugPickKey(e)) { e.preventDefault(); pickSuggest(SUG.items[SUG.sel]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); dismissSuggest(); }
   });
   ta.addEventListener('blur', () => setTimeout(() => { if (!SUG.hover && SUG.st === st) closeSuggest(); }, 150));
   const close = () => { if (SUG.st === st) closeSuggest(); overlay.remove(); };

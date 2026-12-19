@@ -559,9 +559,12 @@ function assigneesOf_(t) {
 function canSeeTask_(emp, t, admins) {
   const me = String(emp.ID);
   if (emp.Role === 'admin' || String(t.createdBy) === me || assigneesOf_(t).indexOf(me) !== -1) return true;
+  const myDepts = safeParseArray_(emp.Departments).map(String);
+  // Someone @tagged in one of its comments (or their department) may see it, to read and answer.
+  if ((t.log || []).some(e => e.type === 'comment' && ((e.tags || []).indexOf(me) !== -1 || (e.tagDepts || []).some(d => myDepts.indexOf(String(d)) !== -1)))) return true;
   // Tagged to people: only those people (plus its giver and admins) see it, not the rest of the department.
   if (assigneesOf_(t).length) return false;
-  return safeParseArray_(emp.Departments).indexOf(String(t.departmentId)) !== -1;
+  return myDepts.indexOf(String(t.departmentId)) !== -1;
 }
 
 /** The people who must acknowledge and work a task: its assignee, or (no assignee) its department. */
@@ -677,7 +680,7 @@ function getTasksForDate(token, dateStr, departmentId, ownDayOnly) {
   const admins = adminIds_();
   const raw = rows
     .map(r => headers.map(h => r[h]))
-    .filter(row => deptFilter.has(String(row[deptCol])))
+    .filter(row => departmentId ? deptFilter.has(String(row[deptCol])) : true) // "everything I can see": canSeeTask_ decides
     .filter(row => {
       const d = normalizeDateStr_(row[dateCol]);
       // Today also shows every unfinished task from earlier days (this replaced "carry over").
@@ -849,7 +852,8 @@ function taskAction(token, id, action, data) {
     } else if (action === 'comment') {
       // Anyone who can see the task may comment on it, at any step.
       if (!text) throw new Error('Write the comment first.');
-      L('comment', text.slice(0, 500));
+      const mk = cleanMentions_(data.mentions);
+      L('comment', text.slice(0, 500), (mk.people.length || mk.depts.length) ? { tags: mk.people, tagDepts: mk.depts } : null);
     } else if (action === 'complete') {
       need(actor, ['progress']);
       t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed', photos.length ? { photos: photos } : null);
@@ -1900,7 +1904,12 @@ function queueTaskPush_(emp, t, action, text) {
     let to = [], title = '', body = name;
     if (action === 'new') { to = workers(); title = '📋 New task from ' + who; }
     else if (action === 'comment') {
-      to = [String(t.createdBy)].concat(workers(), (t.log || []).filter(e => e.type === 'comment').map(e => String(e.by)));
+      // People @tagged in this comment get their own "mentioned you" push; the rest the usual one.
+      const last = (t.log || []).filter(e => e.type === 'comment').slice(-1)[0] || {};
+      const tagged = (last.tags || []).map(String).concat(chatPeople_().filter(p => (last.tagDepts || []).some(d => p.departments.indexOf(String(d)) !== -1)).map(p => p.id));
+      const meId = String(emp.ID), tg = tagged.filter((id, i) => id !== meId && tagged.indexOf(id) === i);
+      if (tg.length) PUSH_QUEUE_.push({ to: tg, title: '💬 ' + who + ' mentioned you in a comment', body: (name + ': ' + text).slice(0, 300), data: { kind: 'comment', taskId: String(t.id) } });
+      to = [String(t.createdBy)].concat(workers(), (t.log || []).filter(e => e.type === 'comment').map(e => String(e.by))).filter(id => tg.indexOf(String(id)) === -1);
       title = '💬 ' + who + ' commented'; body = name + ': ' + text;
     } else {
       const titles = { ack: '✓ ' + who + ' acknowledged', schedule: '🕒 ' + who + ' scheduled', start: '▶ ' + who + ' started',
