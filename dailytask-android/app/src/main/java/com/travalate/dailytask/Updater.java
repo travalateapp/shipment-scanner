@@ -85,7 +85,9 @@ final class Updater {
                 JSONArray assets = rel.optJSONArray("assets");
                 for (int i = 0; assets != null && i < assets.length(); i++) {
                     JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name").equals("DailyTask.apk")) { url = a.optString("browser_download_url"); break; }
+                    // TravalBook.apk since the rename; DailyTask.apk (the same file) only if the new name is missing.
+                    if (a.optString("name").equals("TravalBook.apk")) { url = a.optString("browser_download_url"); break; }
+                    if (a.optString("name").equals("DailyTask.apk") && url == null) url = a.optString("browser_download_url");
                 }
                 if (url == null) return;
                 final String u = url, name = rel.optString("name", "A new version");

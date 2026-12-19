@@ -6,7 +6,8 @@ name: Build Daily Task APK
 # - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
 #   to the GitHub Release "dailytask-apk", so this link always gives the newest app:
-#     https://github.com/<owner>/<repo>/releases/download/dailytask-apk/DailyTask.apk
+#     https://github.com/<owner>/<repo>/releases/download/dailytask-apk/TravalBook.apk
+#   (DailyTask.apk, the same file, is still uploaded so apps installed before the rename keep updating)
 #   Installed apps find it there and offer the update themselves. That release is never marked "latest", so the
 #   Attendance app's updates are not affected.
 #
@@ -80,27 +81,28 @@ jobs:
             -PversionCode=${{ github.run_number }} \
             -PversionName=1.${{ github.run_number }} \
             -PupdateRepo="${GITHUB_REPOSITORY}"
-          cp app/build/outputs/apk/release/app-release.apk ../DailyTask.apk
-          ls -l ../DailyTask.apk
+          cp app/build/outputs/apk/release/app-release.apk ../TravalBook.apk
+          cp ../TravalBook.apk ../DailyTask.apk
+          ls -l ../TravalBook.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DailyTask-apk
-          path: DailyTask.apk
+          name: TravalBook-apk
+          path: TravalBook.apk
 
       - name: Publish to the "dailytask-apk" release
         if: steps.key.outputs.real == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="Daily Task 1.${{ github.run_number }}"
-          link="https://github.com/${GITHUB_REPOSITORY}/releases/download/dailytask-apk/DailyTask.apk"
-          notes="Android app for the Travalate Daily Task Sheet. Install: open ${link} on the phone. Installed apps offer this update themselves."
+          title="TravalBook 1.${{ github.run_number }}"
+          link="https://github.com/${GITHUB_REPOSITORY}/releases/download/dailytask-apk/TravalBook.apk"
+          notes="TravalBook, the Android app for the Travalate Daily Task Sheet. Install: open ${link} on the phone. Installed apps offer this update themselves."
           if gh release view dailytask-apk >/dev/null 2>&1; then
-            gh release upload dailytask-apk DailyTask.apk --clobber
+            gh release upload dailytask-apk TravalBook.apk DailyTask.apk --clobber
             gh release edit dailytask-apk --title "$title" --notes "$notes" --latest=false
           else
-            gh release create dailytask-apk DailyTask.apk --target "${{ github.sha }}" --title "$title" --notes "$notes" --latest=false
+            gh release create dailytask-apk TravalBook.apk DailyTask.apk --target "${{ github.sha }}" --title "$title" --notes "$notes" --latest=false
           fi
-          echo "### Daily Task APK ready ($title)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### TravalBook APK ready ($title)" >> "$GITHUB_STEP_SUMMARY"
           echo "Install / share: $link" >> "$GITHUB_STEP_SUMMARY"
