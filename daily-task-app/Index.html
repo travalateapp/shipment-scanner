@@ -2983,12 +2983,21 @@ function bindTaskPosts(root) {
   });
   root.querySelectorAll('[data-cmt-send]').forEach(b => b.addEventListener('click', () => sendTaskComment(b.getAttribute('data-cmt-send'), b)));
 }
+const CMT_SENDING = {};
 async function sendTaskComment(id, btn) {
   closeSuggest();
+  if (CMT_SENDING[id]) return; // a second Enter / tap while the first is still sending
   const text = (wbDraft[id] || '').trim();
   if (!text) return showToast('Write the comment first.', 'error');
-  const saved = await runTaskAction(id, 'comment', { text, mentions: liveMentions({ text: text, mentions: [] }) }, btn);
-  if (saved) { wbDraft[id] = ''; renderFeed(true); }
+  CMT_SENDING[id] = true;
+  // Empty the box at once so the comment can't be sent twice; it comes back if sending fails.
+  wbDraft[id] = '';
+  const ta = document.querySelector(`[data-cmt-in="${id}"]`); if (ta) ta.value = '';
+  try {
+    const saved = await runTaskAction(id, 'comment', { text, mentions: liveMentions({ text: text, mentions: [] }) }, btn);
+    if (saved) renderFeed(true);
+    else { wbDraft[id] = text; const t2 = document.querySelector(`[data-cmt-in="${id}"]`); if (t2 && !t2.value) t2.value = text; }
+  } finally { CMT_SENDING[id] = false; }
 }
 
 /* ── Whiteboard ── */
