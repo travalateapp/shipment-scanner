@@ -13,7 +13,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 import org.json.JSONObject;
 
 /**
- * Push notifications through Firebase, set up at run time: the Daily Task Sheet hands the app its Firebase settings
+ * Push notifications through Firebase, set up at run time: TravalBook hands the app its Firebase settings
  * (Admin → Push notifications → google-services.json), so no Firebase file is built into the APK.
  */
 final class Push {

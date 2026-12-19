@@ -3,5 +3,5 @@ build/
 app/build/
 local.properties
 *.keystore
-# Copied in from daily-task-app/Index.html by the "Build Daily Task APK" workflow (one source of truth).
+# Copied in from daily-task-app/Index.html by the "Build TravalBook APK" workflow (one source of truth).
 app/src/main/assets/index.html

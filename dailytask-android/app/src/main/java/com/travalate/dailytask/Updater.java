@@ -28,8 +28,8 @@ import java.util.regex.Pattern;
 
 /**
  * Keeps the APK up to date without sending a new file to everyone. Every few hours the app asks GitHub for the
- * release with the tag "dailytask-apk" (rebuilt by the "Build Daily Task APK" workflow; its title ends in the version
- * code, e.g. "Daily Task 1.12"). It never looks at the repository's "latest" release, which belongs to the
+ * release with the tag "dailytask-apk" (rebuilt by the "Build TravalBook APK" workflow; its title ends in the version
+ * code, e.g. "TravalBook 1.12"). It never looks at the repository's "latest" release, which belongs to the
  * Attendance app. When the dailytask-apk release is newer, the user is asked once, the APK is downloaded, and
  * Android's install screen opens: the user taps Update. (Apps from outside the Play Store can't update silently.)
  */

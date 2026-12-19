@@ -1,6 +1,6 @@
-# Travalate Daily Task Sheet (Google Apps Script)
+# TravalBook (Google Apps Script)
 
-Daily task sheet per department: To do / In progress / Complete, subtasks, deadlines, calendar,
+TravalBook — daily tasks per department: To do / In progress / Complete, subtasks, deadlines, calendar,
 whiteboard and chats, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
 Android app ([`dailytask-android/`](../dailytask-android/README.md)), so the web app must be deployed with
 **Who has access: Anyone**.
@@ -39,7 +39,7 @@ editor when you need to run it, then remove it again.
 - **💬 Chats**: one-to-one chats for everyone, groups made by admins, with read ticks, replies, reactions,
   pins, photos, files, voice notes, polls and search.
 - Chats refresh every few seconds while the app is open. Files are kept in the Drive folder
-  "Travalate Daily Task Chat Files" and only opened through the app.
+  "TravalBook Chat Files" and only opened through the app.
 - Sheets added automatically: `Conversations`, `ChatMessages`, `ChatReads`; the Employees sheet gets a `CanCut` column.
 
 ### One-time setup after deploying this version
@@ -48,7 +48,7 @@ editor when you need to run it, then remove it again.
    Production app needs "connect to an external service").
 2. In the Production sheet's **Settings** tab, fill the **Daily Task Secret** row with a long random text
    (the row is added by itself the first time it is called, if missing).
-3. In the Daily Task Sheet, **Admin → Production app**: paste the Production web-app link (ends in `/exec`)
+3. In TravalBook, **Admin → Production app**: paste the Production web-app link (ends in `/exec`)
    and the same secret, then **Save and test**. The secret is kept in Script Properties, never in this repo.
 
 ## Task steps and who sees a task
@@ -105,7 +105,7 @@ which always shows as a phone notification). Notifications use the phone's norma
 1. In Firebase, create a project. Under **Project settings → Your apps**, add an **Android** app with the package
    name `com.travalate.dailytask`, and download **google-services.json**.
 2. Under **Project settings → Service accounts**, use **Generate new private key** to download the key (.json).
-3. In the Daily Task Sheet, go to **Admin → Push notifications**, pick both files, then **Save** and **Send a test
+3. In TravalBook, go to **Admin → Push notifications**, pick both files, then **Save** and **Send a test
    to my phone**.
 
 The service-account key is kept only in Script Properties (`PUSH_SA`). Neither file goes into the repo or the APK:

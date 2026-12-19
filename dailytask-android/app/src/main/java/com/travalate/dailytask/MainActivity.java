@@ -40,7 +40,7 @@ import java.io.OutputStream;
 import java.util.Arrays;
 
 /**
- * The Travalate Daily Task Sheet in a full-screen WebView. The page is the app's own Index.html, bundled in the
+ * The TravalBook in a full-screen WebView. The page is the app's own Index.html, bundled in the
  * APK and served from https://appassets.androidplatform.net/ ; it talks to the Apps Script web app with fetch to
  * …/exec (doPost in Code.gs). This class adds Back, an offline screen, in-app updates and, for the Whiteboard and
  * Chats: photos / files (with the camera), the microphone for voice notes, notifications and opening files.
@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
 
     /**
      * "Take photo" in the picker (Android 10+, where no storage permission is needed): the camera writes straight
-     * into Pictures/Daily Tasks. Returns null when there is no camera app.
+     * into Pictures/TravalBook. Returns null when there is no camera app.
      */
     private Intent cameraIntent() {
         cameraUri = null;
@@ -204,7 +204,7 @@ public class MainActivity extends Activity {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, "photo_" + System.currentTimeMillis() + ".jpg");
             v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Daily Tasks");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TravalBook");
             cameraUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
             if (cameraUri == null) return null;
             return cam.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
@@ -411,7 +411,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> notifyMessage(t, bd, c));
         }
 
-        /** Firebase settings from the Daily Task Sheet (after login); answers with onPushToken(id) in the page. */
+        /** Firebase settings from TravalBook (after login); answers with onPushToken(id) in the page. */
         @JavascriptInterface
         public void pushSetup(String cfg) {
             Push.setup(getApplicationContext(), cfg, MainActivity.this::sendPushToken);

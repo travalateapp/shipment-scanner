@@ -1,7 +1,7 @@
-name: Build Daily Task APK
+name: Build TravalBook APK
 
-# Builds the Android app for the Daily Task Sheet (dailytask-android/). The app carries the Daily Task Sheet page
-# (daily-task-app/Index.html, copied in here) and talks to the Daily Task Sheet's Apps Script web app.
+# Builds the Android app for TravalBook (dailytask-android/). The app carries TravalBook page
+# (daily-task-app/Index.html, copied in here) and talks to the TravalBook's Apps Script web app.
 #
 # - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
@@ -11,8 +11,8 @@ name: Build Daily Task APK
 #   Installed apps find it there and offer the update themselves. That release is never marked "latest", so the
 #   Attendance app's updates are not affected.
 #
-# The Daily Task Sheet's Apps Script Deployment ID (AKfycb…) is taken from the repository secret DAILY_TASK_DEPLOYMENT_ID
-# when it exists; without it the app asks for the Daily Task Sheet link once on first start.
+# The TravalBook's Apps Script Deployment ID (AKfycb…) is taken from the repository secret DAILY_TASK_DEPLOYMENT_ID
+# when it exists; without it the app asks for TravalBook link once on first start.
 on:
   push:
     paths:
@@ -44,7 +44,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Put the Daily Task Sheet page into the app
+      - name: Put TravalBook page into the app
         run: |
           mkdir -p dailytask-android/app/src/main/assets
           cp daily-task-app/Index.html dailytask-android/app/src/main/assets/index.html
@@ -97,7 +97,7 @@ jobs:
         run: |
           title="TravalBook 1.${{ github.run_number }}"
           link="https://github.com/${GITHUB_REPOSITORY}/releases/download/dailytask-apk/TravalBook.apk"
-          notes="TravalBook, the Android app for the Travalate Daily Task Sheet. Install: open ${link} on the phone. Installed apps offer this update themselves."
+          notes="TravalBook, the Android app for the TravalBook. Install: open ${link} on the phone. Installed apps offer this update themselves."
           if gh release view dailytask-apk >/dev/null 2>&1; then
             gh release upload dailytask-apk TravalBook.apk DailyTask.apk --clobber
             gh release edit dailytask-apk --title "$title" --notes "$notes" --latest=false
