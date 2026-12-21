@@ -2430,7 +2430,7 @@ VIEWS.cutting = function () {
     var todo = r.list.filter(function (c) { return CUT_OPEN.indexOf(c.status) >= 0; }), done = r.list.filter(function (c) { return c.status === 'DONE'; });
     var plan = cutPlan(todo, r.block);
     var today = todo.filter(function (c) { return c.status === 'TODAY'; });
-    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' + cutTodayBlock(today) +
+    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' + cutTodayBlock(today, r.canCut && r.items.length) +
       (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
         '<div class="row"><div><label class="f">SKU</label><select id="cuI" onchange="cutGapHint()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
@@ -2565,12 +2565,32 @@ function cutTodaySave(id, btn) {
   api('setCuttingStatus', S.token, id, 'TODAY', '', null, q).then(function (r) { toast(c.item + ' × ' + q + ' cutting today'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 /* The live block at the top of the Cutting Room: what is being cut today. */
-function cutTodayBlock(list) {
+function cutTodayBlock(list, canAdd) {
   var tot = list.reduce(function (n, c) { return n + c.qty; }, 0);
-  return '<div class="card" style="border:2px solid #f59e0b"><h2>🔴 Cutting today <span class="pill warn">' + list.length + ' SKU line' + (list.length === 1 ? '' : 's') + ' · ' + tot + ' pcs</span></h2>' +
+  return '<div class="card" style="border:2px solid #f59e0b"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">🔴 Cutting today <span class="pill warn">' + list.length + ' SKU line' + (list.length === 1 ? '' : 's') + ' · ' + tot + ' pcs</span></h2>' +
+    (canAdd ? '<button class="btn sm" style="margin:0" onclick="cutTodayAdd()">+ Add to cutting today</button>' : '') + '</div><div style="margin-top:8px"></div>' +
     (list.length ? '<table class="tbl"><tr><th>SKU</th><th class="r">Pieces</th><th></th></tr>' + list.map(function (c) {
       return '<tr><td><b>' + esc(c.item) + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span></td><td class="r"><b>' + c.qty + '</b></td><td class="muted" style="font-size:12px">' + esc(c.byName || '') + '</td></tr>';
-    }).join('') + '</table>' : '<div class="muted">Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line.</div>') + '</div>';
+    }).join('') + '</table>' : '<div class="muted">Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line, or tap <b>+ Add to cutting today</b> for any SKU.</div>') + '</div>';
+}
+/* + Add to cutting today: any SKU, not in Cutting Required, straight into Cutting today (fabric taken now). */
+function cutTodayAdd() {
+  var items = S.data.cv.items || [];
+  modal('🔴 Add to cutting today', '<label class="f">SKU</label><select id="ctaI" onchange="cutTodayGap()"><option value="">Choose SKU…</option>' + items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select>' +
+    '<label class="f">Pieces cut today</label><input id="ctaQ" type="number" inputmode="numeric" min="1"><div id="ctaG" class="msg warn" style="display:none;margin-top:8px"></div>' +
+    '<button class="btn block ok" onclick="cutTodayAddSave(this)">✂️ Add to cutting today</button><div class="muted" style="margin-top:6px">Not on Cutting Required: it goes straight into Cutting today. Mark it Completed when it is cut.</div>');
+}
+function cutTodayGap() {
+  var it = (S.data.cv.items || []).filter(function (i) { return i.code === val('ctaI'); })[0], g = $('ctaG');
+  g.style.display = it && it.gap ? '' : 'none';
+  if (it && it.gap) g.innerHTML = '⚠ Update the BOM of ' + esc(it.code) + ' before completing (' + esc(it.gap) + ').';
+}
+function cutTodayAddSave(btn) {
+  var q = Number(val('ctaQ'));
+  if (!val('ctaI')) return toast('Choose the SKU.');
+  if (!(q > 0) || q % 1) return toast('Enter the pieces.');
+  busy(btn, true);
+  api('saveCutting', S.token, { item: val('ctaI'), qty: q, date: todayIso(), today: true }).then(function (r) { toast(val('ctaI') + ' × ' + q + ' added to cutting today'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 function cutComplete(id) {
   var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
