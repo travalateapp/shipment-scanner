@@ -689,6 +689,19 @@ function getTasksForDate(token, dateStr, departmentId, ownDayOnly) {
   return raw.map(row => rowToTask_(headers, row)).filter(t => canSeeTask_(emp, t, admins)).sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+/** Search box: tasks from every date (not just the day on screen) whose name, subtasks, comments or updates
+ *  contain the words, among the tasks this person can see. Newest first, at most 150. */
+function searchTasks(token, query) {
+  const emp = requireSession_(token);
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (!words.length || words.join('').length < 2) return [];
+  const admins = adminIds_();
+  return allTasks_().filter(t => {
+    const hay = [t.name].concat((t.subtasks || []).map(x => x.text), (t.log || []).filter(e => !e.deleted).map(e => e.text)).join(' ').toLowerCase();
+    return words.every(w => hay.indexOf(w) !== -1) && canSeeTask_(emp, t, admins);
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.sortOrder - b.sortOrder).slice(0, 150);
+}
+
 function findTaskRow_(id) {
   const { sh, headers, rows } = readAllObjects_('Tasks');
   const row = rows.find(r => String(r.ID) === String(id));
@@ -792,7 +805,7 @@ function reorderTasks(token, ids) {
 /** Moves a task through its steps, each one stamped with who and when in the task's history:
  *    todo      → 'ack' with next 'progress' (start now) or 'scheduled' (data.when = "YYYY-MM-DDTHH:mm")
  *    scheduled → 'start' (now in progress) or 'schedule' (a new date/time)
- *    progress  → 'note' (a progress pointer, data.text) or 'complete' (data.text optional)
+ *    progress  → 'note' (a progress pointer, data.text) or 'complete' (data.text required: what was done)
  *    complete  → 'reopen' (back to in progress; the people on it, the creator or an admin)
  *  Only the assignee (or, with no assignee, the department's people) may do the steps. */
 function taskAction(token, id, action, data) {
@@ -859,6 +872,7 @@ function taskAction(token, id, action, data) {
       L('comment', text.slice(0, 500), (mk.people.length || mk.depts.length) ? { tags: mk.people, tagDepts: mk.depts } : null);
     } else if (action === 'complete') {
       need(actor, ['progress']);
+      if (!text) throw new Error('Write what was done before completing the task.');
       t.status = 'complete'; L('complete', text ? 'Completed — ' + text : 'Completed', photos.length ? { photos: photos } : null);
     } else if (action === 'reopen') {
       need(actor || owner, ['complete']);
@@ -1368,16 +1382,17 @@ function taskBrief_(t) {
   return { id: t.id, name: t.name, status: t.status, assignedTo: t.assignedTo, departmentId: t.departmentId, date: t.date, deadline: t.deadline, createdBy: t.createdBy, scheduledFor: t.scheduledFor };
 }
 /** Appends tasks (inside withLock_). targets = [{ dept, assignee }]. Returns the new ids. */
-function appendTasks_(emp, all, name, targets) {
+function appendTasks_(emp, all, name, targets, opts) {
+  opts = opts || {};
   const sh = getSheet_('Tasks');
   const today = todayStr_(), now = nowIso_();
   return targets.map(tg => {
     const siblings = all.filter(t => t.date === today && t.departmentId === tg.dept && t.status === 'todo');
     const task = {
       id: newId_(), departmentId: tg.dept, date: today, status: 'todo',
-      sortOrder: siblings.reduce((mx, t) => Math.max(mx, t.sortOrder), 0) + 1, name: name, priority: null, subtasks: [],
-      assignedTo: tg.assignee || null, createdBy: emp.ID, createdAt: normalizeDateStr_(now), deadline: null,
-      scheduledFor: '', log: [logEntry_(emp, 'created', 'Created from the Whiteboard / chat')],
+      sortOrder: siblings.reduce((mx, t) => Math.max(mx, t.sortOrder), 0) + 1, name: name, priority: opts.priority || null, subtasks: [],
+      assignedTo: tg.assignee || null, createdBy: emp.ID, createdAt: normalizeDateStr_(now), deadline: opts.deadline || null,
+      scheduledFor: '', log: [logEntry_(emp, 'created', opts.logText || 'Created from the Whiteboard / chat')],
     };
     sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
     taskChanged_();
@@ -1385,6 +1400,26 @@ function appendTasks_(emp, all, name, targets) {
     queueTaskPush_(emp, task, 'new');
     return task.id;
   });
+}
+
+/** "+ Create task" on the Tasks screen. p = { name, people: [ids], dept, deadline: 'yyyy-MM-dd' or '', priority }.
+ *  Tagged people share one task (only they work it); with no one tagged, the department gets it. */
+function createTask(token, p) {
+  const emp = requireSession_(token);
+  p = p || {};
+  const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!name) throw new Error('Write what the task is.');
+  const deadline = String(p.deadline || '').trim();
+  if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new Error('Pick a valid deadline date.');
+  const priority = ['urgent', 'high', 'normal', 'low'].indexOf(p.priority) !== -1 ? p.priority : null;
+  const people = chatPeople_().map(x => x.id);
+  const mentions = { people: (p.people || []).map(String).filter(id => people.indexOf(id) !== -1).slice(0, 20),
+    depts: p.dept && allDeptIds_().indexOf(String(p.dept)) !== -1 ? [String(p.dept)] : [] };
+  const targets = postTargets_(emp, mentions);
+  if (!targets.length) throw new Error('Pick a person or a department.');
+  const ids = withLock_(() => appendTasks_(emp, allTasks_(), name, targets, { deadline: deadline, priority: priority, logText: 'Created on the Tasks screen' }));
+  flushPush_();
+  return ids;
 }
 
 /** While typing a whiteboard post: the open tasks that look like it (shown before sending). */
@@ -2200,7 +2235,7 @@ const API_FUNCTIONS = {
   needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
-  getTasksForDate, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
+  getTasksForDate, searchTasks, createTask, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
@@ -2209,7 +2244,7 @@ const API_FUNCTIONS = {
   chatEdit, chatDelivered, taskPhoto, setMyStatus, remindMe, myReminders, cancelReminder,
 };
 
-const READ_ONLY_FNS_ = { taskPhoto: 1, chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
+const READ_ONLY_FNS_ = { searchTasks: 1, taskPhoto: 1, chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
   getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
   listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1, myReminders: 1 };
 

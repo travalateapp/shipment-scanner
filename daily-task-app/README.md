@@ -20,8 +20,9 @@ editor when you need to run it, then remove it again.
   Departments are managed in Admin settings → Departments.
 - Tasks are made on the Whiteboard (tag someone with `@` in a post; tagging in a reply only notifies). A post that
   made tasks, with its replies, is shown only to the people who can see those tasks (tagged people, or the
-  department; the giver; admins). Other posts are for everyone. The Tasks screen has no
-  "+ Add Task" any more; it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
+  department; the giver; admins). Other posts are for everyone. The Tasks screen also has
+  **＋ Create task** (the task, one or more people or a department, an optional deadline and priority) and a
+  **Status** filter (open, to acknowledge, scheduled, in progress, completed); it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
   who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
   open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
@@ -61,7 +62,9 @@ editor when you need to run it, then remove it again.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
 - **Steps:** every task starts as **To acknowledge** (shown in red on the Tasks screen and the Whiteboard until it
-  is acknowledged). Only the people tagged in it (for a department task: that
+  is acknowledged). **Complete** needs a note of what was done (a photo is optional); that note stays shown
+  with the completed task. Open tasks show their latest comment or update. The search box looks through tasks of
+  every date (names, subtasks, comments and updates). Only the people tagged in it (for a department task: that
   department's people, not admins) can press **Acknowledge** and choose
   **Start now** (→ In Progress) or **Schedule** (→ Scheduled, then **Start**). Once **In Progress**, and also after
   **Complete**, they add **progress steps** (one per line, each timestamped). Each person can **✎ edit** or
