@@ -50,6 +50,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **🔗 Existing PO only maps (Projections, Dec 2026):** after choosing the PO, every line of it is listed by product name
+  (older POs keep the name in Item # and the HSN in Description; both are shown). Pick the line this SKU is: that quantity is
+  already ordered, so the order takes **that line's quantity and rate** and only **🔗 Map to PO** shows. **Nothing is written
+  to the PO App** (no line added, no new PDF): the link is kept on the order here (PO App No and the new col 16 'PO Line').
+  A line linked to an order (its Ref in the PO App, or mapped here) is greyed out. A SKU not on the PO: use 📄 New PO.
 - **Complete short needs Count 1 (Dec 2026):** ending a running job with fewer pieces (Complete short) works like a
   final count, so it needs the **Count 1** permission (and Machine Dashboard); others see "Count 1 staff only".
 - **Machine Dashboard table, Next-1/2/3 queue, karigar label no. (Dec 2026):** the table is Machine, Karigar, Job,

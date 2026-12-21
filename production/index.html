@@ -2300,7 +2300,7 @@ function pfSave(btn) {
     : api('productOrder', S.token, { sku: ctx.sku, vendor: f.vendor.name, qty: f.qty, date: f.date, expected: ctx.expected, note: $('pfNo') ? val('pfNo') : '', poForm: f });
   p.then(function (r) { S.data.pf = null; plAfter(r); }).catch(function (er) { fail(er, btn); });
 }
-/* 🔗 Existing PO: the vendor's POs in the PO App; the order joins the line of this SKU, or a line is added. */
+/* 🔗 Existing PO: the vendor's POs in the PO App; the order is only mapped to the line of this SKU you pick (the PO is not changed). */
 function pmRender() {
   var ctx = S.data.pc;
   $('plBody').innerHTML = '<label class="f">Vendor</label><select id="pmV" onchange="pmLoad()"' + (ctx.vendor ? ' disabled' : '') + '>' + pfVendorOpts(ctx.vendor) + '</select><div id="pmL"></div>';
@@ -2313,41 +2313,55 @@ function pmLoad() {
   api('vendorPos', S.token, v).then(function (r) {
     if (val('pmV') !== v) return;
     var open = r.pos.filter(function (p) { return p.status !== 'Closed' && p.status !== 'Received'; });
-    S.data.pm = open;
+    S.data.pm = open; S.data.pmP = null;
     box.innerHTML = !open.length ? '<div class="msg warn">No open PO of ' + esc(v) + ' in the PO App' + (r.pos.length ? ' (' + r.pos.length + ' received or closed)' : '') + ': use 📄 New PO.</div>' :
       '<label class="f">Choose the PO</label>' + open.slice(0, 20).map(function (p, i) {
         return '<label class="pmpo"><input type="radio" name="pmP" value="' + i + '" onchange="pmPick(' + i + ')"><div><b>PO ' + esc(p.poNumber) + '</b> · ' + d(p.date) + ' · ' + esc(p.status) + ' · ' + money(p.total) +
-          '<div class="muted" style="font-size:12.5px">' + p.items.map(function (x) { return esc(x.description || x.item) + ' × ' + num(x.qty) + ' @ ₹' + num(x.price) + (x.ref ? ' (' + esc(x.ref) + ')' : ''); }).join(' · ') + '</div></div></label>';
+          '<div class="muted" style="font-size:12.5px">' + p.items.map(function (x) { return esc(poLineName(x)) + ' × ' + num(x.qty) + ' @ ₹' + num(x.price) + (x.ref ? ' (' + esc(x.ref) + ')' : ''); }).join(' · ') + '</div></div></label>';
       }).join('') + '<div id="pmD"></div>';
   }).catch(function (e) { if (val('pmV') === v) box.innerHTML = '<div class="msg err">' + esc(e.message || String(e)) + '</div>'; });
 }
+/* A PO line's product name: older POs have the name in Item # and the HSN in Description. */
+function poHsn(v) { return /^\d{4,8}$/.test(String(v || '').trim()); }
+function poLineName(x) { return poHsn(x.description) && x.item ? x.item : x.description || x.item || ''; }
+function poLineHsn(x) { return poHsn(x.description) ? x.description : poHsn(x.item) ? x.item : ''; }
+/*
+ * A PO is chosen (Dec 2026): pick the SKU's line of the PO. 🔗 Existing PO only MAPS: that line is already ordered, so the
+ * order takes its quantity and rate. Nothing is changed on the PO (no line added, no new PDF). Lines already linked or
+ * mapped to an order are greyed out.
+ */
 function pmPick(i) {
   var p = S.data.pm[i], ctx = S.data.pc, sku = ctx.sku.toLowerCase();
-  var same = p.items.filter(function (x) { return !x.ref && String(x.description || '').trim().toLowerCase() === sku; })[0];
-  var rt = pfRateOf(val('pmV')), sameQ = same && same.qty === ctx.qty;
-  S.data.pmNew = !!same && !sameQ && !ctx.orderId; // a plan's pieces: by default added as their own line
-  var add = '<div class="msg info">' + esc(ctx.sku) + ' × ' + num(ctx.qty) + ' pcs is added to PO ' + esc(p.poNumber) + ' (same PO #, a new PDF).</div>' +
-      '<div class="row"><div><label class="f">Unit price ₹</label><input id="pmR" type="number" step="any" inputmode="decimal" value="' + (rt.rate || (same ? same.price : '') || '') + '"></div><div><label class="f">HSN (optional)</label><input id="pmH" value="' + esc(rt.hsn || (same ? same.item : '') || '') + '"></div></div>' +
-      (rt.from ? '<div class="muted" style="font-size:12px">Rate from ' + esc(rt.from) + '.</div>' : '') +
-      '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Add' : 'Place order &amp; add') + ' to PO ' + esc(p.poNumber) + '</button>';
-  if (same && !sameQ) {
-    var opt = function (nw, t) { return '<label class="pmpo"><input type="radio" name="pmH2" ' + (S.data.pmNew === nw ? 'checked ' : '') + 'onchange="S.data.pmNew=' + nw + ';pmPick(' + i + ')"><div>' + t + '</div></label>'; };
-    $('pmD').innerHTML = '<div class="msg warn" style="margin-top:8px">PO ' + esc(p.poNumber) + ' already has <b>' + esc(same.description) + ' × ' + num(same.qty) + ' @ ₹' + num(same.price) + '</b> (not linked to an order).</div>' +
-      opt(true, 'Add <b>' + num(ctx.qty) + ' pcs</b> as another line on PO ' + esc(p.poNumber)) + opt(false, 'This order <b>is</b> that line: it becomes <b>' + num(same.qty) + ' pcs</b> (the PO is not changed)') + '<div id="pmD2"></div>';
-    $('pmD2').innerHTML = S.data.pmNew ? add : '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Link' : 'Place order &amp; link') + ' to PO ' + esc(p.poNumber) + '</button>';
-    return;
+  if (S.data.pmP !== i) {
+    S.data.pmP = i;
+    var pre = -1;
+    p.items.forEach(function (x, k) { if (pre < 0 && !x.ref && String(poLineName(x)).trim().toLowerCase() === sku) pre = k; });
+    S.data.pmLine = pre >= 0 ? pre : null;
   }
-  S.data.pmNew = false;
-  $('pmD').innerHTML = same ? '<div class="msg info">PO ' + esc(p.poNumber) + ' already has <b>' + esc(same.description) + ' × ' + num(same.qty) + ' @ ₹' + num(same.price) + '</b>: this order is linked to that line. The PO is not changed.</div>' +
-      '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 ' + (ctx.orderId ? 'Link' : 'Place order &amp; link') + ' to PO ' + esc(p.poNumber) + '</button>'
-    : add;
+  var L = S.data.pmLine, free = p.items.filter(function (x) { return !x.ref; }).length;
+  var h = '<label class="f">Which line of PO ' + esc(p.poNumber) + ' is ' + esc(ctx.sku) + '?</label>' + p.items.map(function (x, k) {
+    var hs = poLineHsn(x);
+    return '<label class="pmpo"' + (x.ref ? ' style="opacity:.5"' : '') + '><input type="radio" name="pmLn"' + (L === k ? ' checked' : '') + (x.ref ? ' disabled' : '') +
+      ' onchange="S.data.pmLine=' + k + ';pmPick(' + i + ')"><div><b>' + esc(poLineName(x)) + '</b> × ' + num(x.qty) + ' @ ₹' + num(x.price) +
+      (hs ? ' <span class="muted" style="font-size:12px">HSN ' + esc(hs) + '</span>' : '') + (x.ref ? ' <span class="pill" style="font-size:11px">already order ' + esc(x.ref) + '</span>' : '') + '</div></label>';
+  }).join('');
+  if (!free) h += '<div class="msg warn" style="margin-top:8px">Every line of PO ' + esc(p.poNumber) + ' is already an order. Choose another PO, or use 📄 New PO.</div>';
+  else if (typeof L === 'number') {
+    var x = p.items[L];
+    h += '<div class="msg info" style="margin-top:8px">' + esc(ctx.sku) + ' = <b>' + esc(poLineName(x)) + ' × ' + num(x.qty) + ' @ ₹' + num(x.price) + '</b>, already ordered on PO ' + esc(p.poNumber) + '. ' +
+      (ctx.orderId ? esc(ctx.orderId) + ' becomes <b>' + num(x.qty) + ' pcs</b>' : 'The order is placed for <b>' + num(x.qty) + ' pcs</b>') + (x.qty !== ctx.qty ? ' (not ' + num(ctx.qty) + ')' : '') +
+      '. Only mapped here: nothing is changed on the PO.</div>' +
+      '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 Map to PO ' + esc(p.poNumber) + '</button>';
+  } else h += '<div class="muted" style="margin-top:8px">Choose the line of ' + esc(ctx.sku) + ' on PO ' + esc(p.poNumber) + '. Not on this PO? Use 📄 New PO.</div>';
+  $('pmD').innerHTML = h;
 }
 function pmSave(i, btn) {
-  var p = S.data.pm[i], ctx = S.data.pc, m = { poNumber: p.poNumber, rate: $('pmR') ? val('pmR') : '', hsn: $('pmH') ? val('pmH').trim() : '', newLine: !!S.data.pmNew };
-  if ($('pmR') && !(Number(m.rate) > 0)) return toast('Enter the unit price.');
+  var p = S.data.pm[i], ctx = S.data.pc, x = typeof S.data.pmLine === 'number' ? p.items[S.data.pmLine] : null;
+  if (!x) return toast('Choose the line of ' + ctx.sku + '.');
+  var m = { poNumber: p.poNumber, line: { item: x.item, description: x.description, qty: x.qty, price: x.price } };
   busy(btn, true);
   var pr = ctx.orderId ? api('linkOrderPo', S.token, ctx.orderId, { map: m })
-    : api('productOrder', S.token, { sku: ctx.sku, vendor: val('pmV'), qty: ctx.qty, date: todayIso(), expected: ctx.expected, note: '', poMap: m });
+    : api('productOrder', S.token, { sku: ctx.sku, vendor: val('pmV'), qty: x.qty, date: todayIso(), expected: ctx.expected, note: '', poMap: m });
   pr.then(plAfter).catch(function (e) { fail(e, btn); });
 }
 function plNoPo(btn) {
@@ -2363,6 +2377,7 @@ function plAfter(r) {
   if (pl && pl.vrows) pl.i++;
   var next = more ? function () { plStep(); } : function () { pjReload(r); };
   if (r.poError) { alert(r.poError); return next(); }
+  if (r.po && r.po.mapped) { toast((r.orderId ? r.orderId + ' placed, ' : 'Order ') + 'mapped to PO ' + r.po.poNumber); return next(); }
   if (r.po) {
     preload('projectionView', r);
     return poDone(r.po, (r.orderId ? r.orderId + ' placed' : 'Order linked') + (r.po.how ? ': ' + r.po.how : ''), more ? { label: 'Next: vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' →', fn: next } : { label: 'Done', fn: next });

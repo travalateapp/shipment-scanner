@@ -95,7 +95,7 @@ HEADERS[SHEET.PRODUCTS] = ['SKU', 'Source', 'Man Minutes', 'Note', 'By', 'At'];
 // Finished goods orders (14 Dec): filled by finished goods bills of the same vendor and SKU like the raw material orders
 // (oldest first); RECEIVED by hand = completed (with what came). PO App No / Rate / Expected / Closed Bill as above.
 HEADERS[SHEET.PROD_ORDERS] = ['ID', 'SKU', 'Vendor', 'Order Date', 'Qty', 'Status', 'Note', 'By', 'At', 'Closed By', 'Closed At',
-  'PO App No', 'Rate', 'Expected', 'Closed Bill'];
+  'PO App No', 'Rate', 'Expected', 'Closed Bill', 'PO Line'];
 // A running job's quantity changed (more / fewer pieces given): requested, approved by a different person, then applied.
 HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At', 'New Item'];
 // Machines (M1, M2 …): a work order on a machine has its ID in 'Machine'. 'Off Machine' = when 'Complete job' (count 1)
@@ -2223,6 +2223,12 @@ function ensurePoLinkCols_() {
   ensureHeaders_(sheet_(SHEET.PROD_ORDERS), HEADERS[SHEET.PROD_ORDERS]);
   pSet_('mig_polink', '1');
 }
+/** Col 16 'PO Line' of the product orders (Dec 2026): the PO line an order is mapped to. */
+function ensurePoLineCol_() {
+  if (pGet_('mig_poline') === '1') return;
+  ensureHeaders_(sheet_(SHEET.PROD_ORDERS), HEADERS[SHEET.PROD_ORDERS]);
+  pSet_('mig_poline', '1');
+}
 
 /** Deliver by: the date given (not before the order date), else the order date + 7 days. */
 function expectedOf_(day, want) {
@@ -2846,7 +2852,7 @@ function readProdOrders_() {
   return memo_('prodorders', () => rows_(SHEET.PROD_ORDERS).map((r, i) => ({ row: i + 2, id: String(r[0]), sku: String(r[1]).trim(), vendor: String(r[2] || ''),
     date: toDateStr_(r[3]), qty: Number(r[4]) || 0, status: String(r[5] || 'OPEN').trim().toUpperCase(), note: String(r[6] || ''), by: String(r[7] || ''),
     at: String(r[8] || ''), closedBy: String(r[9] || ''), closedAt: String(r[10] || ''), poNo: String(r[11] || '').trim(),
-    rate: Number(r[12]) > 0 ? Number(r[12]) : null, expected: toDateStr_(r[13]) || '', closedBill: String(r[14] || '') }))
+    rate: Number(r[12]) > 0 ? Number(r[12]) : null, expected: toDateStr_(r[13]) || '', closedBill: String(r[14] || ''), poLine: String(r[15] || '').trim() }))
     .filter(o => o.id).map(o => Object.assign(o, { expected: o.expected || (o.date ? plusDaysStr_(o.date, 7) : '') })));
 }
 
@@ -2988,6 +2994,8 @@ function productOrder(token, data) {
   const u = authStaff_(token, 'projections');
   data = data || {};
   if (data.poForm && data.poForm.vendor) data.vendor = data.poForm.vendor.name;
+  if (data.poMap && !data.poMap.line) throw new Error('Choose the line of the SKU on PO ' + data.poMap.poNumber + '.');
+  if (data.poMap) data.qty = Math.round(Number(data.poMap.line.qty) || 0); // mapped: the PO line's quantity is what is ordered
   const sku = String(data.sku || '').trim(), vendor = cleanSupplier_(data.vendor), q = Number(data.qty), day = toDateStr_(data.date) || todayStr_();
   if (data.poForm && !(Number(data.poForm.rate) > 0)) throw new Error('Enter the rate for the PO.');
   if (data.poMap && !String(data.poMap.poNumber || '').trim()) throw new Error('Choose the PO.');
@@ -3009,7 +3017,7 @@ function productOrder(token, data) {
       const po = data.poForm ? createPoForOrders_(u, { supplier: name, date: day, form: data.poForm, lines: [{ orderId: id, hsn: data.poForm.hsn, rate: data.poForm.rate }] })
         : mapOrderPo_(u, id, data.poMap);
       return Object.assign(projectionView(token), { po: po, orderId: id });
-    } catch (e) { return Object.assign(projectionView(token), { orderId: id, poError: id + ' is saved, but ' + (data.poMap ? 'it could not be added to PO ' + data.poMap.poNumber : 'its PO could not be made') + ': ' + (e.message || e) + ' (tap 🔗 PO next to the order to try again)' }); }
+    } catch (e) { return Object.assign(projectionView(token), { orderId: id, poError: id + ' is saved, but ' + (data.poMap ? 'it could not be mapped to PO ' + data.poMap.poNumber : 'its PO could not be made') + ': ' + (e.message || e) + ' (tap 🔗 PO next to the order to try again)' }); }
   }
   if (data.po) { // also a PO in the PO App, with its PDF
     try {
@@ -3038,10 +3046,21 @@ function cleanPoForm_(f) {
   return out;
 }
 
+/** A PO line's product name: older POs have the name in Item # and the HSN in Description. */
+function poLineName_(x) {
+  const hsn = v => /^\d{4,8}$/.test(String(v || '').trim());
+  return hsn(x.description) && x.item ? String(x.item) : String(x.description || x.item || '');
+}
+/** The key a mapped order keeps of its PO line (col 16 'PO Line'): name × qty @ rate. */
+function poLineKey_(x) {
+  return poLineName_(x).trim() + ' × ' + (Number(x.qty) || 0) + ' @ ' + (Number(x.price) || 0);
+}
+
 /**
- * A finished goods order onto a PO that is already in the PO App: m = { poNumber, hsn, rate, newLine }. When the PO has a
- * line of this SKU not linked to an order yet, the order follows that line (its quantity and rate), unless newLine; else
- * a line is added (rate needed). The order keeps the PO # and the rate. Returns what the WhatsApp share needs, like a new PO.
+ * 🔗 Existing PO (Dec 2026): the order is only MAPPED to a line already on a PO in the PO App, m = { poNumber, line:
+ * { item, description, qty, price } }. That quantity is already ordered, so the order takes the line's quantity and
+ * rate, and keeps the PO # and the line. Nothing is written to the PO App: the PO, its lines and its PDF stay as they are.
+ * A line linked to an order (its Ref in the PO App, or another order here) cannot be mapped again.
  */
 function mapOrderPo_(u, orderId, m) {
   const o = fgState_().filter(x => x.id === orderId)[0];
@@ -3049,19 +3068,27 @@ function mapOrderPo_(u, orderId, m) {
   if (o.poNo) throw new Error(o.id + ' is already on PO ' + o.poNo + '.');
   const no = String(m.poNumber || '').trim();
   if (!no) throw new Error('Choose the PO.');
-  ensurePoLinkCols_();
-  const r = poApp_({ action: 'addToPO', poNumber: no, vendor: o.vendor,
-    items: [{ item: String(m.hsn || '').trim().slice(0, 30), description: o.sku, qty: o.qty, price: Number(m.rate) || 0, ref: o.id, newLine: !!m.newLine }] });
-  const line = (r.items || []).filter(x => x.ref === o.id)[0];
-  if (!line) throw new Error('PO ' + no + ' did not take ' + o.sku + '.');
-  const fsh = sheet_(SHEET.PROD_ORDERS), qty = Math.round(line.qty);
-  fsh.getRange(o.row, 12, 1, 2).setValues([["'" + r.poNumber, line.price]]);
+  if (!m.line) throw new Error('Choose the line of ' + o.sku + ' on PO ' + no + '.');
+  ensurePoLinkCols_(); ensurePoLineCol_();
+  const r = poApp_({ action: 'vendorPOs', vendor: o.vendor });
+  const po = (r.pos || []).filter(p => String(p.poNumber) === no)[0];
+  if (!po) throw new Error('PO ' + no + ' is not a PO of ' + o.vendor + ' in the PO App.');
+  if (po.status === 'Closed' || po.status === 'Received') throw new Error('PO ' + no + ' is ' + po.status.toLowerCase() + '.');
+  const want = poLineKey_(m.line).toLowerCase();
+  const line = po.items.filter(x => poLineKey_(x).toLowerCase() === want)[0];
+  if (!line) throw new Error('That line is not on PO ' + no + ' any more. Open the PO again.');
+  if (line.ref) throw new Error('That line of PO ' + no + ' is already order ' + line.ref + '.');
+  const key = poLineKey_(line);
+  const taken = readProdOrders_().filter(x => x.status !== 'CANCELLED' && x.id !== o.id && x.poNo === no && x.poLine.toLowerCase() === key.toLowerCase())[0];
+  if (taken) throw new Error('That line of PO ' + no + ' is already mapped to ' + taken.id + '.');
+  const fsh = sheet_(SHEET.PROD_ORDERS), qty = Math.round(Number(line.qty) || 0);
+  fsh.getRange(o.row, 12, 1, 2).setValues([["'" + no, Number(line.price) || '']]);
+  fsh.getRange(o.row, 16).setValue(key);
   if (qty > 0 && qty !== o.qty) fsh.getRange(o.row, 5).setValue(qty);
   forget_('prodorders');
-  const how = r.linked.indexOf(o.id) >= 0 ? 'linked to its line ' + o.sku + ' × ' + line.qty + ' @ ' + line.price + (qty !== o.qty ? ' (order ' + o.qty + ' → ' + qty + ' pcs)' : '') : 'added ' + o.sku + ' × ' + line.qty + ' @ ' + line.price;
-  log_(u, 'PO_APP_MAP', o.id, 'PO ' + r.poNumber + ' (' + o.vendor + '): ' + how);
-  return { poNumber: r.poNumber, fileName: r.fileName, pdfBase64: r.pdfBase64, vendor: o.vendor, how: how,
-    wa: poWhatsApp_(r.poNumber, r.company, (r.items || []).map(x => ({ label: x.description || x.item, qty: x.qty, unit: 'pcs' })), o.expected || '', r.whatsapp || '') };
+  const how = 'mapped to the line ' + key + (qty > 0 && qty !== o.qty ? ' (order ' + o.qty + ' → ' + qty + ' pcs)' : '') + '; the PO is not changed';
+  log_(u, 'PO_APP_MAP', o.id, 'PO ' + no + ' (' + o.vendor + '): ' + how);
+  return { mapped: true, poNumber: no, vendor: o.vendor, how: how };
 }
 
 /** 🔗 PO next to an order without one: a new PO from the PO form (form = …) or onto a PO already there (map = …). */
@@ -3111,6 +3138,9 @@ function poPreview(token, form, line, pdf) {
 function vendorPos(token, vendor) {
   authStaff_(token, 'projections|store');
   const r = poApp_({ action: 'vendorPOs', vendor: cleanSupplier_(vendor) });
+  const mapped = {}; // PO # | line key → the order of this app mapped to it (🔗 Existing PO)
+  readProdOrders_().forEach(o => { if (o.status !== 'CANCELLED' && o.poNo && o.poLine) mapped[o.poNo + '|' + o.poLine.toLowerCase()] = o.id; });
+  (r.pos || []).forEach(p => (p.items || []).forEach(x => { if (!x.ref) x.ref = mapped[String(p.poNumber) + '|' + poLineKey_(x).toLowerCase()] || ''; }));
   return { vendor: r.vendor, pos: r.pos || [] };
 }
 
