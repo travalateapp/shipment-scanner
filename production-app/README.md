@@ -50,6 +50,13 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Cutting Room: Draft, Cutting today, Cutting Required (Dec 2026):** a new cutting (also from the Daily Task) starts as
+  **Draft** (no fabric taken from the store yet). The status list is Draft · Cutting today · On table · Planned · Completed ·
+  Remove. **Cutting today** asks how many pieces are cut today, and **Completed** asks the pieces cut: fewer pieces split the
+  cutting (the rest stays as it was, as a new C- line in the same place; the CR materials follow the pieces). Fabric is taken
+  from the store at Cutting today, On table and Completed. A live **🔴 Cutting today** block above New cutting lists the SKUs
+  and pieces chosen for today. "Cutting priority" is now **Cutting Required**; "Available" is now **Cutting Available**.
+- **Available and Planned: no empty rows (Dec 2026):** a SKU with 0 available and no Next-1/2/3 job is not listed.
 - **Count 2 hidden from employees (Dec 2026):** only a super admin sees count 2 in a batch (the Count 2 row, count 1 vs
   count 2, earlier counts) and its log lines (random picks, count 2, "count 1 is final"). Staff and karigars see one
   **Counted** row and a plain COUNT line. The Count page does not explain random count 2 to staff, and a picked count only says
