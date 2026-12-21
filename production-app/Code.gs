@@ -728,7 +728,7 @@ function lockBatch_(u, b, lines, onlyCount1) {
   readOrders_().filter(o => counted.indexOf(o.id) >= 0 && o.offMachine && o.status === 'OPEN')
     .forEach(o => { osh.getRange(o.row, 6).setValue('DONE'); osh.getRange(o.row, 12).setValue("'" + today); log_(u, 'ORDER_DONE', o.id, 'Completed at the final count of ' + b.id); });
   forget_('orders');
-  log_(u, onlyCount1 ? 'COUNT_1_FINAL' : 'COUNT_2_FINAL', b.id, linesText_(lines) + (onlyCount1 ? ' (count 2 paused: count 1 is final)' : '') +
+  log_(u, onlyCount1 ? 'COUNT_1_FINAL' : 'COUNT_2_FINAL', b.id, linesText_(lines) + (onlyCount1 ? (getSettings_().count2Mode === 'RANDOM' ? ' (no count 2 picked: count 1 is final)' : ' (count 2 paused: count 1 is final)') : '') +
     (differs.length ? ' | count 1 was different on: ' + differs.join(', ') + ' (count 1: ' + linesText_(b.count1) + ')' : ''));
   if (differs.length) alert_('COUNT_DIFFERS', b.id + ' (' + (karigarNames_()[b.karigarId] || b.karigarId) + '): count 1 ≠ final count on ' + differs.join(', ') +
     '. Count 1 by ' + staffName_(b.count1By) + ': ' + linesText_(b.count1) + ' · final by ' + u.name + ': ' + linesText_(lines), b.id);
@@ -896,6 +896,8 @@ function batchDetail(token, batchId) {
   const out = batchSummary_(b, u);
   out.items = activeItems_();
   out.log = u.kind === 'S' ? readLog_().filter(l => l.ref === b.id).reverse() : [];
+  if (u.role !== 'SUPER') out.log = out.log.filter(l => !/^(RANDOM_COUNT_2|COUNT_2)/.test(String(l.action))).map(l => /^COUNT_1(_FINAL)?$/.test(String(l.action))
+    ? Object.assign({}, l, { action: 'COUNT', details: String(l.details).replace(/ \((count 2 paused|no count 2 picked): count 1 is final\)/, '').replace(/ \| count 1 was different on.*$/, '') }) : l);
   if (out.canCorrect) Object.assign(out, batchEditData_(b));
   return out;
 }
@@ -930,14 +932,15 @@ function batchSummary_(b, u) {
     id: b.id, karigarId: b.karigarId, karigar: names[b.karigarId] || b.karigarId, status: b.status, createdAt: b.createdAt,
     claim: b.claim, finalDate: b.finalDate, period: b.finalDate ? periodInfo_(periodOf_(b.finalDate)).label : '',
     count1By: b.count1By ? staffName_(b.count1By) : '', count1At: b.count1At,
-    count2By: b.count2By ? staffName_(b.count2By) : '', count2At: b.count2At,
-    count1: showCounts ? b.count1 : null, count2: showCounts ? b.count2 : null, earlier: super_ ? b.earlier : [],
+    // Count 2 is not shown to employees (Dec 2026): only a super admin sees count 2, random picks and count 1 vs count 2.
+    hideC2: !super_, count2By: super_ && b.count2By ? staffName_(b.count2By) : '', count2At: super_ ? b.count2At : '',
+    count1: showCounts ? b.count1 : null, count2: showCounts && super_ ? b.count2 : null, earlier: super_ ? b.earlier : [],
     lines: lines, good: lines.reduce((n, l) => n + l.good, 0), rejected: lines.reduce((n, l) => n + l.rejected, 0),
     half: lines.reduce((n, l) => n + (l.half || 0), 0),
     amount: round2_(lines.reduce((n, l) => n + (l.amount || 0), 0)), missingRate: lines.some(l => l.rate === null),
     hasPhoto: !!b.photo, inventory: b.inventory, inventoryNote: u.kind === 'S' ? b.inventoryNote : '', note: b.note,
     canCorrect: super_ && b.status === 'LOCKED',
-    differs: u.kind === 'S' && b.status === 'LOCKED' && b.count1.length ? mismatchItems_(b) : [],
+    differs: super_ && b.status === 'LOCKED' && b.count1.length ? mismatchItems_(b) : [],
   };
 }
 

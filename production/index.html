@@ -763,10 +763,10 @@ VIEWS.count = function () {
     S.data.cq = r;
     c2Set(r);
     var rnd = r.count2Mode === 'RANDOM';
-    var groups = [['COUNT1', rnd ? 'Waiting for the count (with photo): usually final, now and then a random count 2' : c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', '🔒 Blocked for review · waiting for count 2: final count (a different person, blind)']];
+    var groups = [['COUNT1', rnd && !isSuper() ? 'Waiting for the count (with photo)' : rnd ? 'Waiting for the count (with photo): usually final, now and then a random count 2' : c2On() ? 'Waiting for count 1 (with photo)' : 'Waiting for the count (with photo): it is the final count'], ['COUNT2', '🔒 Blocked for review · waiting for count 2: final count (a different person, blind)']];
     if (!c2On() && !r.list.some(function (b) { return b.status === 'COUNT2'; })) groups.pop();
     render('<h1 class="page">✅ Count received goods</h1>' +
-      (rnd ? '<div class="msg info">Random count 2: one count out of every 5th to 7th gets a second, blind count by a different person. All other counts are final at once.</div>' : c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
+      (rnd && !isSuper() ? '' : rnd ? '<div class="msg info">Random count 2: one count out of every 5th to 7th gets a second, blind count by a different person. All other counts are final at once.</div>' : c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
       '<div class="card"><div class="row" style="align-items:center"><div class="grow"><b>Jobs counted today</b><div class="muted">Pick the jobs completed today and share them in one WhatsApp message.</div></div><button class="btn fix" onclick="shareJobs()">📤 Share on WhatsApp</button></div></div>' +
       (r.canCount ? '<div class="card"><h2>New batch: goods brought by a karigar</h2><div class="row"' + (isMobile() ? '' : ' style="display:none"') + '><select id="nbK"><option value="">' + (r.karigars.length ? 'Choose karigar (with a running work order)…' : 'No karigar has a running work order') + '</option>' + opts(r.karigars, '', function (k) { return k.name + ' (' + k.id + ')'; }) + '</select>' + (isMobile() ? '<button class="btn fix" onclick="newBatch(this)">Start count' + (c2On() ? ' 1' : '') + '</button>' : '') + '</div>' +
         (isMobile() ? '' : '<div class="muted" style="margin-top:6px">📱 The count is saved with a photo from the phone camera: start it in the app on a mobile phone.</div>') + '</div>' : '') +
@@ -902,7 +902,7 @@ function saveCountNow(id, which, btn, repeatOk) {
     else if (which === 1 && back && !complete) toast('Part count saved: ' + lines.reduce(function (n, l) { return n + l.good; }, 0) + ' pieces received, the job stays on the machine' + (r.status === 'LOCKED' ? '' : ' (count 2 next)'));
     else if (which === 1 && r.status === 'LOCKED') toast('Count saved: batch locked' + (complete ? ', job completed' : '') + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : ''));
     else if (r.status === 'LOCKED') toast('Final count saved: batch locked' + (r.inventory === 'DONE' ? ' and added to the inventory' : r.inventory === 'PENDING' ? '. Inventory will be retried.' : '') + (r.differs && r.differs.length ? '. Count 1 was different on ' + r.differs.join(', ') + ' (noted).' : ''));
-    else toast(r.random ? '🔒 Blocked for review: this count was picked for a random count 2. A different person does it now; until then it is not in pay or inventory.' : '🔒 Blocked for review: count 1 saved. Now a different person does count 2.');
+    else toast(r.random && !isSuper() ? '🔒 Blocked for review: a different person checks this count; until then it is not in pay or inventory.' : r.random ? '🔒 Blocked for review: this count was picked for a random count 2. A different person does it now; until then it is not in pay or inventory.' : '🔒 Blocked for review: count 1 saved. Now a different person does count 2.');
     if (back) go('machines', S.arg); else go('count');
   }).catch(function (e) {
     var m = /^REPEAT:(.+)$/.exec(e.message || '');
@@ -1068,8 +1068,8 @@ function showBatch(id) {
       '<div style="margin-bottom:8px">' + statusPill(b.status) + ' ' + invPill(b.inventory) + '</div>' +
       (b.differs && b.differs.length ? '<div class="msg warn">Count 1 was different on: ' + b.differs.map(esc).join(', ') + '. The final count (count 2) is used.</div>' : '') +
       '<div class="kv"><div>Created</div><div>' + d(b.createdAt) + '</div>' + (b.claim.length ? '<div>Karigar said</div><div>' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') + '</div>' : '') +
-      '<div>Count 1</div><div>' + esc(b.count1By || '–') + ' ' + d(b.count1At) + (b.count1 ? '<br>' + cnt(b.count1) : '') + '</div>' +
-      '<div>Count 2 (final)</div><div>' + esc(b.count2By || '–') + ' ' + d(b.count2At) + (b.count2 ? '<br>' + cnt(b.count2) : '') + '</div>' +
+      '<div>' + (b.hideC2 ? 'Counted' : 'Count 1') + '</div><div>' + esc(b.count1By || '–') + ' ' + d(b.count1At) + (b.count1 ? '<br>' + cnt(b.count1) : '') + '</div>' +
+      (b.hideC2 ? '' : '<div>Count 2 (final)</div><div>' + esc(b.count2By || '–') + ' ' + d(b.count2At) + (b.count2 ? '<br>' + cnt(b.count2) : '') + '</div>') +
       (b.half ? '<div>Half made</div><div>' + b.half + ' pcs taken back by the factory (not paid, not in the inventory)</div>' : '') +
       (b.finalDate ? '<div>Final date</div><div><b>' + d(b.finalDate) + '</b> · pay period ' + esc(b.period) + '</div>' : '') +
       (b.inventoryNote ? '<div>Inventory</div><div>' + esc(b.inventoryNote) + '</div>' : '') + (b.note ? '<div>Notes</div><div style="white-space:pre-wrap">' + esc(b.note) + '</div>' : '') + '</div>' +

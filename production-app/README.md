@@ -50,6 +50,10 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Count 2 hidden from employees (Dec 2026):** only a super admin sees count 2 in a batch (the Count 2 row, count 1 vs
+  count 2, earlier counts) and its log lines (random picks, count 2, "count 1 is final"). Staff and karigars see one
+  **Counted** row and a plain COUNT line. The Count page does not explain random count 2 to staff, and a picked count only says
+  "🔒 Blocked for review: a different person checks this count".
 - **Plan: two buttons (Projections, Dec 2026):** **✔ Save plan** saves the Jaipur next jobs and then each vendor order opens
   only **📄 New PO**; **🔗 Link existing PO** saves the same and each vendor order opens only **🔗 Existing PO** and **Without PO**.
 - **🔗 Existing PO only maps (Projections, Dec 2026):** after choosing the PO, every line of it is listed by product name
