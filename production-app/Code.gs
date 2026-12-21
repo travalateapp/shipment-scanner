@@ -2748,8 +2748,8 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
   if (c.status === 'DONE' && status !== 'DONE' && (cutAvailable_()[c.item] || 0) < c.qty) throw new Error('This cutting is already used by a job; it cannot be changed.');
   // Only part of it is cut now (Cutting today / Completed with fewer pieces, Dec 2026): this cutting becomes those
   // pieces and the rest stays as it was, as a new cutting (same place in Cutting Required).
-  // rest (fewer pieces): 'DRAFT' = the other pieces go to Cutting Required as a Draft, 'NONE' = only the quantity changes
-  // (nothing left to cut), else they stay as they were. More pieces than the line (Dec 2026): its quantity is raised.
+  // Fewer pieces: the balance stays to cut, as a new line (completed with fewer, or rest 'DRAFT': a Draft in Cutting
+  // Required; else as it was). More pieces than the line (Dec 2026): its quantity is raised.
   const q = qty === undefined || qty === null || qty === '' ? c.qty : Number(qty);
   const open = CUT_OPEN.indexOf(c.status) >= 0 && !c.opening && ['TODAY', 'TODO', 'DONE'].indexOf(status) >= 0;
   if (!(q > 0) || q % 1 || (q > c.qty && !open)) throw new Error('Enter the pieces: 1 to ' + c.qty + '.');
@@ -2759,15 +2759,15 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
     const scale = (ms, n) => ms.map(m => { const x = Object.assign({}, m, { qty: round3_((Number(m.qty) || 0) * n / c.qty) }); delete x.rolls; delete x.actual; return x; });
     const was = c.qty, left = c.qty - q, sh0 = sheet_(SHEET.CUTTINGS);
     let note = '';
-    if (left > 0 && rest !== 'NONE') {
-      const st = rest === 'DRAFT' ? 'DRAFT' : c.status;
+    if (left > 0) { // the balance always stays to cut (Dec 2026): Completed with fewer → back to Cutting Required as a Draft
+      const st = rest === 'DRAFT' || status === 'DONE' ? 'DRAFT' : c.status;
       const newId = withLock_(() => {
         const nid = nextId_(SHEET.CUTTINGS, 'C-');
         sh0.appendRow([nid, "'" + c.date, c.item, left, JSON.stringify(scale(c.materials, left)), st, c.note, c.by, c.at, '', '', st === 'PLANNED' && c.planned ? "'" + c.planned : '', c.priority || '']);
         return nid;
       });
       note = ', the other ' + left + ' stay as ' + newId + ' (' + st + ')';
-    } else note = left > 0 ? ' (the other ' + left + ' are not cut)' : ' (was ' + was + ')';
+    } else note = ' (was ' + was + ')';
     c.materials = scale(c.materials, q); c.qty = q;
     sh0.getRange(c.row, 4, 1, 2).setValues([[q, JSON.stringify(c.materials)]]);
     forget_('cuttings');
