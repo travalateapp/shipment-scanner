@@ -741,7 +741,7 @@ VIEWS.dash = function () {
       '<div class="tile ' + (r.inventoryPending ? 'err' : 'ok') + '" onclick="go(\'batches\')"><div class="l">Not in inventory yet</div><div class="n">' + r.inventoryPending + '</div></div>' +
       '</div>' +
       (r.missingRates ? '<div class="msg warn">' + r.missingRates + ' counted line(s) have no rate for the karigar. Set the rate in Karigars & rates.</div>' : '') +
-      (r.nextBlock && r.nextBlock.length ? '<div class="card"><h2>✂️ Available and Planned</h2>' + nextBlockTable(r.nextBlock) + '</div>' : '') +
+      (nbRows(r.nextBlock).length ? '<div class="card"><h2>✂️ Available and Planned</h2>' + nextBlockTable(r.nextBlock) + '</div>' : '') +
       '<div class="grid2"><div class="card"><h2>🧵 In production (inventory SKUs)</h2>' +
       (r.inProduction.length ? '<table class="tbl"><tr><th>SKU</th><th>Karigar · work order</th><th class="r">In production</th></tr>' + r.inProduction.map(function (x) {
         var parts = x.parts || [{ karigar: '', wo: '', qty: x.qty }];
@@ -1702,14 +1702,18 @@ function nextJobCell(x, i) {
     '<div class="muted" style="font-size:11.5px">' + esc(j.id) + ' · ' + esc(j.karigar) + (j.machine ? ' (' + esc(j.machine) + ')' : '') + '</div>' +
     (i === 2 && x.nextJobs.length > 3 ? '<div class="muted" style="font-size:11.5px">+' + (x.nextJobs.length - 3) + ' more Next job' + (x.nextJobs.length > 4 ? 's' : '') + '</div>' : '');
 }
+/* Rows worth showing: a SKU with nothing available (0 or less) and no Next job is left out (Dec 2026). */
+function nbRows(rows) { return (rows || []).filter(function (x) { return x.available > 0 || (x.nextJobs && x.nextJobs.length); }); }
 function nextBlockTable(rows) {
+  rows = nbRows(rows);
+  if (!rows.length) return '<div class="muted">No Next jobs and no cutting available.</div>';
   var phone = '<div class="only-phone">' + rows.map(function (x) {
-    return '<div class="mcard"><div class="mtop"><b>' + esc(x.item) + '</b><span>Available <b>' + x.available + '</b></span></div>' +
+    return '<div class="mcard"><div class="mtop"><b>' + esc(x.item) + '</b><span>Cutting Available <b>' + x.available + '</b></span></div>' +
       '<div class="kv" style="margin-top:4px">' + [0, 1, 2].map(function (i) { return '<div>Next-' + (i + 1) + '</div><div>' + nextJobCell(x, i) + '</div>'; }).join('') + '</div></div>';
   }).join('') + '</div>';
-  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Available</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
+  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Cutting Available</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
     return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.available + '</b></td><td>' + nextJobCell(x, 0) + '</td><td>' + nextJobCell(x, 1) + '</td><td>' + nextJobCell(x, 2) + '</td></tr>';
-  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Available = completed cuttings not yet used (a job takes its cutting when it starts). Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = covered by the available cut, red = still to cut.</div>';
+  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Cutting Available = completed cuttings not yet used (a job takes its cutting when it starts). Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = covered by the available cut, red = still to cut.</div>';
 }
 /* Material Room: per material (CR-tagged and the others) — Base stock, Allocated (running jobs), Available (in the store),
    Reserved (Next jobs), Status, and the order placed with a supplier (date + quantity). */
@@ -2395,14 +2399,15 @@ function plAfter(r) {
   toast('Order placed'); next();
 }
 /* A cutting's status: On table (default) · Planned (date) · Completed (date) · Remove (asks first). */
-var CUT_ST = [['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];
+var CUT_ST = [['DRAFT', 'Draft'], ['TODAY', 'Cutting today'], ['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];
+var CUT_OPEN = ['DRAFT', 'TODAY', 'TODO', 'PLANNED']; // still to cut: Cutting Required
 function cutStatusCell(c, canCut) {
   if (c.opening) return '<span class="pill">📦 Opening stock</span>' + (canCut ? ' <a class="lnk" style="font-size:12.5px" onclick="cutOpenRemove(\'' + esc(c.id) + '\',this)">remove</a>' : '');
   if (c.status === 'DONE') return '<span class="pill ok">✔ Completed</span> <b style="white-space:nowrap">' + d(String(c.doneAt || '').slice(0, 10)) + '</b>' +
     (c.doneByName ? '<div class="muted" style="font-size:12px">' + esc(c.doneByName) + '</div>' : '') +
     (canCut ? '<div><a class="lnk" style="font-size:12.5px" onclick="cutUndo(\'' + esc(c.id) + '\',this)">undo</a></div>' : '');
   var dt = c.status === 'PLANNED' ? c.planned : c.status === 'DONE' ? String(c.doneAt || '').slice(0, 10) : '';
-  if (!canCut) return '<span class="pill' + (c.status === 'DONE' ? ' ok' : c.status === 'PLANNED' ? ' info' : '') + '">' + (CUT_ST.filter(function (x) { return x[0] === c.status; })[0] || ['', c.status])[1] + '</span>' + (dt ? ' ' + d(dt) : '');
+  if (!canCut) return '<span class="pill' + (c.status === 'DONE' ? ' ok' : c.status === 'PLANNED' ? ' info' : c.status === 'TODAY' ? ' warn' : '') + '">' + (CUT_ST.filter(function (x) { return x[0] === c.status; })[0] || ['', c.status])[1] + '</span>' + (dt ? ' ' + d(dt) : '');
   return '<div class="cst" data-id="' + esc(c.id) + '" data-st="' + c.status + '"><select onchange="cutSel(this)">' + CUT_ST.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
     '<input type="date" value="' + esc(dt) + '" style="' + (dt ? '' : 'display:none') + '" onchange="cutDate(this)"><button class="btn sm" style="display:none;margin:0" onclick="cutGo(this)">Save</button></div>';
 }
@@ -2422,23 +2427,24 @@ function cutMatCells(c) {
 VIEWS.cutting = function () {
   load('cuttingView', S.token).then(function (r) {
     S.data.cv = r;
-    var todo = r.list.filter(function (c) { return c.status === 'TODO' || c.status === 'PLANNED'; }), done = r.list.filter(function (c) { return c.status === 'DONE'; });
+    var todo = r.list.filter(function (c) { return CUT_OPEN.indexOf(c.status) >= 0; }), done = r.list.filter(function (c) { return c.status === 'DONE'; });
     var plan = cutPlan(todo, r.block);
-    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' +
+    var today = todo.filter(function (c) { return c.status === 'TODAY'; });
+    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' + cutTodayBlock(today) +
       (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
         '<div class="row"><div><label class="f">SKU</label><select id="cuI" onchange="cutGapHint()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
-        '<div id="cuG" class="msg warn" style="display:none;margin-top:8px"></div><button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of the Cutting priority. The rolls cut are entered when it is marked Completed.</div>' +
+        '<div id="cuG" class="msg warn" style="display:none;margin-top:8px"></div><button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of Cutting Required as a <b>Draft</b> (no fabric taken yet). Choose <b>Cutting today</b> when it is cut; the rolls cut are entered when it is marked Completed.</div>' +
         '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
         '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
-      '<div class="card"><h2>✂️ Cutting priority <span class="pill ' + (todo.length ? 'warn' : '') + '">' + todo.length + ' to cut · ' + todo.reduce(function (n, c) { return n + c.qty; }, 0) + ' pcs</span></h2>' +
+      '<div class="card"><h2>✂️ Cutting Required <span class="pill ' + (todo.length ? 'warn' : '') + '">' + todo.length + ' to cut · ' + todo.reduce(function (n, c) { return n + c.qty; }, 0) + ' pcs</span></h2>' +
       (todo.length ? (r.canCut ? '<div class="muted" style="margin-bottom:4px">Drag ⠿ to set the order: <b>1 is cut first</b>. Each line shows what it is for, against the Next jobs and the cutting already done.</div>' : '') +
         '<div id="cpList">' + todo.map(function (c, i) { return cutLine(c, i + 1, r.canCut, plan.of[c.id]); }).join('') + '</div>' : '<div class="muted">Nothing to cut.</div>') +
       (plan.still.length ? '<h3 style="margin-top:14px">Still to cut for the Next jobs</h3>' + plan.still.map(function (x) {
         return '<div class="cprow"><div class="grow"><b>' + esc(x.item) + '</b> <b style="color:var(--err)">× ' + x.short + '</b><div class="muted" style="font-size:12.5px">Next jobs ' + x.next + ' · cut available ' + x.available + (x.queued ? ' · on the list ' + x.queued : ' · nothing on the list') + '</div></div>' +
           (r.canCut ? '<button class="btn sm" onclick="cutPrefill(\'' + q(x.item) + '\',' + x.short + ')">+ Add cutting</button>' : '') + '</div>';
       }).join('') : '') + '</div>' +
-      '<div class="card"><h2>Available and Planned</h2>' + (r.block.length ? nextBlockTable(r.block) : '<div class="muted">No Next jobs and no cutting available.</div>') + '</div>' +
+      '<div class="card"><h2>Available and Planned</h2>' + nextBlockTable(r.block) + '</div>' +
       '<div class="card"><h2>Completed (last 30 days)</h2>' + (done.length ? done.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') : '<div class="muted">No completed cutting yet.</div>') + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
@@ -2541,17 +2547,55 @@ function cutSave(btn) {
   api('saveCutting', S.token, { item: val('cuI'), qty: val('cuQ'), date: val('cuD') }).then(function (r) { toast('Cutting added'); preload('cuttingView', r); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 /* Completing a cutting: the date, and per CR material the rolls (× roll size fills the amount) or the amount cut. */
+/* ✂️ Cutting today (Dec 2026): how many of its pieces are cut today; fewer splits it (the rest stays in Cutting Required). */
+function cutToday(id) {
+  var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+  modal('✂️ Cutting today · ' + c.item + ' · ' + c.id, '<label class="f">Pieces cut today (of ' + c.qty + ')</label><input id="ctQ" type="number" inputmode="numeric" min="1" max="' + c.qty + '" value="' + c.qty + '" oninput="cutPartHint(' + c.qty + ',\'ctQ\',\'ctH\')">' +
+    '<div id="ctH" class="muted" style="margin-top:6px"></div><button class="btn block ok" onclick="cutTodaySave(\'' + esc(c.id) + '\',this)">✂️ Cutting today</button>');
+  cutPartHint(c.qty, 'ctQ', 'ctH');
+}
+function cutPartHint(all, inp, out) {
+  var q = Number(val(inp)) || 0;
+  $(out).innerHTML = q > 0 && q < all ? 'The other <b>' + (all - q) + '</b> pcs stay in Cutting Required as they are.' : q === all ? 'All ' + all + ' pcs.' : '';
+}
+function cutTodaySave(id, btn) {
+  var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0], q = Number(val('ctQ'));
+  if (!(q > 0) || q % 1 || q > c.qty) return toast('Enter the pieces: 1 to ' + c.qty + '.');
+  busy(btn, true);
+  api('setCuttingStatus', S.token, id, 'TODAY', '', null, q).then(function (r) { toast(c.item + ' × ' + q + ' cutting today'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
+}
+/* The live block at the top of the Cutting Room: what is being cut today. */
+function cutTodayBlock(list) {
+  var tot = list.reduce(function (n, c) { return n + c.qty; }, 0);
+  return '<div class="card" style="border:2px solid #f59e0b"><h2>🔴 Cutting today <span class="pill warn">' + list.length + ' SKU line' + (list.length === 1 ? '' : 's') + ' · ' + tot + ' pcs</span></h2>' +
+    (list.length ? '<table class="tbl"><tr><th>SKU</th><th class="r">Pieces</th><th></th></tr>' + list.map(function (c) {
+      return '<tr><td><b>' + esc(c.item) + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span></td><td class="r"><b>' + c.qty + '</b></td><td class="muted" style="font-size:12px">' + esc(c.byName || '') + '</td></tr>';
+    }).join('') + '</table>' : '<div class="muted">Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line.</div>') + '</div>';
+}
 function cutComplete(id) {
   var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
   modal('Complete ' + c.item + ' × ' + c.qty + ' · ' + c.id, '<label class="f">Completed on</label><input id="ccD" type="date" value="' + todayIso() + '">' +
+    '<label class="f">Pieces cut (of ' + c.qty + ')</label><input id="ccQ" type="number" inputmode="numeric" min="1" max="' + c.qty + '" value="' + c.qty + '" oninput="cutPartHint(' + c.qty + ',\'ccQ\',\'ccH\');cutCalcScale(' + c.qty + ')"><div id="ccH" class="muted" style="margin-top:4px"></div>' +
     '<div class="muted" style="margin:10px 0 6px">What was really cut: rolls (× roll size fill in the amount) or the amount. Leave blank if not known.</div>' + cutMatRows(c) +
     '<button class="btn block ok" onclick="cutCompleteSave(\'' + esc(c.id) + '\',this)">✔ Mark completed</button>');
   Array.prototype.forEach.call(document.querySelectorAll('#modal .cam'), cutActDiff);
 }
+/* Fewer pieces cut: the calculation of each material follows the pieces. */
+function cutCalcScale(all) {
+  var q = Number(val('ccQ')) || 0;
+  Array.prototype.forEach.call(document.querySelectorAll('#modal .cam'), function (tr) {
+    if (tr.dataset.base === undefined) tr.dataset.base = tr.dataset.calc;
+    var v = q > 0 && q <= all ? Math.round(Number(tr.dataset.base) * q / all * 1000) / 1000 : Number(tr.dataset.base);
+    tr.dataset.calc = v; tr.children[1].textContent = num(v) + ' ' + tr.dataset.unit; cutActDiff(tr);
+  });
+}
 function cutCompleteSave(id, btn) {
   if (!val('ccD')) return toast('Choose the date.');
+  var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0], q = Number(val('ccQ'));
+  if (!(q > 0) || q % 1 || q > c.qty) return toast('Enter the pieces: 1 to ' + c.qty + '.');
+  if (q < c.qty && (c.status === 'DONE' || c.opening)) return toast('Enter all ' + c.qty + ' pieces.');
   busy(btn, true);
-  api('setCuttingStatus', S.token, id, 'DONE', val('ccD'), cutMatVals()).then(function (r) { toast(id + ' completed: available for the next jobs'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
+  api('setCuttingStatus', S.token, id, 'DONE', val('ccD'), cutMatVals(), q).then(function (r) { toast(id + ' completed: available for the next jobs'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 function cutMatRows(c) {
   return '<div class="scroll"><table class="tbl"><tr><th>CR material</th><th class="r">Calculation</th><th class="r">Rolls</th><th class="r">Actual cut</th><th class="r">Difference</th></tr>' + c.materials.map(function (m) {
@@ -2597,7 +2641,8 @@ function cutUndo(id, a) {
 function cutSel(sel) {
   var box = sel.closest('.cst'), v = sel.value, inp = box.querySelector('input'), btn = box.querySelector('button'), c = (S.data.cv.list || []).filter(function (x) { return x.id === box.dataset.id; })[0] || {};
   if (v === 'DONE' && box.dataset.st !== 'DONE') { sel.value = box.dataset.st; if (c.gap) return alert('⚠ ' + c.item + ': update the BOM first (' + c.gap + ').\n\nItems & rates → ' + c.item + ' → BOM, with its cutting-room (CR) materials. Then mark this cutting Completed.'); return cutComplete(box.dataset.id); } // date + rolls cut
-  if (v === 'TODO' || v === 'CANCELLED') {
+  if (v === 'TODAY' && box.dataset.st !== 'TODAY') { sel.value = box.dataset.st; return cutToday(box.dataset.id); } // how many pieces today
+  if (v === 'TODO' || v === 'CANCELLED' || v === 'DRAFT' || v === 'TODAY') {
     inp.style.display = 'none'; btn.style.display = 'none';
     if (v === 'CANCELLED' && !confirm('Remove cutting ' + box.dataset.id + ' (' + (c.item || '') + ' × ' + (c.qty || '') + ')? It is not getting cut: it goes off the table.')) { sel.value = box.dataset.st; cutSel(sel); return; }
     if (v !== box.dataset.st) cutStatus(box.dataset.id, v, '', sel);
@@ -2620,7 +2665,7 @@ function cutStatus(id, st, date, btn) {
   if (btn && btn.tagName === 'BUTTON') busy(btn, true); else if (btn) btn.disabled = true;
   var view = S.view;
   api('setCuttingStatus', S.token, id, st, date || '').then(function (r) {
-    toast(st === 'DONE' ? id + ' completed: available for the next jobs' : st === 'PLANNED' ? id + ' planned for ' + d(date) : st === 'TODO' ? id + ' on the table' : id + ' removed');
+    toast(st === 'DONE' ? id + ' completed: available for the next jobs' : st === 'PLANNED' ? id + ' planned for ' + d(date) : st === 'TODO' ? id + ' on the table' : st === 'DRAFT' ? id + ' back to Draft' : id + ' removed');
     preload('cuttingView', r); go(view);
   }).catch(function (e) { toast(e.message || String(e)); go(view); });
 }

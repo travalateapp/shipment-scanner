@@ -73,7 +73,9 @@ HEADERS[SHEET.ORDERS] = ['ID', 'Date', 'Karigar ID', 'Item Code', 'Qty', 'Status
   'Machine', 'Target Date', 'Off Machine', 'Cut Used'];
 // Cutting Room: cuttings of an SKU in pieces; its CR-tagged materials (BOM × pieces) are listed. Status TODO → DONE
 // (cutting completed) or CANCELLED. Completed cutting is used up when a job of that SKU starts ('Cut Used').
-// Status: TODO (on the table) → PLANNED (Planned Date) → DONE (completed on 'Done At'), or CANCELLED (removed: not cut).
+// Status: DRAFT (new, Dec 2026: no fabric taken yet) → TODAY (cutting today) / TODO (on the table) / PLANNED (Planned Date)
+// → DONE (completed on 'Done At'), or CANCELLED (removed: not cut). Fabric is taken from the store at TODAY, TODO and DONE.
+// Part of a cutting can be cut: it is split (the rest stays as it was, a new C- row).
 HEADERS[SHEET.CUTTINGS] = ['ID', 'Date', 'Item Code', 'Qty', 'Materials', 'Status', 'Note', 'By', 'At', 'Done By', 'Done At', 'Planned Date', 'Priority', 'Opening'];
 // Material Room: an order placed with a supplier for a material (date + quantity). The newest row of a material counts;
 // Status CLEARED = no order now.
@@ -1885,9 +1887,10 @@ function machineSetting(token, at) {
 /* Cutting Room                                                        */
 /* ------------------------------------------------------------------ */
 
+const CUT_OPEN = ['DRAFT', 'TODAY', 'TODO', 'PLANNED']; // still to cut (Cutting Required)
 function readCuttings_() {
   return memo_('cuttings', () => rows_(SHEET.CUTTINGS).map((r, i) => ({ row: i + 2, id: String(r[0]), date: toDateStr_(r[1]), item: String(r[2]).trim(),
-    qty: Number(r[3]) || 0, materials: parseJson_(r[4], []), status: (x => (['DONE', 'CANCELLED', 'PLANNED'].indexOf(x) >= 0 ? x : 'TODO'))(String(r[5]).trim().toUpperCase()),
+    qty: Number(r[3]) || 0, materials: parseJson_(r[4], []), status: (x => (['DONE', 'CANCELLED', 'PLANNED', 'DRAFT', 'TODAY'].indexOf(x) >= 0 ? x : 'TODO'))(String(r[5]).trim().toUpperCase()),
     note: String(r[6] || ''), by: String(r[7] || ''), at: String(r[8] || ''), doneBy: String(r[9] || ''), doneAt: String(r[10] || ''),
     planned: toDateStr_(r[11]), priority: Number(r[12]) || 0, opening: String(r[13] || '').trim().toUpperCase() === 'YES' })).filter(c => c.id && c.item));
 }
@@ -2600,7 +2603,7 @@ function cuttingView(token) {
   const items = cutSkus_().map(c => ({ code: c, cr: crMaterials_(c), gap: cutSetupGap_(c) }));
   const since = Utilities.formatDate(new Date(Date.now() - 30 * 864e5), tz_(), 'yyyy-MM-dd');
   // To cut in priority order (1 = cut first; dragged in the Cutting Room), then the ones without a priority, oldest first.
-  const open = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED')
+  const open = readCuttings_().filter(c => CUT_OPEN.indexOf(c.status) >= 0)
     .sort((a, b) => (a.priority || 1e9) - (b.priority || 1e9) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const list = open.concat(readCuttings_().filter(c => c.status === 'DONE' && String(c.doneAt || c.date).slice(0, 10) >= since).reverse())
     .map(c => Object.assign({}, c, { materials: cutActual_(c.materials.length || c.opening ? c : Object.assign({}, c, { materials: crMaterials_(c.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * c.qty) })) })), byName: staffName_(c.by), doneByName: c.doneBy ? staffName_(c.doneBy) : '',
@@ -2627,8 +2630,8 @@ function saveCutting(token, data) {
     const id = nextId_(SHEET.CUTTINGS, 'C-');
     const sh = sheet_(SHEET.CUTTINGS);
     ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
-    const last = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED').reduce((n, c) => Math.max(n, c.priority || 0), 0);
-    sh.appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'TODO', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '', last + 1]); // last in the priority
+    const last = readCuttings_().filter(c => CUT_OPEN.indexOf(c.status) >= 0).reduce((n, c) => Math.max(n, c.priority || 0), 0);
+    sh.appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'DRAFT', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '', last + 1]); // a Draft, last in Cutting Required
     forget_('cuttings');
     return id;
   });
@@ -2683,7 +2686,7 @@ function saveOpeningCuttings(token, data) {
 function setCuttingPriority(token, ids) {
   const u = authStaff_(token, 'cutting');
   ids = (ids || []).map(String);
-  const all = readCuttings_(), open = all.filter(c => c.status === 'TODO' || c.status === 'PLANNED');
+  const all = readCuttings_(), open = all.filter(c => CUT_OPEN.indexOf(c.status) >= 0);
   if (ids.some(id => !open.some(c => c.id === id))) throw new Error('The list changed: open the Cutting Room again.');
   withLock_(() => {
     const sh = sheet_(SHEET.CUTTINGS);
@@ -2727,21 +2730,40 @@ function writeCuttingActual_(u, c, lines) {
 }
 
 /**
- * TODO = on the table, PLANNED (date = planned date), DONE = completed (date = completed on), CANCELLED = removed (not
+ * DRAFT = new, TODAY = cutting today, TODO = on the table, PLANNED (date = planned date), DONE = completed (date =
+ * completed on), CANCELLED = removed (not
  * getting cut). A completed cutting can only change back while it is not used by a job.
  */
-function setCuttingStatus(token, id, status, date, lines) {
+function setCuttingStatus(token, id, status, date, lines, qty) {
   const u = authStaff_(token, 'cutting');
   const c = readCuttings_().filter(x => x.id === id)[0];
   if (!c) throw new Error('Cutting not found.');
   status = String(status || '').toUpperCase();
-  if (['TODO', 'PLANNED', 'DONE', 'CANCELLED'].indexOf(status) < 0) throw new Error('Choose the status.');
+  if (['DRAFT', 'TODAY', 'TODO', 'PLANNED', 'DONE', 'CANCELLED'].indexOf(status) < 0) throw new Error('Choose the status.');
   if (c.status === 'CANCELLED') throw new Error('This cutting was removed.');
   if (c.opening && status !== 'CANCELLED' && status !== 'DONE') throw new Error(c.id + ' is opening stock (cut before the app): it can only be removed.');
   const day = date ? toDateStr_(date) : '';
   if (date && !day) throw new Error('Enter a valid date.');
   if (status === 'PLANNED' && !day) throw new Error('Choose the planned date.');
   if (c.status === 'DONE' && status !== 'DONE' && (cutAvailable_()[c.item] || 0) < c.qty) throw new Error('This cutting is already used by a job; it cannot be changed.');
+  // Only part of it is cut now (Cutting today / Completed with fewer pieces, Dec 2026): this cutting becomes those
+  // pieces and the rest stays as it was, as a new cutting (same place in Cutting Required).
+  const q = qty === undefined || qty === null || qty === '' ? c.qty : Number(qty);
+  if (!(q > 0) || q % 1 || q > c.qty) throw new Error('Enter the pieces: 1 to ' + c.qty + '.');
+  if (q < c.qty) {
+    if (CUT_OPEN.indexOf(c.status) < 0 || ['TODAY', 'TODO', 'DONE'].indexOf(status) < 0 || c.opening) throw new Error('Only a cutting still to cut can be cut in part.');
+    const scale = (ms, n) => ms.map(m => { const x = Object.assign({}, m, { qty: round3_((Number(m.qty) || 0) * n / c.qty) }); delete x.rolls; delete x.actual; return x; });
+    const rest = c.qty - q, sh0 = sheet_(SHEET.CUTTINGS);
+    const newId = withLock_(() => {
+      const nid = nextId_(SHEET.CUTTINGS, 'C-');
+      sh0.appendRow([nid, "'" + c.date, c.item, rest, JSON.stringify(scale(c.materials, rest)), c.status, c.note, c.by, c.at, '', '', c.planned ? "'" + c.planned : '', c.priority || '']);
+      return nid;
+    });
+    c.materials = scale(c.materials, q); c.qty = q;
+    sh0.getRange(c.row, 4, 1, 2).setValues([[q, JSON.stringify(c.materials)]]);
+    forget_('cuttings');
+    log_(u, 'CUTTING_SPLIT', id, c.item + ': ' + q + ' pcs cut now (' + status + '), the other ' + rest + ' stay as ' + newId + ' (' + c.status + ')');
+  }
   if (status === 'DONE' && c.status !== 'DONE' && !c.materials.length && !c.opening) {
     const cr = crMaterials_(c.item);
     if (!cr.length) throw new Error('⚠ Update the BOM of ' + c.item + ' first (' + cutSetupGap_(c.item) + '), then complete this cutting.');
@@ -2757,7 +2779,7 @@ function setCuttingStatus(token, id, status, date, lines) {
   sh.getRange(c.row, 10, 1, 3).setValues([[status === 'DONE' ? u.id : '', status === 'DONE' ? "'" + (doneDay === todayStr_() ? nowStr_() : doneDay) : '',
     status === 'PLANNED' ? "'" + day : status === 'DONE' || status === 'CANCELLED' ? (c.planned ? "'" + c.planned : '') : '']]);
   forget_('cuttings');
-  log_(u, 'CUTTING_' + status, id, c.item + ' × ' + c.qty + (status === 'PLANNED' ? ' planned for ' + day : status === 'DONE' ? ' completed on ' + doneDay : '') + ' (was ' + c.status + ')');
+  log_(u, 'CUTTING_' + status, id, c.item + ' × ' + c.qty + (status === 'TODAY' ? ' cutting today' : status === 'PLANNED' ? ' planned for ' + day : status === 'DONE' ? ' completed on ' + doneDay : '') + ' (was ' + c.status + ')');
   return cuttingView(token);
 }
 
@@ -4563,7 +4585,7 @@ function storeStockCalc_() {
     });
   }
   // Opening cuttings (cut before the app) never take fabric from the store.
-  readCuttings_().filter(c => (c.status === 'TODO' || c.status === 'DONE') && !c.opening).forEach(c => cutActual_(c).forEach(x => {
+  readCuttings_().filter(c => (c.status === 'TODO' || c.status === 'TODAY' || c.status === 'DONE') && !c.opening).forEach(c => cutActual_(c).forEach(x => {
     const code = String(x.code || '').toUpperCase();
     if (!(code in start) || String(c.at) < start[code]) return;
     get(code).cut += x.actual !== null && x.actual !== undefined ? x.actual : Number(x.qty) || 0;
@@ -5305,11 +5327,11 @@ function dailyTaskApi_(req) {
   const added = withLock_(() => {
     const sh = sheet_(SHEET.CUTTINGS);
     ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
-    let last = readCuttings_().filter(c => c.status === 'TODO' || c.status === 'PLANNED').reduce((n, c) => Math.max(n, c.priority || 0), 0);
+    let last = readCuttings_().filter(c => CUT_OPEN.indexOf(c.status) >= 0).reduce((n, c) => Math.max(n, c.priority || 0), 0);
     return lines.map(l => {
       const mats = crMaterials_(l.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * l.qty) }));
       const id = nextId_(SHEET.CUTTINGS, 'C-');
-      sh.appendRow([id, "'" + todayStr_(), l.item, l.qty, JSON.stringify(mats), 'TODO', note, by, nowStr_(), '', '', '', ++last]);
+      sh.appendRow([id, "'" + todayStr_(), l.item, l.qty, JSON.stringify(mats), 'DRAFT', note, by, nowStr_(), '', '', '', ++last]);
       forget_('cuttings');
       return { id: id, item: l.item, qty: l.qty };
     });
