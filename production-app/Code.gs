@@ -2299,7 +2299,7 @@ function fgState_() {
 /** An open finished goods order as the pages show it. */
 function fgOrderView_(o) {
   return { id: o.id, kind: 'FG', sku: o.sku, name: o.sku, unit: 'pcs', supplier: o.vendor, date: o.date, qty: o.qty, purchaseUnit: 'pcs', units: o.qty,
-    received: o.received, left: Math.max(0, o.qty - o.received), note: o.note, bills: o.bills, per: 1, poNo: o.poNo || '', rate: o.rate,
+    received: o.received, left: Math.max(0, o.qty - o.received), note: o.note, bills: o.bills, per: 1, poNo: o.poNo || '', mapped: !!o.poLine, rate: o.rate,
     poQty: o.qty, poUnit: 'pcs', expected: o.expected, late: lateDays_(o) };
 }
 
@@ -2318,8 +2318,10 @@ function poStatusPush_() {
   };
   poState_().forEach(o => { const m = mats[o.material] || {}, per = o.units ? o.qty / o.units : 1, pq = poQtyOf_(o, m); add(o, m.name || o.material, pq.unit, pq.qty, pq.meter ? o.received : round3_(o.received * per), false); });
   readPOrders_().filter(o => o.status === 'CANCELLED').forEach(o => add(o, (mats[o.material] || {}).name || o.material, '', 0, 0, true));
-  fgState_().forEach(o => add(o, o.sku, 'pcs', o.qty, o.received, false));
-  readProdOrders_().filter(o => o.status === 'CANCELLED').forEach(o => add(o, o.sku, 'pcs', 0, 0, true));
+  // An order only mapped to a line of a PO already in the PO App (🔗 Existing PO, 'PO Line' set) sends nothing: that PO
+  // is not changed from here (Dec 2026). Removing such an order only removes the link; the PO stays as it is.
+  fgState_().filter(o => !o.poLine).forEach(o => add(o, o.sku, 'pcs', o.qty, o.received, false));
+  readProdOrders_().filter(o => o.status === 'CANCELLED' && !o.poLine).forEach(o => add(o, o.sku, 'pcs', 0, 0, true));
   const sent = parseJson_(pGet_('po_status_sent'), {}), updates = [];
   Object.keys(byPo).forEach(no => {
     const ls = byPo[no], live = ls.filter(x => !x.removed);
@@ -2932,7 +2934,7 @@ function projectionData_(u) {
     // Needed = what the planner says to ship in the next 30 days + Blinkit ROs made but not shipped yet (still in our stock).
     return { sku: sku, name: (items[sku] || {}).name || '', sales: r.sales, toShip: r.toShip || 0, blPlanned: r.blPlanned || 0, total: need, daily: daily,
       stock: stock, inProd: inProd[sku] || 0, next: nx, nextJobs: next[sku] || [], onOrder: onOrder[sku] || 0,
-      orders: (orders[sku] || []).map(o => ({ id: o.id, vendor: o.vendor, date: o.date, qty: o.qty, note: o.note, received: o.received, poNo: o.poNo || '',
+      orders: (orders[sku] || []).map(o => ({ id: o.id, vendor: o.vendor, date: o.date, qty: o.qty, note: o.note, received: o.received, poNo: o.poNo || '', mapped: !!o.poLine,
         expected: o.expected, late: lateDays_(o) })),
       cover: daily > 0 ? Math.floor(pipe / daily) : null, suggest: Math.max(0, Math.ceil(need - pipe)),
       jaipur: jaipur, source: p.source === 'VENDOR' ? 'VENDOR' : jaipur || p.source === 'JAIPUR' ? 'JAIPUR' : 'VENDOR', manMinutes: p.manMinutes || null };
@@ -3204,8 +3206,8 @@ function closeProductOrder(token, id, status, quiet) {
   sheet_(SHEET.PROD_ORDERS).getRange(o.row, 6).setValue(status);
   sheet_(SHEET.PROD_ORDERS).getRange(o.row, 10, 1, 2).setValues([[u.id, nowStr_()]]);
   forget_('prodorders');
-  log_(u, 'PRODUCT_ORDER_' + status, id, o.sku + ' × ' + o.qty + ' from ' + o.vendor);
-  if (o.poNo) poStatusPushSoon_();
+  log_(u, 'PRODUCT_ORDER_' + status, id, o.sku + ' × ' + o.qty + ' from ' + o.vendor + (o.poLine && status === 'CANCELLED' ? ' (its link to PO ' + o.poNo + ' removed; the PO is not changed)' : ''));
+  if (o.poNo && !o.poLine) poStatusPushSoon_();
   return quiet ? { id: id, status: status } : projectionView(token);
 }
 

@@ -2056,7 +2056,10 @@ function pjRemapSave(i, btn) {
   api('mapSku', S.token, x.channel, x.csku, val('pjR').trim()).then(function (r) { toast('Mapping saved'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function pjClose(id, st, el) {
-  if (!confirm(st === 'RECEIVED' ? 'Mark ' + id + ' as complete? Nothing more is expected on it.\n\nThe pieces come into the Inventory App with the finished goods bill (Stock & bills → Purchase bills).' : 'Remove order ' + id + '?')) return;
+  var o = null;
+  (S.data.pj.list || []).forEach(function (x) { x.orders.forEach(function (y) { if (y.id === id) o = y; }); });
+  var mapNote = o && o.mapped ? '\n\nOnly its link to PO ' + o.poNo + ' is removed: the PO stays as it is in the PO App.' : '';
+  if (!confirm(st === 'RECEIVED' ? 'Mark ' + id + ' as complete? Nothing more is expected on it.\n\nThe pieces come into the Inventory App with the finished goods bill (Stock & bills → Purchase bills).' : 'Remove order ' + id + '?' + mapNote)) return;
   el.style.pointerEvents = 'none';
   api('closeProductOrder', S.token, id, st).then(function (r) { toast(id + (st === 'RECEIVED' ? ' received' : ' removed')); pjReload(r); }).catch(function (e) { el.style.pointerEvents = ''; toast(e.message); });
 }
@@ -2076,7 +2079,8 @@ function pjPlan(sku) {
       : x.jaipur ? '' : '<div class="msg warn" style="margin-top:8px"><span class="bomgap">⚠</span> ' + esc(sku) + ' is not in Items & rates yet, so it cannot be planned on the machines. ' +
         '<a class="lnk" onclick="closeModal();pjAddItem(\'' + q(sku) + '\')">Add it now</a>, or order it from vendors below.</div>') +
     '<h3 class="plh">🚚 Vendors <small>vendor, rate and PO come next</small></h3><div id="plV"></div><button class="btn sm sec" onclick="plAddV()">+ Add a vendor order</button>' +
-    '<div class="plsum" id="plS"></div><button class="btn block ok" onclick="plSave(this)">✔ Save plan</button>');
+    '<div class="plsum" id="plS"></div><div class="row"><div><button class="btn block ok" onclick="plSave(this,\'new\')" title="Vendor orders then get a 📄 New PO">✔ Save plan</button></div>' +
+    '<div><button class="btn block" onclick="plSave(this,\'map\')" title="Vendor orders are mapped to a PO already in the PO App, or placed without a PO">🔗 Link existing PO</button></div></div>');
   if (jp && x.source === 'JAIPUR') plAddJ(); else plAddV();
   plCalc();
 }
@@ -2120,8 +2124,12 @@ function plCalc() {
     (fin ? ' After the ' + num(c.loadHours) + ' h already planned: done by about <b>' + d(fin) + '</b>.' : '');
   if (fin) plRows('plT').forEach(function (t) { if (!t.dataset.touched) t.value = fin; });
 }
-function plSave(btn) {
-  var pl = S.data.pl, jobs = [], vs = [], err = '', seenM = {}, seenK = {};
+/* ✔ Save plan: each vendor order then makes a 📄 New PO. 🔗 Link existing PO: each is mapped to a PO already in the
+   PO App, or placed Without PO (Dec 2026). */
+function plSave(btn, mode) {
+  var pl = S.data.pl;
+  pl.mode = mode === 'map' ? 'map' : 'new';
+  var jobs = [], vs = [], err = '', seenM = {}, seenK = {};
   plRows('plj').forEach(function (rw, i) {
     var j = { machine: rw.querySelector('.plMa').value, karigarId: rw.querySelector('.plK').value, qty: Number(rw.querySelector('.plq').value) || 0, target: rw.querySelector('.plT').value };
     if (!j.machine && !j.karigarId && !j.qty) return;
@@ -2151,6 +2159,7 @@ function plSave(btn) {
 function plStep() {
   var pl = S.data.pl, v = pl.vrows[pl.i];
   plCtx({ sku: pl.sku, qty: v.qty, expected: v.expected, title: 'Vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' · ' + pl.sku,
+    tabs: pl.mode === 'map' ? ['map', 'none'] : ['new'],
     head: (pl.i === 0 && pl.planned && pl.planned.length ? '<div class="msg ok">Jaipur next jobs saved: ' + pl.planned.map(function (x) { return esc(x.id) + ' ' + esc(x.machine) + ' (' + esc(x.karigar) + ') × ' + x.qty; }).join(', ') + '</div>' : '') });
 }
 function pjLinkPo(id) {
@@ -2162,13 +2171,14 @@ function pjLinkPo(id) {
 }
 function plCtx(ctx) {
   S.data.pc = ctx;
-  var poApp = S.data.pj.poApp, t = function (k, l) { return '<a data-k="' + k + '" onclick="plTab(\'' + k + '\')">' + l + '</a>'; };
+  var poApp = S.data.pj.poApp, tabs = ctx.tabs || (ctx.orderId ? ['new', 'map'] : ['new', 'map', 'none']);
+  var t = function (k, l) { return tabs.indexOf(k) < 0 ? '' : '<a data-k="' + k + '" onclick="plTab(\'' + k + '\')">' + l + '</a>'; };
   modal(ctx.title, (ctx.head || '') + '<div class="muted" style="margin-bottom:8px">' + esc(ctx.sku) + ' × <b>' + num(ctx.qty) + '</b> pcs' + (ctx.expected ? ' · deliver by ' + d(ctx.expected) : '') + (ctx.vendor ? ' · ' + esc(ctx.vendor) : '') + '</div>' +
     (poApp ? '<div class="tabs" id="plTabs">' + t('new', '📄 New PO') + t('map', '🔗 Existing PO') + (ctx.orderId ? '' : t('none', 'Without PO')) + '</div>'
       : '<div class="msg warn">The PO App is not connected (Stock &amp; bills → Orders → connect): the order is placed without a PO.</div>') + '<div id="plBody"></div>');
   $('modal').querySelector('.sheet').classList.add('wide');
   if (S.data.pl) modalBack(function () { pjReload(S.data.pjLast || S.data.pj); });
-  plTab(poApp ? 'new' : 'none');
+  plTab(poApp ? tabs[0] : 'none');
 }
 function plTab(k) {
   Array.prototype.forEach.call(document.querySelectorAll('#plTabs a'), function (a) { a.className = a.dataset.k === k ? 'on' : ''; });
