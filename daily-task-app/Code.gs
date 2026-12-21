@@ -1382,16 +1382,17 @@ function taskBrief_(t) {
   return { id: t.id, name: t.name, status: t.status, assignedTo: t.assignedTo, departmentId: t.departmentId, date: t.date, deadline: t.deadline, createdBy: t.createdBy, scheduledFor: t.scheduledFor };
 }
 /** Appends tasks (inside withLock_). targets = [{ dept, assignee }]. Returns the new ids. */
-function appendTasks_(emp, all, name, targets) {
+function appendTasks_(emp, all, name, targets, opts) {
+  opts = opts || {};
   const sh = getSheet_('Tasks');
   const today = todayStr_(), now = nowIso_();
   return targets.map(tg => {
     const siblings = all.filter(t => t.date === today && t.departmentId === tg.dept && t.status === 'todo');
     const task = {
       id: newId_(), departmentId: tg.dept, date: today, status: 'todo',
-      sortOrder: siblings.reduce((mx, t) => Math.max(mx, t.sortOrder), 0) + 1, name: name, priority: null, subtasks: [],
-      assignedTo: tg.assignee || null, createdBy: emp.ID, createdAt: normalizeDateStr_(now), deadline: null,
-      scheduledFor: '', log: [logEntry_(emp, 'created', 'Created from the Whiteboard / chat')],
+      sortOrder: siblings.reduce((mx, t) => Math.max(mx, t.sortOrder), 0) + 1, name: name, priority: opts.priority || null, subtasks: [],
+      assignedTo: tg.assignee || null, createdBy: emp.ID, createdAt: normalizeDateStr_(now), deadline: opts.deadline || null,
+      scheduledFor: '', log: [logEntry_(emp, 'created', opts.logText || 'Created from the Whiteboard / chat')],
     };
     sh.appendRow(taskToRow_(SCHEMAS.Tasks, task, now));
     taskChanged_();
@@ -1399,6 +1400,26 @@ function appendTasks_(emp, all, name, targets) {
     queueTaskPush_(emp, task, 'new');
     return task.id;
   });
+}
+
+/** "+ Create task" on the Tasks screen. p = { name, people: [ids], dept, deadline: 'yyyy-MM-dd' or '', priority }.
+ *  Tagged people share one task (only they work it); with no one tagged, the department gets it. */
+function createTask(token, p) {
+  const emp = requireSession_(token);
+  p = p || {};
+  const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!name) throw new Error('Write what the task is.');
+  const deadline = String(p.deadline || '').trim();
+  if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new Error('Pick a valid deadline date.');
+  const priority = ['urgent', 'high', 'normal', 'low'].indexOf(p.priority) !== -1 ? p.priority : null;
+  const people = chatPeople_().map(x => x.id);
+  const mentions = { people: (p.people || []).map(String).filter(id => people.indexOf(id) !== -1).slice(0, 20),
+    depts: p.dept && allDeptIds_().indexOf(String(p.dept)) !== -1 ? [String(p.dept)] : [] };
+  const targets = postTargets_(emp, mentions);
+  if (!targets.length) throw new Error('Pick a person or a department.');
+  const ids = withLock_(() => appendTasks_(emp, allTasks_(), name, targets, { deadline: deadline, priority: priority, logText: 'Created on the Tasks screen' }));
+  flushPush_();
+  return ids;
 }
 
 /** While typing a whiteboard post: the open tasks that look like it (shown before sending). */
@@ -2214,7 +2235,7 @@ const API_FUNCTIONS = {
   needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
-  getTasksForDate, searchTasks, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
+  getTasksForDate, searchTasks, createTask, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,

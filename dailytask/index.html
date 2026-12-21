@@ -195,6 +195,16 @@ tr.task-row:hover .quick-status{display:flex}
 .qs-btn.qs-hist{background:transparent;color:#6b7080;padding:4px 6px}
 .wf-chip{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px;white-space:nowrap}
 .wf-chip.wait{background:#fff7ed;color:#c2410c}
+.ct-l{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#6b7080}
+.ct-h{font-weight:400;color:#9aa0ae}
+.ct-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ct-chips:empty{display:none}
+.ct-chip{display:inline-flex;align-items:center;gap:6px;background:#e8efff;color:#0f3460;border-radius:14px;padding:4px 10px;font-size:13px;font-weight:600}
+.ct-chip b{cursor:pointer;color:#64748b;font-weight:700}
+.ct-list{display:flex;flex-direction:column;border-radius:8px;overflow:hidden;border:1px solid #eceef2}
+.ct-list:empty{display:none}
+.ct-opt{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13.5px;font-weight:500;color:#1f2333;cursor:pointer}
+.ct-opt:hover{background:#f3f5f9}
 .t-last{flex:1 1 100%;font-size:12.5px;color:#4b5263;background:#f6f7fa;border-radius:8px;padding:5px 9px;line-height:1.4;overflow-wrap:anywhere;margin:2px 0}
 .t-last .t-when{color:#9aa0ae;white-space:nowrap}
 .t-last.done-note{background:#ecfdf5;color:#065f46}
@@ -757,6 +767,16 @@ tr.task-row.unack:hover{background:#fee2e2}
     </div>
 
     <div class="toolbar" id="toolbar">
+      <button class="mini-btn primary" id="createTaskBtn" style="padding:7px 12px;font-size:13px;white-space:nowrap">＋ Create task</button>
+      <select class="filter-select" id="statusFilter" title="Show tasks by status">
+        <option value="">◉ Status: All</option>
+        <option value="open">Open (not completed)</option>
+        <option value="todo">To acknowledge</option>
+        <option value="scheduled">Scheduled</option>
+        <option value="progress">In progress</option>
+        <option value="complete">Completed</option>
+      </select>
+      <div class="divider"></div>
       <button class="icon-btn" id="collapseAllSub">▤ Subtasks: Collapse all</button>
       <div class="divider"></div>
       <select class="filter-select" id="priFilter">
@@ -955,7 +975,7 @@ let currentDate = todayStr();
 let tasks = [];
 let collapsedGroups = new Set();
 let expandedSubtasks = new Set();
-let searchQuery = '';
+let searchQuery = '', statusFilter = '';
 let priFilter = '';
 let assigneeFilter = '';
 let showClosed = true;
@@ -1154,7 +1174,7 @@ function returnToLogin() {
   tasks = [];
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
   collapsedGroups = new Set(); expandedSubtasks = new Set();
-  searchQuery = ''; SEARCH.q = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
+  searchQuery = ''; SEARCH.q = ''; statusFilter = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
   calendarMonth = firstOfMonth(new Date()); requestToken = 0;
   adminTab = 'departments'; setPinUnlocked(false); document.getElementById('actN').style.display = 'none';
   chatStop(); closeSuggest();
@@ -1177,6 +1197,7 @@ function returnToLogin() {
   document.getElementById('priFilter').value = '';
   document.getElementById('assigneeFilter').value = '';
   document.getElementById('showClosed').checked = true;
+  document.getElementById('statusFilter').value = '';
   closePopMenu();
 
   // Close the admin panel if it was left open.
@@ -1471,6 +1492,7 @@ function passesFilters(t) {
   const q = searchQuery.trim().toLowerCase();
   if (q && !SEARCH.q && !t.name.toLowerCase().includes(q)) return false; // a search over all dates is matched by the server
   if (priFilter && t.priority !== priFilter) return false;
+  if (statusFilter && (statusFilter === 'open' ? t.status === 'complete' : t.status !== statusFilter)) return false;
   if (assigneeFilter && assigneeIds(t).indexOf(assigneeFilter) === -1) return false;
   return true;
 }
@@ -1561,7 +1583,7 @@ function renderTable() {
   (SEARCH.q ? STATUSES : ['__earlier__'].concat(STATUSES)).forEach(status => {
     if (status === 'complete' && !showClosed && !SEARCH.q) return;
     const groupTasks = filteredGroupTasks(status);
-    if (status === '__earlier__' && !groupTasks.length) return;
+    if ((status === '__earlier__' || statusFilter) && !groupTasks.length) return;
     const meta = status === '__earlier__' ? { label: 'Still open from earlier days', dot: '#f97316' } : STATUS_META[status];
     const collapsed = collapsedGroups.has(status);
     html += `
@@ -2214,6 +2236,68 @@ document.getElementById('assigneeFilter').addEventListener('change', e => { assi
 document.getElementById('sortBy').value = sortBy;
 document.getElementById('sortBy').addEventListener('change', e => { sortBy = e.target.value; localStorage.setItem('dtt_sort', sortBy); renderCurrent(); });
 document.getElementById('showClosed').addEventListener('change', e => { showClosed = e.target.checked; renderCurrent(); });
+document.getElementById('statusFilter').addEventListener('change', e => {
+  statusFilter = e.target.value;
+  if (statusFilter === 'complete' && !showClosed) { showClosed = true; document.getElementById('showClosed').checked = true; }
+  renderCurrent();
+});
+document.getElementById('createTaskBtn').addEventListener('click', () => openCreateTask());
+/** "+ Create task": what it is, who does it (one or more people, or a department), and an optional deadline and priority. */
+function openCreateTask() {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  const people = [me].concat(taggable).filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
+  const inp = 'width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:13.5px';
+  overlay.innerHTML = `<div class="modal" style="width:460px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>Create task</h2><button class="modal-close" data-x>✕</button></div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
+      <label class="ct-l">Task<textarea id="ctName" rows="2" maxlength="500" placeholder="What needs to be done?" style="${inp};resize:vertical"></textarea></label>
+      <div class="ct-l">Assign to <span class="ct-h">(one or more people)</span>
+        <div id="ctChosen" class="ct-chips"></div>
+        <input id="ctFind" placeholder="Type a name…" autocomplete="off" style="${inp}">
+        <div id="ctList" class="ct-list"></div></div>
+      <label class="ct-l">Department <span class="ct-h">(used when no person is picked)</span><select id="ctDept" style="${inp}">
+        <option value="">— Pick a department —</option>${departments.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}</select></label>
+      <div style="display:flex;gap:10px">
+        <label class="ct-l" style="flex:1">Deadline <span class="ct-h">(optional)</span><input type="date" id="ctDeadline" min="${todayStr()}" style="${inp}"></label>
+        <label class="ct-l" style="flex:1">Priority <span class="ct-h">(optional)</span><select id="ctPri" style="${inp}"><option value="">–</option>
+          ${Object.keys(PRIORITIES).map(k => `<option value="${k}">${escapeHtml(PRIORITIES[k].label)}</option>`).join('')}</select></label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:4px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="ctOk" style="flex:1;padding:9px;font-size:13px">＋ Create task</button></div>
+    </div></div>`;
+  document.body.appendChild(overlay);
+  const chosen = [];
+  const $ = sel => overlay.querySelector(sel);
+  const drawChosen = () => {
+    $('#ctChosen').innerHTML = chosen.map(id => { const p = people.find(x => x.id === id) || { name: id };
+      return `<span class="ct-chip">${escapeHtml(id === me.id ? me.name + ' (you)' : p.name)}<b data-un="${id}">✕</b></span>`; }).join('');
+    overlay.querySelectorAll('[data-un]').forEach(b => b.addEventListener('click', () => { chosen.splice(chosen.indexOf(b.getAttribute('data-un')), 1); drawChosen(); drawList(); }));
+  };
+  const drawList = () => {
+    const q = $('#ctFind').value.trim().toLowerCase();
+    const list = people.filter(p => chosen.indexOf(p.id) === -1 && (!q || p.name.toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || p.name.toLowerCase().includes(q))).slice(0, q ? 8 : 0);
+    $('#ctList').innerHTML = list.map(p => `<div class="ct-opt" data-pick="${p.id}"><span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(p.id)}">${initials(p.name)}</span>${escapeHtml(p.id === me.id ? p.name + ' (you)' : p.name)}</div>`).join('');
+    overlay.querySelectorAll('[data-pick]').forEach(o => o.addEventListener('click', () => { chosen.push(o.getAttribute('data-pick')); $('#ctFind').value = ''; drawChosen(); drawList(); $('#ctFind').focus(); }));
+  };
+  $('#ctFind').addEventListener('input', drawList);
+  $('#ctFind').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = overlay.querySelector('[data-pick]'); if (f) f.click(); } });
+  const close = () => overlay.remove();
+  overlay.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close));
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  $('#ctOk').addEventListener('click', async () => {
+    const name = $('#ctName').value.trim(), dept = $('#ctDept').value;
+    if (!name) { $('#ctName').focus(); return showToast('Write what the task is.', 'error'); }
+    if (!chosen.length && !dept) { $('#ctFind').focus(); return showToast('Pick a person or a department.', 'error'); }
+    const done = startButtonBusy($('#ctOk'), 'Creating…');
+    try {
+      await srv('createTask', token, { name: name, people: chosen, dept: dept, deadline: $('#ctDeadline').value, priority: $('#ctPri').value });
+      close(); showToast('Task created', 'success');
+      wbTasksAt = 0;
+      if (SEARCH.q) { SEARCH.q = ''; searchQuery = ''; document.getElementById('searchInput').value = ''; }
+      currentDate = todayStr(); loadTasksForDate(currentDate);
+    } catch (err) { done(); handleServerError(err); }
+  });
+  setTimeout(() => $('#ctName').focus(), 50);
+}
 document.getElementById('collapseAllSub').addEventListener('click', () => { expandedSubtasks.clear(); renderTable(); });
 /* ══ Admin panel ══ */
 let adminTab = 'departments';

@@ -20,8 +20,9 @@ editor when you need to run it, then remove it again.
   Departments are managed in Admin settings → Departments.
 - Tasks are made on the Whiteboard (tag someone with `@` in a post; tagging in a reply only notifies). A post that
   made tasks, with its replies, is shown only to the people who can see those tasks (tagged people, or the
-  department; the giver; admins). Other posts are for everyone. The Tasks screen has no
-  "+ Add Task" any more; it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
+  department; the giver; admins). Other posts are for everyone. The Tasks screen also has
+  **＋ Create task** (the task, one or more people or a department, an optional deadline and priority) and a
+  **Status** filter (open, to acknowledge, scheduled, in progress, completed); it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
   who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
   open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
