@@ -61,7 +61,9 @@ editor when you need to run it, then remove it again.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
 - **Steps:** every task starts as **To acknowledge** (shown in red on the Tasks screen and the Whiteboard until it
-  is acknowledged). Only the people tagged in it (for a department task: that
+  is acknowledged). **Complete** needs a note of what was done (a photo is optional); that note stays shown
+  with the completed task. Open tasks show their latest comment or update. The search box looks through tasks of
+  every date (names, subtasks, comments and updates). Only the people tagged in it (for a department task: that
   department's people, not admins) can press **Acknowledge** and choose
   **Start now** (→ In Progress) or **Schedule** (→ Scheduled, then **Start**). Once **In Progress**, and also after
   **Complete**, they add **progress steps** (one per line, each timestamped). Each person can **✎ edit** or

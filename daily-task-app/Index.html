@@ -195,6 +195,12 @@ tr.task-row:hover .quick-status{display:flex}
 .qs-btn.qs-hist{background:transparent;color:#6b7080;padding:4px 6px}
 .wf-chip{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px;white-space:nowrap}
 .wf-chip.wait{background:#fff7ed;color:#c2410c}
+.t-last{flex:1 1 100%;font-size:12.5px;color:#4b5263;background:#f6f7fa;border-radius:8px;padding:5px 9px;line-height:1.4;overflow-wrap:anywhere;margin:2px 0}
+.t-last .t-when{color:#9aa0ae;white-space:nowrap}
+.t-last.done-note{background:#ecfdf5;color:#065f46}
+tr.task-row.done .t-last{text-decoration:none}
+.search-note{padding:8px 12px;font-size:13px;color:#0f3460;font-weight:600;background:#eef4ff}
+.date-pill{background:#eef2ff;color:#3730a3}
 /* Not yet acknowledged: red until the tagged person acknowledges it */
 tr.task-row.unack{background:#fef2f2;box-shadow:inset 4px 0 0 #dc2626}
 tr.task-row.unack:hover{background:#fee2e2}
@@ -1148,7 +1154,7 @@ function returnToLogin() {
   tasks = [];
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
   collapsedGroups = new Set(); expandedSubtasks = new Set();
-  searchQuery = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
+  searchQuery = ''; SEARCH.q = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
   calendarMonth = firstOfMonth(new Date()); requestToken = 0;
   adminTab = 'departments'; setPinUnlocked(false); document.getElementById('actN').style.display = 'none';
   chatStop(); closeSuggest();
@@ -1386,7 +1392,31 @@ function reloadCurrentView() {
 }
 
 let loadedDate = null;
+/** The search box looks through every date (the server matches names, subtasks, comments and updates). While a
+ *  search is on, the Tasks screen lists its results instead of the day's tasks. */
+const SEARCH = { q: '', timer: 0, rid: 0 };
+function onSearchInput(v) {
+  searchQuery = v;
+  const q = v.trim();
+  clearTimeout(SEARCH.timer);
+  if (q.length >= 2) {
+    if (!tasksOnScreen()) { SEARCH.q = q; switchView('table'); return; }
+    SEARCH.timer = setTimeout(() => runTaskSearch(q), 300);
+  } else if (SEARCH.q) { SEARCH.q = ''; SEARCH.rid++; loadTasksForDate(currentDate); }
+  else renderCurrent();
+}
+function runTaskSearch(q) {
+  SEARCH.q = q || SEARCH.q;
+  const rid = ++SEARCH.rid, my = SEARCH.q;
+  setSyncStatus('Searching…', 'saving');
+  srv('searchTasks', token, my).then(list => {
+    if (rid !== SEARCH.rid || SEARCH.q !== my) return;
+    setSyncStatus('');
+    tasks = list || []; renderCurrent();
+  }).catch(err => { setSyncStatus(''); handleServerError(err); });
+}
 function loadTasksForDate(dateStr) {
+  if (SEARCH.q) return runTaskSearch(); // a search is on: refresh its results instead
   const myToken = ++requestToken;
   // Refreshing the day already on screen happens quietly (no full-screen loader); only a new day shows it.
   if (dateStr !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
@@ -1439,13 +1469,15 @@ function sortTasks(list) {
 }
 function passesFilters(t) {
   const q = searchQuery.trim().toLowerCase();
-  if (q && !t.name.toLowerCase().includes(q)) return false;
+  if (q && !SEARCH.q && !t.name.toLowerCase().includes(q)) return false; // a search over all dates is matched by the server
   if (priFilter && t.priority !== priFilter) return false;
   if (assigneeFilter && assigneeIds(t).indexOf(assigneeFilter) === -1) return false;
   return true;
 }
 function dragHandle(t) { return sortBy === 'manual' ? `<span class="drag-h" data-drag="${t.id}" title="Drag to reorder">⠿</span>` : ''; }
-function sincePill(t) { return isEarlier(t) ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''; }
+function sincePill(t) {
+  if (SEARCH.q) return t.date ? `<span class="since-pill date-pill">📅 ${escapeHtml(formatShortDate(t.date))}</span>` : '';
+  return isEarlier(t) ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''; }
 
 /** Drag ⠿ to reorder tasks inside their group (mouse and touch). The new order is saved for everyone. */
 function bindSortDrag(root) {
@@ -1506,6 +1538,7 @@ function saveOrder(group, shownIds) {
 }
 /** One status group. `where`: 'today' (only the day's own tasks), 'earlier' (open ones from before), 'all'. */
 function filteredGroupTasks(status, where) {
+  if (SEARCH.q) where = 'all';
   let list = tasks.filter(t => (status === '__earlier__' ? isEarlier(t) : t.status === status && (where === 'all' || !isEarlier(t))));
   return sortTasks(list.filter(passesFilters));
 }
@@ -1514,15 +1547,19 @@ function filteredGroupTasks(status, where) {
 function renderTable() {
   const body = document.getElementById('sheetBody');
 
+  if (SEARCH.q && tasks.length === 0) {
+    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No task on any date matches “${escapeHtml(SEARCH.q)}”.</div></td></tr>`;
+    return;
+  }
   if (tasks.length === 0) {
     body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day. New tasks are made on the <strong>📝 Whiteboard</strong> — tag someone with @.</div></td></tr>`;
     return;
   }
 
-  let html = '';
+  let html = SEARCH.q ? `<tr class="group-row"><td colspan="8"><div class="search-note">🔍 ${tasks.length}${tasks.length >= 150 ? '+' : ''} result${tasks.length === 1 ? '' : 's'} for “${escapeHtml(SEARCH.q)}” from all dates</div></td></tr>` : '';
   let rowNum = 0;
-  ['__earlier__'].concat(STATUSES).forEach(status => {
-    if (status === 'complete' && !showClosed) return;
+  (SEARCH.q ? STATUSES : ['__earlier__'].concat(STATUSES)).forEach(status => {
+    if (status === 'complete' && !showClosed && !SEARCH.q) return;
     const groupTasks = filteredGroupTasks(status);
     if (status === '__earlier__' && !groupTasks.length) return;
     const meta = status === '__earlier__' ? { label: 'Still open from earlier days', dot: '#f97316' } : STATUS_META[status];
@@ -1606,6 +1643,7 @@ function renderTaskRow(task, rowNum, group) {
           ? `<div class="edit-box"><textarea class="edit-in" data-name-in="${task.id}" rows="1" maxlength="500">${escapeHtml(task.name)}</textarea>
               <button class="mini-btn primary" data-name-save="${task.id}">Save</button><button class="mini-btn" data-name-cancel="${task.id}">Cancel</button></div>`
           : `<div class="task-name">${escapeHtml(task.name)}</div>${canEditCreatorOnly ? `<button class="edit-pen" data-name-edit="${task.id}" title="Edit task">✎</button>` : ''}`}
+        ${lastNoteHtml(task)}
         ${quickStatusHtml}
       </div>
     </td>
@@ -1618,6 +1656,20 @@ function renderTaskRow(task, rowNum, group) {
   </tr>`;
 }
 
+/** Under a task: for a completed one, what was done (its closing note); otherwise its latest comment or update. */
+function lastNoteHtml(t) {
+  const log = (t.log || []).filter(e => !e.deleted);
+  const who = e => escapeHtml(personLabel(e.by) || 'Someone');
+  if (t.status === 'complete') {
+    const e = log.filter(x => x.type === 'complete').slice(-1)[0];
+    if (!e) return '';
+    const note = String(e.text || '').replace(/^Completed( — )?/, '');
+    return `<div class="t-last done-note">✔ <b>${who(e)}</b>${note ? ': ' + escapeHtml(note) : ' completed it'} <span class="t-when">· ${escapeHtml(timeLabel(e.at))}</span></div>`;
+  }
+  const e = log.filter(x => x.type === 'comment' || x.type === 'note').slice(-1)[0];
+  if (!e) return '';
+  return `<div class="t-last">${e.type === 'comment' ? '💬' : '📈'} <b>${who(e)}</b>: ${e.type === 'comment' ? commentHtml(e) : escapeHtml(e.text || '')} <span class="t-when">· ${escapeHtml(timeLabel(e.at))}</span></div>`;
+}
 function renderSubtaskPanel(task) {
   const subs = task.subtasks || [];
   const own = isCreatorOrAdmin(task) || canActOn(task); // the giver, admins and the people working it
@@ -1745,13 +1797,13 @@ function bindWf(root) {
     if (t) wfClick(t, el.getAttribute('data-wf'), el);
   }));
 }
-/** Mark as complete: an optional closing note and optional photos (up to 3, e.g. proof of the work). */
+/** Mark as complete: a closing note (required: what was done) and optional photos (up to 3, e.g. proof of the work). */
 function openCompleteDialog(t, btn) {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
   overlay.innerHTML = `<div class="modal" style="width:420px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>Mark as complete</h2><button class="modal-close" data-x>✕</button></div>
-    <div class="modal-body"><div class="c-hint" style="margin-bottom:6px">Add a closing note and a photo if you like — both optional.</div>
-    <input id="cpNote" maxlength="1000" placeholder="e.g. Delivered to the warehouse" style="width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit">
+    <div class="modal-body"><div class="c-hint" style="margin-bottom:6px">Write what was done <b>(required)</b>. A photo is optional.</div>
+    <textarea id="cpNote" maxlength="1000" rows="2" placeholder="e.g. Delivered to the warehouse" style="width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;resize:vertical"></textarea>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><div id="cpPhotos" style="display:contents"></div>
     <button class="mini-btn" id="cpAdd" style="height:56px;padding:0 12px;font-size:13px">📷 Add photo</button></div>
     <div style="display:flex;gap:8px;margin-top:14px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="cpOk" style="flex:1;padding:9px;font-size:13px">✔ Complete</button></div></div></div>`;
@@ -1776,9 +1828,13 @@ function openCompleteDialog(t, btn) {
     });
     inp.click();
   });
+  const noteEl = overlay.querySelector('#cpNote'), okBtn = overlay.querySelector('#cpOk');
+  const gate = () => { okBtn.disabled = !noteEl.value.trim(); okBtn.style.opacity = okBtn.disabled ? '.5' : ''; };
+  noteEl.addEventListener('input', gate); gate();
   overlay.querySelector('#cpOk').addEventListener('click', async () => {
     const ok = overlay.querySelector('#cpOk');
-    const saved = await runTaskAction(t.id, 'complete', { text: overlay.querySelector('#cpNote').value.trim(), photos: photos.map(p => ({ name: p.name, mime: p.mime, data: p.data })) }, ok);
+    if (!noteEl.value.trim()) { noteEl.focus(); return showToast('Write what was done first.', 'error'); }
+    const saved = await runTaskAction(t.id, 'complete', { text: noteEl.value.trim(), photos: photos.map(p => ({ name: p.name, mime: p.mime, data: p.data })) }, ok);
     if (saved) close();
   });
   setTimeout(() => overlay.querySelector('#cpNote').focus(), 50);
@@ -2152,7 +2208,7 @@ document.getElementById('prevDay').addEventListener('click', () => { currentDate
 document.getElementById('nextDay').addEventListener('click', () => { currentDate = shiftDate(currentDate, 1); loadTasksForDate(currentDate); });
 document.getElementById('todayBtn').addEventListener('click', () => { currentDate = todayStr(); loadTasksForDate(currentDate); });
 document.getElementById('datePicker').addEventListener('change', e => { if (e.target.value) { currentDate = e.target.value; loadTasksForDate(currentDate); } });
-document.getElementById('searchInput').addEventListener('input', e => { searchQuery = e.target.value; renderCurrent(); });
+document.getElementById('searchInput').addEventListener('input', e => onSearchInput(e.target.value));
 document.getElementById('priFilter').addEventListener('change', e => { priFilter = e.target.value; renderCurrent(); });
 document.getElementById('assigneeFilter').addEventListener('change', e => { assigneeFilter = e.target.value; renderCurrent(); });
 document.getElementById('sortBy').value = sortBy;
@@ -2980,6 +3036,7 @@ function taskLiveHtml(t) {
       ${t.priority && PRIORITIES[t.priority] ? `<span style="color:${PRIORITIES[t.priority].color};font-weight:600">⚑ ${PRIORITIES[t.priority].label}</span>` : ''}
       ${t.deadline ? `<span>📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
       ${t.date && t.date < todayStr() ? `<span class="since-pill">since ${escapeHtml(formatShortDate(t.date))}</span>` : ''}</div>
+    ${t.status === 'complete' ? lastNoteHtml(t) : ''}
     ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
     <div class="tact"><button data-tprog="${t.id}" class="${wbOpen[t.id] ? 'on' : ''}">📈 Progress${notes ? ' (' + notes + ')' : ''}</button>
       <button data-tcmt="${t.id}" class="${wbCmt[t.id] ? 'on' : ''}">💬 Comment${cmts.length ? ' (' + cmts.length + ')' : ''}</button></div>
