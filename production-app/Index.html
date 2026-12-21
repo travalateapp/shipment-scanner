@@ -2602,7 +2602,6 @@ function cutTodayAddSave(btn) {
 }
 function cutComplete(id) {
   var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
-  S.data.ccRest = 'DRAFT';
   modal('Complete ' + c.item + ' × ' + c.qty + ' · ' + c.id, '<label class="f">Completed on</label><input id="ccD" type="date" value="' + todayIso() + '">' +
     '<label class="f">Pieces cut (planned ' + c.qty + ')</label><input id="ccQ" type="number" inputmode="numeric" min="1" value="' + c.qty + '" oninput="cutDoneHint(' + c.qty + ');cutCalcScale(' + c.qty + ')"><div id="ccH" class="muted" style="margin-top:4px"></div>' +
     '<div class="muted" style="margin:10px 0 6px">What was really cut: rolls (× roll size fill in the amount) or the amount. Leave blank if not known.</div>' + cutMatRows(c) +
@@ -2612,11 +2611,10 @@ function cutComplete(id) {
 /* Fewer pieces cut: the calculation of each material follows the pieces. */
 /* Pieces cut ≠ planned: more raises the line; fewer asks what happens to the other pieces. */
 function cutDoneHint(all) {
-  var q = Number(val('ccQ')) || 0, h = $('ccH'), keep = S.data.ccRest || 'DRAFT';
+  var q = Number(val('ccQ')) || 0, h = $('ccH');
   if (!(q > 0) || q === all) { h.innerHTML = ''; return; }
   if (q > all) { h.innerHTML = 'The cutting becomes <b>' + q + '</b> pcs (planned ' + all + ').'; return; }
-  var o = function (v, t) { return '<label class="pmpo" style="margin:4px 0 0"><input type="radio" name="ccR"' + (keep === v ? ' checked' : '') + ' onchange="S.data.ccRest=\'' + v + '\'"><div>' + t + '</div></label>'; };
-  h.innerHTML = 'The other <b>' + (all - q) + '</b> pcs:' + o('DRAFT', 'Back to Cutting Required as a <b>Draft</b> (still to cut)') + o('NONE', '<b>Not cut</b>: only the pieces change to ' + q);
+  h.innerHTML = 'The balance <b>' + (all - q) + '</b> pcs goes back to <b>Cutting Required</b> as a Draft (still to cut).';
 }
 function cutCalcScale(all) {
   var q = Number(val('ccQ')) || 0;
@@ -2632,7 +2630,7 @@ function cutCompleteSave(id, btn) {
   if (!(q > 0) || q % 1) return toast('Enter the pieces cut.');
   if (q !== c.qty && (c.status === 'DONE' || c.opening)) return toast('Enter all ' + c.qty + ' pieces.');
   busy(btn, true);
-  api('setCuttingStatus', S.token, id, 'DONE', val('ccD'), cutMatVals(), q, q < c.qty ? S.data.ccRest || 'DRAFT' : '').then(function (r) { toast(id + ' completed: available for the next jobs'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
+  api('setCuttingStatus', S.token, id, 'DONE', val('ccD'), cutMatVals(), q, q < c.qty ? 'DRAFT' : '').then(function (r) { toast(id + ' completed: available for the next jobs'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 function cutMatRows(c) {
   return '<div class="scroll"><table class="tbl"><tr><th>CR material</th><th class="r">Calculation</th><th class="r">Rolls</th><th class="r">Actual cut</th><th class="r">Difference</th></tr>' + c.materials.map(function (m) {

@@ -57,7 +57,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   from the store at Cutting today, On table and Completed. A live **🔴 Cutting today** block above New cutting lists the SKUs
   and pieces chosen for today; its **+ Add to cutting today** adds any SKU straight into Cutting today (not from Cutting
   Required), and each line has **✔ Complete**. Completing asks the pieces cut: more than planned raises the cutting; fewer
-  asks whether the other pieces go back to Cutting Required as a Draft or are not cut. "Cutting priority" is now **Cutting Required**; "Available" is now **Cutting Available**.
+  puts the balance back in Cutting Required as a Draft (always; Remove it there if it is not needed). "Cutting priority" is now **Cutting Required**; "Available" is now **Cutting Available**.
 - **Available and Planned: no empty rows (Dec 2026):** a SKU with 0 available and no Next-1/2/3 job is not listed.
 - **Count 2 hidden from employees (Dec 2026):** only a super admin sees count 2 in a batch (the Count 2 row, count 1 vs
   count 2, earlier counts) and its log lines (random picks, count 2, "count 1 is final"). Staff and karigars see one
