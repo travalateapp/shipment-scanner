@@ -2612,7 +2612,7 @@ function cuttingView(token) {
     crCount: readMaterials_().filter(m => m.active && m.tags.indexOf('CR') >= 0).length };
 }
 
-/** data = { item, qty (pieces), note, date }: a cutting to be done. */
+/** data = { item, qty (pieces), note, date, today }: a cutting to be done (a Draft; today = straight into Cutting today). */
 function saveCutting(token, data) {
   const u = authStaff_(token, 'cutting');
   data = data || {};
@@ -2631,12 +2631,12 @@ function saveCutting(token, data) {
     const sh = sheet_(SHEET.CUTTINGS);
     ensureHeaders_(sh, HEADERS[SHEET.CUTTINGS]);
     const last = readCuttings_().filter(c => CUT_OPEN.indexOf(c.status) >= 0).reduce((n, c) => Math.max(n, c.priority || 0), 0);
-    sh.appendRow([id, "'" + date, item, q, JSON.stringify(mats), 'DRAFT', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '', last + 1]); // a Draft, last in Cutting Required
+    sh.appendRow([id, "'" + date, item, q, JSON.stringify(mats), data.today ? 'TODAY' : 'DRAFT', String(data.note || '').slice(0, 200), u.id, nowStr_(), '', '', '', last + 1]); // last in Cutting Required
     forget_('cuttings');
     return id;
   });
   lowStockAlerts_(stockBefore);
-  log_(u, 'CUTTING', id, item + ' × ' + q + ': ' + mats.map(m => m.name + ' ' + m.qty + ' ' + m.unit + (m.rolls ? ' (' + m.rolls + ' rolls)' : '')).join(', '));
+  log_(u, 'CUTTING', id, item + ' × ' + q + (data.today ? ' (straight into Cutting today)' : '') + ': ' + mats.map(m => m.name + ' ' + m.qty + ' ' + m.unit + (m.rolls ? ' (' + m.rolls + ' rolls)' : '')).join(', '));
   return cuttingView(token);
 }
 
