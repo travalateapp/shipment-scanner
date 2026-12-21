@@ -51,8 +51,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
 - **Cutting Room: Draft, Cutting today, Cutting Required (Dec 2026):** a new cutting (also from the Daily Task) starts as
-  **Draft** (no fabric taken from the store yet). The status list is Draft · Cutting today · On table · Planned · Completed ·
-  Remove. **Cutting today** asks how many pieces are cut today, and **Completed** asks the pieces cut: fewer pieces split the
+  **Draft** (no fabric taken from the store yet). The status list is Draft · Cutting today · Completed · Remove (On table and Planned
+  were taken out; old lines in them show it until changed; undo of Completed goes back to Cutting today). **Cutting today** asks how many pieces are cut today, and **Completed** asks the pieces cut: fewer pieces split the
   cutting (the rest stays as it was, as a new C- line in the same place; the CR materials follow the pieces). Fabric is taken
   from the store at Cutting today, On table and Completed. A live **🔴 Cutting today** block above New cutting lists the SKUs
   and pieces chosen for today; its **+ Add to cutting today** adds any SKU straight into Cutting today (not from Cutting

@@ -2408,7 +2408,8 @@ function cutStatusCell(c, canCut) {
     (canCut ? '<div><a class="lnk" style="font-size:12.5px" onclick="cutUndo(\'' + esc(c.id) + '\',this)">undo</a></div>' : '');
   var dt = c.status === 'PLANNED' ? c.planned : c.status === 'DONE' ? String(c.doneAt || '').slice(0, 10) : '';
   if (!canCut) return '<span class="pill' + (c.status === 'DONE' ? ' ok' : c.status === 'PLANNED' ? ' info' : c.status === 'TODAY' ? ' warn' : '') + '">' + (CUT_ST.filter(function (x) { return x[0] === c.status; })[0] || ['', c.status])[1] + '</span>' + (dt ? ' ' + d(dt) : '');
-  return '<div class="cst" data-id="' + esc(c.id) + '" data-st="' + c.status + '"><select onchange="cutSel(this)">' + CUT_ST.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+  // On table and Planned are no longer offered (Dec 2026); a line already in one of them still shows it until changed.
+  return '<div class="cst" data-id="' + esc(c.id) + '" data-st="' + c.status + '"><select onchange="cutSel(this)">' + CUT_ST.filter(function (x) { return (x[0] !== 'TODO' && x[0] !== 'PLANNED') || x[0] === c.status; }).map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
     '<input type="date" value="' + esc(dt) + '" style="' + (dt ? '' : 'display:none') + '" onchange="cutDate(this)"><button class="btn sm" style="display:none;margin:0" onclick="cutGo(this)">Save</button></div>';
 }
 function cutMatCells(c) {
@@ -2655,8 +2656,8 @@ function cutActualSave(id, btn) {
   api('setCuttingActual', S.token, id, lines).then(function (r) { toast('Actual cut saved'); preload('cuttingView', r); closeModal(); go(view); }).catch(function (e) { fail(e, btn); });
 }
 function cutUndo(id, a) {
-  if (!confirm('Undo: ' + id + ' goes back to "On table"?')) return;
-  cutStatus(id, 'TODO', '', a);
+  if (!confirm('Undo: ' + id + ' goes back to "Cutting today"?')) return;
+  cutStatus(id, 'TODAY', '', a);
 }
 function cutSel(sel) {
   var box = sel.closest('.cst'), v = sel.value, inp = box.querySelector('input'), btn = box.querySelector('button'), c = (S.data.cv.list || []).filter(function (x) { return x.id === box.dataset.id; })[0] || {};
@@ -2685,7 +2686,7 @@ function cutStatus(id, st, date, btn) {
   if (btn && btn.tagName === 'BUTTON') busy(btn, true); else if (btn) btn.disabled = true;
   var view = S.view;
   api('setCuttingStatus', S.token, id, st, date || '').then(function (r) {
-    toast(st === 'DONE' ? id + ' completed: available for the next jobs' : st === 'PLANNED' ? id + ' planned for ' + d(date) : st === 'TODO' ? id + ' on the table' : st === 'DRAFT' ? id + ' back to Draft' : id + ' removed');
+    toast(st === 'DONE' ? id + ' completed: available for the next jobs' : st === 'PLANNED' ? id + ' planned for ' + d(date) : st === 'TODO' ? id + ' on the table' : st === 'DRAFT' ? id + ' back to Draft' : st === 'TODAY' ? id + ' back to cutting today' : id + ' removed');
     preload('cuttingView', r); go(view);
   }).catch(function (e) { toast(e.message || String(e)); go(view); });
 }
