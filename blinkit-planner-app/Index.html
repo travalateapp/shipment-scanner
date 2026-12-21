@@ -5813,6 +5813,11 @@ function getRoInvoiceStyles_() {
    * Follows the warehouse picked on the dashboard.
    */
   function initDashCal(d, rows, el) {
+    // The open ROs / delivered ROs as they are NOW: 💬 Ask and Projections fetch a fresh Dashboard in the background
+    // (S.dash is replaced without redrawing the calendar), so `d` can be an older copy whose lines were since marked
+    // Delivered. Always read the current list, and only Planned / Created lines count as open.
+    var openNow = function () { return ((S.dash && S.dash.openROs) || d.openROs || []).filter(function (r) { return r.status === 'Planned' || r.status === 'Created'; }); };
+    var dlvNow = function () { return (S.dash && S.dash.delivered) || d.delivered || []; };
     var det = $('dCal'); if (!det) return;
     var KEEP_DLV = 20, DAYS = 51, start = addDays(today(), -KEEP_DLV), todayS = today(), c = dConf();
     var inWh = function (w) { return !S.dashWh || PlanCore.whNorm(w) === PlanCore.whNorm(S.dashWh); };
@@ -5824,7 +5829,7 @@ function getRoInvoiceStyles_() {
       var day = function (k) { return days[k] = days[k] || { disp: [], pack: [], arr: [], ros: [], out: [], exp: [], dlv: [], load: 0 }; };
       // ✅ ROs marked Delivered: on their delivery day.
       // They stay for 20 days after delivery, also on the day they were dispatched (the day they were shipped, if known).
-      roGroups(d.delivered || []).filter(function (x) { return inWh(x.wh) && x.lines[0] && x.lines[0].deliveredOn && x.lines[0].deliveredOn >= addDays(todayS, -KEEP_DLV); }).forEach(function (x) {
+      roGroupsdlvNow().filter(function (x) { return inWh(x.wh) && x.lines[0] && x.lines[0].deliveredOn && x.lines[0].deliveredOn >= addDays(todayS, -KEEP_DLV); }).forEach(function (x) {
         x.done = true; day(x.lines[0].deliveredOn).dlv.push(x);
         var dd = x.shippedOn || dispatchOf(x);
         if (dd) { day(dd).disp.push(x); day(dd).load += x.units; }
@@ -5835,7 +5840,7 @@ function getRoInvoiceStyles_() {
         if (x.ship) { day(x.ship).disp.push(x); day(x.ship).load += x.units; }
         if (x.appt) day(x.appt).arr.push(x);
       });
-      var groups = roGroups(d.openROs).filter(function (x) { return inWh(x.wh); });
+      var groups = roGroups(openNow()).filter(function (x) { return inWh(x.wh); });
       groups.forEach(function (x) {
         var dd = dispatchOf(x), ar = arrivalOf(x), ex = expiryOf(x);
         if (x.roDate) day(x.roDate).ros.push(x);
@@ -5850,7 +5855,7 @@ function getRoInvoiceStyles_() {
       // ⚠ An item that runs out before its next possible arrival (an open RO's arrival, or a new RO dispatched
       // after packing): shown on the day it runs out, with the days it would be out of stock.
       var arrOf = {};
-      roGroups(d.openROs).forEach(function (x) { var ar = arrivalOf(x); if (!ar || ar < todayS) return; x.lines.forEach(function (l) { var k = PlanCore.whNorm(x.wh) + '|' + l.item; if (!arrOf[k] || ar < arrOf[k]) arrOf[k] = ar; }); });
+      roGroups(openNow()).forEach(function (x) { var ar = arrivalOf(x); if (!ar || ar < todayS) return; x.lines.forEach(function (l) { var k = PlanCore.whNorm(x.wh) + '|' + l.item; if (!arrOf[k] || ar < arrOf[k]) arrOf[k] = ar; }); });
       rows.forEach(function (r) {
         if (!(r.rate > 0) || r.days == null || !inWh(r.wh)) return;
         var out = addDays(todayS, Math.max(0, Math.floor(r.days)));
@@ -5948,7 +5953,7 @@ function getRoInvoiceStyles_() {
       lastInfo = info;
       if ($('calSched')) $('calSched').onclick = function () {
         var urg = function (x) { var m = 999; rows.forEach(function (r) { if (PlanCore.whNorm(r.wh) === PlanCore.whNorm(x.wh) && r.days != null) m = Math.min(m, r.days); }); return m - leadOf(x.wh); };
-        var sp = spreadDispatch(W.unsched, d.openROs, urg);
+        var sp = spreadDispatch(W.unsched, openNow(), urg);
         saveDays(sp.dates, 'Dispatch days given to ' + W.unsched.length + ' RO(s).');
       };
     };
@@ -5982,7 +5987,7 @@ function getRoInvoiceStyles_() {
     };
     var addHtml = function (k) {
       if (!can('Planner') || !isWorkDay(k)) return '';
-      var cand = roGroups(d.openROs).filter(function (x) { return inWh(x.wh) && !x.appt && (x.status === 'Created' || x.status === 'Planned') && dispatchOf(x) !== k; })
+      var cand = roGroups(openNow()).filter(function (x) { return inWh(x.wh) && !x.appt && (x.status === 'Created' || x.status === 'Planned') && dispatchOf(x) !== k; })
         .sort(function (a, b) { return (dispatchOf(a) || '0').localeCompare(dispatchOf(b) || '0') || a.wh.localeCompare(b.wh); });
       addCand = cand.map(function (x) {
         return { key: x.key, label: short(x.wh) + ' · ' + x.groups.join(' + ') + ' · ' + fmt(x.units) + ' units · ' + (dispatchOf(x) ? 'now ' + dlab(dispatchOf(x)) : 'no dispatch day') + (x.roNo ? ' · #' + x.roNo : '') };
@@ -6033,7 +6038,7 @@ function getRoInvoiceStyles_() {
         }
         return;
       }
-      var grp = function (k) { return roGroups(d.openROs).filter(function (x) { return x.key === k; })[0]; };
+      var grp = function (k) { return roGroups(openNow()).filter(function (x) { return x.key === k; })[0]; };
       var mvb = e.target.closest('.mvGo');
       if (mvb) {
         var key = mvb.getAttribute('data-k'), inp = q('mvIn', key), g = grp(key); if (!g || !inp.value) return;
@@ -6086,7 +6091,7 @@ function getRoInvoiceStyles_() {
       var snooze = Number(load('bp_remind_until') || 0);
       if (!can('Planner') || (!force && (snooze > Date.now() || S.remindShown))) return;
       S.remindShown = true; // once per opening (the Dashboard redraws when fresh data arrives)
-      var due = roGroups(d.openROs).filter(function (x) { return x.status === 'Created' && x.appt && x.appt < todayS; })
+      var due = roGroups(openNow()).filter(function (x) { return x.status === 'Created' && x.appt && x.appt < todayS; })
         .sort(function (a, b) { return a.appt.localeCompare(b.appt); });
       if (!due.length) { if (popOpenR()) closeModal(); return; }
       openModal('<h2>⏰ Appointment date passed</h2><div class="small muted">These ROs had their appointment and are not marked Delivered yet. Mark each as delivered (on its date), or give it a new appointment.</div>' +
@@ -6102,7 +6107,7 @@ function getRoInvoiceStyles_() {
       $('remClose').onclick = closeModal;
       $('modalBox').onclick = function (e) {
         var b = e.target.closest('.rmDlGo, .rmApGo'); if (!b) return;
-        var k = b.getAttribute('data-k'), g = roGroups(d.openROs).filter(function (x) { return x.key === k; })[0]; if (!g) return;
+        var k = b.getAttribute('data-k'), g = roGroups(openNow()).filter(function (x) { return x.key === k; })[0]; if (!g) return;
         var isDl = b.classList.contains('rmDlGo'), inp = $('modalBox').querySelector((isDl ? '.rmDl' : '.rmAp') + '[data-k="' + k.replace(/"/g, '\\"') + '"]');
         if (!inp || !inp.value) { toast(isDl ? 'Enter the delivery date.' : 'Enter the new appointment date.', 4000); return; }
         var ch = isDl ? { status: 'Delivered', deliveredOn: inp.value } : { appt: inp.value };
@@ -6118,7 +6123,7 @@ function getRoInvoiceStyles_() {
       var mvb = e.target.closest('.mvGo');
       if (mvb) {
         var key = mvb.getAttribute('data-k'), inp = $('dCalBody').querySelector('.mvIn[data-k="' + key.replace(/"/g, '\\"') + '"]');
-        var g = roGroups(d.openROs).filter(function (x) { return x.key === key; })[0]; if (!g || !inp.value) return;
+        var g = roGroups(openNow()).filter(function (x) { return x.key === key; })[0]; if (!g || !inp.value) return;
         if (!isWorkDay(inp.value)) { toast(dlab(inp.value) + ' is not a dispatch day (Settings → Dispatch).', 5000); return; }
         var dates = {}; g.batches.forEach(function (b) { dates[b] = inp.value; });
         mvb.disabled = true; S.dashCalDay = inp.value; saveDays(dates, 'Moved to ' + dlab(inp.value) + '.');
