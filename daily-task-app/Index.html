@@ -195,6 +195,13 @@ tr.task-row:hover .quick-status{display:flex}
 .qs-btn.qs-hist{background:transparent;color:#6b7080;padding:4px 6px}
 .wf-chip{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px;white-space:nowrap}
 .wf-chip.wait{background:#fff7ed;color:#c2410c}
+/* Not yet acknowledged: red until the tagged person acknowledges it */
+tr.task-row.unack{background:#fef2f2;box-shadow:inset 4px 0 0 #dc2626}
+tr.task-row.unack:hover{background:#fee2e2}
+.post.unack,.post:has(.tlive.unack){border-color:#fca5a5;box-shadow:inset 4px 0 0 #dc2626;background:#fff5f5}
+.tlive.unack{border-color:#fca5a5;background:#fef2f2}
+.unack .wf-chip.wait{background:#fee2e2;color:#b91c1c}
+.unack .qs-btn.qs-ack{background:#dc2626;color:#fff;border-color:#dc2626}
 .wf-chip.sched{background:#f3e8ff;color:#7e22ce}
 .wf-chip.sched.due{background:#fee2e2;color:#b91c1c}
 .tl{list-style:none;margin:0;padding:0;position:relative}
@@ -1590,7 +1597,7 @@ function renderTaskRow(task, rowNum, group) {
   const quickStatusHtml = wfHtml(task);
 
   return `
-  <tr class="task-row ${done ? 'done' : ''}" data-task="${task.id}" data-sort-item="${task.id}" data-sgroup="${group}">
+  <tr class="task-row ${done ? 'done' : ''} ${task.status === 'todo' ? 'unack' : ''}" data-task="${task.id}" data-sort-item="${task.id}" data-sgroup="${group}">
     <td class="numcell"><span class="rownum">${rowNum}</span>${canDeleteTask(task) ? `<button class="trash-btn" data-del="${task.id}" title="Delete task">🗑</button>` : ''}</td>
     <td>
       <div class="task-cell">
@@ -2714,6 +2721,7 @@ function notifyNew(list) {
 window.openChatFromNotification = function (convId) {
   if (!me) return;
   if (/^task:/.test(convId)) return openTaskFromPush(convId.slice(5));
+  if (/^post:/.test(convId)) return openPostFromPush(convId.split(':')[1], convId.split(':')[2] === 'r');
   if (convId === 'feed') switchView('feed'); else { CH.open = convId; switchView('chats'); }
 };
 
@@ -2803,6 +2811,28 @@ function openTaskFromPush(ref) {
   pushFocus = id;
   if (kind === 'comment') wbCmt[id] = true; else wbOpen[id] = true;
   if (currentView !== 'feed') switchView('feed'); else { wbTasksAt = 0; loadWbTasks(); }
+}
+/** A tapped Whiteboard notification ("post:<id>", or "post:<id>:r" for a reply): the Whiteboard, scrolled to that
+ *  post, with its replies open. Waits a few seconds for the post to arrive if the app was just opened. */
+function openPostFromPush(id, reply) {
+  if (!id) return switchView('feed');
+  if (currentView !== 'feed') switchView('feed');
+  if (reply) THREAD.all[id] = true;
+  let tries = 0;
+  const go = () => {
+    if (CH.msgs[id]) {
+      renderFeed(true);
+      const el = document.querySelector(`.post[data-mid="${id}"]`);
+      if (el) {
+        el.scrollIntoView({ block: 'start' });
+        el.style.boxShadow = '0 0 0 3px #93c5fd'; setTimeout(() => { el.style.boxShadow = ''; }, 2500);
+        return;
+      }
+    }
+    if (tries === 0) chatPoll();
+    if (++tries < 12) setTimeout(go, 500); else showToast('That post is no longer on the Whiteboard.', 'info');
+  };
+  go();
 }
 function focusPushedTask() {
   if (!pushFocus) return;
@@ -2945,7 +2975,7 @@ function taskLiveHtml(t) {
   const log = (t.log || []).filter(e => e.type !== 'comment').reverse();
   const cmts = (t.log || []).filter(e => e.type === 'comment');
   const notes = (t.log || []).filter(e => e.type === 'note' && !e.deleted).length;
-  return `<div class="tlive" data-tlive="${t.id}">
+  return `<div class="tlive ${t.status === 'todo' ? 'unack' : ''}" data-tlive="${t.id}">
     <div class="tlive-meta"><span class="st-chip"><i style="background:${st.dot}"></i>${st.label}</span>
       ${t.priority && PRIORITIES[t.priority] ? `<span style="color:${PRIORITIES[t.priority].color};font-weight:600">⚑ ${PRIORITIES[t.priority].label}</span>` : ''}
       ${t.deadline ? `<span>📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
@@ -2964,7 +2994,7 @@ function taskPostHtml(t) {
   const giver = t.createdBy || '';
   const p = personById(giver) || { id: giver, name: personLabel(giver) || 'Someone' };
   const to = t.assignedTo ? assigneeNames(t) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'the department');
-  return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''}" data-tpost="${t.id}">
+  return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''} ${t.status === 'todo' ? 'unack' : ''}" data-tpost="${t.id}">
     <div class="post-head"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div>
       <div class="who"><div class="nm">${escapeHtml(personLabel(giver) || p.name)} ▸ ${escapeHtml(to)}</div><div class="tm"><span class="tk">📋 Task</span> · ${escapeHtml(timeLabel(taskActivityAt(t)))}</div></div></div>
     <div class="post-body">${escapeHtml(t.name || '(untitled)')}</div>

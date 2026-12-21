@@ -1168,7 +1168,9 @@ function chatSync(token, since) {
         if ((per[conv] = (per[conv] || 0) + 1) <= CHAT_FIRST_LOAD || m.pinned) msgs.push(m);
       }
       msgs.reverse();
+      msgs = feedForMe_(emp, msgs, all);
     }
+    if (since) msgs = feedForMe_(emp, msgs, null);
   }
   const reads = {}, delivered = {};
   readAllObjects_('ChatReads').rows.forEach(r => {
@@ -1185,6 +1187,33 @@ function chatSync(token, since) {
   };
 }
 
+/** The Whiteboard shows a post that made tasks (and the replies under it) only to the people who can see one of
+ *  those tasks: the people it was given to, its giver and admins. Other posts are for everyone. rows: the chat
+ *  sheet's rows if already read (else the last 3000 are read, only when needed, to find a reply's post). */
+function feedForMe_(emp, msgs, rows) {
+  if (emp.Role === 'admin') return msgs;
+  if (!msgs.some(m => m.conv === FEED_ID && ((m.taskIds || []).length || m.replyTo))) return msgs;
+  const byId = {};
+  if (!rows) { const sh = chatSheet_(), last = sh.getLastRow(), from = Math.max(2, last - 2999); rows = last > 1 ? sh.getRange(from, 1, last - from + 1, CHAT_COLS.length).getValues() : []; }
+  const ci = CHAT_COLS.indexOf('ConvId'), ii = CHAT_COLS.indexOf('ID'), ri = CHAT_COLS.indexOf('ReplyTo'), ti = CHAT_COLS.indexOf('TaskIds'), fi = CHAT_COLS.indexOf('FromId');
+  rows.forEach(r => { if (String(r[ci]) === FEED_ID) byId[String(r[ii])] = { replyTo: String(r[ri] || ''), taskIds: parseJson_(r[ti], []), from: String(r[fi]) }; });
+  msgs.forEach(m => { if (m.conv === FEED_ID) byId[m.id] = { replyTo: m.replyTo || '', taskIds: m.taskIds || [], from: String(m.from) }; });
+  let tasks = null;
+  const me = String(emp.ID), memo = {};
+  const rootHidden = id => {
+    if (id in memo) return memo[id];
+    let r = byId[id], n = 0; while (r && r.replyTo && byId[r.replyTo] && n++ < 20) r = byId[r.replyTo];
+    let hide = false;
+    if (r && r.taskIds.length && r.from !== me) {
+      if (!tasks) { tasks = {}; allTasks_().forEach(t => { tasks[t.id] = t; }); }
+      const linked = r.taskIds.map(x => tasks[x]).filter(Boolean);
+      hide = linked.length > 0 && !linked.some(t => canSeeTask_(emp, t));
+    }
+    return (memo[id] = hide);
+  };
+  return msgs.filter(m => m.conv !== FEED_ID || !rootHidden(m.id));
+}
+
 /** Older messages of one chat (before the message number cseq), 50 at a time. */
 function chatOlder(token, convId, beforeCseq) {
   const emp = requireSession_(token);
@@ -1197,9 +1226,9 @@ function chatOlder(token, convId, beforeCseq) {
   for (let i = all.length - 1; i >= 0 && out.length < 50; i--) {
     if (String(all[i][CHAT_COLS.indexOf('ConvId')]) !== String(convId)) continue;
     const m = msgFromRow_(all[i]);
-    if (m.cseq < Number(beforeCseq)) out.push(msgOut_(m));
+    if (m.cseq < Number(beforeCseq)) out.push(m);
   }
-  return out.reverse();
+  return feedForMe_(emp, out.reverse(), all).map(msgOut_);
 }
 
 /** Marks a chat read up to seq (others see ✓✓). */
@@ -1439,18 +1468,19 @@ function chatSend(token, convId, p) {
       const first = String(emp.Name || 'Someone').split(' ')[0];
       // Tagging someone in a reply doesn't make a task: they just get a "mentioned you" push.
       const tagged = (mentions.people || []).map(String).filter(id => id !== String(emp.ID));
-      if (tagged.length) PUSH_QUEUE_.push({ to: tagged, title: '@ ' + first + ' mentioned you on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '' } });
+      if (tagged.length) PUSH_QUEUE_.push({ to: tagged, title: '@ ' + first + ' mentioned you on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '', conv: 'post:' + rootId + ':r' } });
       tagged.forEach(id => { tasked[id] = 1; });
       if (to.length) to = to.filter(id => !tasked[id]);
-      if (to.length) PUSH_QUEUE_.push({ to: to, title: '↩ ' + first + ' replied on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '' } });
+      if (to.length) PUSH_QUEUE_.push({ to: to, title: '↩ ' + first + ' replied on the Whiteboard', body: (text || '📎 Attachment').slice(0, 300), data: { kind: 'post', taskId: '', conv: 'post:' + rootId + ':r' } });
     } else if (conv.type === 'feed') {
       const ann = kind === 'announcement', tasked = {};
       if (!ann) PUSH_QUEUE_.forEach(q => q.to.forEach(id => { tasked[id] = 1; }));
-      const to = chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID) && !tasked[id]);
+      // A post that made tasks is seen only by the people it was given to (they get the "New task" push), so no one else is told.
+      const to = (m.taskIds || []).length ? [] : chatPeople_().map(x => x.id).filter(id => id !== String(emp.ID) && !tasked[id]);
       const first = String(emp.Name || 'Someone').split(' ')[0];
       const body = (kind === 'poll' ? '📊 Poll: ' : '') + (text || (att.length ? '📎 ' + (att[0].name || 'Attachment') : cuttings.length ? '✂ Cuttings sent' : ''));
       if (to.length) PUSH_QUEUE_.push({ to: to, title: ann ? '📢 Announcement from ' + first : '📝 ' + first + ' posted on the Whiteboard',
-        body: body.slice(0, 300), data: { kind: ann ? 'announcement' : 'post', taskId: '' } });
+        body: body.slice(0, 300), data: { kind: ann ? 'announcement' : 'post', taskId: '', conv: 'post:' + m.id } });
     } else {
       // A chat message (direct or group) reaches the other people in that chat.
       const to = (conv.members || []).map(String).filter(id => id !== String(emp.ID));
@@ -2061,6 +2091,7 @@ function cronTick() {
   try {
     sendDueReminders_();
     sendDigestIfDue_();
+    sendAckNags_();
   } finally { lock.releaseLock(); }
   flushPush_();
 }
@@ -2100,6 +2131,40 @@ function sendDigestIfDue_() {
     if (overdue) parts.push(overdue + ' overdue');
     PUSH_QUEUE_.push({ to: [p.id], title: '☀ Good morning, ' + p.name.split(' ')[0], body: 'Your tasks: ' + parts.join(' · '), data: { kind: 'digest', taskId: '' } });
   });
+}
+
+/** Every 3 hours a task is still waiting for acknowledgement, the people who must acknowledge it get a push
+ *  (8 am to 9 pm only). One push per person per round, listing their waiting tasks. */
+const ACK_NAG_MS = 3 * 3600e3;
+function sendAckNags_() {
+  const tz = Session.getScriptTimeZone(), now = Date.now(), h = Number(Utilities.formatDate(new Date(), tz, 'H'));
+  if (h < 8 || h >= 21) return;
+  const props = PropertiesService.getScriptProperties();
+  if (now - Number(props.getProperty('acknag_check') || 0) < 10 * 60e3) return; // look at most every 10 minutes
+  props.setProperty('acknag_check', String(now));
+  const sent = parseJson_(props.getProperty('acknag_sent'), {});
+  const waiting = allTasks_().filter(t => t.status === 'todo');
+  const keep = {};
+  waiting.forEach(t => { if (sent[t.id]) keep[t.id] = sent[t.id]; });
+  // A task's clock starts when this first sees it waiting (CreatedAt holds only the date).
+  const due = waiting.filter(t => {
+    if (!keep[t.id]) { keep[t.id] = now; return false; }
+    return now - Number(keep[t.id]) >= ACK_NAG_MS;
+  });
+  if (!due.length) { props.setProperty('acknag_sent', JSON.stringify(keep)); return; }
+  const devices = {}; readAllObjects_('Devices').rows.forEach(d => { devices[String(d.EmployeeId)] = 1; });
+  const per = {};
+  chatPeople_().filter(p => devices[p.id]).forEach(p => {
+    const emp = { ID: p.id, Role: p.role, Departments: JSON.stringify(p.departments || []) };
+    due.forEach(t => { if (canAckTask_(emp, t)) (per[p.id] = per[p.id] || []).push(t); });
+  });
+  Object.keys(per).forEach(id => {
+    const list = per[id];
+    PUSH_QUEUE_.push({ to: [id], title: '⏳ ' + (list.length === 1 ? 'A task is' : list.length + ' tasks are') + ' waiting for your acknowledgement',
+      body: list.slice(0, 5).map(t => '• ' + t.name).join('\n').slice(0, 300), data: { kind: 'acknag', taskId: list.length === 1 ? String(list[0].id) : '' } });
+  });
+  due.forEach(t => { keep[t.id] = now; });
+  props.setProperty('acknag_sent', JSON.stringify(keep));
 }
 
 /** Run once in the Apps Script editor after this update (Run ▶ authorizeOnce) to allow Drive files and the Production link. */
