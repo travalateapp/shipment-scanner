@@ -18,7 +18,9 @@ editor when you need to run it, then remove it again.
 - The app opens on the **📝 Whiteboard** (web and Android). Tabs: Whiteboard, Calendar, Tasks, Chats. There is no
   side menu: tap your initials (top right) for **Admin settings** (admins), **Change password** and **Log out**.
   Departments are managed in Admin settings → Departments.
-- Tasks are made on the Whiteboard (tag someone with `@`, or **Make task** on a post). The Tasks screen has no
+- Tasks are made on the Whiteboard (tag someone with `@` in a post; tagging in a reply only notifies). A post that
+  made tasks, with its replies, is shown only to the people who can see those tasks (tagged people, or the
+  department; the giver; admins). Other posts are for everyone. The Tasks screen has no
   "+ Add Task" any more; it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
   who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
@@ -58,7 +60,8 @@ editor when you need to run it, then remove it again.
 - **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
-- **Steps:** every task starts as **To acknowledge**. Only the people tagged in it (for a department task: that
+- **Steps:** every task starts as **To acknowledge** (shown in red on the Tasks screen and the Whiteboard until it
+  is acknowledged). Only the people tagged in it (for a department task: that
   department's people, not admins) can press **Acknowledge** and choose
   **Start now** (→ In Progress) or **Schedule** (→ Scheduled, then **Start**). Once **In Progress**, and also after
   **Complete**, they add **progress steps** (one per line, each timestamped). Each person can **✎ edit** or
@@ -95,10 +98,12 @@ Lock-screen notifications, also with the app closed:
 | A new task (tagged on the Whiteboard, made from a post, or given a new assignee on the Tasks screen) | The assignee, or the whole department when there is none |
 | Acknowledged, scheduled, started, progress added, completed, reopened | The person who gave the task (and the assignee, if someone else did it) |
 | A comment | The giver, the assignee (or the department) and everyone who commented before |
-| Any Whiteboard post (📢 announcements included) | Everyone except the poster (tagged people get the "New task" push instead) |
+| Any Whiteboard post (📢 announcements included) | Everyone except the poster; a post that made tasks only to its tagged people ("New task" push) |
+| A reply on the Whiteboard | The post's author, the others in that thread, and anyone tagged in the reply |
+| A task still waiting for acknowledgement | Every 3 hours (8 am–9 pm), the people who must acknowledge it |
 | A chat message (direct or group) | The other people in that chat; tapping opens the chat |
 
-Nobody gets a push for their own action. Tapping a notification opens the task on the Whiteboard. With the app on
+Nobody gets a push for their own action. Tapping a notification opens that task, post (with its replies) or chat. With the app on
 screen there is no phone notification; the page refreshes and shows a short note instead (except **Send a test**,
 which always shows as a phone notification). Notifications use the phone's normal notification sound and vibration.
 
