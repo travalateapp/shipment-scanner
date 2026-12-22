@@ -113,7 +113,8 @@ function normalizeDateStr_(val) {
 
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  // Writes take turns. Wait up to 25 s (busy moments: many phones syncing) before giving up with a plain message.
+  if (!lock.tryLock(25000)) throw new Error('The app is busy right now — please try again in a few seconds.');
   try {
     return fn();
   } finally {
@@ -2123,13 +2124,16 @@ function maybeCron_() {
   } catch (e) { /* never break a sync */ }
 }
 function cronTick() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(3000)) return;
+  // One run at a time (a cache flag, not the write lock, so creating tasks and sending messages never wait for it).
+  const cache = CacheService.getScriptCache();
+  if (cache.get('cron_run')) return;
+  cache.put('cron_run', '1', 120);
   try {
-    sendDueReminders_();
+    const lock = LockService.getScriptLock(); // only reminders change sheet rows: keep that part short and locked
+    if (lock.tryLock(5000)) { try { sendDueReminders_(); } finally { lock.releaseLock(); } }
     sendDigestIfDue_();
     sendAckNags_();
-  } finally { lock.releaseLock(); }
+  } finally { cache.remove('cron_run'); }
   flushPush_();
 }
 function sendDueReminders_() {
