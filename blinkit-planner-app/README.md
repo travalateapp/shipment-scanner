@@ -43,6 +43,17 @@ A web app for computers and phones that plans Blinkit shipments (ROs) and keeps 
 - **Private connections in Settings:** the *Travalate Inventory* and *Shipment Manager* cards start collapsed, and their links are hidden (Show / Hide next to each).
 - **Hover details:** every number that shows more on hover has a **dotted underline** (Planned, Days now, TI, the Dashboard's Days and "+N delivered"). Each heading has a small note under it saying what it counts.
 - **Days now vs Days after (New Plan):** *Days now* = how long the stock already there lasts: (Stock + Delivered) ÷ Per day − days passed. *Days after* = how long everything lasts once this RO arrives: (Stock + Delivered + Shipped + Planned + Send) ÷ Per day − days passed.
+- **Changing an SKU's group (Settings → SKUs):** when a group changes (e.g. Vaccum TBO → TBG), Save first shows a **preview** of what happens in the newest month tab (not a frozen one). It covers every warehouse where the item has a row outside the new group's block.
+  - **Save and move** saves the group, then in each of those warehouses moves the item's row into the new group's block.
+    - The new row goes right under the block's first item, so the warehouse's day totals still count it. Columns A to today's stock column (Stock, D A, Stock out days, every day's stock, formulas) are copied, and the old row is deleted.
+    - Notes and small tables typed right of today's stock column stay where they are. The rows between the old and the new place shift one row next to them.
+    - Each RO quantity goes under **its own RO** in the new block: the RO's column there, or the column with the same heading (ROs typed by hand). Failing that, it goes in a free column, which gets the RO's heading. When every column is used, an RO column is added to the tab.
+    - Red "not sent" marks and cell notes go with the quantities. An RO heading left with no quantity in the old block is cleared, and the tidy closes the gap.
+    - In the RO Log, the moved lines get the new group and column, and join that RO's batch for the new group. A new batch is made when the RO has none there. Same RO number, dates and status. An RO without a number keeps both parts linked as one RO.
+    - If the item already has a row in the new block, the quantities are added to it and the old row is deleted. A warehouse with no block for the new group is skipped (listed in the preview).
+    - Older and frozen tabs are not changed.
+    - Don't use the inventory updater's *Undo Last Upload* for an upload made before the move: the rows have moved.
+  - **Save group only** works as before: ROs already made stay in their old block, and only new ROs follow the new group.
 - **Totals and pages:** a **Total** row sits right under the Dashboard's item headings (fixed with them): items, per day, Has (+ delivered), Shipped, Planned, Days (total Has ÷ total per day) and Suggested of every item that passes the search / warehouse / *Planned without RO* filters, on all pages, so it changes with them. The **RO Log** (25 ROs a page) and **Projections** (25 SKUs a page; its Total row still counts all) have the same « ‹ Prev · Next › » pages. Settings → SKUs stays one list (it is saved in one go).
 - **Dashboard items list:** 25 items a page (« ‹ Prev · Page 2 of 9 · Next › » under the table; a new search, sort or warehouse goes back to page 1). The table scrolls in its own box with its **headings fixed at the top**, on the phone too. On the phone a tap on a Planned number opens only its pop-up (no hover card on top of it).
 - **Hover Delivered:** on New Plan (Delivered) and the Dashboard ("+N delivered" under Has), the card lists the ROs marked Delivered there in the last 45 days: RO number, RO date, delivery date, quantity shipped, and whether each still **waits for Blinkit's GRN** (counted) or is already in Blinkit's stock, with the total still waiting.
@@ -370,7 +381,7 @@ of the old month and the ROs of the new month (nothing is frozen or moved).
 | Tab | Holds |
 |---|---|
 | Planner Settings | Days of cover, min line, rounding, address, starters, carry-over days |
-| Planner SKUs | Item ID, SKU, name, **Group (TBI = Travalate Bags Inhouse, TBO = Travalate Bags Outsourced, TBG)**, tier, active. New Blinkit items are added automatically with no group, and an admin sets it. |
+| Planner SKUs | Item ID, SKU, name, **Group (TBI = Travalate Bags Inhouse, TBO = Travalate Bags Outsourced, TBG)**, tier, active. New Blinkit items are added automatically with no group, and an admin sets it. Changing a group in **Settings → SKUs** first shows a preview, then **Save and move** or **Save group only** (see *Changing an SKU's group* below). |
 | Planner Users | User ID, name, PIN (stored hashed), role, active |
 | RO Log | One row per RO line. This is what the app works from, and you can filter it like any sheet. |
 | Planner Snapshot | The last plan's figures, for the dashboard |
