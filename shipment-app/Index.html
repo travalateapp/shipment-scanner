@@ -5392,9 +5392,10 @@ function showTallyUnavailableReason_(i, btnEl) {
  *  computed as the plug to the PDF's grand total so the voucher always
  *  balances and matches the printed invoice exactly. */
 function buildRoInvoiceTallyExcel_(invoice, shipment) {
-  if (invoice.taxType === 'CGST_SGST') {
-    throw new Error('This Tally Excel template only supports inter-state (IGST) shipments right now. Ask your Tally team for a CGST/SGST mapping template for Rajasthan warehouses before exporting this invoice.');
-  }
+  // Rajasthan → Rajasthan: CGST goes in GST TYPE / GST AMOUNT and SGST in
+  // two extra columns at the end, so it needs its own Tally mapping
+  // template.
+  const isIntraState = invoice.taxType === 'CGST_SGST';
   const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
   const st = invoice.settings || {};
@@ -5428,7 +5429,8 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
   // warehouse  -  so this is a drop-in fix, not a behavior change, for
   // Blinkit, while making Zepto/Swiggy correct for the first time.
   const PARTY_LEDGER = st.consigneeName || 'BLINK COMMERCE PRIVATE LIMITED';
-  const igstLedgerName = pct => 'OUTPUT IGST @ ' + pct + '%';
+  // Tally has one output ledger per tax, whatever the GST rate.
+  const IGST_LEDGER = 'OUTPUT IGST', CGST_LEDGER = 'OUTPUT CGST', SGST_LEDGER = 'OUTPUT SGST';
 
   // Exact column order from the Tally team's latest sample file.
   const headers = [
@@ -5437,8 +5439,17 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     'Buyer/Supplier - State', 'Buyer/Supplier - GSTIN/UIN',
     'Ledger Name', 'Ledger Amount Dr/Cr',
     'Item Name', 'Billed Quantity', 'Item Rate', 'Item Rate per', 'Item Amount',
-    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description'
+    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description', 'Narration'
   ];
+  if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
+
+  // Boxes are counted from the shipment itself: totals.box adds up each
+  // SKU's boxes, so a box holding two SKUs is in it twice.
+  const boxTotal = ((shipment && shipment.boxes) || []).length;
+  const narration = [
+    'R.O. Number : ' + (invoice.roNumber || invoice.poNumber || ''),
+    boxTotal ? 'Total Boxes : ' + boxTotal : ''
+  ].filter(l => l).join('\n');
 
   // -- Compute per-item taxable (GST-exclusive) values --
   // Item Amount in this template is the TAXABLE value (GST posted
@@ -5450,7 +5461,10 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     const gstPct = Number(r.gstRatePct) || 0;
     const inclTotal = round2(r.totalAmtInr);                // tax-inclusive line total (matches PDF)
     const taxable = round2(inclTotal / (1 + gstPct / 100)); // reverse out GST
-    const taxAmt = round2(inclTotal - taxable);
+    // CGST and SGST must be equal, so each is worked out on its own; any
+    // paisa left over goes into Round Off.
+    const halfTax = round2(taxable * gstPct / 200);
+    const taxAmt = isIntraState ? round2(halfTax * 2) : round2(inclTotal - taxable);
     const rateExcl = qty ? round2(taxable / qty) : 0;
     taxableTotal = round2(taxableTotal + taxable);
     taxTotal = round2(taxTotal + taxAmt);
@@ -5472,7 +5486,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       : (upc || desc || r.sku || '');
     const fullDescription = [upc, blinkitItemId, desc].join('\n');
 
-    return { name: itemName, description: fullDescription, qty, rate: rateExcl, amount: taxable, gstPct, taxAmt };
+    return { name: itemName, description: fullDescription, qty, rate: rateExcl, amount: taxable, taxAmt, halfTax };
   });
 
   // Grand total is the PDF's official total; Round Off is the plug so
@@ -5482,7 +5496,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
 
   const rows = itemLines.map((it, idx) => {
     const isLast = idx === itemLines.length - 1;
-    return [
+    const row = [
       voucherDate, 'New Sale', voucherNo,
       idx === 0 ? addressType : '',
       idx === 0 ? addressLine1 : (idx === 1 ? addressLine2 : ''),
@@ -5490,11 +5504,14 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       state, gstin,
       PARTY_LEDGER, 'Dr',
       it.name, it.qty, round2(it.rate), 'Nos', it.amount,
-      igstLedgerName(it.gstPct), round2(it.taxAmt),
+      isIntraState ? CGST_LEDGER : IGST_LEDGER, isIntraState ? it.halfTax : it.taxAmt,
       'Invoice', 'Regular',
       isLast && roundOff !== 0 ? round2(roundOff) : '', // Round off only on the last row
-      it.description
+      it.description,
+      idx === 0 ? narration : ''
     ];
+    if (isIntraState) row.push(SGST_LEDGER, it.halfTax);
+    return row;
   });
 
   const wsData = XLSX.utils.aoa_to_sheet([headers, ...rows]);
@@ -5504,7 +5521,8 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:14},{wch:17},
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
-    {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34}
+    {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
+    {wch:30},{wch:17},{wch:14}
   ];
   // Wrap text so the multi-line Address and item description cells
   // actually display their line breaks instead of showing them
@@ -5512,7 +5530,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
   for (let r = 2; r <= rows.length + 1; r++) {
     const dateCell = wsData['A' + r];
     if (dateCell) dateCell.z = 'dd-mm-yyyy';
-    ['E', 'U'].forEach(col => {
+    ['E', 'U', 'V'].forEach(col => {
       const cell = wsData[col + r];
       if (cell) cell.s = { alignment: { wrapText: true } };
     });

@@ -2334,9 +2334,17 @@ function buildRoInvoiceSettings_(city) {
 /** Decides how GST is presented on the RO Invoice. The seller is based
  *  in Rajasthan, so a shipment to a Rajasthan warehouse is an
  *  intra-state supply → tax splits into CGST + SGST (half each).
- *  Anything else is inter-state → a single IGST line, as before. */
-function roTaxTypeForState_(state) {
-  return (state || "").toString().trim().toLowerCase() === "rajasthan"
+ *  Anything else is inter-state → a single IGST line, as before.
+ *  Compared by GSTIN state code (first 2 digits; 08 = Rajasthan), because
+ *  a warehouse's State often holds its own name ("Jaipur J3"). State is
+ *  only the fallback for a warehouse with no valid GSTIN. */
+function roTaxType_(settings) {
+  const code = g => (/^\d{2}(?=[A-Z0-9]{13}$)/.exec((g || "").toString().trim().toUpperCase()) || [""])[0];
+  const buyer = code(settings.consigneeGst);
+  const intraState = buyer
+    ? buyer === (code(settings.sellerGst) || "08")
+    : (settings.state || "").toString().trim().toLowerCase() === "rajasthan";
+  return intraState
     ? "CGST_SGST"
     : "IGST";
 }
@@ -2397,7 +2405,7 @@ function redownloadRoInvoice_impl_(shipmentId) {
         rows: built.rows,
         totals: built.totals,
         settings: settings,
-        taxType: roTaxTypeForState_(settings.state)
+        taxType: roTaxType_(settings)
       }
     };
   } catch (err) {
@@ -2492,7 +2500,7 @@ function createRoInvoice_impl_(params) {
         rows: built.rows,
         totals: built.totals,
         settings: settings,
-        taxType: roTaxTypeForState_(settings.state)
+        taxType: roTaxType_(settings)
       }
     };
   } catch (err) {
@@ -2621,7 +2629,7 @@ function createDummyRoInvoice_impl_(params) {
         rows: built.rows,
         totals: built.totals,
         settings: settings,
-        taxType: roTaxTypeForState_(settings.state),
+        taxType: roTaxType_(settings),
         isDummy: true
       }
     };
@@ -2977,7 +2985,7 @@ function updateRoInvoice_impl_(params) {
         rows: built.rows,
         totals: built.totals,
         settings: settings,
-        taxType: roTaxTypeForState_(settings.state)
+        taxType: roTaxType_(settings)
       }
     };
   } catch (err) {
