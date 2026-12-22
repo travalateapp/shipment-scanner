@@ -18,9 +18,11 @@ Apps Script, keep the real value that is already there. The automatic deploy fil
 ## Tally Excel: GST ledgers
 Tax is chosen by comparing the first 2 digits of the seller's and the warehouse's GSTIN (`roTaxType_`), for both the
 RO Invoice and the Tally Excel. The ledger names are the same for every GST rate:
-- **Another state:** `OUTPUT IGST`, in the original 21 columns.
+- **Another state:** `OUTPUT IGST`, in GST TYPE / GST AMOUNT.
 - **Rajasthan to Rajasthan:** `OUTPUT CGST` in GST TYPE / GST AMOUNT and `OUTPUT SGST` in two extra columns at the end,
   GST TYPE 2 / GST AMOUNT 2. It needs its own mapping template in Tally.
+
+**Narration** (after item description, first row only) holds the R.O. number and the shipment's total boxes.
 
 ## Dummy RO Invoice for the Blinkit Planner
 The Blinkit Planner's **RO PDF → 🧾 Dummy RO Invoice** button calls this web app. `plannerDummyRoInvoice_` in

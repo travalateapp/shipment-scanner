@@ -5394,7 +5394,7 @@ function showTallyUnavailableReason_(i, btnEl) {
 function buildRoInvoiceTallyExcel_(invoice, shipment) {
   // Rajasthan → Rajasthan: CGST goes in GST TYPE / GST AMOUNT and SGST in
   // two extra columns at the end, so it needs its own Tally mapping
-  // template. IGST files keep the original 21 columns.
+  // template.
   const isIntraState = invoice.taxType === 'CGST_SGST';
   const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -5439,9 +5439,17 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     'Buyer/Supplier - State', 'Buyer/Supplier - GSTIN/UIN',
     'Ledger Name', 'Ledger Amount Dr/Cr',
     'Item Name', 'Billed Quantity', 'Item Rate', 'Item Rate per', 'Item Amount',
-    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description'
+    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description', 'Narration'
   ];
   if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
+
+  // Boxes are counted from the shipment itself: totals.box adds up each
+  // SKU's boxes, so a box holding two SKUs is in it twice.
+  const boxTotal = ((shipment && shipment.boxes) || []).length;
+  const narration = [
+    'R.O. Number : ' + (invoice.roNumber || invoice.poNumber || ''),
+    boxTotal ? 'Total Boxes : ' + boxTotal : ''
+  ].filter(l => l).join('\n');
 
   // -- Compute per-item taxable (GST-exclusive) values --
   // Item Amount in this template is the TAXABLE value (GST posted
@@ -5499,7 +5507,8 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       isIntraState ? CGST_LEDGER : IGST_LEDGER, isIntraState ? it.halfTax : it.taxAmt,
       'Invoice', 'Regular',
       isLast && roundOff !== 0 ? round2(roundOff) : '', // Round off only on the last row
-      it.description
+      it.description,
+      idx === 0 ? narration : ''
     ];
     if (isIntraState) row.push(SGST_LEDGER, it.halfTax);
     return row;
@@ -5513,7 +5522,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
     {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
-    {wch:17},{wch:14}
+    {wch:30},{wch:17},{wch:14}
   ];
   // Wrap text so the multi-line Address and item description cells
   // actually display their line breaks instead of showing them
@@ -5521,7 +5530,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
   for (let r = 2; r <= rows.length + 1; r++) {
     const dateCell = wsData['A' + r];
     if (dateCell) dateCell.z = 'dd-mm-yyyy';
-    ['E', 'U'].forEach(col => {
+    ['E', 'U', 'V'].forEach(col => {
       const cell = wsData[col + r];
       if (cell) cell.s = { alignment: { wrapText: true } };
     });
