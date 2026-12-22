@@ -409,18 +409,19 @@ function cleanupDelivered_(logRows) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const all = logRows || readLog_();
   try { recordStockHistory_(all); } catch (e) { /* the GRN check works without it */ }
-  // Lines marked Delivered (last 7 days, log-only ones too) without a stock reading from on / before the delivery day
-  // — none, or one with no stock date / a later one (marked late, before the history): one from the stock history,
-  // else from the month tab's own daily stock columns. A base already there is replaced only by a lower reading (one
+  // Lines marked Delivered (last 7 days, log-only ones too) without a stock reading from before the delivery day
+  // — none, or one with no stock date / one dated the delivery day or later (marked late, or the GRN was already in
+  // that day's stock): one from the stock history (a day before delivery), else from the month tab's own daily stock
+  // columns (up to the day before delivery). A base already there is replaced only by a lower reading (one
   // taken after the GRN is higher than the stock before it), so a right one is never undone.
   const weekAgo = Date.now() - 8 * 864e5;
   try {
     const miss = all.filter(r => r.status === 'Delivered' && r.deliveredOn instanceof Date && !r.removedAt && r.deliveredOn.getTime() >= weekAgo &&
-      (r.grnBase == null || !r.grnBaseDate || r.grnBaseDate > ymd_(r.deliveredOn)));
+      (r.grnBase == null || !r.grnBaseDate || r.grnBaseDate >= ymd_(r.deliveredOn)));
     const hist = miss.length ? stockHistory_() : {}, logSh = miss.length ? ensureLog_() : null;
     miss.forEach(r => {
-      const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date <= ymd_(r.deliveredOn)).pop()
-        || tabStockOn_(r, ymd_(r.deliveredOn)); // else the month tab's own daily stock columns
+      const h = (hist[whLoose_(r.wh) + '|' + Number(r.item)] || []).filter(x => x.date < ymd_(r.deliveredOn)).pop()
+        || tabStockOn_(r, addDaysYmd_(ymd_(r.deliveredOn), -1)); // else the month tab's own daily stock columns
       if (!h) return;
       r.grnBase = r.grnBase == null ? h.stock : Math.min(r.grnBase, h.stock); r.grnBaseDate = h.date;
       logSh.getRange(r.row, L['GRN Base'] + 1).setValue(r.grnBase);
@@ -515,20 +516,22 @@ function invNowRead_() {
   return { stockDate: addDaysYmd_(g[1], -1), by: by };
 }
 /**
- * The GRN base for an RO marked Delivered: Blinkit's stock per warehouse | item ON OR BEFORE its delivery day (the
- * stock at the end of the delivery day hardly ever has the GRN yet) — { key: { stock, date } }, from, in turn: the
- * Formula Sheet now (when its stock date is not after the delivery day), the stock history (latest day not after it),
- * the last plan's (Dashboard snapshot). A key with none: the stock can't confirm it (5-day fallback).
+ * The GRN base for an RO marked Delivered: Blinkit's stock per warehouse | item from BEFORE its delivery day —
+ * { key: { stock, date } }, from, in turn: the Formula Sheet now (when its stock date is before the delivery day), the
+ * stock history (latest day before it), the last plan's (Dashboard snapshot). A reading dated the delivery day itself
+ * is not used: Blinkit can take the goods in that same day (e.g. Kolkata K6, RO 48287510111030: delivered 21 Dec,
+ * stock dated 21 Dec already 387 with the 300 sent, 101 on 20 Dec). A key with none: the stock can't confirm it
+ * (5-day fallback).
  */
 function grnBases_(deliveredOn, keys) {
   const dOn = ymd_(deliveredOn instanceof Date ? deliveredOn : new Date()), by = {};
   const inv = invNow_();
-  if (inv && inv.stockDate && inv.stockDate <= dOn) Object.keys(inv.by).forEach(k => { by[k] = { stock: inv.by[k].stock, date: inv.stockDate }; });
+  if (inv && inv.stockDate && inv.stockDate < dOn) Object.keys(inv.by).forEach(k => { by[k] = { stock: inv.by[k].stock, date: inv.stockDate }; });
   const hist = stockHistory_(), want = (keys || []).filter(k => !by[k]);
-  want.forEach(k => { const h = (hist[k] || []).filter(x => x.date <= dOn).pop(); if (h) by[k] = { stock: h.stock, date: h.date }; });
+  want.forEach(k => { const h = (hist[k] || []).filter(x => x.date < dOn).pop(); if (h) by[k] = { stock: h.stock, date: h.date }; });
   if (want.some(k => !by[k])) {
     const meta = snapshotMeta_(), g = meta && String(meta.inventoryAt || '').match(/(\d{4}-\d{2}-\d{2})/), sd = g ? addDaysYmd_(g[1], -1) : '';
-    if (sd && sd <= dOn) {
+    if (sd && sd < dOn) {
       const sh = SpreadsheetApp.getActive().getSheetByName(TAB.SNAP);
       if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, SNAP_HEAD.length).getValues().forEach(r => {
         const k = whLoose_(r[0]) + '|' + Number(r[1]);
