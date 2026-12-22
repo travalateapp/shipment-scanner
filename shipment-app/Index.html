@@ -3380,6 +3380,7 @@ function restoreCitySelect_(context, prevCityValue) {
 function openEditWarehouseModal_(warehouse, returnContext) {
   addWarehouseTargetContext_ = returnContext || 'new';
   addWarehouseEditingName_ = warehouse.name;
+  addWarehouseEditingCode_ = warehouse.code || '';
   const dl = document.getElementById('indianStatesList');
   if (dl && !dl.children.length) {
     dl.innerHTML = INDIAN_STATES.map(s => `<option value="${s}"></option>`).join('');
@@ -3403,6 +3404,7 @@ function openEditWarehouseModal_(warehouse, returnContext) {
 
 let addWarehouseTargetContext_ = 'new';
 let addWarehouseEditingName_ = null; // non-null while editing an EXISTING warehouse's fields
+let addWarehouseEditingCode_ = '';   // its Code when the form was opened: tells apart warehouses sharing a Name
 /** Mirrors the server's warehouseDisplayKey_  -  the value actually used
  *  everywhere a warehouse is selected/stored (dropdown option value,
  *  a shipment's City, a PO's Warehouse value): plain Name, or
@@ -3778,7 +3780,8 @@ function submitAddWarehouse() {
         address: address, gst: gst,
         consigneeName: consigneeName, consigneeGst: gst, consigneeAddress: address,
         billedToName: consigneeName, billedToAddress: address,
-        state: matchedState, addressType: addressType, pincode: pincode, platforms: platforms, code: code
+        state: matchedState, addressType: addressType, pincode: pincode, platforms: platforms, code: code,
+        originalCode: addWarehouseEditingCode_
       }, currentUser.name, currentUser.role);
   } else {
     // The duplicated fields are filled automatically from the four the
