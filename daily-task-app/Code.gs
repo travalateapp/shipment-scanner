@@ -1402,8 +1402,8 @@ function appendTasks_(emp, all, name, targets, opts) {
   });
 }
 
-/** "+ Create task" on the Tasks screen. p = { name, people: [ids], dept, deadline: 'yyyy-MM-dd' or '', priority }.
- *  Tagged people share one task (only they work it); with no one tagged, the department gets it. */
+/** "+ Create task" on the Tasks screen. p = { name, people: [ids] (required), deadline: 'yyyy-MM-dd' or '', priority }.
+ *  The people share one task (only they work it), in the first picked person's department. */
 function createTask(token, p) {
   const emp = requireSession_(token);
   p = p || {};
@@ -1415,8 +1415,10 @@ function createTask(token, p) {
   const people = chatPeople_().map(x => x.id);
   const mentions = { people: (p.people || []).map(String).filter(id => people.indexOf(id) !== -1).slice(0, 20),
     depts: p.dept && allDeptIds_().indexOf(String(p.dept)) !== -1 ? [String(p.dept)] : [] };
+  if (!mentions.people.length) throw new Error('Assign the task to at least one person.');
+  mentions.depts = [];
   const targets = postTargets_(emp, mentions);
-  if (!targets.length) throw new Error('Pick a person or a department.');
+  if (!targets.length) throw new Error('Assign the task to at least one person.');
   const ids = withLock_(() => appendTasks_(emp, allTasks_(), name, targets, { deadline: deadline, priority: priority, logText: 'Created on the Tasks screen' }));
   flushPush_();
   return ids;
