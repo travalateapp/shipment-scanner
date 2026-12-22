@@ -212,7 +212,7 @@ For admins and anyone with the **GRN & DN Check** module. It is a table laid out
 - **the quantities an admin accepted.** Click **✔ Accept DN** in the DN popup and enter, for each SKU, how many
   we agree with. Only those units come off. **✎ Change** edits the quantities and **↩ Undo accept** clears them.
 
-Each unit is valued at its line's share of the DN total. Accepts are kept in `DN_NOTES` as `ACCEPT` / `UNACCEPT`,
+Each unit is valued at its line's share of the DN total, by the line's amount with its own GST % (from its PO line, else SKU_MASTER `TAX`), since one DN can mix 5% and 18% items; the DN table shows line amounts including GST so they add up to the DN total. DN lines take their SKU name from the platform's own barcode / Item Code first (one barcode can belong to a different product on another platform). Accepts are kept in `DN_NOTES` as `ACCEPT` / `UNACCEPT`,
 and the latest one counts. An `ACCEPT` row's TEXT is JSON `{UPC: qty}`; an empty TEXT (older accepts, or a DN with
 no item lines) means the whole DN.
 
