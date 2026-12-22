@@ -1586,7 +1586,7 @@ function filteredGroupTasks(status, where) {
 function renderTable() { renderBoard(); }
 /* ══ Tasks tab: a chip per person; tap one to see their tasks (newest first: new, then pending, then completed) ══ */
 const BOARD = { person: localStorage.getItem('dtt_board_person') || '', date: null };
-const UNASSIGNED = '__dept__';
+const UNASSIGNED = '__dept__', GIVEN = '__given__';
 function boardSections(list) {
   const at = t => String(taskActivityAt(t) || '');
   const by = (a, b) => at(b).localeCompare(at(a));
@@ -1632,12 +1632,15 @@ function renderBoard() {
       const ids = assigneeIds(t).length ? assigneeIds(t) : [UNASSIGNED];
       ids.forEach(id => { (per[id] = per[id] || []).push(t); if (t.status !== 'complete') open[id] = (open[id] || 0) + 1; });
     });
-    const name = id => id === me.id ? 'Me' : id === UNASSIGNED ? '🏢 Unassigned' : ((taggableById[id] || {}).name || personLabel(id));
-    const ids = [me.id].concat(Object.keys(per).filter(id => id !== me.id && id !== UNASSIGNED).sort((a, b) => name(a).localeCompare(name(b))))
+    // "Assigned by me": every task I gave to anyone (not just myself).
+    per[GIVEN] = tasks.filter(t => String(t.createdBy) === me.id && !(assigneeIds(t).length === 1 && assigneeIds(t)[0] === me.id));
+    open[GIVEN] = per[GIVEN].filter(t => t.status !== 'complete').length;
+    const name = id => id === me.id ? 'Me' : id === GIVEN ? '📤 Assigned by me' : id === UNASSIGNED ? '🏢 Unassigned' : ((taggableById[id] || {}).name || personLabel(id));
+    const ids = [me.id, GIVEN].concat(Object.keys(per).filter(id => id !== me.id && id !== UNASSIGNED && id !== GIVEN).sort((a, b) => name(a).localeCompare(name(b))))
       .concat(per[UNASSIGNED] ? [UNASSIGNED] : []);
     if (!BOARD.person || ids.indexOf(BOARD.person) === -1) BOARD.person = me.id;
     html = `<div class="pchips">${ids.map(id => `<button class="pchip ${id === BOARD.person ? 'on' : ''}" data-person="${id}">
-        ${id === UNASSIGNED ? '' : `<span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(id)}">${initials(id === me.id ? me.name : name(id))}</span>`}
+        ${id === UNASSIGNED || id === GIVEN ? '' : `<span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(id)}">${initials(id === me.id ? me.name : name(id))}</span>`}
         ${escapeHtml(name(id))}${open[id] ? `<span class="pc-n">${open[id]}</span>` : ''}</button>`).join('')}</div>`
       + boardList(per[BOARD.person] || []);
   }
