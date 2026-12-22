@@ -196,6 +196,15 @@ tr.task-row:hover .quick-status{display:flex}
 @media (max-width:600px){.meet-btn{padding:5px 9px;font-size:12px}}
 /* Tasks tab: people chips + compact cards */
 #boardView{padding:10px 12px 40px;max-width:900px}
+.b-none{display:none}
+@media (min-width:1000px){
+  #content > #tableView #boardView{max-width:none;padding:12px 20px 40px}
+  #content > #tableView .pchips{flex-wrap:wrap;overflow:visible}
+  #content > #tableView .b-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+  #content > #tableView .b-none{display:block}
+  #content > #tableView .b-sec{background:#f8f9fb;border-radius:12px;padding:4px 10px 6px;margin-top:4px}
+  .b-nothing{color:#9aa0ae;font-size:13px;padding:10px 4px 14px}
+}
 .pchips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:thin}
 .pchip{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;border:1px solid #e2e5eb;background:#fff;border-radius:20px;padding:5px 12px 5px 6px;font:inherit;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
 .pchip.on{background:#0f3460;border-color:#0f3460;color:#fff}
@@ -1595,7 +1604,7 @@ function boardSections(list) {
     { key: 'new', label: '🆕 New — to acknowledge', list: f.filter(t => t.status === 'todo').sort(by) },
     { key: 'pending', label: '⏳ Pending', list: f.filter(t => t.status === 'scheduled' || t.status === 'progress').sort(by) },
     { key: 'done', label: '✔ Completed', list: f.filter(t => t.status === 'complete').sort(by) },
-  ].filter(x => x.list.length);
+  ];
 }
 function boardCard(t) {
   const st = STATUS_META[t.status] || STATUS_META.todo;
@@ -1614,8 +1623,9 @@ function boardCard(t) {
 }
 function boardList(list) {
   const secs = boardSections(list);
-  if (!secs.length) return `<div class="empty-day">${statusFilter ? 'No tasks with this status.' : 'No tasks.'}</div>`;
-  return secs.map(sec => `<div class="b-sec"><div class="b-sec-h">${sec.label} <span class="cnt">${sec.list.length}</span></div>${sec.list.map(boardCard).join('')}</div>`).join('');
+  if (!secs.some(x => x.list.length)) return `<div class="empty-day">${statusFilter ? 'No tasks with this status.' : 'No tasks.'}</div>`;
+  // Wide screens: New, Pending and Completed side by side (an empty one says so); phones: one under the other.
+  return `<div class="b-cols">${secs.filter(x => !statusFilter || x.list.length).map(sec => `<div class="b-sec ${sec.list.length ? '' : 'b-none'}"><div class="b-sec-h">${sec.label} <span class="cnt">${sec.list.length}</span></div>${sec.list.map(boardCard).join('') || '<div class="b-nothing">Nothing here</div>'}</div>`).join('')}</div>`;
 }
 function renderBoard() {
   const box = document.getElementById('boardView'); if (!box) return;
