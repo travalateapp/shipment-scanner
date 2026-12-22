@@ -719,7 +719,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-05 undeliver-restore';
+  var PAGE_BUILD = '2026-12-22 group-move';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -827,7 +827,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     ['#sTidy', function () { return 'Tidy the month tabs now?\n\nROs move left into empty columns and empty added columns are deleted.'; }, 'Tidy now'],
     ['#sSync', function () { return 'Sync the month tabs now?\n\nOpen ROs missing from their month tab are written, RO headings updated, and RO cells that do not match the RO Log (emptied or changed in the sheet) are put back.'; }, 'Sync'],
     ['#shSync', function () { return 'Sync now?'; }, 'Sync'],
-    ['#kFromTab, #kSave', function () { return 'Save the SKU list?'; }, 'Save'],
+    ['#kFromTab', function () { return 'Save the SKU list?'; }, 'Save'],
     ['.uS', function () { return 'Save this user?'; }, 'Save'],
     ['#nAdd', function () { return 'Add this user?'; }, 'Add user'],
     ['#qcSkuSave', function () { return 'Save the ' + QC_NAMES[S.tab] + ' SKU mapping?'; }, 'Save'],
@@ -6364,12 +6364,82 @@ function getRoInvoiceStyles_() {
         };
       }, function (e) { b.disabled = false; $('kTabOut').innerHTML = msgs([e.message], 'bad'); });
     };
+    // A group changed (e.g. TBO → TBG): first a preview of what moves in the newest month tab, then
+    // "Save and move" (the item's row and its RO quantities go to the new group's block) or "Save group only".
+    var gmWhText = function (w) { return esc(String(w).replace(/\s*-\s*feeder/i, '')); };
+    var gmPreviewHtml = function (r, n) {
+      var html = '', total = 0;
+      r.items.forEach(function (it) {
+        var withQ = [], rowOnly = [], skipped = [], merges = [], notes = [], pcs = 0, ros = 0;
+        it.warehouses.forEach(function (w) {
+          if (w.skip) { skipped.push(gmWhText(w.wh)); return; }
+          total++;
+          if (w.merge) merges.push(gmWhText(w.wh));
+          if (w.merge && w.sideNotes) notes.push(gmWhText(w.wh));
+          if (!w.moves.length) { rowOnly.push(gmWhText(w.wh)); return; }
+          w.moves.forEach(function (m) {
+            pcs += Number(m.qty) || 0; ros++;
+            var head = String(m.head || '').split('\n'), ro = esc(head[0] || 'RO') + (head[1] ? ' · ' + esc(head[1]) : '');
+            withQ.push('<tr><td>' + gmWhText(w.wh) + '</td><td>' + ro + (m.typed ? ' <span class="small muted">(typed in the sheet)</span>' : '') + '</td><td class="r">' + esc(m.qty) + '</td><td>' +
+              (!m.col ? '<b>a new RO column</b> (every RO column of the block is used), heading copied' : m.isNew ? '<b>' + esc(m.col) + ' — new column</b>, heading copied (no ' + esc(it.to) + ' column for this RO yet)' : esc(m.col) + ' — this RO\'s ' + esc(it.to) + ' column') +
+              (w.merge ? ', added to its ' + esc(it.to) + ' row' : '') + '</td></tr>');
+          });
+        });
+        html += '<div class="msg info" style="margin-top:10px"><b>' + esc(skuText(it.sku, it.item)) + ': ' + esc(it.from) + ' → ' + esc(it.to) + '.</b> Saving also moves its row in <b>' + esc(r.tab) + '</b> from each warehouse\'s ' + esc(it.from) + ' block into its ' + esc(it.to) + ' block: Stock, D A, Stock out days and every day\'s stock move with it (formulas kept), and the ' + esc(it.from) + ' row is deleted. Older and frozen tabs are not changed.</div>';
+        if (withQ.length) html += '<h3 style="margin:12px 0 4px">RO quantities that move (' + ros + ' RO' + (ros === 1 ? '' : 's') + ' · ' + pcs + ' pcs)</h3><div class="scroll"><table class="t"><tr><th>Warehouse</th><th>RO</th><th class="r">' + esc(it.sku || 'Qty') + '</th><th>Goes into the ' + esc(it.to) + ' block</th></tr>' + withQ.join('') + '</table></div>';
+        if (rowOnly.length) html += '<h3 style="margin:12px 0 4px">Row only (no RO quantity on it)</h3><div class="small">' + rowOnly.join(' · ') + '</div>';
+        if (merges.length) html += '<div class="msg warn" style="margin-top:8px">Already has a row in the ' + esc(it.to) + ' block: <b>' + merges.join(', ') + '</b>. The quantities are added to that row and the ' + esc(it.from) + ' row is deleted' + (notes.length ? ' — with what is typed right of today\'s column on it (' + notes.join(', ') + ')' : '') + '.</div>';
+        if (skipped.length) html += '<div class="msg warn" style="margin-top:8px">No ' + esc(it.to) + ' block, not moved: <b>' + skipped.join(', ') + '</b>. Its row and ROs stay where they are.</div>';
+        if (!it.warehouses.length) html += '<div class="msg info" style="margin-top:8px">It has no row outside the ' + esc(it.to) + ' block in ' + esc(r.tab) + ': only the group is saved.</div>';
+      });
+      html += '<div class="msg info" style="margin-top:10px">Notes and small tables typed right of today\'s stock column stay where they are; the item rows between the old and the new place move up or down one row next to them.</div>' +
+        '<div class="msg warn">Don\'t use the inventory updater\'s <b>Undo Last Upload</b> for an upload made before this change: the rows have moved. The next upload is fine.</div>' +
+        '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" id="kGmGo">Save and move' + (total ? ' (' + total + ' warehouse' + (total === 1 ? '' : 's') + ')' : '') + '</button><button class="btn" id="kGmOnly">Save group only</button><button class="btn" id="kGmNo">Cancel</button></div>' +
+        '<div class="small muted" style="margin-top:4px">Save group only: ROs already made stay in their old block; only new ROs follow the new group. ' + n + ' SKU row(s) are saved either way.</div>';
+      return html;
+    };
+    var gmDoneHtml = function (r) {
+      var byItem = {};
+      r.moved.forEach(function (m) { (byItem[m.item] = byItem[m.item] || { sku: m.sku, to: m.to, wh: 0, lines: [] }).wh++; m.moves.forEach(function (x) { byItem[m.item].lines.push(gmWhText(m.wh) + ' · ' + esc(String(x.head || 'RO').split('\n').slice(0, 2).join(' · ')) + ' · ' + esc(x.qty) + ' → ' + esc(m.to) + ' ' + esc(x.col)); }); });
+      var html = Object.keys(byItem).map(function (k) {
+        var b = byItem[k];
+        return '<div class="msg ok" style="margin-top:10px">✅ Saved. <b>' + esc(b.sku) + '</b> is now ' + esc(b.to) + '. Its row moved in <b>' + b.wh + ' warehouse' + (b.wh === 1 ? '' : 's') + '</b> of ' + esc(r.tab) +
+          (b.lines.length ? ', and ' + b.lines.length + ' RO quantit' + (b.lines.length === 1 ? 'y' : 'ies') + ' went with it:<ul class="small" style="margin:6px 0 0 18px"><li>' + b.lines.join('</li><li>') + '</li></ul>' : '.') + '</div>';
+      }).join('');
+      if (!html) html = msgs(['Saved. Nothing to move in ' + (r.tab || 'the month tab') + '.'], 'ok');
+      return html + (r.moved.length ? '<div class="msg info">RO Log updated: the moved lines are in their RO\'s ' + esc(r.moved[0].to) + ' part (same RO number, dates and status). Month tabs tidied.</div>' : '') + msgs(r.warnings, 'warn');
+    };
     $('kSave').onclick = function () {
-      var rows = Object.keys(edits).map(function (k) { return edits[k]; });
+      var b = this, rows = Object.keys(edits).map(function (k) { return edits[k]; });
       if (!rows.length) { $('kOut').innerHTML = msgs(['No changes.'], 'info'); return; }
-      api('saveSkus', S.token, rows).then(function (skus) {
-        afterSkus(skus); $('kOut').innerHTML = msgs(['Saved ' + rows.length + ' SKU(s).'], 'ok');
-      }, function (e) { $('kOut').innerHTML = msgs([e.message], 'bad'); });
+      var cur = {}; (S.boot.skus || []).forEach(function (x) { cur[x.item] = x; });
+      var moved = rows.some(function (r) { var c = cur[r.item]; return c && c.group && r.group && c.group !== r.group; });
+      var saveOnly = function () {
+        $('kOut').innerHTML = msgs(['Saving…'], 'info');
+        api('saveSkus', S.token, rows).then(function (skus) {
+          afterSkus(skus); $('kOut').innerHTML = msgs(['Saved ' + rows.length + ' SKU(s).'], 'ok');
+        }, function (e) { $('kOut').innerHTML = msgs([e.message], 'bad'); });
+      };
+      if (!moved) {
+        appDialog({ msg: 'Save the SKU list?', ok: 'Save' }).then(function (r) { if (r.ok) saveOnly(); });
+        return;
+      }
+      b.disabled = true; $('kOut').innerHTML = msgs(['Checking the month tab…'], 'info');
+      api('previewGroupMove', S.token, rows).then(function (pv) {
+        b.disabled = false;
+        if (!pv.tab) { $('kOut').innerHTML = msgs(['No month tab to move rows in (the newest one is frozen or missing). Only the group can be saved.'], 'warn') + '<div style="margin-top:8px"><button class="btn p" id="kGmOnly">Save group only</button></div>'; $('kGmOnly').onclick = saveOnly; return; }
+        $('kOut').innerHTML = gmPreviewHtml(pv, rows.length);
+        $('kGmOnly').onclick = saveOnly;
+        $('kGmNo').onclick = function () { $('kOut').innerHTML = ''; };
+        $('kGmGo').onclick = function () {
+          ['kGmGo', 'kGmOnly', 'kGmNo'].forEach(function (i) { $(i).disabled = true; });
+          $('kGmGo').textContent = 'Moving…';
+          api('applyGroupMove', S.token, rows).then(function (r) {
+            afterSkus(r.skus); $('kOut').innerHTML = gmDoneHtml(r);
+            refreshBoot().then(function () { if (S.plan) recompute(true); }, function () {});
+          }, function (e) { $('kOut').innerHTML = msgs([e.message], 'bad'); });
+        };
+      }, function (e) { b.disabled = false; $('kOut').innerHTML = msgs([e.message], 'bad'); });
     };
   }
 

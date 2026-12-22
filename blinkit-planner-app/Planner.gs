@@ -102,7 +102,7 @@ const API_FUNCTIONS = {
   updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
-  saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection,
+  saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection, previewGroupMove, applyGroupMove,
 };
 
 /** Request body (sent as text/plain): { "fn": "getBoot", "args": [token, ...], "rid": "<retry id>" } */
@@ -3614,13 +3614,243 @@ function groupsFromMonthTab(token, apply) {
   };
 }
 
+/* ---------------- Group change: the item's row and its RO quantities move to the new group's block ---------------- */
+/*
+ * When an SKU's group changes (e.g. Vaccum TBO → TBG), its row in the newest month tab moves, in every warehouse,
+ * from its old block to the new group's block: the whole row (stock days, D A, formulas, notes on the row), copied
+ * into a row inserted inside the new block, then the old row is deleted. Its RO quantities (columns D–H, plus added
+ * ones) go under their own RO in the new block: the RO's column there (same RO), else the column with the same heading
+ * (ROs typed by hand), else a free column that gets the RO's heading. The RO Log lines follow (group, column, and the
+ * RO's batch for that group). Frozen tabs are never changed.
+ */
+const roKeyOf_ = r => r.merged ? 'M' + r.merged + whNorm_(r.wh) : r.roNo ? 'N' + r.roNo + whNorm_(r.wh) : 'B' + r.batch;
+const headKey_ = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The month tab a group change moves rows in: the newest one, unless it is frozen. */
+function groupMoveTab_() { const t = monthTabs_()[0]; return t && !isFrozen_(t.name) ? t : null; }
+
+/**
+ * What moving `item` into group `to` does at warehouse `wh` of a tab (values v = tabValues_): null when the item has no
+ * row there outside the `to` block; else { wh, from, S, T (blocks), src (0-based row), dst (its existing row in the new
+ * block, or -1), at (0-based row a new one is inserted before), moves: [{ c, c2, qty, head, isNew, lines }], needCol }
+ * or { wh, from, skip } when the warehouse has no block for the new group.
+ */
+function groupMovePlan_(sh, v, wh, item, to, all) {
+  let S = null, from = '';
+  GROUPS.forEach(g => { if (!S && g !== to) { const b = findBlock_(v, wh, g); if (b && b.items[item] !== undefined) { S = b; from = g; } } });
+  if (!S) return null;
+  const T = findBlock_(v, wh, to), name = sh.getName();
+  if (!T) return { wh: wh, from: from, skip: 'no ' + to + ' block' };
+  const src = S.items[item], cols = roCols_(sh), n = cols.length, base = FIRST_RO_COL - 1;
+  const dst = T.items[item] !== undefined ? T.items[item] : -1;
+  // A new row goes right under the block's first item: inside any total over the block (the warehouse's day totals
+  // sum a fixed range, which may stop before the rows added at the end of a block).
+  const at = T.firstItem >= 0 ? T.firstItem + 1 : T.headRow + 1;
+  const used = c => {
+    for (let i = T.start + 1; i <= T.end; i++) { const a = v[i][0]; if (typeof a === 'number' && a > 1000 && v[i][base + c] !== '' && v[i][base + c] !== null) return true; }
+    return false;
+  };
+  const taken = {}, moves = [];
+  let needCol = false;
+  for (let c = 0; c < n; c++) {
+    const qty = v[src][base + c];
+    if (qty === '' || qty === null) continue;
+    const head = String(v[S.headRow][base + c] || '');
+    const lines = all.filter(r => r.item === item && whNorm_(r.wh) === whNorm_(wh) && r.status !== 'Cancelled' && !(r.removedAt instanceof Date) &&
+      r.refs.some(f => f.t === name && f.c === cols[c]));
+    let c2 = -1, isNew = false;
+    if (lines.length) { // the same RO's column in the new block
+      const rk = roKeyOf_(lines[0]);
+      all.forEach(r => {
+        if (c2 >= 0 || roKeyOf_(r) !== rk || r.group !== to || r.status === 'Cancelled' || r.removedAt instanceof Date) return;
+        const f = r.refs.filter(x => x.t === name)[0]; if (f) c2 = cols.indexOf(f.c);
+      });
+    }
+    if (c2 < 0 && headKey_(head)) for (let k = 0; k < n && c2 < 0; k++) if (headKey_(v[T.headRow][base + k]) === headKey_(head)) c2 = k;
+    if (c2 < 0) {
+      for (let k = 0; k < n && c2 < 0; k++) if (!taken[k] && !used(k) && !headKey_(v[T.headRow][base + k])) c2 = k;
+      isNew = true;
+      if (c2 < 0) needCol = true; // the block has no free RO column: one is added when moving (c2 -1 in the preview)
+    }
+    if (c2 >= 0) taken[c2] = 1;
+    moves.push({ c: c, c2: c2, qty: qty, head: head, isNew: isNew, lines: lines });
+  }
+  return { wh: wh, from: from, S: S, T: T, src: src, dst: dst, at: at, moves: moves, needCol: needCol };
+}
+
+/**
+ * Today's stock column of an item row (1-based): the rightmost day column holding a formula (the daily updater's);
+ * notes typed in later day columns don't count. 0 when none is found.
+ */
+function todayCol_(sh, row1) {
+  const L0 = dayLayout_(sh, row1);
+  for (let c = L0.width; c > L0.roEnd; c--) if (L0.isDay(c) && L0.forms[c - 1]) return c;
+  return L0.current;
+}
+/** Does the item's row hold anything right of today's stock column (notes, small tables)? */
+function rowSideNotes_(sh, row0) {
+  try {
+    const cur = todayCol_(sh, row0 + 1), w = sh.getLastColumn();
+    if (!cur || cur >= w) return false;
+    return sh.getRange(row0 + 1, cur + 1, 1, w - cur).getValues()[0].some(x => x !== '' && x !== null);
+  } catch (e) { return false; }
+}
+/** Cells right of today's stock column over 0-based rows lo..hi: their content and look, to put back after rows move. */
+function snapSide_(sh, col, lo, hi) {
+  const w = sh.getLastColumn();
+  if (!col || col >= w || hi < lo) return null;
+  const r = sh.getRange(lo + 1, col + 1, hi - lo + 1, w - col), f = r.getFormulas();
+  return {
+    col: col, lo: lo, w: w - col, vals: r.getValues().map((row, i) => row.map((x, j) => f[i][j] || x)), notes: r.getNotes(),
+    bg: r.getBackgrounds(), fc: r.getFontColors(), fw: r.getFontWeights(), nf: r.getNumberFormats(),
+  };
+}
+function putSide_(sh, s) {
+  if (!s) return;
+  const r = sh.getRange(s.lo + 1, s.col + 1, s.vals.length, s.w);
+  r.setValues(s.vals); r.setNotes(s.notes); r.setBackgrounds(s.bg); r.setFontColors(s.fc); r.setFontWeights(s.fw); r.setNumberFormats(s.nf);
+}
+
+/** Changed groups among the rows sent from Settings → SKUs: [{ item, sku, from, to }] (an item with no group yet is not moved). */
+function groupChanges_(rows) {
+  const cur = {}; getSkus_().forEach(s => { cur[s.item] = s; });
+  return (rows || []).map(r => {
+    const s = cur[Number(r.item)], to = String(r.group || '').toUpperCase();
+    return s && s.group && to && GROUPS.indexOf(to) >= 0 && s.group !== to ? { item: Number(r.item), sku: s.sku || r.sku || '', from: s.group, to: to } : null;
+  }).filter(Boolean);
+}
+
+/** Settings → SKUs, before saving a group change: what would move in the newest month tab (nothing is changed). */
+function previewGroupMove(token, rows) {
+  auth_(token, 'Admin');
+  const tab = groupMoveTab_(), changes = groupChanges_(rows);
+  if (!tab || !changes.length) return { tab: tab ? tab.name : '', items: [] };
+  const sh = tab.sheet, v = readBlockValues_(sh), all = readLog_(), whs = blockWarehouses_(sh), cols = roCols_(sh);
+  return {
+    tab: tab.name,
+    items: changes.map(ch => ({
+      item: ch.item, sku: ch.sku, from: ch.from, to: ch.to,
+      warehouses: whs.map(wh => {
+        const p = groupMovePlan_(sh, v, wh, ch.item, ch.to, all);
+        if (!p) return null;
+        if (p.skip) return { wh: wh, from: p.from, skip: p.skip };
+        return {
+          wh: wh, from: p.from, merge: p.dst >= 0, sideNotes: rowSideNotes_(sh, p.src), needCol: p.needCol,
+          moves: p.moves.map(m => ({ qty: m.qty, head: m.head, col: m.c2 >= 0 ? cols[m.c2] : '', isNew: m.isNew, typed: !m.lines.length })),
+        };
+      }).filter(Boolean),
+    })),
+  };
+}
+
+/** Moves one warehouse's row of `item` into the `to` block (see above). Returns what moved, or null. */
+function moveItemRow_(sh, wh, item, to, all, log, who) {
+  const name = sh.getName();
+  let p = null;
+  for (let tries = 0; tries < 4; tries++) { // no free RO column in the new block: the tab gets one more, then again
+    delete TABV_[name];
+    p = groupMovePlan_(sh, tabValues_(sh), wh, item, to, all);
+    if (!p || p.skip || !p.needCol) break;
+    addRoColumn_(sh);
+  }
+  if (!p || p.skip) return p;
+  const cols = roCols_(sh), n = cols.length, width = sh.getLastColumn(), base = FIRST_RO_COL - 1, v = tabValues_(sh);
+  // The RO cells' notes and red "not sent" marks go with their quantities.
+  const srcRo = sh.getRange(p.src + 1, FIRST_RO_COL, 1, n);
+  const notes = srcRo.getNotes()[0], colors = srcRo.getFontColors()[0], weights = srcRo.getFontWeights()[0];
+  // An RO column of the old block that has no other quantity there loses its heading (the tidy closes the gap).
+  const emptied = p.moves.filter(m => {
+    for (let i = p.S.start + 1; i <= p.S.end; i++) { const a = v[i][0]; if (i !== p.src && typeof a === 'number' && a > 1000 && v[i][base + m.c] !== '' && v[i][base + m.c] !== null) return false; }
+    return true;
+  });
+  const ins = p.dst < 0, shift = r => r + (ins && r >= p.at ? 1 : 0); // rows at or below the insert move one down
+  // Only columns A to today's stock column move: what is typed right of it (notes, small tables) stays where it is.
+  // Rows between the old and the new place shift by one, so their cells over there are put back afterwards.
+  const side = ins ? snapSide_(sh, todayCol_(sh, p.src + 1), Math.min(p.src, p.at), p.src < p.at ? p.at - 1 : p.src) : null;
+  let src = p.src, dst = p.dst;
+  if (ins) {
+    // A row inserted inside the new block (just above its last item, so totals over the block take it in), then the
+    // whole old row copied into it: its formulas follow the row like a copy-paste.
+    sh.insertRowBefore(p.at + 1);
+    src = shift(p.src); dst = p.at;
+    sh.getRange(src + 1, 1, 1, width).copyTo(sh.getRange(dst + 1, 1, 1, width));
+    const ro = sh.getRange(dst + 1, FIRST_RO_COL, 1, n);
+    ro.clearContent(); ro.clearNote(); ro.setFontColor(null).setFontWeight(null);
+  }
+  const done = [];
+  p.moves.forEach(m => {
+    const cell = sh.getRange(dst + 1, FIRST_RO_COL + m.c2), had = ins ? '' : v[p.dst][base + m.c2];
+    cell.setValue(had !== '' && had !== null ? (Number(had) || 0) + (Number(m.qty) || 0) : m.qty);
+    if (notes[m.c]) cell.setNote(notes[m.c]);
+    if (colors[m.c] && colors[m.c] !== '#000000') cell.setFontColor(colors[m.c]);
+    if (weights[m.c] === 'bold') cell.setFontWeight('bold');
+    if (m.isNew && m.head) writeLabel_(sh.getRange(shift(p.T.headRow) + 1, FIRST_RO_COL + m.c2), m.head);
+    done.push({ qty: m.qty, head: m.head, from: cols[m.c], col: cols[m.c2], isNew: m.isNew, typed: !m.lines.length });
+  });
+  emptied.forEach(m => { sh.getRange(shift(p.S.headRow) + 1, FIRST_RO_COL + m.c).clearContent(); });
+  sh.deleteRow(src + 1);
+  putSide_(sh, side);
+  delete TABV_[name]; delete TAB_FULL_[name];
+  // The RO Log: these lines are now in the new group, in their RO's column there and in that RO's batch for the group.
+  const now = new Date();
+  p.moves.forEach(m => m.lines.forEach(r => {
+    const sib = all.filter(x => x !== r && roKeyOf_(x) === roKeyOf_(r) && x.group === to && x.status !== 'Cancelled')[0];
+    const oldBatch = r.batch;
+    if (!r.merged && !String(r.roNo || '').trim() && all.some(x => x.batch === oldBatch && x !== r)) { // no RO number: its two group batches are linked as one RO
+      all.filter(x => x.batch === oldBatch).forEach(x => { x.merged = oldBatch; log.getRange(x.row, L['Merged RO'] + 1).setValue(oldBatch); });
+    }
+    r.batch = sib ? sib.batch : oldBatch + '-' + to;
+    r.group = to;
+    r.refs = r.refs.map(f => f.t === name && f.c === cols[m.c] ? mkRef_(name, cols[m.c2]) : f);
+    log.getRange(r.row, L['Batch'] + 1).setValue(r.batch);
+    log.getRange(r.row, L['Group'] + 1).setValue(to);
+    log.getRange(r.row, L['Month Tab'] + 1).setValue(refsText_(r.refs));
+    log.getRange(r.row, L['Tab Refs'] + 1).setValue(JSON.stringify(r.refs));
+    log.getRange(r.row, L['Updated At'] + 1, 1, 2).setValues([[now, who]]);
+  }));
+  return { wh: wh, from: p.from, merged: p.dst >= 0, moves: done };
+}
+
+/**
+ * Settings → SKUs, "Save and move": saves the SKU rows, then for every changed group moves the item's row and its RO
+ * quantities in the newest month tab (all warehouses), and tidies the month tabs.
+ */
+function applyGroupMove(token, rows) {
+  const u = auth_(token, 'Admin');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const changes = groupChanges_(rows), tab = groupMoveTab_(), out = [], warnings = [];
+    saveSkuRows_(rows);
+    if (tab && changes.length) {
+      const sh = tab.sheet, all = readLog_(), log = ensureLog_(), whs = blockWarehouses_(sh);
+      changes.forEach(ch => whs.forEach(wh => {
+        try {
+          const r = moveItemRow_(sh, wh, ch.item, ch.to, all, log, u.name || u.id);
+          if (r && r.skip) warnings.push(ch.sku + ' · ' + wh + ': not moved (' + r.skip + ').');
+          else if (r) out.push(Object.assign({ item: ch.item, sku: ch.sku, to: ch.to }, r));
+        } catch (e) { warnings.push(ch.sku + ' · ' + wh + ': ' + e.message); }
+      }));
+      try { compactMonthTabs_(); } catch (e) { tidyAfterRemoval_(); }
+    }
+    return { tab: tab ? tab.name : '', moved: out, warnings: warnings, skus: getSkus_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** rows = [{ item, sku, name, group, tier, active }] — adds or updates by Item ID. */
 function saveSkus(token, rows) {
   auth_(token, 'Admin');
-  const sh = ensureSheet_(TAB.SKUS, SKU_HEAD); // adds the "TI SKU" heading to an older tab
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  try {
+  try { saveSkuRows_(rows); } finally { lock.releaseLock(); }
+  return getSkus_();
+}
+/** Writes SKU rows into Planner SKUs (call with the script lock held). */
+function saveSkuRows_(rows) {
+  const sh = ensureSheet_(TAB.SKUS, SKU_HEAD); // adds the "TI SKU" heading to an older tab
+  {
     const cur = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : [];
     (rows || []).forEach(r => {
       const id = Number(r.item);
@@ -3636,8 +3866,5 @@ function saveSkus(token, rows) {
         if (ti !== undefined) sh.getRange(i + 2, vals.length + 1).setValue(ti);
       } else { sh.appendRow(vals.concat([ti || ''])); cur.push(String(id)); }
     });
-  } finally {
-    lock.releaseLock();
   }
-  return getSkus_();
 }
