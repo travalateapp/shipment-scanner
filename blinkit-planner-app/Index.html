@@ -5829,7 +5829,7 @@ function getRoInvoiceStyles_() {
       var day = function (k) { return days[k] = days[k] || { disp: [], pack: [], arr: [], ros: [], out: [], exp: [], dlv: [], load: 0 }; };
       // ✅ ROs marked Delivered: on their delivery day.
       // They stay for 20 days after delivery, also on the day they were dispatched (the day they were shipped, if known).
-      roGroupsdlvNow().filter(function (x) { return inWh(x.wh) && x.lines[0] && x.lines[0].deliveredOn && x.lines[0].deliveredOn >= addDays(todayS, -KEEP_DLV); }).forEach(function (x) {
+      roGroups(dlvNow()).filter(function (x) { return inWh(x.wh) && x.lines[0] && x.lines[0].deliveredOn && x.lines[0].deliveredOn >= addDays(todayS, -KEEP_DLV); }).forEach(function (x) {
         x.done = true; day(x.lines[0].deliveredOn).dlv.push(x);
         var dd = x.shippedOn || dispatchOf(x);
         if (dd) { day(dd).disp.push(x); day(dd).load += x.units; }
