@@ -1729,6 +1729,21 @@ function addBlinkitWarehouse(name, address, gst, consignee, state, extra, reques
   }
 }
 
+/** Index in `data` (the sheet's values, header first) of the warehouse
+ *  being edited, or -1 if there is none or it can't be told which.
+ *  Pages from before originalCode existed don't send it: for those, only
+ *  a NAME used once, or an unchanged Code, identifies the row. */
+function findWarehouseRow_(data, name, fields) {
+  const norm = v => (v || "").toString().trim().toLowerCase();
+  const sameName = data.map((r, i) => i).filter(i => i > 0 && norm(data[i][0]) === norm(name));
+  const withCode = code => sameName.filter(i => norm(data[i][12]) === norm(code));
+  let hits;
+  if (fields.originalCode !== undefined) hits = withCode(fields.originalCode);
+  else if (sameName.length > 1 && norm(fields.code)) hits = withCode(fields.code);
+  else hits = sameName;
+  return hits.length === 1 ? hits[0] : -1;
+}
+
 /** Updates an existing warehouse's details (including Consignee/
  *  Billed-To, State, Address Type, Pincode, Platforms, and Code) by
  *  name. Used if these need correcting after the fact — including
@@ -1736,7 +1751,11 @@ function addBlinkitWarehouse(name, address, gst, consignee, state, extra, reques
  *  existed, which is always safe: NAME itself is never touched here, so
  *  every shipment/PO that already referenced this warehouse by its old
  *  bare name keeps resolving correctly (see getWarehouseByName_'s
- *  bare-NAME fallback). */
+ *  bare-NAME fallback).
+ *
+ *  Several warehouses can share a NAME, so the row is found by NAME plus
+ *  fields.originalCode (the Code it had when the form was opened, "" if
+ *  none). See findWarehouseRow_. */
 function updateBlinkitWarehouse(name, fields, requesterName, requesterRole) {
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "WAREHOUSES")) {
@@ -1750,35 +1769,39 @@ function updateBlinkitWarehouse(name, fields, requesterName, requesterRole) {
     }
     const sheet = ensureWarehousesSheet_();
     const data = sheet.getDataRange().getValues();
-    for (let i = 1; i < data.length; i++) {
-      if ((data[i][0]||"").toString().trim().toLowerCase() === nameTrim.toLowerCase()) {
-        const row = i + 1;
-        if (fields.code !== undefined) {
-          const codeTrim = (fields.code || "").toString().trim();
-          if (codeTrim) {
-            const codeExists = data.some((r, ri) => ri !== i && (r[12]||"").toString().trim().toLowerCase() === codeTrim.toLowerCase());
-            if (codeExists) return { success: false, message: "A warehouse with Code \"" + codeTrim + "\" already exists." };
-          }
+    const i = findWarehouseRow_(data, nameTrim, fields);
+    if (i > 0) {
+      const row = i + 1;
+      if (fields.code !== undefined) {
+        const codeTrim = (fields.code || "").toString().trim();
+        // Without a Code, two warehouses of the same NAME can't be told apart.
+        if (!codeTrim && (data[i][12]||"").toString().trim() && data.some((r, ri) => ri > 0 && ri !== i &&
+            (r[0]||"").toString().trim().toLowerCase() === nameTrim.toLowerCase() && !(r[12]||"").toString().trim())) {
+          return { success: false, message: "Another warehouse named \"" + nameTrim + "\" has no Code, so this one needs to keep a Code." };
         }
-        if (fields.address           !== undefined) sheet.getRange(row, 2).setValue(fields.address);
-        if (fields.gst               !== undefined) sheet.getRange(row, 3).setValue(fields.gst);
-        if (fields.consigneeName     !== undefined) sheet.getRange(row, 4).setValue(fields.consigneeName);
-        if (fields.consigneeGst      !== undefined) sheet.getRange(row, 5).setValue(fields.consigneeGst);
-        if (fields.consigneeAddress  !== undefined) sheet.getRange(row, 6).setValue(fields.consigneeAddress);
-        if (fields.billedToName      !== undefined) sheet.getRange(row, 7).setValue(fields.billedToName);
-        if (fields.billedToAddress   !== undefined) sheet.getRange(row, 8).setValue(fields.billedToAddress);
-        if (fields.state             !== undefined) sheet.getRange(row, 9).setValue(fields.state);
-        if (fields.addressType       !== undefined) sheet.getRange(row, 10).setValue(fields.addressType);
-        if (fields.pincode           !== undefined) sheet.getRange(row, 11).setValue(fields.pincode);
-        if (fields.platforms         !== undefined) {
-          const platforms = Array.isArray(fields.platforms) ? fields.platforms.map(p => (p||"").toString().trim().toUpperCase()).filter(Boolean) : [];
-          sheet.getRange(row, 12).setValue(platforms.join(","));
+        if (codeTrim) {
+          const codeExists = data.some((r, ri) => ri !== i && (r[12]||"").toString().trim().toLowerCase() === codeTrim.toLowerCase());
+          if (codeExists) return { success: false, message: "A warehouse with Code \"" + codeTrim + "\" already exists." };
         }
-        if (fields.code               !== undefined) sheet.getRange(row, 13).setValue((fields.code||"").toString().trim());
-        return { success: true };
       }
+      if (fields.address           !== undefined) sheet.getRange(row, 2).setValue(fields.address);
+      if (fields.gst               !== undefined) sheet.getRange(row, 3).setValue(fields.gst);
+      if (fields.consigneeName     !== undefined) sheet.getRange(row, 4).setValue(fields.consigneeName);
+      if (fields.consigneeGst      !== undefined) sheet.getRange(row, 5).setValue(fields.consigneeGst);
+      if (fields.consigneeAddress  !== undefined) sheet.getRange(row, 6).setValue(fields.consigneeAddress);
+      if (fields.billedToName      !== undefined) sheet.getRange(row, 7).setValue(fields.billedToName);
+      if (fields.billedToAddress   !== undefined) sheet.getRange(row, 8).setValue(fields.billedToAddress);
+      if (fields.state             !== undefined) sheet.getRange(row, 9).setValue(fields.state);
+      if (fields.addressType       !== undefined) sheet.getRange(row, 10).setValue(fields.addressType);
+      if (fields.pincode           !== undefined) sheet.getRange(row, 11).setValue(fields.pincode);
+      if (fields.platforms         !== undefined) {
+        const platforms = Array.isArray(fields.platforms) ? fields.platforms.map(p => (p||"").toString().trim().toUpperCase()).filter(Boolean) : [];
+        sheet.getRange(row, 12).setValue(platforms.join(","));
+      }
+      if (fields.code               !== undefined) sheet.getRange(row, 13).setValue((fields.code||"").toString().trim());
+      return { success: true };
     }
-    return { success: false, message: "Warehouse not found: " + nameTrim };
+    return { success: false, message: "Could not tell which \"" + nameTrim + "\" warehouse to update, so nothing was changed. Refresh the page and try again." };
   } catch (err) {
     return { success: false, message: err.message };
   }
