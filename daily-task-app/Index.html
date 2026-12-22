@@ -2161,7 +2161,7 @@ document.getElementById('statusFilter').addEventListener('change', e => {
   renderCurrent();
 });
 document.getElementById('createTaskBtn').addEventListener('click', () => openTaskForm());
-/** "+ Create task": what it is, who does it (one or more people, or a department), and an optional deadline and priority. */
+/** "+ Create task": what it is, who does it (one or more people: required), and an optional deadline and priority. */
 /** The same form edits a task (its giver or an admin): name, people, deadline, priority. */
 function openTaskForm(edit) {
   const overlay = document.createElement('div');
@@ -2171,11 +2171,11 @@ function openTaskForm(edit) {
   overlay.innerHTML = `<div class="modal" style="width:460px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>${edit ? 'Edit task' : 'Create task'}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
       <label class="ct-l">Task<textarea id="ctName" rows="2" maxlength="500" placeholder="What needs to be done?" style="${inp};resize:vertical"></textarea></label>
-      <div class="ct-l">Assign to <span class="ct-h">(one or more people)</span>
+      <div class="ct-l">Assign to <span class="ct-h" style="color:#dc2626">* required — one or more people</span>
         <div id="ctChosen" class="ct-chips"></div>
         <input id="ctFind" placeholder="Type a name…" autocomplete="off" style="${inp}">
         <div id="ctList" class="ct-list"></div></div>
-      <label class="ct-l">Department <span class="ct-h">(used when no person is picked)</span><select id="ctDept" style="${inp}">
+      <label class="ct-l" style="display:none">Department<select id="ctDept" style="${inp}">
         <option value="">— Pick a department —</option>${departments.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}</select></label>
       <div style="display:flex;gap:10px">
         <label class="ct-l" style="flex:1">Deadline <span class="ct-h">(optional)</span><input type="date" id="ctDeadline" min="${todayStr()}" style="${inp}"></label>
@@ -2212,7 +2212,7 @@ function openTaskForm(edit) {
   $('#ctOk').addEventListener('click', async () => {
     const name = $('#ctName').value.trim(), dept = $('#ctDept').value;
     if (!name) { $('#ctName').focus(); return showToast('Write what the task is.', 'error'); }
-    if (!chosen.length && !dept) { $('#ctFind').focus(); return showToast('Pick a person or a department.', 'error'); }
+    if (!chosen.length) { $('#ctFind').focus(); return showToast('Assign the task to at least one person.', 'error'); }
     if (edit) {
       Object.assign(edit, { name: name, assignedTo: chosen.join(',') || null, deadline: $('#ctDeadline').value || null, priority: $('#ctPri').value || null });
       persistTask(edit); close(); renderCurrent(); return;
