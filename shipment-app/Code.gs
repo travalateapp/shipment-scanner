@@ -7084,6 +7084,33 @@ function ensureDnPdfArchiveTrigger_() {
 }
 
 /** getSkuData() as an array (it returns an object when SKU_MASTER is missing). */
+/**
+ * SKU name and GST % for a platform's Item Code or barcode, from SKU_MASTER: {skuFor(p, code), taxFor(p, code)}.
+ * The platform's own codes come first: one product's barcode on one platform can be another product's on
+ * another (Blinkit's 742177523127 is TR-1323, while TR-2750 uses it on Swiggy), so one mixed map gave the
+ * wrong SKU. taxFor is null when unknown.
+ */
+function qcSkuLookup_() {
+  const any = {}, anyTax = {}, own = {}, ownTax = {};
+  skuRowsList_().forEach(s => {
+    if (!s.sku) return;
+    ["blinkitItemId", "zeptoItemId", "swiggyItemId", "blinkit", "zepto", "swiggy"].forEach(f => {
+      if (!s[f]) return;
+      const code = String(s[f]).trim(), pf = f.replace("ItemId", ""), tax = Number(s.tax);
+      if (!(code in any)) { any[code] = s.sku; if (tax > 0) anyTax[code] = tax; }
+      (own[pf] || (own[pf] = {}))[code] = s.sku;
+      if (tax > 0) (ownTax[pf] || (ownTax[pf] = {}))[code] = tax;
+    });
+  });
+  const pk = p => String(p || "").trim().toLowerCase();
+  return {
+    skuFor: (p, code) => { code = String(code || "").trim(); return code ? ((own[pk(p)] || {})[code] || any[code] || "") : ""; },
+    taxFor: (p, code) => { code = String(code || "").trim(); if (!code) return null;
+      const t = code in (own[pk(p)] || {}) ? (ownTax[pk(p)] || {})[code] : anyTax[code];
+      return t > 0 ? t : null; }
+  };
+}
+
 function skuRowsList_() {
   const s = getSkuData();
   return Array.isArray(s) ? s : [];
@@ -7195,20 +7222,14 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
           itemCode: String(r[PO_COLS.ITEM_CODE - 1] || "").trim(),
           upc: String(r[PO_COLS.UPC - 1] || "").trim(),
           description: String(r[PO_COLS.DESCRIPTION - 1] || "").trim(),
-          poQty: parseInt(r[PO_COLS.PO_QTY - 1], 10) || 0
+          poQty: parseInt(r[PO_COLS.PO_QTY - 1], 10) || 0,
+          gst: parseFloat(r[PO_COLS.GST_PCT - 1])
         });
       }
     });
     const shipped = shippedByPoItem_(want);
 
-    // SKU names: by platform Item Code and by platform barcode.
-    const skuByCode = {};
-    skuRowsList_().forEach(s => {
-      if (!s.sku) return;
-      ["blinkitItemId", "zeptoItemId", "swiggyItemId", "blinkit", "zepto", "swiggy"].forEach(f => {
-        if (s[f]) skuByCode[String(s[f]).trim()] = s.sku;
-      });
-    });
+    const look = qcSkuLookup_(), skuFor = look.skuFor;
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
     const dnReturns = dnReturnsIndex_();
@@ -7220,7 +7241,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
       const sh = shipped[k] || { byItem: {}, shipments: 0 };
       const lines = (poLines[k] || []).map(pl => ({
         itemCode: pl.itemCode, upc: pl.upc, poQty: pl.poQty,
-        sku: skuByCode[pl.itemCode] || skuByCode[pl.upc] || pl.description || "",
+        sku: skuFor(w.platform, pl.itemCode) || skuFor(w.platform, pl.upc) || pl.description || "",
+        gst: pl.gst >= 0 ? pl.gst : null,
         shipped: Math.max(0, sh.byItem[pl.itemCode] || 0),
         grn: hdr ? pl.poQty : null, listed: false
       }));
@@ -7234,7 +7256,7 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
           line.grn = (line.listed ? line.grn : 0) + qcNum_(g.GRNQty);
           line.listed = true;
         } else {
-          extra.push({ itemCode: ic || upc, upc: upc, sku: skuByCode[ic] || skuByCode[upc] || "",
+          extra.push({ itemCode: ic || upc, upc: upc, sku: skuFor(w.platform, ic) || skuFor(w.platform, upc) || "",
             poQty: qcNum_(g.OrderedQty), shipped: 0, grn: qcNum_(g.GRNQty), listed: true });
         }
       });
@@ -7259,8 +7281,15 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
         });
         if (d.pdf === "none" && qcPdfUrl_(l.PdfUrl)) d.pdf = "link";
         const upc = String(l.UPC || "").trim();
-        d.lines.push({ upc: upc, sku: skuByCode[upc] || (byUpc[upc] && byUpc[upc].sku) || (byItem[upc] && byItem[upc].sku) || "",
-          qty: qcNum_(l.Qty), amount: qcNum_(l.Amount), reason: String(l.Reason || ""), remark: String(l.Remark || "") });
+        const po = byUpc[upc] || byItem[upc] || null;
+        // The portal's Amount is before GST; the DN total includes it. Each line's GST % comes from its PO
+        // line (else SKU_MASTER TAX), so a line is valued at its own rate (5% and 18% items on one DN).
+        const gst = po && po.gst != null ? po.gst : look.taxFor(w.platform, upc);
+        const amount = qcNum_(l.Amount);
+        d.lines.push({ upc: upc, sku: (po && po.sku) || skuFor(w.platform, upc) || "",
+          qty: qcNum_(l.Qty), amount: amount, gst: gst,
+          gross: gst != null ? Math.round(amount * (100 + gst)) / 100 : null,
+          reason: String(l.Reason || ""), remark: String(l.Remark || "") });
       });
       (dnHeads[k] || []).forEach(d => {
         const no = String(d.DNNo || "").trim();
@@ -7629,21 +7658,15 @@ function getUnlinkedDns(requesterName, requesterRole) {
     const dnReturns = dnReturnsIndex_();
     const qcp = qcPortalTabs_(false);
     // Item lines, by platform and DN number (Swiggy's use the DN number as their reference).
-    const skuByCode = {};
-    skuRowsList_().forEach(s => {
-      if (!s.sku) return;
-      ["blinkitItemId", "zeptoItemId", "swiggyItemId", "blinkit", "zepto", "swiggy"].forEach(f => {
-        if (s[f]) skuByCode[String(s[f]).trim()] = s.sku;
-      });
-    });
+    const look = qcSkuLookup_();
     const linesByDn = {};
     qcp.PORTAL_DN_LINES.forEach(l => {
       const no = String(l.DNNo || "").trim();
       if (!no) return;
       const upc = String(l.UPC || "").trim();
       (linesByDn[qcKey_(l.Platform, no)] = linesByDn[qcKey_(l.Platform, no)] || []).push({
-        upc: upc, sku: skuByCode[upc] || "", qty: qcNum_(l.Qty), amount: qcNum_(l.Amount),
-        reason: String(l.Reason || ""), remark: String(l.Remark || ""), pdfUrl: qcPdfUrl_(l.PdfUrl) });
+        upc: upc, sku: look.skuFor(l.Platform, upc), qty: qcNum_(l.Qty), amount: qcNum_(l.Amount),
+        gst: look.taxFor(l.Platform, upc), reason: String(l.Reason || ""), remark: String(l.Remark || ""), pdfUrl: qcPdfUrl_(l.PdfUrl) });
     });
     const seen = {};
     const dns = [];
@@ -7658,7 +7681,8 @@ function getUnlinkedDns(requesterName, requesterRole) {
       const lines = linesByDn[k] || [];
       dns.push({ platform: p, poNumber: "", dnNo: no, date: qcDateText_(d.DNDate), total: qcNum_(d.Amount),
         balance: qcNum_(d.Balance),
-        lines: lines.map(l => ({ upc: l.upc, sku: l.sku, qty: l.qty, amount: l.amount, reason: l.reason, remark: l.remark })),
+        lines: lines.map(l => ({ upc: l.upc, sku: l.sku, qty: l.qty, amount: l.amount, gst: l.gst,
+          gross: l.gst != null ? Math.round(l.amount * (100 + l.gst)) / 100 : null, reason: l.reason, remark: l.remark })),
         classification: String(d.Classification || ""), note: String(d.Note || ""),
         pdf: pdfs[k] ? "saved" : (qcPdfUrl_(d.PdfUrl) || lines.some(l => l.pdfUrl)) ? "link" : "none",
         pdfLink: qcPdfLink_(d.PdfLink),

@@ -9697,15 +9697,17 @@ function dnAccepted_(dn) {
   const last = e.length ? e[e.length - 1] : null;
   return last && last.type === 'ACCEPT' ? last : null;
 }
-/** The DN's item lines, one per UPC (or SKU when there is no UPC): [{key, sku, upc, qty, amount}]. */
+/** The DN's item lines, one per UPC (or SKU when there is no UPC): [{key, sku, upc, qty, amount, gross}].
+ *  amount = before GST (as the portal gives it); gross = with the line's own GST, or null when its GST % is unknown. */
 function dnItems_(dn) {
   const m = {}, out = [];
   (dn.lines || []).forEach(l => {
     const key = String(l.upc || l.sku || '').trim().toUpperCase();
     if (!key) return;
     let it = m[key];
-    if (!it) { it = m[key] = { key, sku: l.sku || '', upc: l.upc || '', qty: 0, amount: 0 }; out.push(it); }
+    if (!it) { it = m[key] = { key, sku: l.sku || '', upc: l.upc || '', qty: 0, amount: 0, gross: 0 }; out.push(it); }
     it.qty += Number(l.qty) || 0; it.amount += Number(l.amount) || 0;
+    it.gross = it.gross == null || l.gross == null ? null : it.gross + (Number(l.gross) || 0);
   });
   return out.filter(it => it.qty > 0);
 }
@@ -9717,9 +9719,17 @@ function dnAcceptQty_(acc) {
 /**
  * What comes off a DN's amount, item by item: first what has been received back (📦 Record items received,
  * matched by SKU), then the quantity an admin accepted as correct (✔ Accept DN), never more than the DN's
- * quantity. Each unit is valued at its line's share of the DN total. An Accept without quantities (a DN with
+ * quantity. Each unit is valued at its line's share of the DN total, by its amount WITH its own GST when every
+ * line's GST % is known (a DN mixes 5% and 18% items), else by the amount before GST. An Accept without quantities (a DN with
  * no item lines, or one accepted before per-SKU accepting) takes off the whole DN.
  */
+/** One unit of a DN item, in rupees: its line's share of the DN total (with its own GST when every line has one). */
+function dnUnitValue_(items, it, total) {
+  const useGross = items.length && items.every(x => x.gross > 0);
+  const val = x => useGross ? x.gross : x.amount;
+  const sum = items.reduce((a, x) => a + val(x), 0);
+  return it.qty ? val(it) / it.qty * (sum > 0 && total > 0 ? total / sum : 1) : 0;
+}
 function dnDeduction_(dn) {
   const total = Number(dn.total) || 0;
   const acc = dnAccepted_(dn);
@@ -9727,8 +9737,6 @@ function dnDeduction_(dn) {
   const accQty = dnAcceptQty_(acc);
   const out = { total, accepted: 0, returned: 0, open: total, acceptedBy: acc, items: [] };
   if (acc && (!accQty || !items.length)) { out.accepted = total; out.open = 0; out.whole = true; return out; }
-  const sumAmt = items.reduce((a, it) => a + it.amount, 0);
-  const ratio = sumAmt > 0 && total > 0 ? total / sumAmt : 1;
   const back = {};
   (dn.returns || []).forEach(rc => (rc.lines || []).forEach(l => {
     const k = String(l.sku || '').trim().toUpperCase();
@@ -9739,7 +9747,7 @@ function dnDeduction_(dn) {
     const r = Math.min(it.qty, back[sk] || 0);
     if (sk) back[sk] = (back[sk] || 0) - r; // the same SKU on two UPC lines: count a unit once
     const a = Math.min(it.qty - r, Math.max(0, Math.floor(Number(accQty && accQty[it.key]) || 0)));
-    const unit = it.amount / it.qty * ratio;
+    const unit = dnUnitValue_(items, it, total);
     out.returned += r * unit; out.accepted += a * unit;
     out.items.push(Object.assign({}, it, { returned: r, accepted: a }));
   });
@@ -10280,14 +10288,14 @@ function dnCardHtml_(d, dn, i) {
       <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
         <thead><tr style="background:#fee2e2">
           <th style="padding:4px 8px;text-align:left">SKU</th><th style="padding:4px 8px;text-align:left">UPC</th>
-          <th style="padding:4px 8px;text-align:center">Qty</th><th style="padding:4px 8px;text-align:right">Amount</th>
+          <th style="padding:4px 8px;text-align:center">Qty</th><th style="padding:4px 8px;text-align:right">${dn.lines.every(l => l.gross != null) ? 'Amount incl. GST' : 'Amount'}</th>
           <th style="padding:4px 8px;text-align:left">Reason</th><th style="padding:4px 8px;text-align:left">Remark</th>
         </tr></thead>
         <tbody>${dn.lines.map(l => `<tr style="border-top:1px solid #fecaca">
           <td style="padding:4px 8px;font-weight:600">${escHtmlShort_(l.sku || ' - ')}</td>
           <td style="padding:4px 8px">${escHtmlShort_(l.upc)}</td>
           <td style="padding:4px 8px;text-align:center;font-weight:700">${l.qty}</td>
-          <td style="padding:4px 8px;text-align:right">${grnDnInr_(l.amount)}</td>
+          <td style="padding:4px 8px;text-align:right" title="${l.gross != null ? escAttr_(grnDnInr_(l.amount) + ' + ' + l.gst + '% GST') : 'Before GST (GST % not known for this UPC)'}">${grnDnInr_(l.gross != null ? l.gross : l.amount)}</td>
           <td style="padding:4px 8px">${escHtmlShort_(l.reason)}</td>
           <td style="padding:4px 8px;color:#475569">${escHtmlShort_(l.remark)}</td></tr>`).join('')}</tbody>
       </table>` : `<div style="font-size:12px;color:#475569;margin-top:4px">${escHtmlShort_([dn.classification, dn.note].filter(Boolean).join(' · ') || 'No line details for this note.')}</div>`;
@@ -10394,7 +10402,7 @@ function dnAcceptEditorHtml_(dn, ded, data) {
       <td style="padding:3px 6px;color:#475569">${escHtmlShort_(it.upc)}</td>
       <td style="padding:3px 6px;text-align:center">${it.qty}</td>
       <td style="padding:3px 6px;text-align:center">${it.returned || '—'}</td>
-      <td style="padding:3px 6px;text-align:center"><input type="number" class="dn-acc-qty" data-key="${escAttr_(it.key)}" data-unit="${it.amount / it.qty * (ded.total && items.reduce((a, x) => a + x.amount, 0) ? ded.total / items.reduce((a, x) => a + x.amount, 0) : 1)}"
+      <td style="padding:3px 6px;text-align:center"><input type="number" class="dn-acc-qty" data-key="${escAttr_(it.key)}" data-unit="${dnUnitValue_(items, it, ded.total)}"
         min="0" max="${max}" step="1" value="${val}" ${max > 0 ? '' : 'disabled'} oninput="dnAcceptEditorSum_(this)" style="width:70px;padding:3px 6px;text-align:center"></td></tr>`;
   }).join('') : '';
   return `<div class="dn-acc-editor" style="display:none;margin-top:8px;padding:8px 10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px">
