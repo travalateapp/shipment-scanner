@@ -124,11 +124,6 @@ select.filter-select{border:none;background:none;font-size:12.5px;color:#6b7080;
 #splitRight .qs-btn{padding:8px 12px;font-size:12px}
 #splitRight tr.task-row td.sub-cell{flex:1 1 100%}
 #splitRight .pri-pill,#splitRight .deadline-chip{padding:6px 9px}
-#splitRight .subtask-panel td{padding:4px 12px 12px 32px}
-#splitRight .subtask-item{font-size:14px;padding:4px 0}
-#splitRight .subtask-item .chk{width:18px;height:18px}
-#splitRight .subtask-item .rm{opacity:1;font-size:14px;padding:4px 6px}
-#splitRight .add-subtask input{max-width:none}
 .loading-overlay{position:absolute;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;font-size:13px;color:#6b7080;z-index:5}
 .loading-overlay.show{display:flex}
 
@@ -195,6 +190,37 @@ tr.task-row:hover .quick-status{display:flex}
 .qs-btn.qs-hist{background:transparent;color:#6b7080;padding:4px 6px}
 .wf-chip{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px;white-space:nowrap}
 .wf-chip.wait{background:#fff7ed;color:#c2410c}
+/* Join Meet (top bar, every screen) */
+.meet-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 11px;border-radius:18px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer;margin-right:6px}
+.meet-btn.empty{background:#eef2f7;color:#475569;font-weight:600}
+@media (max-width:600px){.meet-btn{padding:5px 9px;font-size:12px}}
+/* Tasks tab: people chips + compact cards */
+#boardView{padding:10px 12px 40px;max-width:900px}
+.pchips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:thin}
+.pchip{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;border:1px solid #e2e5eb;background:#fff;border-radius:20px;padding:5px 12px 5px 6px;font:inherit;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
+.pchip.on{background:#0f3460;border-color:#0f3460;color:#fff}
+.pchip .pc-n{background:#dc2626;color:#fff;border-radius:10px;padding:0 6px;font-size:11px;line-height:17px}
+.pchip.on .pc-n{background:#fff;color:#0f3460}
+.wb-people{padding:2px 0 8px;align-items:center}
+.wb-people .pchip{padding:3px 10px 3px 4px;font-size:12.5px}
+.wb-people .pchip[data-wbp=""]{padding:4px 12px}
+.wbp-l{flex:0 0 auto;font-size:15px}
+.b-sec{margin-top:8px}
+.b-sec-h{font-size:12.5px;font-weight:700;color:#64748b;margin:10px 2px 6px;text-transform:uppercase;letter-spacing:.3px}
+.b-sec-h .cnt{color:#94a3b8}
+.bcard{background:#fff;border:1px solid #e8eaef;border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.bcard:hover{border-color:#cbd5e1}
+.bcard.unack{border-color:#fca5a5;box-shadow:inset 4px 0 0 #dc2626;background:#fff5f5}
+.bc-top{display:flex;align-items:flex-start;gap:8px}
+.bc-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;margin-top:6px}
+.bc-name{flex:1;font-weight:600;font-size:14.5px;color:#1f2333;overflow-wrap:anywhere}
+.bcard.done .bc-name{color:#94a3b8;text-decoration:line-through}
+.bc-ic{border:0;background:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:0 2px}
+.bc-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:#7b8191;padding-left:17px}
+.bc-meta .overdue{color:#dc2626;font-weight:600}
+.bcard .t-last,.bcard .wf{margin-left:17px;width:calc(100% - 17px)}
+.bcard .wf{margin-top:2px}
+.b-clear{border:0;background:none;color:#0f3460;font:inherit;font-size:12.5px;cursor:pointer;margin-left:8px;text-decoration:underline}
 .ct-l{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#6b7080}
 .ct-h{font-weight:400;color:#9aa0ae}
 .ct-chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -262,17 +288,6 @@ tr.task-row.unack:hover{background:#fee2e2}
 .sub-count{color:#9aa0ae;font-size:12px}
 .sub-none{color:#c2c5cd}
 
-.subtask-panel td{padding:0 10px 10px 44px;background:#fafbfd;border-bottom:1px solid #f2f3f6}
-.subtask-list{display:flex;flex-direction:column;gap:5px;padding:6px 0}
-.subtask-item{display:flex;align-items:center;gap:8px;font-size:12.5px}
-.subtask-item .chk{width:14px;height:14px}
-.subtask-item.done span{color:#9aa0ae;text-decoration:line-through}
-.subtask-item .stx{flex:1;outline:none}
-.subtask-item .rm{opacity:0;cursor:pointer;color:#c2c5cd;font-size:11px}
-.subtask-item:hover .rm{opacity:1}
-.subtask-item .rm:hover{color:#ef4444}
-.add-subtask{display:flex;align-items:center;gap:6px;margin-top:2px}
-.add-subtask input{border:1px solid #e5e7ec;border-radius:6px;font-size:12.5px;padding:4px 7px;outline:none;flex:1;max-width:220px}
 
 .empty-day{padding:50px 10px;text-align:center;color:#9aa0ae;font-size:13.5px}
 
@@ -369,7 +384,6 @@ tr.task-row.unack:hover{background:#fee2e2}
   .trash-btn{display:block}
   .numcell .rownum{display:none}
   .quick-status{display:flex}
-  .subtask-item .rm{opacity:1}
 }
 
 /* ── Phones and small tablets ── */
@@ -426,11 +440,6 @@ tr.task-row.unack:hover{background:#fee2e2}
   .qs-btn{padding:8px 12px;font-size:12px}
   tr.task-row td.sub-cell{flex:1 1 100%}
   .pri-pill,.deadline-chip{padding:6px 9px}
-  .subtask-panel td{padding:4px 12px 12px 32px}
-  .subtask-item{font-size:14px;padding:4px 0}
-  .subtask-item .chk{width:18px;height:18px}
-  .subtask-item .rm{opacity:1;font-size:14px;padding:4px 6px}
-  .add-subtask input{max-width:none}
 
   .pop-menu{max-width:calc(100vw - 16px);max-height:60vh}
   .pop-menu .opt{padding:11px 10px;font-size:14px}
@@ -737,6 +746,7 @@ tr.task-row.unack:hover{background:#fee2e2}
       <div class="spacer"></div>
       <div class="search-box">🔍<input id="searchInput" placeholder="Search tasks…"></div>
       <div class="sync-status" id="syncStatus"></div>
+      <a class="meet-btn" id="meetBtn" target="_blank" rel="noopener" title="Join the meeting">📹 Join Meet</a>
       <button class="act-bell" id="actBell" title="Activity">🔔<span class="act-n" id="actN" style="display:none"></span></button>
       <div class="me-wrap">
         <button class="avatar-badge" id="topAvatar" title="Menu"></button>
@@ -749,6 +759,7 @@ tr.task-row.unack:hover{background:#fee2e2}
           <button class="nav-item" id="remindersBtn"><span class="ic">⏰</span> My reminders</button>
           <button class="nav-item" id="navAdmin" style="display:none"><span class="ic">⚙</span> Admin settings</button>
           <button class="nav-item" id="notifBtn" style="display:none"><span class="ic">🔔</span> <span id="notifLbl">Turn on notifications</span></button>
+          <button class="nav-item" id="meetSetBtn"><span class="ic">📹</span> Meet link</button>
           <button class="nav-item" id="pwBtn"><span class="ic">🔑</span> Change password</button>
           <button class="nav-item" id="updateBtn"><span class="ic">⬆</span> Update app <span id="appVer" class="c-hint"></span></button>
           <button class="nav-item" id="logoutBtn"><span class="ic">↩</span> Log out</button>
@@ -776,9 +787,7 @@ tr.task-row.unack:hover{background:#fee2e2}
         <option value="progress">In progress</option>
         <option value="complete">Completed</option>
       </select>
-      <div class="divider"></div>
-      <button class="icon-btn" id="collapseAllSub">▤ Subtasks: Collapse all</button>
-      <div class="divider"></div>
+      <div style="display:none">
       <select class="filter-select" id="priFilter">
         <option value="">▽ Filter: Priority</option>
         <option value="urgent">Urgent only</option>
@@ -797,26 +806,15 @@ tr.task-row.unack:hover{background:#fee2e2}
         <option value="newest">⇅ Sort: Newest first</option>
         <option value="name">⇅ Sort: Name A–Z</option>
       </select>
+      </div>
+      <div class="spacer"></div>
+      <span id="boardHint" class="c-hint"></span>
     </div>
 
     <div class="content" id="content">
       <div class="loading-overlay" id="loadingOverlay">Loading…</div>
       <div id="tableView">
-        <table class="sheet" id="sheetTable">
-          <thead>
-            <tr>
-              <th class="num">#</th>
-              <th class="task-col">Task</th>
-              <th class="pri-col">⚑ Priority</th>
-              <th class="assignee-col">Assignee</th>
-              <th class="deadline-col">Deadline</th>
-              <th class="created-col">Created</th>
-              <th class="sub-col">☑ Subtasks</th>
-              <th class="del-col"></th>
-            </tr>
-          </thead>
-          <tbody id="sheetBody"></tbody>
-        </table>
+        <div id="boardView"></div>
       </div>
       <div id="calendarView" style="display:none"></div>
       <div id="feedView" style="display:none"></div>
@@ -969,12 +967,11 @@ let departments = [];       // [{id,name}] scoped to current user
 let taggable = [];          // employees selectable as assignee / message recipient
 let taggableById = {};
 let currentView = 'table';
-let editingName = null, editingSub = null; // the task name / subtask open for editing (✎), else read-only
+let editingName = null; // the task name / subtask open for editing (✎), else read-only
 let currentDepartmentId = null; // null = "All Departments"
 let currentDate = todayStr();
 let tasks = [];
 let collapsedGroups = new Set();
-let expandedSubtasks = new Set();
 let searchQuery = '', statusFilter = '';
 let priFilter = '';
 let assigneeFilter = '';
@@ -1157,6 +1154,7 @@ function enterApp(t, employee, pre) {
   const start = () => { chatStart(); switchView('feed'); pushStart(); if (openOnStart) setTimeout(() => window.openChatFromNotification(openOnStart), 300); };
   if (pre && pre.departments) {
     departments = pre.departments;
+    setMeet(pre.meet || '');
     taggable = pre.taggable.filter(e => e.id !== me.id);
     taggableById = {}; pre.taggable.forEach(e => taggableById[e.id] = e);
     renderAssigneeFilterOptions();
@@ -1173,7 +1171,7 @@ function returnToLogin() {
   token = null; me = null; departments = []; taggable = []; taggableById = {};
   tasks = [];
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
-  collapsedGroups = new Set(); expandedSubtasks = new Set();
+  collapsedGroups = new Set();
   searchQuery = ''; SEARCH.q = ''; statusFilter = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
   calendarMonth = firstOfMonth(new Date()); requestToken = 0;
   adminTab = 'departments'; setPinUnlocked(false); document.getElementById('actN').style.display = 'none';
@@ -1230,6 +1228,23 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
     setTimeout(() => location.reload(), 400);
   });
 })();
+/* 📹 Join Meet: one meeting link for everyone, on every screen. Anyone can add or change it (menu → Meet link). */
+let MEET = '';
+function setMeet(url) {
+  MEET = url || '';
+  const b = document.getElementById('meetBtn'); if (!b) return;
+  if (MEET) { b.href = MEET; b.textContent = '📹 Join Meet'; b.classList.remove('empty'); }
+  else { b.removeAttribute('href'); b.textContent = '📹 Add Meet'; b.classList.add('empty'); }
+}
+document.getElementById('meetBtn').addEventListener('click', e => { if (!MEET) { e.preventDefault(); editMeet(); } });
+document.getElementById('meetSetBtn').addEventListener('click', () => { document.getElementById('meMenu').classList.remove('show'); editMeet(); });
+async function editMeet() {
+  const v = await showDialog({ title: '📹 Meet link', message: 'Paste the Google Meet link. Everyone sees "Join Meet" on every screen. Leave it empty to remove it.',
+    showInput: true, inputValue: MEET, inputPlaceholder: 'https://meet.google.com/abc-defg-hij', confirmLabel: 'Save' });
+  if (v === null || v === false || v === undefined) return;
+  try { setMeet(await srv('setMeetLink', token, String(v).trim())); showToast(MEET ? 'Meet link saved' : 'Meet link removed', 'success'); }
+  catch (err) { handleServerError(err); }
+}
 document.getElementById('pwBtn').addEventListener('click', () => {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
@@ -1357,6 +1372,7 @@ async function handleServerError(err) {
 /* ══ View switching ══ */
 document.getElementById('viewTabs').addEventListener('click', e => {
   const btn = e.target.closest('.tab');
+  if (btn && btn.getAttribute('data-view') === 'table') BOARD.date = null; // the Tasks tab: everyone's tasks, every date
   if (btn) switchView(btn.getAttribute('data-view'));
 });
 function switchView(view) {
@@ -1368,7 +1384,7 @@ function switchView(view) {
   document.getElementById('feedView').style.display = view === 'feed' ? 'block' : 'none';
   document.getElementById('chatsView').style.display = view === 'chats' ? 'block' : 'none';
   document.getElementById('content').classList.toggle('chat-mode', view === 'chats');
-  document.getElementById('daybar').style.display = (view === 'calendar' || view === 'feed' || view === 'chats') ? 'none' : 'flex';
+  document.getElementById('daybar').style.display = 'none'; // the Tasks tab shows every date
   closeSuggest();
   document.getElementById('toolbar').style.display = view === 'table' ? 'flex' : 'none';
   applySplit();
@@ -1381,7 +1397,7 @@ function applySplit() {
   const on = currentView === 'feed' && window.innerWidth >= 1100;
   const content = document.getElementById('content'), daybar = document.getElementById('daybar'),
     toolbar = document.getElementById('toolbar'), table = document.getElementById('tableView');
-  if (on === SPLIT) { if (on) { daybar.style.display = 'flex'; toolbar.style.display = 'flex'; table.style.display = 'block'; } return; }
+  if (on === SPLIT) { if (on) { daybar.style.display = 'none'; toolbar.style.display = 'flex'; table.style.display = 'block'; } return; }
   SPLIT = on;
   if (on) {
     const right = document.createElement('div'); right.id = 'splitRight';
@@ -1389,14 +1405,14 @@ function applySplit() {
     right.append(daybar, toolbar, table);
     content.appendChild(right);
     content.classList.add('split');
-    daybar.style.display = 'flex'; toolbar.style.display = 'flex'; table.style.display = 'block';
+    daybar.style.display = 'none'; toolbar.style.display = 'flex'; table.style.display = 'block';
   } else {
     content.parentNode.insertBefore(daybar, content);
     content.parentNode.insertBefore(toolbar, content);
     document.getElementById('loadingOverlay').after(table);
     const right = document.getElementById('splitRight'); if (right) right.remove();
     content.classList.remove('split');
-    daybar.style.display = (currentView === 'table') ? 'flex' : 'none';
+    daybar.style.display = 'none';
     toolbar.style.display = currentView === 'table' ? 'flex' : 'none';
     table.style.display = currentView === 'table' ? 'block' : 'none';
   }
@@ -1439,18 +1455,19 @@ function runTaskSearch(q) {
 function loadTasksForDate(dateStr) {
   if (SEARCH.q) return runTaskSearch(); // a search is on: refresh its results instead
   const myToken = ++requestToken;
-  // Refreshing the day already on screen happens quietly (no full-screen loader); only a new day shows it.
-  if (dateStr !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
-  loadedDate = dateStr;
-  google.script.run
+  // Refreshing what is already on screen happens quietly (no full-screen loader).
+  const key = BOARD.date || 'board';
+  if (key !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
+  loadedDate = key;
+  const run = google.script.run
     .withSuccessHandler(list => {
       if (myToken !== requestToken) return;
       document.getElementById('loadingOverlay').classList.remove('show');
       tasks = list || [];
       renderCurrent();
     })
-    .withFailureHandler(err => { if (myToken !== requestToken) return; document.getElementById('loadingOverlay').classList.remove('show'); handleServerError(err); })
-    .getTasksForDate(token, dateStr, currentDepartmentId);
+    .withFailureHandler(err => { if (myToken !== requestToken) return; document.getElementById('loadingOverlay').classList.remove('show'); handleServerError(err); });
+  if (BOARD.date) run.getTasksForDate(token, BOARD.date, null, true); else run.taskBoard(token);
 }
 function renderCurrent() {
   const { label, rel } = formatDayLabel(currentDate);
@@ -1566,44 +1583,78 @@ function filteredGroupTasks(status, where) {
 }
 
 /* ══ Table view ══ */
-function renderTable() {
-  const body = document.getElementById('sheetBody');
-
-  if (SEARCH.q && tasks.length === 0) {
-    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No task on any date matches “${escapeHtml(SEARCH.q)}”.</div></td></tr>`;
-    return;
-  }
-  if (tasks.length === 0) {
-    body.innerHTML = `<tr><td colspan="8"><div class="empty-day">No tasks on this day. New tasks are made on the <strong>📝 Whiteboard</strong> — tag someone with @.</div></td></tr>`;
-    return;
-  }
-
-  let html = SEARCH.q ? `<tr class="group-row"><td colspan="8"><div class="search-note">🔍 ${tasks.length}${tasks.length >= 150 ? '+' : ''} result${tasks.length === 1 ? '' : 's'} for “${escapeHtml(SEARCH.q)}” from all dates</div></td></tr>` : '';
-  let rowNum = 0;
-  (SEARCH.q ? STATUSES : ['__earlier__'].concat(STATUSES)).forEach(status => {
-    if (status === 'complete' && !showClosed && !SEARCH.q) return;
-    const groupTasks = filteredGroupTasks(status);
-    if ((status === '__earlier__' || statusFilter) && !groupTasks.length) return;
-    const meta = status === '__earlier__' ? { label: 'Still open from earlier days', dot: '#f97316' } : STATUS_META[status];
-    const collapsed = collapsedGroups.has(status);
-    html += `
-      <tr class="group-row"><td colspan="8">
-        <div class="group-header ${collapsed ? 'collapsed' : ''}" data-group="${status}">
-          <span class="chev">▾</span><span class="dot" style="background:${meta.dot}"></span>
-          ${meta.label} <span class="cnt">${groupTasks.length}</span>
-        </div>
-      </td></tr>`;
-    if (collapsed) return;
-    groupTasks.forEach(t => {
-      rowNum++;
-      html += renderTaskRow(t, rowNum, status);
-      if (expandedSubtasks.has(t.id)) html += renderSubtaskPanel(t);
+function renderTable() { renderBoard(); }
+/* ══ Tasks tab: a chip per person; tap one to see their tasks (newest first: new, then pending, then completed) ══ */
+const BOARD = { person: localStorage.getItem('dtt_board_person') || '', date: null };
+const UNASSIGNED = '__dept__';
+function boardSections(list) {
+  const at = t => String(taskActivityAt(t) || '');
+  const by = (a, b) => at(b).localeCompare(at(a));
+  const f = list.filter(t => !statusFilter || (statusFilter === 'open' ? t.status !== 'complete' : t.status === statusFilter));
+  return [
+    { key: 'new', label: '🆕 New — to acknowledge', list: f.filter(t => t.status === 'todo').sort(by) },
+    { key: 'pending', label: '⏳ Pending', list: f.filter(t => t.status === 'scheduled' || t.status === 'progress').sort(by) },
+    { key: 'done', label: '✔ Completed', list: f.filter(t => t.status === 'complete').sort(by) },
+  ].filter(x => x.list.length);
+}
+function boardCard(t) {
+  const st = STATUS_META[t.status] || STATUS_META.todo;
+  const giver = t.createdBy ? personLabel(t.createdBy) : '';
+  const to = assigneeIds(t).length ? assigneeNames(t) : ((departments.find(d => d.id === t.departmentId) || {}).name || '');
+  const overdue = t.deadline && t.deadline < todayStr() && t.status !== 'complete';
+  return `<div class="bcard ${t.status === 'todo' ? 'unack' : ''} ${t.status === 'complete' ? 'done' : ''}" data-open-task="${t.id}">
+    <div class="bc-top"><span class="bc-dot" style="background:${st.dot}"></span><div class="bc-name">${escapeHtml(t.name || '(untitled)')}</div>
+      ${isCreatorOrAdmin(t) ? `<button class="bc-ic" data-edit-task="${t.id}" title="Edit">✎</button>` : ''}</div>
+    <div class="bc-meta"><span>${escapeHtml(st.label)}</span>${giver ? `<span>from ${escapeHtml(giver)}</span>` : ''}${BOARD.person === me.id || !to ? '' : `<span>▸ ${escapeHtml(to)}</span>`}
+      ${t.deadline ? `<span class="${overdue ? 'overdue' : ''}">📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
+      ${SEARCH.q || BOARD.date ? `<span>${escapeHtml(formatShortDate(t.date))}</span>` : ''}</div>
+    ${lastNoteHtml(t)}
+    ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
+  </div>`;
+}
+function boardList(list) {
+  const secs = boardSections(list);
+  if (!secs.length) return `<div class="empty-day">${statusFilter ? 'No tasks with this status.' : 'No tasks.'}</div>`;
+  return secs.map(sec => `<div class="b-sec"><div class="b-sec-h">${sec.label} <span class="cnt">${sec.list.length}</span></div>${sec.list.map(boardCard).join('')}</div>`).join('');
+}
+function renderBoard() {
+  const box = document.getElementById('boardView'); if (!box) return;
+  let html = '';
+  if (SEARCH.q) {
+    html = `<div class="search-note">🔍 ${tasks.length}${tasks.length >= 150 ? '+' : ''} result${tasks.length === 1 ? '' : 's'} for “${escapeHtml(SEARCH.q)}” from all dates</div>`
+      + (tasks.length ? boardList(tasks) : `<div class="empty-day">No task on any date matches “${escapeHtml(SEARCH.q)}”.</div>`);
+  } else if (BOARD.date) {
+    html = `<div class="search-note">📅 Tasks of ${escapeHtml(formatShortDate(BOARD.date))} <button class="b-clear" data-board-all>✕ Show everyone's tasks</button></div>` + boardList(tasks);
+  } else {
+    // People with tasks (you first), each with their open count; tasks given to a department with no one tagged go under "Unassigned".
+    const per = {}, open = {};
+    tasks.forEach(t => {
+      const ids = assigneeIds(t).length ? assigneeIds(t) : [UNASSIGNED];
+      ids.forEach(id => { (per[id] = per[id] || []).push(t); if (t.status !== 'complete') open[id] = (open[id] || 0) + 1; });
     });
-  });
-
-  if (!html) html = `<tr><td colspan="8"><div class="empty-day">No tasks match your search/filter.</div></td></tr>`;
-  body.innerHTML = html;
-  attachRowHandlers();
+    const name = id => id === me.id ? 'Me' : id === UNASSIGNED ? '🏢 Unassigned' : ((taggableById[id] || {}).name || personLabel(id));
+    const ids = [me.id].concat(Object.keys(per).filter(id => id !== me.id && id !== UNASSIGNED).sort((a, b) => name(a).localeCompare(name(b))))
+      .concat(per[UNASSIGNED] ? [UNASSIGNED] : []);
+    if (!BOARD.person || ids.indexOf(BOARD.person) === -1) BOARD.person = me.id;
+    html = `<div class="pchips">${ids.map(id => `<button class="pchip ${id === BOARD.person ? 'on' : ''}" data-person="${id}">
+        ${id === UNASSIGNED ? '' : `<span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(id)}">${initials(id === me.id ? me.name : name(id))}</span>`}
+        ${escapeHtml(name(id))}${open[id] ? `<span class="pc-n">${open[id]}</span>` : ''}</button>`).join('')}</div>`
+      + boardList(per[BOARD.person] || []);
+  }
+  box.innerHTML = html;
+  bindBoard(box);
+}
+function bindBoard(box) {
+  box.querySelectorAll('[data-person]').forEach(b => b.addEventListener('click', () => {
+    BOARD.person = b.getAttribute('data-person'); localStorage.setItem('dtt_board_person', BOARD.person); renderBoard();
+  }));
+  box.querySelectorAll('[data-board-all]').forEach(b => b.addEventListener('click', () => { BOARD.date = null; loadTasksForDate(currentDate); }));
+  bindWf(box);
+  box.querySelectorAll('[data-edit-task]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const t = findTask(b.getAttribute('data-edit-task')); if (t) openTaskForm(t); }));
+  box.querySelectorAll('[data-open-task]').forEach(c => c.addEventListener('click', e => {
+    if (e.target.closest('button,a,.mention')) return;
+    openTaskDetail(c.getAttribute('data-open-task'));
+  }));
 }
 
 /** The people a task is tagged to (AssignedTo is one id, or several joined by commas). */
@@ -1640,44 +1691,6 @@ function canDeleteTask(task) {
   return isCreatorOrAdmin(task);
 }
 
-function renderTaskRow(task, rowNum, group) {
-  const done = task.status === 'complete';
-  const pri = task.priority ? PRIORITIES[task.priority] : null;
-  const priHtml = pri ? `<span class="flag" style="color:${pri.color}">⚑</span> ${pri.label}` : `<span class="pri-none">–</span>`;
-  const canEditCreatorOnly = isCreatorOrAdmin(task);
-  const deptPill = currentDepartmentId === null ? `<span class="dept-pill">${escapeHtml((departments.find(d => d.id === task.departmentId) || {}).name || '')}</span>` : '';
-
-  const subs = task.subtasks || [];
-  const subDone = subs.filter(s => s.done).length;
-  const subHtml = subs.length
-    ? `<span class="bullet">●</span> ${escapeHtml(subs[0].text)}${subs.length > 1 ? ` <span class="sub-count">+${subs.length - 1} more</span>` : ''} <span class="sub-count">(${subDone}/${subs.length})</span>`
-    : `<span class="sub-none">${canEditCreatorOnly ? '+ Add subtasks' : '–'}</span>`;
-
-  const quickStatusHtml = wfHtml(task);
-
-  return `
-  <tr class="task-row ${done ? 'done' : ''} ${task.status === 'todo' ? 'unack' : ''}" data-task="${task.id}" data-sort-item="${task.id}" data-sgroup="${group}">
-    <td class="numcell"><span class="rownum">${rowNum}</span>${canDeleteTask(task) ? `<button class="trash-btn" data-del="${task.id}" title="Delete task">🗑</button>` : ''}</td>
-    <td>
-      <div class="task-cell">
-        ${dragHandle(task)}${sincePill(task)}${deptPill}
-        ${editingName === task.id
-          ? `<div class="edit-box"><textarea class="edit-in" data-name-in="${task.id}" rows="1" maxlength="500">${escapeHtml(task.name)}</textarea>
-              <button class="mini-btn primary" data-name-save="${task.id}">Save</button><button class="mini-btn" data-name-cancel="${task.id}">Cancel</button></div>`
-          : `<div class="task-name">${escapeHtml(task.name)}</div>${canEditCreatorOnly ? `<button class="edit-pen" data-name-edit="${task.id}" title="Edit task">✎</button>` : ''}`}
-        ${lastNoteHtml(task)}
-        ${quickStatusHtml}
-      </div>
-    </td>
-    <td><span class="pri-pill" data-pri="${task.id}">${priHtml}</span></td>
-    <td><div class="assignee-cell" data-assignee="${task.id}">${assigneeLabel(task)}</div></td>
-    <td class="deadline-cell"><div class="deadline-chip set ${canEditCreatorOnly ? '' : 'readonly'}" data-deadline="${task.id}">${deadlineLabel(task)}</div></td>
-    <td class="created-cell">${formatShortDate(task.createdAt)}</td>
-    <td class="sub-cell" data-toggle-sub="${task.id}"><div class="sub-preview">${subHtml}</div></td>
-    <td></td>
-  </tr>`;
-}
-
 /** Under a task: for a completed one, what was done (its closing note); otherwise its latest comment or update. */
 function lastNoteHtml(t) {
   const log = (t.log || []).filter(e => !e.deleted);
@@ -1692,24 +1705,6 @@ function lastNoteHtml(t) {
   if (!e) return '';
   return `<div class="t-last">${e.type === 'comment' ? '💬' : '📈'} <b>${who(e)}</b>: ${e.type === 'comment' ? commentHtml(e) : escapeHtml(e.text || '')} <span class="t-when">· ${escapeHtml(timeLabel(e.at))}</span></div>`;
 }
-function renderSubtaskPanel(task) {
-  const subs = task.subtasks || [];
-  const own = isCreatorOrAdmin(task) || canActOn(task); // the giver, admins and the people working it
-  const items = subs.map(s => `
-    <div class="subtask-item ${s.done ? 'done' : ''}">
-      <div class="chk ${s.done ? 'checked' : ''}" data-sub-toggle="${task.id}" data-sub-id="${s.id}">${s.done ? '✓' : ''}</div>
-      ${own && editingSub === task.id + ':' + s.id
-        ? `<div class="edit-box" style="flex:1"><textarea class="edit-in" data-sub-in="${task.id}" data-sub-id="${s.id}" rows="1" maxlength="300">${escapeHtml(s.text)}</textarea>
-            <button class="mini-btn primary" data-sub-save="${task.id}" data-sub-id="${s.id}">Save</button><button class="mini-btn" data-sub-cancel="1">Cancel</button></div>`
-        : `<span class="stx">${escapeHtml(s.text)}</span>${own ? `<button class="edit-pen" data-sub-edit="${task.id}" data-sub-id="${s.id}" title="Edit">✎</button>
-      <span class="rm" data-sub-del="${task.id}" data-sub-id="${s.id}">✕</span>` : ''}`}
-    </div>`).join('');
-  return `<tr class="subtask-panel"><td colspan="8">
-    <div class="subtask-list">${items || (own ? '' : '<div class="sub-none">No subtasks.</div>')}</div>
-    ${own ? `<div class="add-subtask"><input placeholder="+ New subtask, press Enter" data-new-sub="${task.id}"></div>` : ''}
-  </td></tr>`;
-}
-
 /* ── Task mutations ── */
 
 async function deleteTaskLocal(id) {
@@ -2077,82 +2072,6 @@ function openDeadlineMenu(anchorEl, taskId) {
   });
 }
 
-/* ── Row event delegation ── */
-function attachRowHandlers() {
-  const body = document.getElementById('sheetBody');
-  body.querySelectorAll('.group-header').forEach(h => h.addEventListener('click', e => {
-    const key = h.getAttribute('data-group');
-    if (collapsedGroups.has(key)) collapsedGroups.delete(key); else collapsedGroups.add(key);
-    renderTable();
-  }));
-  bindWf(body);
-  bindSortDrag(body);
-  body.querySelectorAll('[data-del]').forEach(el => el.addEventListener('click', () => deleteTaskLocal(el.getAttribute('data-del'))));
-  // Task name: read-only until ✎ Edit; then Save / Cancel (Enter saves, Esc cancels).
-  body.querySelectorAll('[data-name-edit]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingName = el.getAttribute('data-name-edit'); editingSub = null; renderTable(); }));
-  const saveName = id => {
-    const ta = body.querySelector(`[data-name-in="${id}"]`), task = findTask(id);
-    const val = ta ? ta.value.replace(/\s+/g, ' ').trim() : '';
-    if (!val) return showToast('The task needs a name.', 'error');
-    editingName = null;
-    if (task && task.name !== val) { task.name = val; persistTask(task); }
-    renderTable();
-  };
-  body.querySelectorAll('[data-name-save]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); saveName(el.getAttribute('data-name-save')); }));
-  body.querySelectorAll('[data-name-cancel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingName = null; renderTable(); }));
-  body.querySelectorAll('[data-name-in]').forEach(ta => {
-    const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
-    fit(); ta.addEventListener('input', fit);
-    ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveName(ta.getAttribute('data-name-in')); }
-      else if (e.key === 'Escape') { editingName = null; renderTable(); }
-    });
-    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
-  });
-  body.querySelectorAll('[data-pri]').forEach(el => el.addEventListener('click', () => openPriorityMenu(el, el.getAttribute('data-pri'))));
-  body.querySelectorAll('[data-assignee]').forEach(el => el.addEventListener('click', () => openAssigneeMenu(el, el.getAttribute('data-assignee'))));
-  body.querySelectorAll('[data-deadline]').forEach(el => el.addEventListener('click', () => openDeadlineMenu(el, el.getAttribute('data-deadline'))));
-  body.querySelectorAll('[data-toggle-sub]').forEach(el => el.addEventListener('click', () => {
-    const id = el.getAttribute('data-toggle-sub');
-    if (expandedSubtasks.has(id)) expandedSubtasks.delete(id); else expandedSubtasks.add(id);
-    renderTable();
-  }));
-  body.querySelectorAll('[data-sub-toggle]').forEach(el => el.addEventListener('click', () => {
-    const task = findTask(el.getAttribute('data-sub-toggle'));
-    if (task && !isCreatorOrAdmin(task) && !canActOn(task)) return showToast('Only the people working this task can tick it.', 'error');
-    const sub = task && task.subtasks.find(s => s.id === el.getAttribute('data-sub-id'));
-    if (sub) { sub.done = !sub.done; renderCurrent(); persistTask(task); }
-  }));
-  // Subtasks: the same ✎ Edit → Save / Cancel.
-  body.querySelectorAll('[data-sub-edit]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingSub = el.getAttribute('data-sub-edit') + ':' + el.getAttribute('data-sub-id'); editingName = null; renderTable(); }));
-  const saveSub = (tid, sid) => {
-    const ta = body.querySelector(`[data-sub-in="${tid}"][data-sub-id="${sid}"]`), task = findTask(tid);
-    const sub = task && task.subtasks.find(x => x.id === sid), val = ta ? ta.value.replace(/\s+/g, ' ').trim() : '';
-    if (!val) return showToast('Write the subtask, or delete it with ✕.', 'error');
-    editingSub = null;
-    if (sub && sub.text !== val) { sub.text = val; persistTask(task); }
-    renderTable();
-  };
-  body.querySelectorAll('[data-sub-save]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); saveSub(el.getAttribute('data-sub-save'), el.getAttribute('data-sub-id')); }));
-  body.querySelectorAll('[data-sub-cancel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); editingSub = null; renderTable(); }));
-  body.querySelectorAll('[data-sub-in]').forEach(ta => {
-    ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveSub(ta.getAttribute('data-sub-in'), ta.getAttribute('data-sub-id')); }
-      else if (e.key === 'Escape') { editingSub = null; renderTable(); }
-    });
-    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
-  });
-  body.querySelectorAll('[data-sub-del]').forEach(el => el.addEventListener('click', () => {
-    const task = findTask(el.getAttribute('data-sub-del'));
-    if (task) { task.subtasks = task.subtasks.filter(s => s.id !== el.getAttribute('data-sub-id')); renderCurrent(); persistTask(task); }
-  }));
-  body.querySelectorAll('[data-new-sub]').forEach(el => el.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing && el.value.trim()) {
-      const task = findTask(el.getAttribute('data-new-sub'));
-      if (task) { task.subtasks = task.subtasks || []; task.subtasks.push({ id: uid(), text: el.value.trim(), done: false }); renderCurrent(); persistTask(task); }
-    }
-  }));
-}
 /* ══ Calendar view ══ */
 function loadCalendarMonth() {
   document.getElementById('loadingOverlay').classList.add('show');
@@ -2197,7 +2116,7 @@ function renderCalendar(counts) {
   document.getElementById('calToday').addEventListener('click', () => { calendarMonth = firstOfMonth(new Date()); loadCalendarMonth(); });
   wrap.querySelectorAll('[data-cal-date]').forEach(cell => {
     const dateStr = cell.getAttribute('data-cal-date');
-    cell.addEventListener('click', () => { currentDate = dateStr; switchView('table'); });
+    cell.addEventListener('click', () => { currentDate = dateStr; BOARD.date = dateStr; switchView('table'); });
     cell.addEventListener('mouseenter', () => showCalTooltip(cell, dateStr, (counts[dateStr] && counts[dateStr].tasks) || []));
     cell.addEventListener('mouseleave', hideCalTooltip);
   });
@@ -2241,14 +2160,15 @@ document.getElementById('statusFilter').addEventListener('change', e => {
   if (statusFilter === 'complete' && !showClosed) { showClosed = true; document.getElementById('showClosed').checked = true; }
   renderCurrent();
 });
-document.getElementById('createTaskBtn').addEventListener('click', () => openCreateTask());
+document.getElementById('createTaskBtn').addEventListener('click', () => openTaskForm());
 /** "+ Create task": what it is, who does it (one or more people, or a department), and an optional deadline and priority. */
-function openCreateTask() {
+/** The same form edits a task (its giver or an admin): name, people, deadline, priority. */
+function openTaskForm(edit) {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
   const people = [me].concat(taggable).filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
   const inp = 'width:100%;padding:9px 10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:13.5px';
-  overlay.innerHTML = `<div class="modal" style="width:460px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>Create task</h2><button class="modal-close" data-x>✕</button></div>
+  overlay.innerHTML = `<div class="modal" style="width:460px;max-height:92vh;overflow:auto"><div class="modal-header"><h2>${edit ? 'Edit task' : 'Create task'}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
       <label class="ct-l">Task<textarea id="ctName" rows="2" maxlength="500" placeholder="What needs to be done?" style="${inp};resize:vertical"></textarea></label>
       <div class="ct-l">Assign to <span class="ct-h">(one or more people)</span>
@@ -2262,11 +2182,17 @@ function openCreateTask() {
         <label class="ct-l" style="flex:1">Priority <span class="ct-h">(optional)</span><select id="ctPri" style="${inp}"><option value="">–</option>
           ${Object.keys(PRIORITIES).map(k => `<option value="${k}">${escapeHtml(PRIORITIES[k].label)}</option>`).join('')}</select></label>
       </div>
-      <div style="display:flex;gap:8px;margin-top:4px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="ctOk" style="flex:1;padding:9px;font-size:13px">＋ Create task</button></div>
+      <div style="display:flex;gap:8px;margin-top:4px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="ctOk" style="flex:1;padding:9px;font-size:13px">${edit ? 'Save' : '＋ Create task'}</button></div>
+      ${edit && canDeleteTask(edit) ? `<button class="mini-btn" id="ctDel" style="color:#dc2626;padding:8px;font-size:13px">🗑 Delete task</button>` : ''}
     </div></div>`;
   document.body.appendChild(overlay);
-  const chosen = [];
+  const chosen = edit ? assigneeIds(edit).slice() : [];
   const $ = sel => overlay.querySelector(sel);
+  if (edit) {
+    $('#ctName').value = edit.name || ''; $('#ctDeadline').value = edit.deadline || ''; $('#ctDeadline').removeAttribute('min');
+    $('#ctPri').value = edit.priority || ''; $('#ctDept').value = edit.departmentId || ''; $('#ctDept').disabled = true;
+    const del = $('#ctDel'); if (del) del.addEventListener('click', () => { close(); deleteTaskLocal(edit.id); });
+  }
   const drawChosen = () => {
     $('#ctChosen').innerHTML = chosen.map(id => { const p = people.find(x => x.id === id) || { name: id };
       return `<span class="ct-chip">${escapeHtml(id === me.id ? me.name + ' (you)' : p.name)}<b data-un="${id}">✕</b></span>`; }).join('');
@@ -2287,6 +2213,10 @@ function openCreateTask() {
     const name = $('#ctName').value.trim(), dept = $('#ctDept').value;
     if (!name) { $('#ctName').focus(); return showToast('Write what the task is.', 'error'); }
     if (!chosen.length && !dept) { $('#ctFind').focus(); return showToast('Pick a person or a department.', 'error'); }
+    if (edit) {
+      Object.assign(edit, { name: name, assignedTo: chosen.join(',') || null, deadline: $('#ctDeadline').value || null, priority: $('#ctPri').value || null });
+      persistTask(edit); close(); renderCurrent(); return;
+    }
     const done = startButtonBusy($('#ctOk'), 'Creating…');
     try {
       await srv('createTask', token, { name: name, people: chosen, dept: dept, deadline: $('#ctDeadline').value, priority: $('#ctPri').value });
@@ -2296,9 +2226,9 @@ function openCreateTask() {
       currentDate = todayStr(); loadTasksForDate(currentDate);
     } catch (err) { done(); handleServerError(err); }
   });
+  drawChosen();
   setTimeout(() => $('#ctName').focus(), 50);
 }
-document.getElementById('collapseAllSub').addEventListener('click', () => { expandedSubtasks.clear(); renderTable(); });
 /* ══ Admin panel ══ */
 let adminTab = 'departments';
 document.getElementById('navAdmin').addEventListener('click', () => openAdmin('departments'));
@@ -2749,6 +2679,7 @@ function chatPoll() {
     CH.inFlight = false;
     if (!CH.started) return;
     if (!res.same) chatMerge(res, before);
+    if (typeof res.meet === 'string' && res.meet !== MEET) setMeet(res.meet);
     if (res.tv) { if (CH.tv && res.tv !== CH.tv) tasksChangedElsewhere(); CH.tv = res.tv; }
     scheduleChatPoll();
   }).catch(err => {
@@ -3193,6 +3124,19 @@ async function sendTaskComment(id, btn) {
 }
 
 /* ── Whiteboard ── */
+let WB_PEOPLE = (() => { try { return JSON.parse(localStorage.getItem('dtt_wb_people') || '[]'); } catch (e) { return []; } })();
+function renderWbPeople() {
+  const box = document.getElementById('wbPeople'); if (!box) return;
+  const people = [me].concat(taggable.slice().sort((a, b) => a.name.localeCompare(b.name)));
+  box.innerHTML = `<span class="wbp-l">👥</span><button class="pchip ${WB_PEOPLE.length ? '' : 'on'}" data-wbp="">Everyone</button>` + people.map(p =>
+    `<button class="pchip ${WB_PEOPLE.indexOf(p.id) !== -1 ? 'on' : ''}" data-wbp="${p.id}"><span class="avatar-badge" style="width:20px;height:20px;font-size:9px;background:${avatarColor(p.id)}">${initials(p.name)}</span>${escapeHtml(p.id === me.id ? 'Me' : p.name.split(' ')[0])}</button>`).join('');
+  box.querySelectorAll('[data-wbp]').forEach(b => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-wbp');
+    if (!id) WB_PEOPLE = []; else { const i = WB_PEOPLE.indexOf(id); if (i === -1) WB_PEOPLE.push(id); else WB_PEOPLE.splice(i, 1); }
+    localStorage.setItem('dtt_wb_people', JSON.stringify(WB_PEOPLE));
+    renderFeed();
+  }));
+}
 function renderFeed(keepScroll) {
   const wrap = document.getElementById('feedView');
   const content = SPLIT ? document.getElementById('feedView') : document.getElementById('content');
@@ -3203,12 +3147,17 @@ function renderFeed(keepScroll) {
   const rootOf = m => { let r = m, n = 0; while (r.replyTo && byId[r.replyTo] && n++ < 20) r = byId[r.replyTo]; return r; };
   FEED_THREADS = {};
   all.slice().reverse().forEach(m => { if (m.replyTo && byId[m.replyTo]) { const r = rootOf(m); (FEED_THREADS[r.id] = FEED_THREADS[r.id] || []).push(m); } });
-  const posts = all.filter(m => !(m.replyTo && byId[m.replyTo]));
+  // 👥 People filter: only posts by the picked people, tagging them, or with their replies.
+  const pick = WB_PEOPLE.filter(id => id === me.id || taggableById[id]);
+  const involves = m => pick.indexOf(String(m.from)) !== -1 || ((m.mentions || {}).people || []).some(id => pick.indexOf(id) !== -1)
+    || (FEED_THREADS[m.id] || []).some(r => pick.indexOf(String(r.from)) !== -1);
+  const posts = all.filter(m => !(m.replyTo && byId[m.replyTo]) && (!pick.length || involves(m)));
   const pinned = posts.filter(m => m.pinned && !m.deleted);
   const shown = CH.search ? [] : posts.slice(0, CH.feedLimit);
   if (!wrap.querySelector('.feed-wrap')) {
     wrap.innerHTML = `<div class="feed-wrap">
       <div class="feed-head"><h2>📝 Whiteboard</h2><div class="chat-search">🔍<input id="feedSearch" placeholder="Search posts and chats…"></div></div>
+      <div id="wbPeople" class="pchips wb-people"></div>
       <div id="sumCard"></div><div id="feedPinned"></div>
       <div id="feedComposer"></div>
       <div id="wbTaskBar" class="wbt-bar"></div>
@@ -3217,6 +3166,7 @@ function renderFeed(keepScroll) {
     const fs = document.getElementById('feedSearch');
     let t; fs.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => runSearch(fs.value, 'feedList'), 400); });
   }
+  renderWbPeople();
   renderSummary();
   if (Date.now() - wbTasksAt > 60000) loadWbTasks();
   document.getElementById('feedPinned').innerHTML = pinned.length ? `<div class="pinned-box"><div class="ptitle">📌 Pinned / announcements</div>` +
@@ -3225,7 +3175,7 @@ function renderFeed(keepScroll) {
     const linked = new Set(); all.forEach(m => (m.taskIds || []).forEach(id => linked.add(id)));
     const oldest = shown.length && posts.length > shown.length ? shown[shown.length - 1].at : '';
     const items = shown.map(m => ({ at: m.at, html: postHtml(m) }))
-      .concat(wbShownTasks().filter(t => !linked.has(t.id) && (!oldest || taskActivityAt(t) >= oldest)).map(t => ({ at: taskActivityAt(t), html: taskPostHtml(t) })));
+      .concat(wbShownTasks().filter(t => !linked.has(t.id) && (!pick.length || assigneeIds(t).concat([String(t.createdBy)]).some(id => pick.indexOf(id) !== -1)) && (!oldest || taskActivityAt(t) >= oldest)).map(t => ({ at: taskActivityAt(t), html: taskPostHtml(t) })));
     items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     document.getElementById('wbTaskBar').innerHTML = wbTaskBarHtml();
     const fa = document.activeElement, focusCmt = fa && fa.getAttribute && (fa.getAttribute('data-cmt-in') || (fa.getAttribute('data-rin') ? 'R:' + fa.getAttribute('data-rin') : null));
