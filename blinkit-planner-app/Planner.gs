@@ -41,7 +41,8 @@ const STATUSES = ['Planned', 'Created', 'Delivered', 'Cancelled'];
 const DELIVERED_KEEP_DAYS = 5; // without Blinkit's stock showing it, a delivered RO leaves the month tab 5 days after delivery
 const DELIVERED_MIN_DAYS = 1; // on Blinkit's GRN an RO leaves the month tab no sooner than 1 day after its delivery day
 const OPEN_STATUSES = ['Planned', 'Created'];
-const ROLES = ['Admin', 'Planner', 'Viewer'];
+// Super Admin: everything an Admin does, plus Maintenance (Settings) and still working while it is on.
+const ROLES = ['Super Admin', 'Admin', 'Planner', 'Viewer'];
 const GROUPS = ['TBI', 'TBO', 'TBG'];
 const GROUP_NAMES = { TBI: 'TBI – Travalate Bags Inhouse', TBO: 'TBO – Travalate Bags Outsourced', TBG: 'TBG' };
 // A warehouse without a block for a group (e.g. no "-TBG" block yet) gets that group's ROs in the next block here.
@@ -99,7 +100,7 @@ function doGet(e) {
 /** Functions the hosted page (GitHub Pages) may call through doPost. */
 const API_FUNCTIONS = {
   publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
-  updateBatch, importPdfRO, saveSettings, saveSkus, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
+  updateBatch, importPdfRO, saveSettings, saveSkus, setMaintenance, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection, previewGroupMove, applyGroupMove,
@@ -315,6 +316,7 @@ function login(userId, pin) {
     throw new Error('Wrong User ID or PIN.');
   }
   cache.remove(key);
+  maintenanceBlock_(u);
   const token = Utilities.getUuid();
   PropertiesService.getScriptProperties().setProperty('tok_' + token,
     JSON.stringify({ u: u.id, x: Date.now() + SESSION_DAYS * 864e5 }));
@@ -327,6 +329,30 @@ function logout(token) {
     CacheService.getScriptCache().remove('tok_' + token);
   }
   return true;
+}
+
+/* ---------------- Maintenance ---------------- */
+/*
+ * A Super Admin can put the planner in Maintenance (Settings): then only Super Admins can log in or do anything, and
+ * the planner's automatic jobs (delivered RO clean-up, month-tab tidy, Shipment Manager sync, the RO cell guard) pause
+ * until it is turned off. Kept in Script Properties as { on, msg, by, at }.
+ */
+function maintenance_() {
+  try { const m = JSON.parse(PropertiesService.getScriptProperties().getProperty('MAINTENANCE') || 'null'); return m && m.on ? m : null; } catch (e) { return null; }
+}
+/** Everyone but a Super Admin is stopped while Maintenance is on (the page shows the "under maintenance" screen). */
+function maintenanceBlock_(u) {
+  if (u && u.role === 'Super Admin') return;
+  const m = maintenance_();
+  if (m) throw new Error('MAINTENANCE|' + JSON.stringify({ msg: m.msg || '', by: m.by || '', at: m.at || '' }));
+}
+/** Settings → Maintenance (Super Admin): on = true / false, msg = what the others see. */
+function setMaintenance(token, on, msg) {
+  const u = auth_(token, 'Super Admin');
+  const props = PropertiesService.getScriptProperties();
+  if (on) props.setProperty('MAINTENANCE', JSON.stringify({ on: true, msg: String(msg || '').slice(0, 300), by: u.name || u.id, at: new Date().toISOString() }));
+  else props.deleteProperty('MAINTENANCE');
+  return maintenance_();
 }
 
 /** The signed-in user, or an error the page turns into "please log in again". */
@@ -348,6 +374,7 @@ function auth_(token, minRole) {
     if (u) cache.put('usr_' + String(id).toLowerCase(), JSON.stringify({ row: u.row, id: u.id, name: u.name, role: u.role, active: u.active }), 300);
   }
   if (!u || !u.active) throw new Error('SESSION_EXPIRED');
+  maintenanceBlock_(u);
   if (minRole && ROLES.indexOf(u.role) > ROLES.indexOf(minRole)) {
     throw new Error('You do not have permission for this. Ask an admin.');
   }
@@ -374,8 +401,9 @@ function saveUser(token, data) {
   const role = ROLES.indexOf(data.role) >= 0 ? data.role : 'Viewer';
   const existing = findUser_(id);
   const sh = sheet_(TAB.USERS);
+  if (me.role !== 'Super Admin' && (role === 'Super Admin' || (existing && existing.role === 'Super Admin'))) throw new Error('Only a Super Admin can give or change Super Admin access.');
   if (existing) {
-    if (existing.id === me.id && (role !== 'Admin' || data.active === false)) throw new Error('You cannot remove your own admin access.');
+    if (existing.id === me.id && (ROLES.indexOf(role) > ROLES.indexOf(me.role) || data.active === false)) throw new Error('You cannot lower or remove your own access.');
     sh.getRange(existing.row, 2).setValue(String(data.name || ''));
     sh.getRange(existing.row, 4, 1, 2).setValues([[role, data.active === false ? 'No' : 'Yes']]);
     CacheService.getScriptCache().remove('usr_' + existing.id.toLowerCase());
@@ -388,8 +416,9 @@ function saveUser(token, data) {
 }
 
 function resetUserPin(token, id, pin) {
-  auth_(token, 'Admin');
+  const me = auth_(token, 'Admin');
   const u = findUser_(id);
+  if (u && u.role === 'Super Admin' && me.role !== 'Super Admin') throw new Error('Only a Super Admin can change a Super Admin\'s PIN.');
   if (!u) throw new Error('No such user.');
   if (!/^\d{4,8}$/.test(String(pin))) throw new Error('The PIN must be 4 to 8 digits.');
   sheet_(TAB.USERS).getRange(u.row, 3).setValue(hashPin_(String(pin)));
@@ -638,6 +667,7 @@ function grnSeen_(r, inv) {
 
 /** For a time-driven trigger (Apps Script → Triggers → cleanupDeliveredROs, daily). */
 function cleanupDeliveredROs() {
+  if (maintenance_()) return null; // paused during Maintenance
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -662,12 +692,14 @@ function maybeDailyTidy_() {
 /** From the page, in the background after it opened: the daily tidy if it is due (after 10 AM, not done today). */
 function tidyIfDue(token) {
   auth_(token);
+  if (maintenance_()) return null; // paused during Maintenance
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return null; // busy: the next opening tries again
   try { return maybeDailyTidy_() || runPendingTidy_(); } finally { lock.releaseLock(); }
 }
 /** For a time-driven trigger: Apps Script → Triggers → dailyTidy, Day timer, 10am to 11am. */
 function dailyTidy() {
+  if (maintenance_()) return null; // paused during Maintenance
   const lock = LockService.getScriptLock();
   lock.waitLock(60000);
   try { return maybeDailyTidy_(); } finally { lock.releaseLock(); }
@@ -872,8 +904,8 @@ function getBoot(token) {
   // ROs again (before, a check from up to 30 minutes earlier, on the old stock, held it back). Right after, the tidy
   // runs too (the daily one if due, else the one a removal left pending), so a delivered RO leaves the month tab and
   // its column closes up in the same opening.
-  const delivKey = 'deliv_clean_' + formulaStockDate_();
-  if (!cache.get(delivKey)) {
+  const delivKey = 'deliv_clean_' + formulaStockDate_(), maint = maintenance_();
+  if (!maint && !cache.get(delivKey)) { // (paused during Maintenance)
     cache.put(delivKey, '1', 1800);
     try {
       const lock = LockService.getScriptLock(); lock.waitLock(30000);
@@ -887,6 +919,7 @@ function getBoot(token) {
   return {
     user: { id: u.id, name: u.name, role: u.role },
     version: SERVER_VERSION,
+    maintenance: maint, // on: only Super Admins get this far
     settings: getSettings_(),
     skus: getSkus_(),
     groups: GROUP_NAMES,
@@ -2457,6 +2490,7 @@ function markShort_(r, short, shipped, ordered) {
  */
 function guardRoEdits(e) {
   if (!e || !e.range) return;
+  if (maintenance_()) return; // paused during Maintenance: the Super Admin may fix RO cells by hand
   const rg = e.range, sh = rg.getSheet(), name = sh.getName();
   if (!/^[A-Za-z]+[\s-]*\d{4}$/.test(name.trim()) || !monthTabs_().some(x => x.name === name) || isFrozen_(name)) return;
   const first = FIRST_RO_COL, last = FIRST_RO_COL + roColCount_(sh) - 1;
@@ -3311,6 +3345,7 @@ function poBalance(token, roNo, platform) {
 
 /** For a time-driven trigger (Apps Script → Triggers → syncFromShipmentManager, e.g. every 3 hours). */
 function syncFromShipmentManager() {
+  if (maintenance_()) return { skipped: 'maintenance' }; // paused during Maintenance
   const lock = LockService.getScriptLock();
   lock.waitLock(60000);
   try {
@@ -3330,6 +3365,7 @@ function syncShipments(token, force) {
   auth_(token, force ? 'Admin' : undefined);
   const cache = CacheService.getScriptCache();
   if (!force && cache.get('ship_sync')) return { skipped: 'recent' };
+  if (!force && maintenance_()) return { skipped: 'maintenance' }; // only "Sync now" runs during Maintenance
   cache.put('ship_sync', '1', 30 * 60); // at most every 30 minutes
   const lock = LockService.getScriptLock();
   lock.waitLock(60000);

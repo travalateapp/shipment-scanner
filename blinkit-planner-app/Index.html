@@ -12,6 +12,9 @@
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
 button,input,select,textarea{font:inherit;color:inherit}
+.maintBar{background:#b91c1c;color:#fff;padding:7px 16px;font-size:13px;font-weight:600;text-align:center}
+.maintScreen{position:fixed;inset:0;z-index:200;background:var(--bg,#f4f6fb);overflow:auto;padding:40px 16px}
+.maintBar a{color:#fff;text-decoration:underline;cursor:pointer}
 .top{background:linear-gradient(135deg,#1a1a2e,#16213e 50%,#0f3460);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
 .top .t{font-weight:700;font-size:15px;white-space:nowrap}.top .t span{color:var(--accent)}
 .top .who{margin-left:auto;font-size:12px;opacity:.85;text-align:right}
@@ -190,6 +193,7 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 </style>
 </head>
 <body>
+<div class="maintBar hidden" id="maintBar"></div>
 <div class="top"><div class="t">📦 Blinkit <span>Shipment Planner</span></div><div class="who" id="who"></div><button class="bell hidden" id="bell" title="What to ship today and tomorrow">🔔<b class="hidden" id="bellN"></b></button></div>
 <div class="nav hidden" id="nav"></div>
 <div class="wrap" id="app"><div class="card muted">Loading…</div></div>
@@ -719,7 +723,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   'use strict';
   var API_URL = '';
   // Shown under the user's name (top right) so you can see which version of the page is running after a deploy.
-  var PAGE_BUILD = '2026-12-22 group-move';
+  var PAGE_BUILD = '2026-12-22 maintenance';
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
   var S = { token: load('bp_token'), boot: null, tab: 'dash', inv: null, bulk: null, bulkBuf: null, bulkAt: null, bulkName: '',
     plan: null, final: {}, filter: { whs: [], group: '', only: false, q: '', picks: [] }, starters: null, logFilter: null, manual: [] };
@@ -893,7 +897,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   var dayLabel = memoDay(new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }));
   function toast(msg, ms) { Array.prototype.forEach.call(document.querySelectorAll('.toast'), function (o) { o.remove(); }); var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, ms || 3200); }
   function role() { return S.boot ? S.boot.user.role : 'Viewer'; }
-  function can(r) { var order = ['Admin', 'Planner', 'Viewer']; return order.indexOf(role()) <= order.indexOf(r); }
+  function can(r) { var order = ['Super Admin', 'Admin', 'Planner', 'Viewer']; var i = order.indexOf(role()); return i >= 0 && i <= order.indexOf(r); }
   /** Items are shown by SKU and Item ID only (no product names). */
   /**
    * Status as shown (display only; the saved status and the planning are unchanged): a Created RO shows whether
@@ -1023,7 +1027,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (!miss.length) return '';
     return '<div class="msg warn"><b>' + esc(miss.join(', ')) + '</b> ' + (miss.length > 1 ? 'have' : 'has') + ' no block in the month tab ' + esc(tab) +
       ', so ' + (miss.length > 1 ? 'their' : 'its') + ' ROs are saved in the RO Log only. ' +
-      (S.boot.user.role === 'Admin' ? 'Add ' + (miss.length > 1 ? 'them' : 'it') + ' in <b>Settings → Month tabs → Add a new warehouse</b>.' : 'Ask an Admin to add ' + (miss.length > 1 ? 'them' : 'it') + ' in Settings → Month tabs.') + '</div>';
+      (can('Admin') ? 'Add ' + (miss.length > 1 ? 'them' : 'it') + ' in <b>Settings → Month tabs → Add a new warehouse</b>.' : 'Ask an Admin to add ' + (miss.length > 1 ? 'them' : 'it') + ' in Settings → Month tabs.') + '</div>';
   }
   function groupList() {
     var order = ['TBI', 'TBO', 'TBG'], g = S.boot && S.boot.groups ? Object.keys(S.boot.groups) : [];
@@ -1088,6 +1092,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var fail = function (err) {
       var msg = String((err && err.message) || err).replace(/^Exception:\s*/, '');
       if (msg.indexOf('SESSION_EXPIRED') >= 0) { clearCaches(); store('bp_token', null); S.token = null; showLogin('Please log in again.'); }
+      else if (msg.indexOf('MAINTENANCE|') >= 0) { showMaintenance(msg.slice(msg.indexOf('MAINTENANCE|') + 12)); msg = 'The planner is under maintenance.'; }
       return Promise.reject(new Error(msg));
     };
     if (IN_APPS_SCRIPT) {
@@ -1144,6 +1149,41 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   });
 
   /* ---------------- login ---------------- */
+  /*
+   * Maintenance (turned on by a Super Admin in Settings): everyone else gets this screen instead of the planner, with
+   * the Super Admin's message. "Try again" opens the planner once it is turned off (the login stays).
+   */
+  var MAINT_SHOWN = false;
+  function showMaintenance(raw) {
+    var m = {}; try { m = JSON.parse(raw || '{}') || {}; } catch (e) { m = {}; }
+    if (typeof closeModal === 'function') try { closeModal(); } catch (e) { /* no pop-up open */ }
+    if (MAINT_SHOWN && $('maintScreen')) return;
+    MAINT_SHOWN = true;
+    // Its own layer over the whole page: whatever else fails meanwhile can't draw over it.
+    var scr = document.createElement('div'); scr.id = 'maintScreen'; scr.className = 'maintScreen'; document.body.appendChild(scr);
+    var since = m.at ? new Date(m.at) : null;
+    scr.innerHTML = '<div class="card login" style="text-align:center"><div style="font-size:40px">🛠️</div><h2>The planner is under maintenance</h2>' +
+      (m.msg ? '<div class="msg info" style="text-align:left;white-space:pre-wrap">' + esc(m.msg) + '</div>' : '') +
+      '<div class="small muted">Only a Super Admin can use it right now' + (m.by ? ' (' + esc(m.by) + (since && !isNaN(since) ? ', since ' + esc(since.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + ')' : '') + '. Nothing you saved before is lost.</div>' +
+      '<div style="height:12px"></div><button class="btn p" id="mtGo" style="width:100%">Try again</button>' +
+      '<div style="height:8px"></div><button class="btn" id="mtOther" style="width:100%">Log in as someone else</button></div>';
+    $('mtGo').onclick = function () {
+      var b = this; b.disabled = true; b.innerHTML = '<span class="spin"></span> Checking…';
+      if (!S.token) { hideMaint(); showLogin(); return; }
+      api('getBoot', S.token).then(function (bt) { hideMaint(); S.boot = bt; cachePut(CACHE_BOOT, bt); startApp(); }, function () { if ($('mtGo')) { b.disabled = false; b.textContent = 'Try again'; } });
+    };
+    $('mtOther').onclick = function () { hideMaint(); showLogin(); };
+  }
+  function hideMaint() { MAINT_SHOWN = false; var x = $('maintScreen'); if (x) x.remove(); }
+  /** Red strip at the top for a Super Admin while Maintenance is on. */
+  function maintBar() {
+    var m = S.boot && S.boot.maintenance, el = $('maintBar');
+    if (!m || !m.on) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = '🛠️ Maintenance is ON — only Super Admins can use the planner, and its automatic jobs are paused. <a id="maintOff">Turn it off in Settings</a>';
+    el.classList.remove('hidden');
+    $('maintOff').onclick = function () { if (typeof go === 'function') go('settings'); else location.hash = '#settings'; };
+  }
+
   function showLogin(note) {
     $('nav').classList.add('hidden'); $('bar').classList.add('hidden'); $('who').textContent = '';
     $('app').innerHTML = '<div class="card login"><h2>Log in</h2>' + (note ? '<div class="msg info">' + esc(note) + '</div>' : '') +
@@ -1165,6 +1205,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function startApp() {
     var b = S.boot;
     if (S.starters === null) S.starters = !!b.settings.starters;
+    hideMaint(); maintBar();
     $('who').innerHTML = esc(b.user.name || b.user.id) + '<br>' + esc(b.user.role) + '<br><span style="font-size:10px;opacity:.7">build ' + PAGE_BUILD + '</span>';
     var tabs = [['dash', 'Dashboard'], ['plan', 'New Plan'], ['log', 'RO Log'], ['add', 'RO PDF'], ['proj', 'Projections'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']]; // the app opens on the Dashboard
     if (can('Admin')) tabs.push(['settings', 'Settings'], ['users', 'Users']);
@@ -6142,7 +6183,13 @@ function getRoInvoiceStyles_() {
     // This month while its tab does not exist yet (e.g. on the 1st), else next month.
     var nm = new Date(); nm.setDate(1); if (S.boot.thisMonthTab !== false) nm.setMonth(nm.getMonth() + 1);
     var nextMonth = nm.getFullYear() + '-' + ('0' + (nm.getMonth() + 1)).slice(-2);
-    $('app').innerHTML = '<div class="card"><h2>Planning settings</h2><div class="row">' +
+    var mt = S.boot.maintenance;
+    $('app').innerHTML = (role() === 'Super Admin' ? '<div class="card" id="mtCard" style="border:2px solid ' + (mt ? '#b91c1c' : 'var(--line)') + '"><h2>🛠️ Maintenance</h2>' +
+      '<div class="small muted">While it is on, only Super Admins can log in and work; everyone else sees "The planner is under maintenance" with your message. The automatic jobs (delivered RO clean-up, month-tab tidy, Shipment Manager sync, the RO cell guard) pause until you turn it off.</div>' +
+      (mt ? '<div class="msg bad" style="margin-top:8px"><b>Maintenance is ON</b>' + (mt.by ? ' — turned on by ' + esc(mt.by) : '') + (mt.at ? ', ' + esc(new Date(mt.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + '.</div>' : '') +
+      '<div style="margin-top:8px"><label class="f">Message for the others</label><input type="text" id="mtMsg" maxlength="300" placeholder="e.g. Fixing the Dec month tab, back by 4 PM" value="' + esc(mt ? mt.msg || '' : '') + '"></div>' +
+      '<div style="margin-top:10px"><button class="btn ' + (mt ? 'p' : 'r') + '" id="mtBtn">' + (mt ? 'Turn Maintenance off' : 'Turn Maintenance on') + '</button></div><div id="mtOut"></div></div>' : '') +
+      '<div class="card"><h2>Planning settings</h2><div class="row">' +
       '<div><label class="f">Days of cover</label><input type="number" id="sCover" value="' + s.coverDays + '"></div>' +
       '<div><label class="f">Min line qty</label><input type="number" id="sMin" value="' + s.minLine + '"></div>' +
       '<div><label class="f">Round to</label><input type="number" id="sRound" value="' + s.roundTo + '"></div>' +
@@ -6259,6 +6306,17 @@ function getRoInvoiceStyles_() {
     $('qcZpSave').onclick = function () {
       api('saveSettings', S.token, { zeptoMap: $('qcZpMap').value.trim() })
         .then(function (st) { S.boot.settings = st; $('qcZpOut').innerHTML = msgs(['Saved. Upload the Zepto reports again to use it.'], 'ok'); }, function (e) { $('qcZpOut').innerHTML = msgs([e.message], 'bad'); });
+    };
+    if ($('mtBtn')) $('mtBtn').onclick = function () {
+      var on = !S.boot.maintenance, b = this, msg = $('mtMsg').value.trim();
+      appDialog({ msg: on ? 'Turn Maintenance on?\n\nEveryone except Super Admins is stopped (open pages show "under maintenance" at their next action), and the automatic jobs pause until you turn it off.' : 'Turn Maintenance off?\n\nEveryone can work again and the automatic jobs run as usual.', ok: on ? 'Turn on' : 'Turn off', kind: on ? 'r' : 'p' }).then(function (r) {
+        if (!r.ok) return;
+        b.disabled = true;
+        api('setMaintenance', S.token, on, msg).then(function (m) {
+          S.boot.maintenance = m; cachePut(CACHE_BOOT, S.boot); maintBar(); renderSettings();
+          toast(m ? 'Maintenance is ON' : 'Maintenance is off — everyone can work again');
+        }, function (e) { b.disabled = false; $('mtOut').innerHTML = msgs([e.message], 'bad'); });
+      });
     };
     $('sSave').onclick = function () {
       api('saveSettings', S.token, { coverDays: Number($('sCover').value), minLine: Number($('sMin').value), roundTo: Number($('sRound').value),
@@ -6445,14 +6503,14 @@ function getRoInvoiceStyles_() {
 
   /* ======================= Users (admin) ======================= */
   function renderUsers() {
-    $('app').innerHTML = '<div class="card"><h2>Users</h2><div class="small muted">Admin: everything. Planner: plans, creates and edits ROs. Viewer: dashboard and RO Log only.</div><div class="scroll"><table class="t" id="uTab"><tr><td class="muted">Loading…</td></tr></table></div><div id="uOut"></div></div>' +
+    $('app').innerHTML = '<div class="card"><h2>Users</h2><div class="small muted">Super Admin: everything, plus Maintenance (only they can work while it is on). Admin: everything else. Planner: plans, creates and edits ROs. Viewer: dashboard and RO Log only.</div><div class="scroll"><table class="t" id="uTab"><tr><td class="muted">Loading…</td></tr></table></div><div id="uOut"></div></div>' +
       '<div class="card"><h2>Add a user</h2><div class="row"><div><label class="f">User ID</label><input type="text" id="nId"></div><div><label class="f">Name</label><input type="text" id="nName"></div>' +
-      '<div><label class="f">Role</label><select id="nRole"><option>Planner</option><option>Viewer</option><option>Admin</option></select></div><div><label class="f">PIN (4–8 digits)</label><input type="text" id="nPin" inputmode="numeric"></div>' +
+      '<div><label class="f">Role</label><select id="nRole"><option>Planner</option><option>Viewer</option><option>Admin</option>' + (role() === 'Super Admin' ? '<option>Super Admin</option>' : '') + '</select></div><div><label class="f">PIN (4–8 digits)</label><input type="text" id="nPin" inputmode="numeric"></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="nAdd">Add</button></div></div><div id="nOut"></div></div>';
     var load_ = function () {
       api('listUsers', S.token).then(function (us) {
         $('uTab').innerHTML = '<tr><th>User ID</th><th>Name</th><th>Role</th><th>Active</th><th></th></tr>' + us.map(function (u) {
-          return '<tr data-u="' + esc(u.id) + '"><td>' + esc(u.id) + '</td><td><input type="text" class="uN" value="' + esc(u.name) + '"></td><td><select class="uR">' + ['Admin', 'Planner', 'Viewer'].map(function (r) { return '<option' + (u.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></td>' +
+          return '<tr data-u="' + esc(u.id) + '"><td>' + esc(u.id) + '</td><td><input type="text" class="uN" value="' + esc(u.name) + '"></td><td><select class="uR">' + (role() === 'Super Admin' ? ['Super Admin', 'Admin', 'Planner', 'Viewer'] : u.role === 'Super Admin' ? ['Super Admin'] : ['Admin', 'Planner', 'Viewer']).map(function (r) { return '<option' + (u.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></td>' +
             '<td><input type="checkbox" class="uA"' + (u.active ? ' checked' : '') + '></td><td class="nowrap"><button class="btn sm uS">Save</button> <button class="btn sm uP">New PIN</button></td></tr>';
         }).join('');
       }, function (e) { $('uOut').innerHTML = msgs([e.message], 'bad'); });
