@@ -5442,6 +5442,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description', 'Narration'
   ];
   if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
+  headers.push('Godown'); // always last, so columns already mapped in Tally don't move
 
   // Boxes are counted from the shipment itself: totals.box adds up each
   // SKU's boxes, so a box holding two SKUs is in it twice.
@@ -5511,6 +5512,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       idx === 0 ? narration : ''
     ];
     if (isIntraState) row.push(SGST_LEDGER, it.halfTax);
+    row.push('Main Location');
     return row;
   });
 
@@ -5522,7 +5524,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
     {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
-    {wch:30},{wch:17},{wch:14}
+    {wch:30},{wch:17},{wch:14},{wch:14}
   ];
   // Wrap text so the multi-line Address and item description cells
   // actually display their line breaks instead of showing them

@@ -25,6 +25,7 @@ RO Invoice and the Tally Excel. The ledger names are the same for every GST rate
 **State** comes from the warehouse's GSTIN (`stateFromGstin_`); the saved State is only used if the GSTIN is not valid.
 
 **Narration** (after item description, first row only) holds the R.O. number and the shipment's total boxes.
+**Godown** (last column) is always `Main Location`. Tracking No. and Order No. are left out so Tally keeps them as Not Applicable.
 
 ## Dummy RO Invoice for the Blinkit Planner
 The Blinkit Planner's **RO PDF → 🧾 Dummy RO Invoice** button calls this web app. `plannerDummyRoInvoice_` in
