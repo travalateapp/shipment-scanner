@@ -20,7 +20,8 @@ editor when you need to run it, then remove it again.
   Departments are managed in Admin settings → Departments.
 - Tasks are made on the Whiteboard (tag someone with `@` in a post; tagging in a reply only notifies). A post that
   made tasks, with its replies, is shown only to the people who can see those tasks (tagged people, or the
-  department; the giver; admins). Other posts are for everyone. The Tasks screen also has
+  department; the giver; admins). Other posts are for everyone. The Tasks screen shows a chip per person (tap one to see their tasks: new, then pending, then completed,
+  newest first, each with its latest comment; subtasks were removed) and has
   **＋ Create task** (the task, one or more people or a department, an optional deadline and priority) and a
   **Status** filter (open, to acknowledge, scheduled, in progress, completed); it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
@@ -61,6 +62,8 @@ editor when you need to run it, then remove it again.
 - **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
+- **📹 Join Meet** (top bar, every screen) opens the meeting link anyone can set from the menu → Meet link.
+- **👥 Whiteboard filter:** pick people to see only posts by them, tagging them or with their replies.
 - **Steps:** every task starts as **To acknowledge** (shown in red on the Tasks screen and the Whiteboard until it
   is acknowledged). **Complete** needs a note of what was done (a photo is optional); that note stays shown
   with the completed task. Open tasks show their latest comment or update. The search box looks through tasks of

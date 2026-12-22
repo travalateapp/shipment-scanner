@@ -1154,7 +1154,7 @@ function chatSync(token, since) {
   maybeCron_();
   const seq = chatSeq_();
   since = Number(since) || 0;
-  if (since && since >= seq) return { seq: seq, same: true, tv: taskVer_() };
+  if (since && since >= seq) return { seq: seq, same: true, tv: taskVer_(), meet: meetLink_() };
   const me = String(emp.ID);
   const convs = readConvs_().filter(c => c.members.indexOf(me) !== -1);
   const visible = {};
@@ -1197,7 +1197,7 @@ function chatSync(token, since) {
   return {
     seq: seq, tv: taskVer_(), msgs: msgs.map(msgOut_), convs: convs.map(publicConv_), reads: reads, delivered: delivered,
     people: chatPeople_().map(p => ({ id: p.id, name: p.name, role: p.role, departments: p.departments, status: p.status })), depts: chatDepts_(),
-    full: !since,
+    full: !since, meet: meetLink_(),
   };
 }
 
@@ -2216,7 +2216,32 @@ function appStart(token) {
   if (!token) return {};
   let emp;
   try { emp = requireSession_(token); } catch (e) { return {}; }
-  return { employee: publicEmployee_(emp), departments: listDepartments(token), taggable: listTaggableEmployees(token) };
+  return { employee: publicEmployee_(emp), departments: listDepartments(token), taggable: listTaggableEmployees(token), meet: meetLink_() };
+}
+
+/* ── "Join Meet": one Google Meet (or other https) link everyone sees on every screen; anyone signed in may set it. ── */
+function meetLink_() {
+  const cache = CacheService.getScriptCache();
+  let v = cache.get('meet_link');
+  if (v === null) { v = PropertiesService.getScriptProperties().getProperty('meet_link') || ''; cache.put('meet_link', v, 600); }
+  return v;
+}
+function setMeetLink(token, url) {
+  requireSession_(token);
+  url = String(url || '').trim();
+  if (url && !/^https:\/\/[^\s<>"']{4,500}$/.test(url)) throw new Error('Paste a full link that starts with https:// (e.g. https://meet.google.com/abc-defg-hij).');
+  PropertiesService.getScriptProperties().setProperty('meet_link', url);
+  CacheService.getScriptCache().put('meet_link', url, 600);
+  return url;
+}
+
+/* ── The Tasks tab: every open task this person can see (any date) plus those completed in the last 45 days. ── */
+function taskBoard(token) {
+  const emp = requireSession_(token);
+  const from = Utilities.formatDate(new Date(Date.now() - 45 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const admins = adminIds_();
+  const recent = t => String(t.date) >= from || String(((t.log || []).slice(-1)[0] || {}).at || '').slice(0, 10) >= from;
+  return allTasks_().filter(t => (t.status !== 'complete' || recent(t)) && canSeeTask_(emp, t, admins));
 }
 
 /* ════════════════════════════════════════════
@@ -2235,7 +2260,7 @@ const API_FUNCTIONS = {
   needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
-  getTasksForDate, searchTasks, createTask, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
+  getTasksForDate, searchTasks, createTask, taskBoard, setMeetLink, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
   requestPasswordReset, resetPasswordWithCode,
   appStart, chatSync, chatOlder, chatRead, chatSend, chatSimilar, chatReact, chatVote, chatPin, chatDelete, chatMakeTask,
   chatFile, chatTaskBriefs, chatSearch, chatSaveGroup, dailySummary, chatSkus, getProductionLink, setProductionLink,
@@ -2244,7 +2269,7 @@ const API_FUNCTIONS = {
   chatEdit, chatDelivered, taskPhoto, setMyStatus, remindMe, myReminders, cancelReminder,
 };
 
-const READ_ONLY_FNS_ = { searchTasks: 1, taskPhoto: 1, chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
+const READ_ONLY_FNS_ = { taskBoard: 1, searchTasks: 1, taskPhoto: 1, chatSync: 1, chatOlder: 1, chatTaskBriefs: 1, chatSearch: 1, chatSimilar: 1, chatSkus: 1, getTasksForDate: 1,
   getTaskCountsForMonth: 1, dailySummary: 1, appStart: 1, listDepartments: 1, listTaggableEmployees: 1, listEmployees: 1,
   listAllDepartmentsForAdmin: 1, validateSession: 1, pushConfig: 1, webPushConfig: 1, getPushSettings: 1, getProductionLink: 1, settingsPinStatus: 1, myReminders: 1 };
 
