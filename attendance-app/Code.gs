@@ -314,7 +314,7 @@ function doGet(e) {
  * Request body (sent as text/plain): { "fn": "getHome", "args": [token, ...] }
  */
 const API_FUNCTIONS = {
-  publicInfo, login, logout, changePin, getHome, checkIn, checkOut, getMyMonth, getPayslip,
+  maintStatus, maintImage, publicInfo, login, logout, changePin, getHome, checkIn, checkOut, getMyMonth, getPayslip,
   submitRequest, myRequests, cancelRequest,
   proxyList, proxyCheckIn, proxyCheckOut,
   adminToday, adminDashboard, adminSummary, adminMonth, adminEmployeeMonth, adminEntryOptions, adminGetEntry, adminSaveEntry,
@@ -524,6 +524,7 @@ function login(empId, pin) {
     throw new Error('Invalid Employee ID or PIN.');
   }
   cache.remove(failKey);
+  maintStop_(emp.id === MAINT_USER);
   if (!isHashed_(emp.pin)) writePin_(emp, pin); // PINs typed into the sheet are hashed on first login
   const token = Utilities.getUuid();
   saveSession_(token, emp.id);
@@ -3959,6 +3960,7 @@ function auth_(token, allowGuard) {
   if (!empId) throw new Error('SESSION_EXPIRED');
   const emp = findEmployee_(empId);
   if (!emp || !emp.active) throw new Error('SESSION_EXPIRED');
+  maintStop_(emp.id === MAINT_USER);
   if (emp.role === 'GUARD' && !allowGuard) throw new Error('Guards can only mark attendance for others.');
   return emp;
 }
@@ -5016,3 +5018,46 @@ function pad2_(n) {
 function round2_(n) {
   return Math.round(n * 100) / 100;
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+const MAINT_USER = 'E002'; // Pramil's Employee ID
+/** Stops everyone but Pramil while Maintenance Mode is on. */
+function maintStop_(isPramil) { if (!isPramil && maintOn_()) throw new Error(MAINT_MSG); }

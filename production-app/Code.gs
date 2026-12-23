@@ -200,7 +200,7 @@ function doGet(e) {
 }
 
 const API_FUNCTIONS = {
-  publicInfo, login, logout, changePin, getHome,
+  maintStatus, maintImage, publicInfo, login, logout, changePin, getHome,
   myWork, myPayslip, myAdvances,
   adminDashboard, alertList, alertsSeen, storeView, setOpeningStock, saveBill, renameSupplier, stockTake, saveSellingPrice, saveOrders,
   countQueue, startBatch, cancelBatch, saveCount, batchList, batchDetail, batchPhoto, retryInventory,
@@ -305,6 +305,7 @@ function login(id, pin) {
     throw new Error('Wrong ID or PIN.');
   }
   cDel_(failKey);
+  maintStop_(user.id === MAINT_USER);
   if (!isHashed_(user.pin)) writePin_(user, pin);
   const token = Utilities.getUuid();
   saveSession_(token, user.kind + ':' + user.id);
@@ -362,6 +363,7 @@ function auth_(token) {
   const kind = who.slice(0, 1), id = who.slice(2);
   const u = kind === 'K' ? readKarigars_().filter(k => k.id === id)[0] : readStaff_().filter(s => s.id === id)[0];
   if (!u || !u.active) throw new Error('SESSION_EXPIRED');
+  maintStop_(u.id === MAINT_USER);
   return u;
 }
 
@@ -5954,3 +5956,46 @@ function fgBillsSent(token, day, ids, undo) {
   log_(u, undo ? 'FG_SHARE_UNDO' : 'FG_SHARED', done.join(', '), undo ? 'Marked as not sent on WhatsApp' : 'Shared on WhatsApp');
   return fgBillsOn(token, day);
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+const MAINT_USER = 'S002'; // Pramil's staff ID
+/** Stops everyone but Pramil while Maintenance Mode is on. */
+function maintStop_(isPramil) { if (!isPramil && maintOn_()) throw new Error(MAINT_MSG); }

@@ -99,7 +99,7 @@ function doGet(e) {
 
 /** Functions the hosted page (GitHub Pages) may call through doPost. */
 const API_FUNCTIONS = {
-  publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
+  maintStatus, maintImage, publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
   updateBatch, importPdfRO, saveSettings, saveSkus, setMaintenance, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
@@ -342,6 +342,7 @@ function maintenance_() {
 }
 /** Everyone but a Super Admin is stopped while Maintenance is on (the page shows the "under maintenance" screen). */
 function maintenanceBlock_(u) {
+  maintStop_(String((u && u.id) || '').toLowerCase() === MAINT_USER); // all the apps closed: only Pramil
   if (u && u.role === 'Super Admin') return;
   const m = maintenance_();
   if (m) throw new Error('MAINTENANCE|' + JSON.stringify({ msg: m.msg || '', by: m.by || '', at: m.at || '' }));
@@ -3904,3 +3905,46 @@ function saveSkuRows_(rows) {
     });
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+const MAINT_USER = 'pramil'; // Pramil's User ID, in small letters
+/** Stops everyone but Pramil while Maintenance Mode is on. */
+function maintStop_(isPramil) { if (!isPramil && maintOn_()) throw new Error(MAINT_MSG); }

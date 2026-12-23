@@ -1891,6 +1891,25 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 </div>
 
 <script>
+/** google.script.run for the whole page: shows the Maintenance Mode screen when the server answers with it, and sends
+ *  Pramil's pass while he works during maintenance. Used exactly like google.script.run. */
+function srv_(ok, fail, user, hasUser) {
+  return new Proxy({}, { get: (_, fn) => {
+    if (fn === 'withSuccessHandler') return h => srv_(h, fail, user, hasUser);
+    if (fn === 'withFailureHandler') return h => srv_(ok, h, user, hasUser);
+    if (fn === 'withUserObject') return u => srv_(ok, fail, u, true);
+    return (...args) => {
+      let r = google.script.run, pass = null;
+      try { pass = sessionStorage.getItem('maint_pass'); } catch (e) { /* no storage */ }
+      if (ok) r = r.withSuccessHandler(ok);
+      r = r.withFailureHandler((e, u) => { const m = window.maintHit && window.maintHit(e); if (m && pass) { try { sessionStorage.removeItem('maint_pass'); } catch (x) { /* ignore */ } } if (fail) fail(e, u); else if (!m) console.error(e); });
+      if (hasUser) r = r.withUserObject(user);
+      if (pass && !/^maint/.test(String(fn))) r.maintCall(pass, String(fn), args); else r[fn](...args);
+    };
+  } });
+}
+window.maintPin = true;
+window.maintAsk = (fn, ...a) => new Promise((ok, no) => srv_().withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
 /* -- STATE -- */
 let currentUser = null;
 // Deliberately sessionStorage, not localStorage  -  see restoreSessionIfAny_
@@ -2101,7 +2120,7 @@ let currentDateFilterEnd = ''; // non-empty when a date RANGE (e.g. "Last 7 Days
    whenever someone genuinely needs full history. */
 /* -- BOOT -- */
 window.onload = function() {
-  google.script.run
+  srv_()
     .withSuccessHandler(list => {
       populateEmpDropdown(list);
       restoreSessionIfAny_(list);
@@ -2208,7 +2227,7 @@ function restoreSessionIfAny_(employeeList) {
 
   // Fallback: the shared getEmployees() call failed  -  fetch just this
   // one session on its own rather than giving up on restoring at all.
-  google.script.run
+  srv_()
     .withSuccessHandler(finish)
     .withFailureHandler(() => { endSessionCheck_(); /* network hiccup  -  leave the login screen up; the saved session is still there to retry on the next reload */ })
     .getEmployeeSession(saved.name);
@@ -2281,7 +2300,7 @@ function doLogin() {
   if (!pin)  { showLoginError('Please enter your PIN.'); flagFieldError(pinEl); return; }
   const btn = document.getElementById('loginBtn');
   btn.innerHTML = '<span class="spinner"></span> Signing in…'; btn.disabled = true;
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.innerHTML = 'Sign In'; btn.disabled = false;
       if (res.success) { currentUser = res; sessionStorage.setItem(SESSION_STORAGE_KEY_, JSON.stringify(res)); showApp(); }
@@ -2431,7 +2450,7 @@ function showApp() {
     const today = new Date().toISOString().split('T')[0];
     const dateEl = document.getElementById('shipDate');
     dateEl.max = today; dateEl.value = today;
-    google.script.run
+    srv_()
       .withSuccessHandler(data => { skuData = data || []; skuCandidatesCache_ = {}; resetEntryForm(); })
       .withFailureHandler(err => showEntryAlert('Could not load SKU data: ' + err.message, 'error'))
       .getSkuData();
@@ -2628,7 +2647,7 @@ function loadAdminTab_(forceRefresh) {
 function loadCancelledInvoiceNumbers_() {
   const tbody = document.getElementById('cancelledInvTbody');
   if (!tbody) return;
-  google.script.run
+  srv_()
     .withSuccessHandler(rows => {
       if (!rows || !rows.length) {
         tbody.innerHTML = '<tr><td style="color:#64748b;text-align:center;padding:20px" colspan="6">No cancelled invoice numbers are currently blocking reuse.</td></tr>';
@@ -2660,7 +2679,7 @@ function restoreCancelledInvoiceNumber_(invoiceNumber) {
     'Restore "' + invoiceNumber + '" for reuse? It will become available for a new shipment - only do this if you\'re sure the original document was never finalized under this number.',
     'Restore',
     () => {
-      google.script.run
+      srv_()
         .withSuccessHandler(res => {
           if (res && res.success) {
             showAdminAlert('Invoice number restored.', 'success');
@@ -2717,7 +2736,7 @@ function saveSettings_() {
   }
   const btn = document.getElementById('settingsSaveBtn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false; btn.innerHTML = '💾 Save Changes';
       if (res && res.success) {
@@ -2795,7 +2814,7 @@ function loadDashboardStats_(forceRefresh) {
   // whenever the Dashboard tab is actually switched to (forceRefresh).
   if (!forceRefresh && Date.now() - dashboardLoadedAt_ < 30000) return;
   dashboardLoadedAt_ = Date.now();
-  google.script.run
+  srv_()
     .withSuccessHandler(renderDashboardStats_)
     .withFailureHandler(err => {
       ['dashPlatforms','dashTopSkus','dashTopWarehouses'].forEach(id => {
@@ -3198,7 +3217,7 @@ function loadWarehousesIntoSelect_(forceRefresh) {
     if (list.some(w => warehouseKey_(w) === currentVal)) select.value = currentVal;
   };
   if (warehouseListCache_ && !forceRefresh) { populate(warehouseListCache_); return; }
-  google.script.run
+  srv_()
     .withSuccessHandler(populate)
     .withFailureHandler(() => { select.innerHTML = '<option value="">Could not load warehouses</option>'; })
     .getBlinkitWarehouses();
@@ -3261,7 +3280,7 @@ function loadWarehousesIntoEditSelect_(preselectCity, forceRefresh) {
     }
   };
   if (editWarehouseListCache_ && !forceRefresh) { populate(editWarehouseListCache_); return; }
-  google.script.run
+  srv_()
     .withSuccessHandler(populate)
     .withFailureHandler(() => { select.innerHTML = '<option value="">Could not load warehouses</option>'; })
     .getBlinkitWarehouses();
@@ -3318,7 +3337,7 @@ function openEditWarehousePicker_(returnContext, prevCityValue) {
     document.getElementById('editWarehousePickerModal').style.display = 'flex';
   };
   if (list) { proceed(list); return; }
-  google.script.run
+  srv_()
     .withSuccessHandler(proceed)
     .withFailureHandler(() => { alert('Could not load warehouses.'); restoreCitySelect_(returnContext, prevCityValue); })
     .getBlinkitWarehouses();
@@ -3449,7 +3468,7 @@ function loadWarehousesTab_(forceRefresh) {
   const isStale = !warehousesTabCache_ || (Date.now() - warehousesTabLoadedAt_ > TAB_AUTO_REFRESH_MS);
   if (warehousesTabCache_ && !forceRefresh && !isStale) { renderWarehousesTable_(); return; }
   if (hint) hint.textContent = 'Loading…';
-  google.script.run
+  srv_()
     .withSuccessHandler(list => {
       warehousesTabCache_ = list || [];
       warehousesTabLoadedAt_ = Date.now();
@@ -3483,7 +3502,7 @@ function loadInventoryLiveSnapshot_(forceRefresh) {
     return;
   }
   if (hint) hint.textContent = 'Loading…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (hint) hint.textContent = '';
       if (!res || !res.success) {
@@ -3735,7 +3754,7 @@ function submitAddWarehouse() {
           // Refresh so the cache (used by the edit picker) and any
           // display details reflect what was just changed.
           poWarehouseListCache_ = null;
-          google.script.run.withSuccessHandler(list => { poWarehouseListCache_ = list || []; }).getBlinkitWarehouses();
+          srv_().withSuccessHandler(list => { poWarehouseListCache_ = list || []; }).getBlinkitWarehouses();
           sel.value = effectiveKey;
         } else {
           const addNewOpt = sel.querySelector('option[value="__add_new__"]');
@@ -3773,7 +3792,7 @@ function submitAddWarehouse() {
     // Existing warehouse  -  update in place. Consignee/Billed-To stay
     // derived from the same typed fields as Add, so they never drift
     // out of sync with the primary Address/Consignee Name/GST.
-    google.script.run
+    srv_()
       .withSuccessHandler(onDone)
       .withFailureHandler(onFail)
       .updateBlinkitWarehouse(name, {
@@ -3797,7 +3816,7 @@ function submitAddWarehouse() {
       billedToName: consigneeName,
       billedToAddress: address
     };
-    google.script.run
+    srv_()
       .withSuccessHandler(onDone)
       .withFailureHandler(onFail)
       .addBlinkitWarehouse(name, address, gst, consignee, matchedState, { addressType: addressType, pincode: pincode, platforms: platforms, code: code }, currentUser.name, currentUser.role);
@@ -4549,7 +4568,7 @@ function flushStock_() {
   const b = stockBatch_; stockBatch_ = null; if (!b) return;
   const skus = Object.keys(b.skus);
   const give = (s, res) => { if (res && res.success) stockCache_[s] = { res: res, at: Date.now() }; b.skus[s].forEach(cb => cb(res)); };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       let m = {}; try { m = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch (e) { m = {}; }
       skus.forEach(s => give(s, m[s] || { success: false, message: 'Could not fetch stock' }));
@@ -4663,7 +4682,7 @@ function saveUpc(skuName, platform, boxIdx, itemIdx) {
   }
   const saveBtn = document.getElementById('upcPopoverSaveBtn');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner"></span>'; }
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res && res.success) {
         const idField = skuIdentityField_(platform);
@@ -4748,7 +4767,7 @@ function loadInventorySkuOptions() {
     populateInvMapSelect(inventorySkuListCache);
     return;
   }
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res && res.success) {
         inventorySkuListCache = res.skus || [];
@@ -4795,7 +4814,7 @@ function saveInvMap(skuName, boxIdx, itemIdx) {
   }
   const saveBtn = document.getElementById('invMapPopoverSaveBtn');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner"></span>'; }
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res && res.success) {
         const sku = skuData.find(s => s.sku === skuName || s.amazonSku === skuName);
@@ -4939,7 +4958,7 @@ function submitForm() {
 
   btn.innerHTML = '<span class="spinner"></span> Generating…'; btn.disabled = true;
   showLoadingOverlay_('Generating Output');
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       forgetShortLines_(); // PO quantities changed: ask again which lines are short
       btn.innerHTML = '✅ Generate Outputs'; btn.disabled = false;
@@ -5181,7 +5200,7 @@ function openRoInvoiceFlow(i, editMode) {
     // Dummy Order: eligibility is checked straight off this shipment's
     // own in-memory boxes — no shipmentId to look up, since nothing
     // was ever saved.
-    google.script.run
+    srv_()
       .withSuccessHandler(res => {
         if (res && res.success) {
           renderRoInvoiceForm_(null);
@@ -5205,7 +5224,7 @@ function openRoInvoiceFlow(i, editMode) {
     // EDIT: pull the existing RO Invoice's values to pre-fill the form.
     // Line items are re-aggregated from the CURRENT box details when the
     // edit is saved (updateRoInvoice), so any box changes are picked up.
-    google.script.run
+    srv_()
       .withSuccessHandler(rawRes => {
         const res = parseRoResponse_(rawRes);
         if (res && res.success) {
@@ -5231,7 +5250,7 @@ function openRoInvoiceFlow(i, editMode) {
   }
 
   // CREATE: pre-check eligibility (Blinkit, mapped SKUs, not already created).
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res && res.success) {
         renderRoInvoiceForm_(null);
@@ -5285,7 +5304,7 @@ function downloadExistingRoInvoice(i, btnEl) {
   const origLabel = btnEl ? btnEl.innerHTML : '';
   if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spinner"></span> Preparing…'; }
 
-  google.script.run
+  srv_()
     .withSuccessHandler(rawRes => {
       if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origLabel; }
       const res = parseRoResponse_(rawRes);
@@ -5320,7 +5339,7 @@ function downloadRoInvoiceTallyExcel(i, btnEl) {
   const origLabel = btnEl ? btnEl.innerHTML : '';
   if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spinner"></span> Preparing…'; }
 
-  google.script.run
+  srv_()
     .withSuccessHandler(rawRes => {
       if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origLabel; }
       const res = parseRoResponse_(rawRes);
@@ -5357,7 +5376,7 @@ function showTallyUnavailableReason_(i, btnEl) {
   if (!s) return;
   const origLabel = btnEl ? btnEl.innerHTML : '';
   if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spinner"></span> Checking…'; }
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origLabel; }
       if (res.success) {
@@ -5582,7 +5601,7 @@ function openEditRoDetailsModal(i) {
   document.getElementById('editRoDetailsModalBody').innerHTML = '<div class="spinner"></div> Loading…';
   document.getElementById('editRoDetailsModal').style.display = 'flex';
 
-  google.script.run
+  srv_()
     .withSuccessHandler(rawRes => {
       const res = parseRoResponse_(rawRes);
       if (res && res.success) {
@@ -5632,7 +5651,7 @@ function submitEditRoDetails() {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Saving…';
 
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res.success) {
         closeEditRoDetailsModal();
@@ -5715,7 +5734,7 @@ function saveRoMapNow(sku, btnEl) {
   }
   btnEl.disabled = true;
   btnEl.innerHTML = '<span class="spinner"></span>';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res.success) {
         form.closest('div').innerHTML = `<span style="font-size:13px;font-weight:600">${sku}</span> <span style="color:#15803d;font-size:12px;font-weight:700">✅ Mapped</span>`;
@@ -5801,7 +5820,7 @@ function submitRoInvoice() {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> ' + (isEdit ? 'Updating…' : 'Generating…');
 
-  const runner = google.script.run
+  const runner = srv_()
     .withSuccessHandler(rawRes => {
       const res = parseRoResponse_(rawRes);
       if (res && res.success) {
@@ -6482,7 +6501,7 @@ function loadShipments(dateFilter, dateFilterEnd) {
   ['blinkit','zepto','swiggy'].forEach(platform => {
     const rpc = poRpc_(platform);
     if (rpc && rpc.fulfillmentMap) {
-      google.script.run
+      srv_()
         .withSuccessHandler(raw => {
           const map = parseRoResponse_(raw) || {};
           Object.keys(map).forEach(poNum => { poFulfillmentMap_[poCacheKey_(platform, poNum)] = map[poNum]; });
@@ -6491,7 +6510,7 @@ function loadShipments(dateFilter, dateFilterEnd) {
         .withFailureHandler(() => {})
         [rpc.fulfillmentMap]();
     }
-    google.script.run
+    srv_()
       .withSuccessHandler(raw => {
         const map = parseRoResponse_(raw) || {};
         Object.keys(map).forEach(poNum => { podStatusMap_[poCacheKey_(platform, poNum)] = true; });
@@ -6506,7 +6525,7 @@ function loadShipments(dateFilter, dateFilterEnd) {
   // wipe them mid-session; they only ever disappear when the tab itself
   // is closed/reloaded (savedShipments is plain JS memory).
   const dummyEntries_ = savedShipments.filter(s => s.isDummy);
-  google.script.run
+  srv_()
     .withSuccessHandler(list => {
       try {
         savedShipments = dummyEntries_.concat((list || []).map(s => {
@@ -6851,7 +6870,7 @@ function saveDispatchDate_(clear) {
   if (!clear && !v) { document.getElementById('dispatchModalErr').textContent = 'Pick the date.'; return; }
   const btn = document.getElementById('dispatchModalSave');
   btn.disabled = true; btn.textContent = 'Saving…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false; btn.textContent = 'Save';
       if (!res || !res.success) { document.getElementById('dispatchModalErr').textContent = (res && res.message) || 'Could not save.'; return; }
@@ -6904,7 +6923,7 @@ function prefetchShortLines_(items, force, done) {
   plats.forEach(pl => {
     const pos = byPlat[pl];
     pos.forEach(po => { shortLinesCache_[pl + '|' + po] = null; }); // loading
-    google.script.run
+    srv_()
       .withSuccessHandler(raw => {
         let map = {};
         try { map = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch (e) { map = {}; }
@@ -7001,7 +7020,7 @@ function saveShortModal_() {
   if (reasons.length) {
     reasons.forEach(r => { c.lines[r.k].reason = r.reason; c.lines[r.k].reasonShort = c.lines[r.k].short; }); // not asked again
     const po = String(c.s.poNumber).trim(), key = shortKey_(c.s), plat = shortPlat_(c.s);
-    google.script.run
+    srv_()
       .withSuccessHandler(res => { if (!res || !res.success) { forgetShortLines_(key); alert('The reasons could not be saved: ' + ((res && res.message) || 'unknown error')); } })
       .withFailureHandler(err => { forgetShortLines_(key); alert('The reasons could not be saved: ' + (err && err.message ? err.message : err)); })
       .saveBlinkitShortReasons(po, reasons.map(r => ({ itemCode: r.itemCode, reason: r.reason })), currentUser ? currentUser.name : '', plat);
@@ -7066,7 +7085,7 @@ function confirmInvoiceModal() {
   const confirmBtn = document.getElementById('invoiceModalConfirmBtn');
   if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.innerHTML = '<span class="spinner"></span> Saving…'; }
 
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.innerHTML = '✅ Generate Labels'; }
       if (!res || !res.success) {
@@ -7132,7 +7151,7 @@ function deleteShipment(i) {
       renderShipmentsList();
       showSuccessToast_('Deleted Successfully');
       if (s.poNumber) {
-        google.script.run
+        srv_()
           .withSuccessHandler(() => {
             openPosCache_['blinkit'] = null;
             delete poLineItemsCache_[poCacheKey_('blinkit', s.poNumber)];
@@ -7146,7 +7165,7 @@ function deleteShipment(i) {
   }
   showConfirmModal_('Delete this shipment record? This will remove it for everyone.', 'Delete', () => {
     showLoadingOverlay_('Deleting');
-    google.script.run
+    srv_()
       .withSuccessHandler(res => {
         hideLoadingOverlay_();
         if (res && res.success) {
@@ -7200,7 +7219,7 @@ function editShipment(i) {
     if (poLineItemsCache_[editCacheKey]) {
       runAllEditPoChecks_();
     } else {
-      google.script.run
+      srv_()
         .withSuccessHandler(raw => { poLineItemsCache_[editCacheKey] = parseRoResponse_(raw) || []; runAllEditPoChecks_(); })
         .withFailureHandler(() => {})
         [editRpc.lineItems](poNum);
@@ -7220,7 +7239,7 @@ function onEditPoChanged_() {
   const rpc = poRpc_(platform);
   if (!rpc || !poNum) return;
   const cacheKey = poCacheKey_(platform, poNum);
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => { poLineItemsCache_[cacheKey] = parseRoResponse_(raw) || []; runAllEditPoChecks_(); })
     .withFailureHandler(() => {})
     [rpc.lineItems](poNum);
@@ -7547,7 +7566,7 @@ function saveEditedShipment() {
   if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner"></span> Saving…'; }
   showLoadingOverlay_('Saving Changes');
 
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       forgetShortLines_(); // an edit can change what was sent short: ask again
       if (saveBtn) { saveBtn.disabled = false; saveBtn.innerHTML = '💾 Save Changes'; }
@@ -7577,7 +7596,7 @@ function saveEditedShipment() {
       // number, or auto-create one for a PO-driven shipment (Blinkit/
       // Zepto/Swiggy) that now has a number but no RO yet.
       if (newInv) {
-        google.script.run
+        srv_()
           .withSuccessHandler(sync => {
             if (sync && sync.hasRoInvoice) {
               savedShipments[i].hasRoInvoice = true;
@@ -7611,7 +7630,7 @@ function loadEmployees(skipFormReset) {
   // checkboxes out from under someone who's mid-way filling it in  - 
   // explicit tab switches / login still reset it as before.
   if (!skipFormReset) renderNewEmpModules_(); // populate module checkboxes for the add form
-  google.script.run
+  srv_()
     .withSuccessHandler(renderEmployeeTable_)
     .withFailureHandler(err => showAdminAlert('Could not load employees: ' + err.message, 'error'))
     .getEmployees();
@@ -7728,7 +7747,7 @@ function addEmployee() {
   const role = document.getElementById('newEmpRole').value;
   if (!name || !pin) { showAdminAlert('Name and PIN are required.', 'error'); return; }
   const modules = role === 'admin' ? '' : Array.from(document.querySelectorAll('#newEmpModules input:checked')).map(c=>c.value).join(',');
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res.success) {
         showAdminAlert('Employee added.', 'success'); loadEmployees();
@@ -7741,7 +7760,7 @@ function addEmployee() {
 
 function deleteEmployee(name) {
   showConfirmModal_('Remove ' + name + '?', 'Remove', () => {
-    google.script.run
+    srv_()
       .withSuccessHandler(res => { if (res.success) { showAdminAlert('Employee removed.', 'success'); loadEmployees(); } else showAdminAlert(res.message || 'Error.', 'error'); })
       .withFailureHandler(err => showAdminAlert('Server error: '+err.message,'error'))
       .deleteEmployee(name, currentUser.name, currentUser.role);
@@ -7751,7 +7770,7 @@ function deleteEmployee(name) {
 function toggleEmpStatus_(name, newStatus) {
   const label = newStatus === 'disabled' ? 'disable' : 'enable';
   showConfirmModal_(label.charAt(0).toUpperCase()+label.slice(1)+' "'+name+'"?', label.charAt(0).toUpperCase()+label.slice(1), () => {
-    google.script.run
+    srv_()
       .withSuccessHandler(res => { if (res.success) loadEmployees(); else showAdminAlert(res.message||'Error.','error'); })
       .withFailureHandler(err => showAdminAlert('Server error: '+err.message,'error'))
       .toggleEmployeeStatus(name, newStatus, currentUser.name, currentUser.role);
@@ -7807,7 +7826,7 @@ function saveEditEmp_() {
   }
   const updates = { role, modules };
   if (newPin) updates.pin = newPin;
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (res.success) { closeEditEmpModal(); loadEmployees(); }
       else { errEl.textContent = res.message || 'Error.'; errEl.style.display = 'block'; }
@@ -7837,7 +7856,7 @@ function loadSkuMaster_(forceRefresh) {
   }
   document.getElementById('skuMasterTbody').innerHTML = '<tr><td style="color:#64748b;text-align:center;padding:30px" colspan="20">Loading…</td></tr>';
   document.getElementById('skuLoadingHint').textContent = 'Loading SKU Master…';
-  google.script.run
+  srv_()
     .withSuccessHandler(data => {
       skuMasterData_ = data;
       skuMasterLoadedAt_ = Date.now();
@@ -7903,7 +7922,7 @@ function deleteSkuRow_(rowIndex, skuLabel) {
     'Delete SKU row "' + skuLabel + '"?\n\nThis permanently removes the SKU from SKU_MASTER and cannot be undone. Any shipment that has already been submitted with this SKU will not be affected, but new shipments will no longer be able to select it.',
     'Delete',
     () => {
-      google.script.run
+      srv_()
         .withSuccessHandler(res => {
           if (res.success) {
             // Remove from local cache and adjust rowIndex of all subsequent rows
@@ -7913,7 +7932,7 @@ function deleteSkuRow_(rowIndex, skuLabel) {
             skuMasterData_.rows.forEach(r => { if (r.rowIndex > rowIndex) r.rowIndex--; });
             renderSkuTable_();
             // Reload skuData for the shipment form too.
-            google.script.run.withSuccessHandler(d => { skuData = d; skuCandidatesCache_ = {}; }).getSkuData();
+            srv_().withSuccessHandler(d => { skuData = d; skuCandidatesCache_ = {}; }).getSkuData();
             showSkuAlert_('SKU row deleted.', 'success');
           } else {
             showSkuAlert_('Could not delete: ' + res.message, 'error');
@@ -8107,7 +8126,7 @@ function saveSkuForm_() {
       if (row) row.cells = cells;
     }
     renderSkuTable_();
-    google.script.run.withSuccessHandler(d => { skuData = d; skuCandidatesCache_ = {}; }).getSkuData();
+    srv_().withSuccessHandler(d => { skuData = d; skuCandidatesCache_ = {}; }).getSkuData();
     btn.disabled = false; btn.innerHTML = origLabel;
     closeSkuFormModal_();
     showSkuAlert_(isNew ? 'SKU added.' : 'SKU updated  -  the change is live everywhere now.', 'success');
@@ -8119,10 +8138,10 @@ function saveSkuForm_() {
   };
 
   if (skuFormRowIndex_) {
-    google.script.run.withSuccessHandler(res => onDone(res, false)).withFailureHandler(onFail)
+    srv_().withSuccessHandler(res => onDone(res, false)).withFailureHandler(onFail)
       .updateSkuRow(skuFormRowIndex_, cells, currentUser.name, currentUser.role);
   } else {
-    google.script.run.withSuccessHandler(res => onDone(res, true)).withFailureHandler(onFail)
+    srv_().withSuccessHandler(res => onDone(res, true)).withFailureHandler(onFail)
       .addSkuRow(cells, currentUser.name, currentUser.role);
   }
 }
@@ -8141,7 +8160,7 @@ function showSkuAlert_(msg, type) {
 }
 
 function loadRoSettings() {
-  google.script.run
+  srv_()
     .withSuccessHandler(s => {
       document.getElementById('roSellerName').value = s.sellerName || '';
       document.getElementById('roSellerGst').value = s.sellerGst || '';
@@ -8166,7 +8185,7 @@ function saveRoSettings() {
   const btn = document.getElementById('roSettingsSaveBtn');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Saving…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false; btn.innerHTML = 'Save Settings';
       if (res.success) {
@@ -8399,7 +8418,7 @@ function runPodCheck_(file, dataUrl, seq) {
       renderPodCheckPanel_();
       updatePodSaveBtn_();
     };
-    google.script.run
+    srv_()
       .withSuccessHandler(res => done(res))
       .withFailureHandler(err => done(null, err.message))
       .checkPod({
@@ -8428,7 +8447,7 @@ function savePod_() {
     .map(d => ({ platform: d.platform, poNumber: d.poNumber }));
   errEl.style.display = 'none';
   btn.disabled = true; btn.textContent = 'Saving…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false; btn.textContent = '✅ Save POD';
       if (!res || !res.success) {
@@ -8480,7 +8499,7 @@ function openPodViewModal_(platform, poNumber) {
   document.getElementById('podViewActions').style.display = hasModule_('SHIPMENT_POD') ? 'flex' : 'none';
   document.getElementById('podViewCheckBtn').disabled = false;
   document.getElementById('podViewModal').style.display = 'flex';
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       const res = parseRoResponse_(raw) || {};
       if (!res.exists) { metaEl.textContent = 'No POD found for this PO.'; return; }
@@ -8504,7 +8523,7 @@ function checkViewedPod_() {
   btn.disabled = true;
   showPodViewNote_('info', '🔍 Checking the numbers on this POD…');
   const ctx = podViewCtx_;
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false;
       if (podViewCtx_ !== ctx) return;
@@ -8540,7 +8559,7 @@ function sharePodWhatsApp_(platform, poNumber, btn) {
   const restore = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = '⏳'; }
   const done = () => { if (btn) { btn.disabled = false; btn.innerHTML = restore; } };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       done();
       const res = parseRoResponse_(raw) || {};
@@ -8622,7 +8641,7 @@ function loadPodCheckList_() {
   podCheckList_.data = null; podCheckList_.results = {};
   document.getElementById('podCheckListBody').innerHTML = '<div style="color:#64748b;padding:20px;text-align:center">Loading…</div>';
   document.getElementById('podCheckListHint').textContent = '';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (seq !== podCheckList_.seq) return;
       if (!res || !res.success) { document.getElementById('podCheckListBody').innerHTML = '<div style="color:#b91c1c">' + escHtmlShort_((res && res.message) || 'Could not load PODs.') + '</div>'; return; }
@@ -8641,7 +8660,7 @@ function runPodCheckListItem_(seq, i, tries) {
   const r = d.recent[i];
   const key = r.platform + '::' + r.poNumber;
   const next = () => runPodCheckListItem_(seq, i + 1, 0);
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (seq !== podCheckList_.seq) return;
       // The reader's per-minute limit: wait and try once more before marking it as not checked.
@@ -8729,7 +8748,7 @@ function openPoUploadModal() {
   if (warehouseGroup) warehouseGroup.style.display = 'none';
   const sel = document.getElementById('poWarehouseSelect');
   sel.innerHTML = '<option value=""> -  select warehouse  - </option>';
-  google.script.run
+  srv_()
     .withSuccessHandler(list => {
       poWarehouseListCache_ = list || []; // raw/unfiltered  -  the "Edit Existing Warehouse…" picker deliberately shows every warehouse regardless of platform
       try {
@@ -8970,7 +8989,7 @@ function sendRawTextToServer_(rawText, warehouse, btn, errEl) {
     return;
   }
   const rpc = poRpc_(poUploadPlatform_);
-  google.script.run
+  srv_()
     .withSuccessHandler(function(res) {
       btn.disabled=false; btn.textContent='Parse PDF →';
       if (res.success) {
@@ -9097,7 +9116,7 @@ function confirmPoUpload_() {
   btn.disabled=true; btn.textContent='⏳ Saving…';
   errEl.style.display='none'; succEl.style.display='none';
   const rpc = poRpc_(poUploadPlatform_);
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled=false; btn.textContent='✅ Confirm & Save PO';
       if (res.success) {
@@ -9142,7 +9161,7 @@ function loadPoDropdown_(forceRefresh) {
   // would win, which is what made the dropdown appear to flash to an
   // empty/wrong list a few seconds after correctly populating.
   const mySeq = ++poDropdownReqSeq_;
-  google.script.run
+  srv_()
     .withSuccessHandler(list => {
       if (mySeq !== poDropdownReqSeq_) return; // superseded by a newer request — ignore
       openPosCache_[platform]=list||[];
@@ -9210,7 +9229,7 @@ function onPoSelected_() {
   // Pre-load balance cache so popup opens instantly
   const cacheKey = poCacheKey_(platform, poNum);
   if (!poLineItemsCache_[cacheKey]) {
-    google.script.run
+    srv_()
       .withSuccessHandler(rawItems => { poLineItemsCache_[cacheKey] = parseRoResponse_(rawItems) || []; })
       .withFailureHandler(() => {})
       [rpc.lineItems](poNum);
@@ -9261,7 +9280,7 @@ function togglePoBalancePopup_(poNumOverride, btnOverride, shipmentIdx) {
     // still populated below for the OTHER things that use it, like
     // input validation while typing in boxes — just no longer trusted
     // as a shortcut for this specific display.)
-    google.script.run
+    srv_()
       .withSuccessHandler(rawItems => {
         try {
           const items = parseRoResponse_(rawItems) || [];
@@ -9562,7 +9581,7 @@ function loadGrnDnForShipments_() {
   for (let i = 0; i < keys.length; i += 400) {
     const batch = keys.slice(i, i + 400);
     grnDnSession_.loading++;
-    google.script.run
+    srv_()
       .withSuccessHandler(raw => {
         grnDnSession_.loading = Math.max(0, grnDnSession_.loading - 1);
         if (!grnDnSession_.active) return;
@@ -9592,7 +9611,7 @@ function loadGrnDnForShipments_() {
 function loadUnlinkedDns_() {
   if (!grnDnSession_.active || !currentUser || grnDnSession_.unlinked || grnDnSession_.unlinkedLoading) return;
   grnDnSession_.unlinkedLoading = true;
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       grnDnSession_.unlinkedLoading = false;
       if (!grnDnSession_.active) return;
@@ -9706,7 +9725,7 @@ function loadGrnDnDashboard_(force, fresh) {
   if (grnDnDash_.editKey) return; // never redraw under a note being typed
   grnDnDash_.loading = true; grnDnDash_.error = '';
   renderGrnDnDashboard_();
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       grnDnDash_.loading = false;
       const r = parseRoResponse_(raw);
@@ -10044,7 +10063,7 @@ function saveGrnDnDashNote_() {
 /** Saves a PO note (key "platform|PO") and redraws wherever it shows. done(ok). */
 function savePoNote_(key, text, done) {
   const cut = key.indexOf('|'), platform = key.slice(0, cut), po = key.slice(cut + 1);
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       const r = parseRoResponse_(raw);
       if (!r || !r.success) { alert((r && r.message) || 'Could not save the note.'); done(false); return; }
@@ -10087,7 +10106,7 @@ function syncGrnDnNotes_() {
   if (currentTabName_ !== 'shipments' && currentTabName_ !== 'grndn') return;
   if (!Object.keys(grnDnSession_.pos).length && !(grnDnSession_.unlinked || []).length) return;
   grnDnNotesSyncBusy_ = true;
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => { grnDnNotesSyncBusy_ = false; applyGrnDnNotes_(parseRoResponse_(raw)); })
     .withFailureHandler(() => { grnDnNotesSyncBusy_ = false; })
     .getGrnDnNotes(currentUser.name, currentUser.role);
@@ -10497,7 +10516,7 @@ function saveDnAccept_(btn) {
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       const r = parseRoResponse_(raw);
       if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
@@ -10660,7 +10679,7 @@ function saveDnReturn_(btn) {
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => { const err = dnReturnSaved_(btn, i, platform, po, dnNo, raw); if (err) { done(); alert(err); } })
     .withFailureHandler(err => { done(); alert('Could not save: ' + (err && err.message ? err.message : err) + '\n\nCheck the DN before saving again, in case it was saved.'); })
     .recordDnReturn(currentUser.name, currentUser.role, platform, po, dnNo, lines);
@@ -10671,7 +10690,7 @@ function retryDnReturn_(btn) {
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Sending…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => { const err = dnReturnSaved_(btn, i, platform, po, dnNo, raw); if (err) { done(); alert(err); } })
     .withFailureHandler(err => { done(); alert('Could not send: ' + (err && err.message ? err.message : err)); })
     .retryDnReturn(currentUser.name, currentUser.role, platform, dnNo, btn.getAttribute('data-r'));
@@ -10736,7 +10755,7 @@ function sendDnNote_(btn, type, text) {
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       const r = parseRoResponse_(raw);
       if (!r || !r.success) { done(); alert((r && r.message) || 'Could not save.'); return; }
@@ -10769,7 +10788,7 @@ function downloadDnPdf_(btn) {
   const label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Preparing…';
   const done = () => { btn.disabled = false; btn.innerHTML = label; };
-  google.script.run
+  srv_()
     .withSuccessHandler(raw => {
       done();
       const r = parseRoResponse_(raw);
@@ -10824,7 +10843,7 @@ function initQzTrayForLabels_() {
   // console instead of looking identical to "everything's fine, QZ
   // just wants to ask every time."
   qz.security.setCertificatePromise(function (resolve) {
-    google.script.run
+    srv_()
       .withSuccessHandler(function (cert) { resolve(cert || ''); })
       .withFailureHandler(function (err) { console.error('getQzCertificate failed:', err); resolve(''); })
       .getQzCertificate();
@@ -10832,7 +10851,7 @@ function initQzTrayForLabels_() {
   qz.security.setSignatureAlgorithm('SHA256');
   qz.security.setSignaturePromise(function (toSign) {
     return function (resolve) {
-      google.script.run
+      srv_()
         .withSuccessHandler(resolve)
         .withFailureHandler(function (err) { console.error('signQzRequest failed:', err); resolve(''); })
         .signQzRequest(toSign);
@@ -10930,7 +10949,7 @@ function printSkuLabel_(sku, qty, btnLabel, platform) {
     return;
   }
   showLoadingOverlay_('Preparing ' + (btnLabel || 'labels'));
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (!res || !res.success) {
         hideLoadingOverlay_();
@@ -11147,7 +11166,7 @@ function openPicklistModal_() {
   document.getElementById('picklistModalBody').innerHTML = '<div class="spinner"></div> Loading…';
   document.getElementById('picklistModal').style.display = 'flex';
   if (picklistAccessories_) { renderPicklistModal_(); return; }
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       picklistAccessories_ = (res && res.skus) || [];
       if (picklistOpen_) renderPicklistModal_();
@@ -11237,7 +11256,7 @@ function savePicklistAccessories_() {
   const btn = document.getElementById('picklistSaveBtn');
   const errEl = document.getElementById('picklistListError');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       if (!res || !res.success) {
         btn.disabled = false; btn.innerHTML = '💾 Save list';
@@ -11473,7 +11492,7 @@ function submitAdjustment_() {
 
   const btn = document.getElementById('adjustmentSubmitBtn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Submitting…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => {
       btn.disabled = false; btn.innerHTML = '✅ Submit Adjustment';
       if (!res || !res.success) {
@@ -11502,7 +11521,7 @@ function suggestBoxLayout_() {
   btn.disabled=true; btn.textContent='⏳ Thinking…';
   document.getElementById('suggestBoxesModalBody').innerHTML='<div style="text-align:center;padding:20px"><span class="spinner"></span> Reading past shipments…</div>';
   document.getElementById('suggestBoxesModal').style.display='flex';
-  google.script.run
+  srv_()
     .withSuccessHandler(res=>{btn.disabled=false;btn.textContent='🤖 Suggest Boxes (AI)';renderSuggestModal_(res,poNum,platform);})
     .withFailureHandler(err=>{btn.disabled=false;btn.textContent='🤖 Suggest Boxes (AI)';document.getElementById('suggestBoxesModalBody').innerHTML='<div style="color:#dc2626;padding:16px">Server error: '+err.message+'</div>';})
     .getAiSuggestedBoxLayout(poNum, platform);
@@ -11759,7 +11778,7 @@ function applySuggestedBoxes_(thenSubmit) {
   // row created here (and every edit made afterward) skipped live PO
   // validation entirely with no visible error.
   if (poNum && rpc) {
-    google.script.run
+    srv_()
       .withSuccessHandler(rawItems => { poLineItemsCache_[poCacheKey_(platform, poNum)] = parseRoResponse_(rawItems) || []; buildAppliedBoxes_(suggestion, platform, thenSubmit); })
       .withFailureHandler(err => {
         alert('Could not refresh the PO balance before applying boxes: ' + err.message + '\n\nApplying with the last-known balance instead.');
@@ -11844,7 +11863,7 @@ function showAdminAlert(msg, type) {
    server responds. Intended usage around any google.script.run call:
 
      showLoadingOverlay_('Generating Output');
-     google.script.run
+     srv_()
        .withSuccessHandler(res => {
          hideLoadingOverlay_();
          if (res.success) showSuccessToast_('Generated Successfully');
@@ -12133,6 +12152,83 @@ html.in-app #appPull{display:flex;position:fixed;left:50%;top:60px;width:40px;he
       setTimeout(() => { pull.classList.remove('spin'); pull.style.opacity = 0; pull.style.transform = 'translateY(-60px)'; }, 900);
     } else { pull.style.opacity = 0; pull.style.transform = 'translateY(-60px)'; }
   });
+})();
+</script>
+<!-- ═══ Maintenance Mode screen (the same block in every Travalate app) ═══ -->
+<style>
+#maintX{position:fixed;inset:0;z-index:2147483000;background:#0d1828;color:#f3f6fb;display:none;overflow:auto;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+#maintX.on{display:flex}#maintX .mxIn{margin:auto;width:100%;max-width:440px;padding:24px 20px 32px;box-sizing:border-box}
+#maintX svg{width:100%;height:auto;display:block}#maintX .mxPic{display:block;margin:0 auto;max-width:100%;max-height:52vh;border-radius:16px}#maintX h1{font-size:clamp(25px,7.4vw,34px);line-height:1.15;margin:22px 0 6px;font-weight:800;letter-spacing:-.01em;color:#f3f6fb}
+#maintX .mx8{font-size:19px;font-weight:600;color:#e8c36a;margin:0}#maintX .mxNote{font-size:15px;line-height:1.45;color:#b4c2d6;margin:14px 0 0}
+#maintX button{font:inherit;font-size:15px;border:0;border-radius:10px;padding:12px 16px;min-height:46px;cursor:pointer;margin:0}#maintX .mxGo{background:#e8c36a;color:#1b2434;font-weight:700;width:100%;margin-top:20px}
+#maintX .mxMe{background:none;color:#b4c2d6;text-decoration:underline;margin-top:6px}#maintX form{display:none;gap:8px;margin-top:8px}#maintX form.on{display:flex}
+#maintX input{flex:1;min-width:0;font:inherit;font-size:16px;border:1px solid #42587a;border-radius:10px;background:#14233a;color:#fff;padding:10px 12px;margin:0}#maintX .mxErr{color:#ffb4a6;font-size:14px;min-height:20px;margin:8px 0 0}
+#maintX button:focus-visible,#maintX input:focus-visible{outline:3px solid #9cc3ee;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){#maintX .mxArm{animation:mxSew 1.6s ease-in-out infinite}@keyframes mxSew{50%{transform:translateY(3px)}}}
+</style>
+<div id="maintX" role="dialog" aria-modal="true" aria-labelledby="mxT"><div class="mxIn">
+<svg viewBox="0 0 360 300" role="img" aria-label="A suitcase robot, half built, in a workshop">
+<defs><linearGradient id="mrA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#36a090"/><stop offset="1" stop-color="#1c665d"/></linearGradient><linearGradient id="mrM" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d9cb3"/><stop offset=".5" stop-color="#dbe3ee"/><stop offset="1" stop-color="#8392aa"/></linearGradient><radialGradient id="mrL" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#2b4668"/><stop offset="1" stop-color="#101d30"/></radialGradient></defs>
+<rect width="360" height="300" rx="16" fill="url(#mrL)"/>
+<g stroke="#30496b" stroke-width="2" fill="none"><path d="M18 60h54M18 104h54"/><path d="M28 60V44h12v16M48 60V38h9v22M28 104V84h22v20M56 104V90h9v14"/></g>
+<rect x="0" y="262" width="360" height="38" fill="#0c1626"/><path d="M0 262h360" stroke="#3a5275" stroke-width="2"/>
+<rect x="96" y="250" width="168" height="14" rx="4" fill="#5b6b84"/><path d="M108 257h144" stroke="#e8c36a" stroke-width="5" stroke-dasharray="12 10"/>
+<path d="M180 0v44" stroke="#c7d2e2" stroke-width="3"/><path d="M164 0h32v12h-32z" fill="#e0793a"/><path d="M180 44c-9 0-9 13 0 13" fill="none" stroke="#c7d2e2" stroke-width="4" stroke-linecap="round"/>
+<g><path d="M150 58h60" stroke="#c7d2e2" stroke-width="3"/><rect x="134" y="60" width="92" height="56" rx="20" fill="url(#mrA)"/><rect x="144" y="69" width="72" height="38" rx="13" fill="#0e1a2b"/><circle cx="165" cy="87" r="7.5" fill="#ffd98a"/><circle cx="195" cy="87" r="7.5" fill="#ffd98a"/><path d="M171 98c5 4 13 4 18 0" fill="none" stroke="#ffd98a" stroke-width="2.5" stroke-linecap="round"/><path d="M134 80h-8v16h8M226 80h8v16h-8" fill="#e0793a"/></g>
+<g fill="none" stroke-width="3" stroke-linecap="round"><path d="M168 116c-6 10 8 12 2 24" stroke="#e8c36a"/><path d="M180 116c5 9-5 14 0 24" stroke="#e0793a"/><path d="M192 116c7 9-6 13-1 24" stroke="#9cc3ee"/></g>
+<rect x="120" y="140" width="120" height="92" rx="16" fill="#0e1a2b" stroke="#8d9cb3" stroke-width="3"/>
+<path d="M184 141.500H136c-8 0-14 6-14 14v61c0 8 6 14 14 14h48z" fill="url(#mrA)"/><path d="M138 152v68M152 152v68M166 152v68" stroke="#17564f" stroke-width="4" stroke-linecap="round"/><rect x="132" y="176" width="44" height="20" rx="4" fill="#f3ead7"/><text x="154" y="190" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" font-weight="800" fill="#17564f">MARK 8</text>
+<g><circle cx="207" cy="168" r="13" fill="none" stroke="#e8c36a" stroke-width="6" stroke-dasharray="5 3.170"/><circle cx="207" cy="168" r="8" fill="#b98947"/><circle cx="224" cy="190" r="8" fill="none" stroke="#c7d2e2" stroke-width="5" stroke-dasharray="3.500 2.780"/><circle cx="224" cy="190" r="4" fill="#8d9cb3"/></g>
+<path d="M190 200c10 10 20-4 26 10s14 4 18 10M190 212c12 8 18 2 26 12" fill="none" stroke="#e0793a" stroke-width="3" stroke-linecap="round"/><path d="M184 142v88" stroke="#e8c36a" stroke-width="2.500" stroke-dasharray="4 4"/>
+<path d="M120 164H98v34" fill="none" stroke="url(#mrA)" stroke-width="0"/><path d="M120 164h-16c-8 0-12 5-12 12v22" fill="none" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="120" cy="164" r="9" fill="#e0793a"/><path d="M82 212c0-14 20-14 20 0" fill="none" stroke="#e0793a" stroke-width="7" stroke-linecap="round"/>
+<g fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="6 5"><path d="M240 158h18c10 0 15 6 15 15v25h-10v-22c0-5-3-8-8-8h-15z"/><path d="M257 214c0-16 22-16 22 0"/></g>
+<path d="M146 232v8M214 232v8" stroke="#c7d2e2" stroke-width="8"/><circle cx="146" cy="243" r="9" fill="#1b2434" stroke="#8d9cb3" stroke-width="4"/><circle cx="214" cy="243" r="9" fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="5 4"/>
+<g transform="translate(270 283) rotate(-6)"><path d="M0 0h30" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="-2" cy="0" r="8" fill="#e0793a"/><path d="M38-8c14 0 14 16 0 16" fill="none" stroke="#e0793a" stroke-width="6" stroke-linecap="round"/></g>
+<path d="M36 280l34-8" stroke="#8d9cb3" stroke-width="6" stroke-linecap="round"/><path d="M78 263c-8 0-11 8-6 13s12 3 13-3" fill="none" stroke="#8d9cb3" stroke-width="5" stroke-linecap="round"/>
+<g class="mxArm"><path d="M336 262V130l-46-14" fill="none" stroke="url(#mrM)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/><circle cx="336" cy="130" r="9" fill="#e0793a"/><path d="M290 116l-40 34" stroke="#c7d2e2" stroke-width="8" stroke-linecap="round"/><circle cx="290" cy="116" r="8" fill="#e0793a"/><path d="M250 150l-7 6" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+<g stroke="#ffd98a" stroke-width="2.500" stroke-linecap="round"><path d="M240 148l-5-9M236 157l-10-3M248 163l4 9M238 164l-6 7M251 146l1-9"/></g><circle cx="242" cy="157" r="5" fill="#fff6dc"/>
+</svg>
+<h1 id="mxT">Maintenance Mode On</h1><p class="mx8">Mark 8 in Production</p>
+<p class="mxNote">This app is closed for now. It opens again by itself when the work is finished.</p>
+<button type="button" class="mxGo">Try again</button><button type="button" class="mxMe">Pramil’s login</button>
+<form autocomplete="off"><input type="password" inputmode="numeric" placeholder="Pramil’s PIN" aria-label="Pramil’s PIN"><button type="submit" class="mxGo" style="width:auto;margin:0">Open</button></form>
+<p class="mxErr" role="alert"></p>
+</div></div>
+<script>
+(function () {
+  // Each page sets: maintAsk(fn, args…) → promise of a server call; maintLogin() → shows its login screen (apps with a
+  // login), or maintPin = true (apps opened with a pass).
+  var x = document.getElementById('maintX'), q = function (s) { return x.querySelector(s); }, timer = null, checking = false;
+  // Pramil's own picture, when he uploaded one (TravalBook → Admin → Maintenance); the built-in drawing until it arrives.
+  function picture() {
+    if (!window.maintAsk || q('.mxPic')) return;
+    window.maintAsk('maintImage').then(function (src) {
+      if (!/^data:image\/(png|jpeg);base64,/.test(String(src || '')) || q('.mxPic')) return;
+      var i = new Image(); i.className = 'mxPic'; i.alt = ''; i.onload = function () { var s = q('svg'); if (s) s.replaceWith(i); }; i.src = src;
+    }, function () {});
+  }
+  function open() { if (x.classList.contains('on')) return; x.classList.add('on'); picture(); q('.mxErr').textContent = ''; timer = setInterval(function () { look(true); }, 60000); }
+  function close() { x.classList.remove('on'); clearInterval(timer); }
+  function look(quiet) {
+    if (checking || !window.maintAsk) return; checking = true; if (!quiet) q('.mxGo').textContent = 'Checking…';
+    window.maintAsk('maintStatus').then(function (on) { if (!on) location.reload(); else if (!quiet) q('.mxErr').textContent = 'Still closed. Please try again later.'; },
+      function (e) { if (!quiet) q('.mxErr').textContent = String((e && e.message) || e); }).then(function () { checking = false; q('.mxGo').textContent = 'Try again'; });
+  }
+  /** Called with every server error: true (and the screen opens) when it is the Maintenance Mode answer. */
+  window.maintHit = function (e) { if (String((e && e.message) || e || '').indexOf('Maintenance Mode On') < 0) return false; open(); return true; };
+  /** For login screens: opens the screen when Maintenance Mode is on. */
+  window.maintCheck = function () { if (window.maintAsk && !window.maintMe) window.maintAsk('maintStatus').then(function (on) { if (on && !window.maintMe) open(); }, function () {}); };
+  if (window.maintWant) window.maintCheck(); // the login screen opened before this block was read
+  q('.mxGo').onclick = function () { look(false); };
+  q('.mxMe').onclick = function () {
+    if (window.maintPin) { q('form').classList.add('on'); q('input').focus(); return; }
+    window.maintMe = true; close(); if (window.maintLogin) window.maintLogin();
+  };
+  q('form').onsubmit = function (ev) {
+    ev.preventDefault(); q('.mxErr').textContent = 'Checking…';
+    window.maintAsk('maintUnlock', q('input').value).then(function (pass) { try { sessionStorage.setItem('maint_pass', pass); } catch (e) { /* asked again */ } location.reload(); },
+      function (e) { q('.mxErr').textContent = String((e && e.message) || e).replace(/^\w*(Error|Exception):\s*/, ''); });
+  };
 })();
 </script>
 </body>

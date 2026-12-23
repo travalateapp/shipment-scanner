@@ -22,3 +22,15 @@ To add another app, see `_new-app-template/README.md`.
 
 Not an Apps Script app: `walkie-worker/` is the free Cloudflare Worker that carries the Attendance app's **Walkie** tab
 (push-to-talk). Setup: `walkie-worker/README.md`.
+
+## Maintenance Mode
+
+One switch closes all 8 apps for everyone except Pramil: **TravalBook → Admin → Maintenance** (only he sees that tab), or
+ON / OFF in cell B1 of his private Google Sheet "Travalate Maintenance". Others see "Maintenance Mode On – Mark 8 in
+Production" and the servers refuse their requests. His own picture for that screen is uploaded in the same place.
+
+- The same block is at the end of every app's `Code.gs` / `Planner.gs` and of every page. Change it in all of them together.
+- Every function a page can call must be covered: apps with a login check it in `auth_` / `requireSession_`; Shipment,
+  Inventory and PO need `maint_();` as the first line of each new function in `PAGE_API_` / `MAINT_FNS_`.
+- The PO app asks for the "Maintenance PIN" row of its Settings tab; Shipment and Inventory ask for Pramil's own PIN.
+- Automatic jobs and calls between the apps go on. Attendance check-in is closed too: use it outside shift hours.

@@ -843,6 +843,7 @@ tr.task-row.unack:hover{background:#fee2e2}
       <button class="modal-tab pin-tab" data-admin-tab="production" style="display:none">Production app</button>
       <button class="modal-tab pin-tab" data-admin-tab="push" style="display:none">Push notifications</button>
       <button class="modal-tab" data-admin-tab="locked" id="lockedTab">🔒 More</button>
+      <button class="modal-tab" data-admin-tab="maint" id="maintTab" style="display:none">🛠 Maintenance</button>
     </div>
     <div class="modal-body" id="adminBody"></div>
   </div>
@@ -861,7 +862,7 @@ tr.task-row.unack:hover{background:#fee2e2}
 ══════════════════════════════════════════════ */
 
 /* ══ Android app: stand-in for google.script.run ══
-   Inside Apps Script this does nothing. In the Android app (this page bundled in the APK) google.script.run
+   Inside Apps Script this does nothing. In the Android app (this page bundled in the APK) srv_()
    does not exist, so the same calls are POSTed as {fn, args, rid} to the web app's /exec link (doPost in
    Code.gs), retried on a bad connection with the same request id so nothing is saved twice. */
 (function () {
@@ -1088,24 +1089,44 @@ function showToast(message, type) {
   setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); }, 3400);
 }
 
+/** google.script.run for the whole page: shows the Maintenance Mode screen when the server answers with it, and sends
+ *  Pramil's pass while he works during maintenance. Used exactly like google.script.run. */
+function srv_(ok, fail, user, hasUser) {
+  return new Proxy({}, { get: (_, fn) => {
+    if (fn === 'withSuccessHandler') return h => srv_(h, fail, user, hasUser);
+    if (fn === 'withFailureHandler') return h => srv_(ok, h, user, hasUser);
+    if (fn === 'withUserObject') return u => srv_(ok, fail, u, true);
+    return (...args) => {
+      let r = google.script.run, pass = null;
+      try { pass = sessionStorage.getItem('maint_pass'); } catch (e) { /* no storage */ }
+      if (ok) r = r.withSuccessHandler(ok);
+      r = r.withFailureHandler((e, u) => { const m = window.maintHit && window.maintHit(e); if (m && pass) { try { sessionStorage.removeItem('maint_pass'); } catch (x) { /* ignore */ } } if (fail) fail(e, u); else if (!m) console.error(e); });
+      if (hasUser) r = r.withUserObject(user);
+      if (pass && !/^maint/.test(String(fn))) r.maintCall(pass, String(fn), args); else r[fn](...args);
+    };
+  } });
+}
 /* ══ Auth ══ */
 function boot() {
   // One round trip: "first run?" + the saved session + the directory, all at once.
   const saved = localStorage.getItem(TOKEN_KEY) || '';
-  google.script.run.withSuccessHandler(res => {
+  srv_().withSuccessHandler(res => {
     res = res || {};
     if (res.needsBootstrap) { showBootstrap(); return; }
     if (res.employee) { enterApp(saved, res.employee, res); return; }
     if (saved) localStorage.removeItem(TOKEN_KEY);
     showLogin();
-  }).withFailureHandler(err => showLogin()).appStart(saved);
+  }).withFailureHandler(err => { if (!/Maintenance Mode On/.test(String(err && err.message || err))) showLogin(); }).appStart(saved);
 }
 function showBootstrap() {
   document.getElementById('authLoading').style.display = 'none';
   document.getElementById('bootstrapScreen').style.display = 'flex';
   document.getElementById('loginScreen').style.display = 'none';
 }
+window.maintAsk = (fn, ...a) => new Promise((ok, no) => srv_().withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
+window.maintLogin = () => { localStorage.removeItem(TOKEN_KEY); if (token) returnToLogin(); else showLogin(); };
 function showLogin() {
+  window.maintWant = true; if (window.maintCheck) window.maintCheck();
   document.getElementById('authLoading').style.display = 'none';
   document.getElementById('forgotScreen').style.display = 'none';
   document.getElementById('bootstrapScreen').style.display = 'none';
@@ -1124,7 +1145,7 @@ document.getElementById('bootSubmit').addEventListener('click', () => {
   setAuthError('bootstrapError', '');
   const btn = document.getElementById('bootSubmit');
   btn.disabled = true; btn.textContent = 'Creating…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => { enterApp(res.token, res.employee); })
     .withFailureHandler(err => { btn.disabled = false; btn.textContent = 'Create admin account'; setAuthError('bootstrapError', err.message || String(err)); })
     .bootstrapFirstAdmin(name, email, password);
@@ -1137,7 +1158,7 @@ function submitLogin() {
   setAuthError('loginError', '');
   const btn = document.getElementById('loginSubmit');
   btn.disabled = true; btn.textContent = 'Signing in…';
-  google.script.run
+  srv_()
     .withSuccessHandler(res => { enterApp(res.token, res.employee); })
     .withFailureHandler(err => { btn.disabled = false; btn.textContent = 'Log in'; setAuthError('loginError', err.message || String(err)); })
     .login(email, password);
@@ -1160,6 +1181,8 @@ function enterApp(t, employee, pre) {
   document.getElementById('meName').textContent = me.name;
   document.getElementById('meRole').textContent = me.role;
   document.getElementById('navAdmin').style.display = me.role === 'admin' ? 'flex' : 'none';
+  document.getElementById('maintTab').style.display = me.id === MAINT_USER ? '' : 'none';
+  if (me.id === MAINT_USER) maintBar();
 
   const start = () => { chatStart(); switchView('feed'); pushStart(); if (openOnStart) setTimeout(() => window.openChatFromNotification(openOnStart), 300); };
   if (pre && pre.departments) {
@@ -1221,8 +1244,8 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   localStorage.removeItem(TOKEN_KEY);
   returnToLogin();
   // This phone stops getting pushes for this account.
-  try { const pt = (window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken()) || localStorage.getItem('dtt_webpush'); if (pt) google.script.run.unregisterDevice(t, pt); } catch (e) { /* older app */ }
-  google.script.run.logout(t); // best-effort; UI has already moved on
+  try { const pt = (window.DailyTaskApp && window.DailyTaskApp.pushToken && window.DailyTaskApp.pushToken()) || localStorage.getItem('dtt_webpush'); if (pt) srv_().unregisterDevice(t, pt); } catch (e) { /* older app */ }
+  srv_().logout(t); // best-effort; UI has already moved on
 });
 /* ══ Passwords: change your own, or reset a forgotten one with a code sent by email ══ */
 /* Update app: the Android app checks GitHub for a newer version and installs it; elsewhere the page reloads fresh. */
@@ -1272,7 +1295,7 @@ document.getElementById('pwBtn').addEventListener('click', () => {
     if (pw.length < 6) return showToast('The new password needs at least 6 characters.', 'error');
     if (pw !== overlay.querySelector('#cpNew2').value) return showToast('The two new passwords are not the same.', 'error');
     const btn = overlay.querySelector('#cpSave'), done = startButtonBusy(btn, 'Saving…');
-    google.script.run.withSuccessHandler(() => { done(); close(); showToast('Password changed.', 'success'); })
+    srv_().withSuccessHandler(() => { done(); close(); showToast('Password changed.', 'success'); })
       .withFailureHandler(err => { done(); handleServerError(err); })
       .changeOwnPassword(token, oldPw, pw);
   });
@@ -1299,7 +1322,7 @@ function sendResetCode() {
   if (!email) return setAuthError('fpError', 'Enter your email.');
   setAuthError('fpError', '');
   const btn = document.getElementById('fpSubmit'), done = startButtonBusy(btn, 'Sending…');
-  google.script.run.withSuccessHandler(() => {
+  srv_().withSuccessHandler(() => {
     done(); fpCodeSent = true;
     document.getElementById('fpEmail').disabled = true;
     document.getElementById('fpStep2').style.display = 'block';
@@ -1319,16 +1342,16 @@ document.getElementById('fpSubmit').addEventListener('click', () => {
   if (pw !== document.getElementById('fpPass2').value) return setAuthError('fpError', 'The two passwords are not the same.');
   setAuthError('fpError', '');
   const btn = document.getElementById('fpSubmit'), done = startButtonBusy(btn, 'Saving…');
-  google.script.run.withSuccessHandler(res => { done(); enterApp(res.token, res.employee); showToast('Password changed — you are logged in.', 'success'); })
+  srv_().withSuccessHandler(res => { done(); enterApp(res.token, res.employee); showToast('Password changed — you are logged in.', 'success'); })
     .withFailureHandler(err => { done(); setAuthError('fpError', err.message || String(err)); })
     .resetPasswordWithCode(email, code, pw);
 });
 
 /* ══ Directory (departments + taggable employees) ══ */
 function refreshDirectory(then) {
-  google.script.run.withSuccessHandler(depts => {
+  srv_().withSuccessHandler(depts => {
     departments = depts;
-    google.script.run.withSuccessHandler(emps => {
+    srv_().withSuccessHandler(emps => {
       taggable = emps.filter(e => e.id !== me.id);
       taggableById = {}; emps.forEach(e => taggableById[e.id] = e);
       renderAssigneeFilterOptions();
@@ -1376,6 +1399,7 @@ async function handleServerError(err) {
     returnToLogin();
     return;
   }
+  if (/Maintenance Mode On/.test(msg)) return; // its screen is open
   showToast(msg, 'error');
 }
 
@@ -1469,7 +1493,7 @@ function loadTasksForDate(dateStr) {
   const key = BOARD.date || 'board';
   if (key !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
   loadedDate = key;
-  const run = google.script.run
+  const run = srv_()
     .withSuccessHandler(list => {
       if (myToken !== requestToken) return;
       document.getElementById('loadingOverlay').classList.remove('show');
@@ -1490,7 +1514,7 @@ function renderCurrent() {
 
 function persistTask(task) {
   setSyncStatus('Saving…', 'saving');
-  google.script.run
+  srv_()
     .withSuccessHandler(saved => {
       setSyncStatus('Saved');
       const idx = tasks.findIndex(t => t.id === saved.id);
@@ -1581,7 +1605,7 @@ function saveOrder(group, shownIds) {
   order.forEach((id, i) => { const t = findTask(id); if (t) t.sortOrder = i + 1; });
   renderCurrent();
   setSyncStatus('Saving…', 'saving');
-  google.script.run.withSuccessHandler(() => setSyncStatus('Saved'))
+  srv_().withSuccessHandler(() => setSyncStatus('Saved'))
     .withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); })
     .reorderTasks(token, order);
 }
@@ -1726,7 +1750,7 @@ async function deleteTaskLocal(id) {
   if (!ok) return;
   tasks = tasks.filter(t => t.id !== id);
   renderCurrent();
-  google.script.run.withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); }).deleteTask(token, id);
+  srv_().withFailureHandler(err => { handleServerError(err); loadTasksForDate(currentDate); }).deleteTask(token, id);
 }
 /* ── Task steps: acknowledge → schedule or start → progress updates → complete (all timestamped) ──
    The server (taskAction in Code.gs) checks every step again; these helpers only decide what to show. */
@@ -1902,7 +1926,7 @@ function runTaskAction(id, act, data, btn) {
   const done = btn ? startButtonBusy(btn, '…') : () => {};
   setSyncStatus('Saving…', 'saving');
   return new Promise(resolve => {
-    google.script.run.withSuccessHandler(saved => {
+    srv_().withSuccessHandler(saved => {
       done(); setSyncStatus('Saved');
       const i = tasks.findIndex(x => x.id === saved.id);
       if (i !== -1) tasks[i] = saved;
@@ -2090,7 +2114,7 @@ function openDeadlineMenu(anchorEl, taskId) {
 /* ══ Calendar view ══ */
 function loadCalendarMonth() {
   document.getElementById('loadingOverlay').classList.add('show');
-  google.script.run
+  srv_()
     .withSuccessHandler(counts => { document.getElementById('loadingOverlay').classList.remove('show'); renderCalendar(counts); })
     .withFailureHandler(err => { document.getElementById('loadingOverlay').classList.remove('show'); handleServerError(err); })
     .getTaskCountsForMonth(token, ymStr(calendarMonth), currentDepartmentId);
@@ -2333,17 +2357,88 @@ function openAdmin(tab) {
 }
 function renderAdminBody() {
   if (adminTab === 'departments') renderAdminDepartments();
+  else if (adminTab === 'maint') renderAdminMaint();
   else if (adminTab === 'locked' || ((adminTab === 'production' || adminTab === 'push') && !pinUnlocked)) { adminTab = 'locked'; renderAdminLocked(); }
   else if (adminTab === 'production') renderAdminProduction();
   else if (adminTab === 'push') renderAdminPush();
   else renderAdminEmployees();
 }
 
+/** Admin → Maintenance: one switch for all the apps. Only Pramil sees it, and the server checks that it is him. */
+const MAINT_USER = 'd569f082-a92e-4032-88a9-388802fdafb7';
+/** Red strip for Pramil while Maintenance Mode is on, so it is never forgotten. */
+function maintBar() {
+  window.maintAsk('maintStatus').then(on => {
+    let b = document.getElementById('maintBar');
+    if (!on) { if (b) b.remove(); return; }
+    if (b) return;
+    b = document.createElement('button'); b.id = 'maintBar'; b.textContent = '🛠 Maintenance Mode is ON for all apps. Only you can use them. Tap to change.';
+    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:45;border:0;background:#b91c1c;color:#fff;font:600 13px system-ui;padding:10px 12px;cursor:pointer';
+    b.addEventListener('click', () => openAdmin('maint')); document.body.appendChild(b);
+  }, () => {});
+}
+function renderAdminMaint() {
+  const body = document.getElementById('adminBody');
+  body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
+  window.maintAsk('maintStatus').then(on => {
+    if (adminTab !== 'maint') return;
+    body.innerHTML = `<div style="font-size:14px;color:#43465a;line-height:1.5">Maintenance Mode is <b style="color:${on ? '#b91c1c' : '#16a34a'}">${on ? 'ON' : 'OFF'}</b> for all 8 apps.<br>
+      While it is ON, only you can open or change anything. Everyone else sees “Maintenance Mode On”. The apps follow within about 30 seconds.<br><br>
+      <b>Attendance is closed too: nobody can check in or out until you turn it off.</b></div>
+      <div style="margin-top:14px"><button class="mini-btn ${on ? 'primary' : 'danger'}" id="maintBtn">${on ? 'Turn Maintenance Mode off' : 'Turn Maintenance Mode on'}</button></div>
+      <div style="margin-top:20px;border-top:1px solid #e6e8ef;padding-top:14px;font-size:14px;color:#43465a;line-height:1.5"><b>Picture on the maintenance screen</b><br>
+      PNG or JPG. It is made smaller by itself. Everyone who opens an app during maintenance sees it, even without logging in.
+      <div id="maintPic" style="margin:10px 0;min-height:20px">Loading…</div>
+      <input type="file" id="maintFile" accept="image/png,image/jpeg" hidden>
+      <button class="mini-btn" id="maintPick">Choose picture</button> <button class="mini-btn primary" id="maintSave" hidden>Save picture</button> <button class="mini-btn danger" id="maintDel" hidden>Remove picture</button></div>`;
+    maintPicture();
+    document.getElementById('maintBtn').addEventListener('click', async () => {
+      if (!on && !await showDialog({ title: 'Turn on Maintenance Mode?', message: 'All 8 apps close for everyone except you, including check-in and check-out.', confirmLabel: 'Turn on', danger: true })) return;
+      const done = startButtonBusy(document.getElementById('maintBtn'), 'Saving…');
+      window.maintAsk('setMaintenance', token, !on).then(now => { done(); showToast('Maintenance Mode is ' + (now ? 'ON.' : 'OFF.'), 'success'); maintBar(); renderAdminMaint(); }, err => { done(); handleServerError(err); });
+    });
+  }, handleServerError);
+}
+
+/** Upload, preview, save and remove the maintenance picture. */
+function maintPicture() {
+  const $i = id => document.getElementById(id); let chosen = '';
+  const show = (src, note) => { const box = $i('maintPic'); if (!box) return; box.textContent = ''; if (src) { const im = new Image(); im.src = src; im.alt = 'Maintenance picture'; im.style.cssText = 'display:block;max-width:100%;max-height:220px;border-radius:12px;background:#0d1828'; box.appendChild(im); } const p = document.createElement('div'); p.style.marginTop = '6px'; p.textContent = note; box.appendChild(p); };
+  const saved = src => { chosen = ''; show(src, src ? 'Your picture is in use.' : 'The built-in robot drawing is in use.'); if ($i('maintDel')) { $i('maintDel').hidden = !src; $i('maintSave').hidden = true; } };
+  window.maintAsk('maintImage').then(saved, handleServerError);
+  $i('maintPick').addEventListener('click', () => $i('maintFile').click());
+  $i('maintFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { if (!/^image\/(png|jpeg)$/.test(f.type)) throw new Error('Choose a PNG or JPG picture.'); chosen = await maintShrink(f); show(chosen, 'Preview. Not saved yet.'); $i('maintSave').hidden = false; }
+    catch (err) { showToast(err.message, 'error'); }
+  });
+  const send = (btn, v, msg) => { const done = startButtonBusy(btn, 'Saving…'); window.maintAsk('setMaintenanceImage', token, v).then(src => { done(); saved(src); showToast(msg, 'success'); }, err => { done(); handleServerError(err); }); };
+  $i('maintSave').addEventListener('click', () => { if (chosen) send($i('maintSave'), chosen, 'Picture saved. All apps show it within 10 minutes.'); });
+  $i('maintDel').addEventListener('click', () => send($i('maintDel'), '', 'Picture removed.'));
+}
+/** Any PNG / JPG → a JPG small enough for the sheet (see-through parts get the screen's dark blue). */
+function maintShrink(file) {
+  return new Promise((ok, no) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onerror = () => { URL.revokeObjectURL(url); no(new Error('This picture could not be opened.')); };
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      for (const side of [1000, 800, 640, 480, 360]) for (const q of [0.86, 0.74, 0.6]) {
+        const k = Math.min(1, side / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+        const g = c.getContext('2d'); g.fillStyle = '#0d1828'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        const d = c.toDataURL('image/jpeg', q); if (d.length <= 94000) return ok(d);
+      }
+      no(new Error('This picture is too detailed. Choose another one.'));
+    };
+    im.src = url;
+  });
+}
+
 /** Admin → Production app: the link the Whiteboard's "/" cuttings are sent to. */
 function renderAdminProduction() {
   const body = document.getElementById('adminBody');
   body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
-  google.script.run.withSuccessHandler(info => {
+  srv_().withSuccessHandler(info => {
     if (adminTab !== 'production') return;
     body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.5">On the Whiteboard, people allowed to send cuttings type <b>/</b>, pick SKUs and pieces, and the lines are added to the
       <b>Production app's Cutting Room</b> (TODO, last in priority).<br>Status: ${info.connected ? '<b style="color:#16a34a">Connected</b>' : '<b style="color:#b91c1c">Not connected</b>'}</div>
@@ -2357,14 +2452,14 @@ function renderAdminProduction() {
     bindPinChange();
     document.getElementById('prodSave').addEventListener('click', () => {
       const btn = document.getElementById('prodSave'), done = startButtonBusy(btn, 'Testing…');
-      google.script.run.withSuccessHandler(() => { done(); CH.skus = null; showToast('Connected to the Production app.', 'success'); renderAdminProduction(); })
+      srv_().withSuccessHandler(() => { done(); CH.skus = null; showToast('Connected to the Production app.', 'success'); renderAdminProduction(); })
         .withFailureHandler(err => { done(); handleServerError(err); })
         .setProductionLink(token, document.getElementById('prodUrl').value, document.getElementById('prodSecret').value);
     });
     const clr = document.getElementById('prodClear');
     if (clr) clr.addEventListener('click', async () => {
       if (!await showDialog({ title: 'Disconnect the Production app?', message: 'Cuttings from the Whiteboard (/) stop until it is connected again.', confirmLabel: 'Disconnect', danger: true })) return;
-      google.script.run.withSuccessHandler(() => { showToast('Disconnected.', 'success'); renderAdminProduction(); }).withFailureHandler(handleServerError).setProductionLink(token, '', '');
+      srv_().withSuccessHandler(() => { showToast('Disconnected.', 'success'); renderAdminProduction(); }).withFailureHandler(handleServerError).setProductionLink(token, '', '');
     });
   }).withFailureHandler(err => { if (!pinLockedAgain(err)) handleServerError(err); }).getProductionLink(token);
 }
@@ -2422,7 +2517,7 @@ function renderAdminDepartments() {
       <input id="newDeptName" placeholder="e.g. Customer Support">
       <button class="mini-btn primary" id="createDeptBtn" style="align-self:flex-start">+ Create department</button>
     </div>`;
-  google.script.run.withSuccessHandler(list => {
+  srv_().withSuccessHandler(list => {
     if (!document.getElementById('adminDeptList')) return; // admin tab changed while loading
     document.getElementById('adminDeptList').innerHTML = list.map(d => `
       <div class="admin-row">
@@ -2433,7 +2528,7 @@ function renderAdminDepartments() {
       const id = btn.getAttribute('data-save-rename');
       const input = document.querySelector(`[data-rename-dept="${id}"]`);
       const done = startButtonBusy(btn, 'Saving…');
-      google.script.run
+      srv_()
         .withSuccessHandler(() => { done(); refreshDirectory(() => {}); showToast('Saved.', 'success'); }) // no redraw: the name is already on screen
         .withFailureHandler(err => { done(); handleServerError(err); })
         .renameDepartment(token, id, input.value);
@@ -2445,7 +2540,7 @@ function renderAdminDepartments() {
     const name = document.getElementById('newDeptName').value.trim();
     if (!name) { showToast('Enter a department name first.', 'error'); return; }
     const done = startButtonBusy(btn, 'Creating…');
-    google.script.run
+    srv_()
       .withSuccessHandler(() => { done(); const nd = document.getElementById('newDeptName'); if (nd) nd.value = ''; refreshDirectory(() => {}); if (adminTab === 'departments' && nd) renderAdminDepartments(); })
       .withFailureHandler(err => { done(); handleServerError(err); })
       .createDepartment(token, name);
@@ -2466,13 +2561,13 @@ function renderAdminEmployees() {
       <div id="newEmpDepts" class="dept-checks"></div>
       <button class="mini-btn primary" id="createEmpBtn" style="align-self:flex-start">+ Add employee</button>
     </div>`;
-  google.script.run.withSuccessHandler(depts => {
+  srv_().withSuccessHandler(depts => {
     if (!document.getElementById('newEmpDepts')) return;
     document.getElementById('newEmpDepts').innerHTML = depts.map(d => `<label class="dept-check"><input type="checkbox" value="${d.id}"> ${escapeHtml(d.name)}</label>`).join('') || '<span style="color:#9aa0ae;font-size:12px">Create a department first.</span>';
   }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
 
-  google.script.run.withSuccessHandler(emps => {
-    google.script.run.withSuccessHandler(depts => {
+  srv_().withSuccessHandler(emps => {
+    srv_().withSuccessHandler(depts => {
       const deptName = id => (depts.find(d => d.id === id) || {}).name || '?';
       if (!document.getElementById('adminEmpList')) return;
       // Each row's changes (role, departments, cuttings) are kept on screen until its Save button is pressed.
@@ -2514,7 +2609,7 @@ function renderAdminEmployees() {
         const id = btn.getAttribute('data-save-emp'), st = rowState(id), patch = { role: st.role };
         if (st.role !== 'admin') { patch.departments = st.departments; patch.canCut = st.canCut; }
         const done = startButtonBusy(btn, 'Saving…');
-        google.script.run.withSuccessHandler(() => {
+        srv_().withSuccessHandler(() => {
           done(); original[id] = JSON.stringify(st); markDirty(id); showToast('Saved.', 'success');
           if (id === me.id) refreshDirectory(() => {});
         }).withFailureHandler(err => { done(); handleServerError(err); }).updateEmployee(token, id, patch);
@@ -2525,7 +2620,7 @@ function renderAdminEmployees() {
         const ok = await showDialog({ title: emp.active ? 'Deactivate ' + emp.name + '?' : 'Reactivate ' + emp.name + '?', message: emp.active ? 'They will be logged out and can no longer sign in.' : 'They can sign in again.', confirmLabel: emp.active ? 'Deactivate' : 'Reactivate', danger: emp.active });
         if (!ok) return;
         const done = startButtonBusy(btn, '…');
-        google.script.run.withSuccessHandler(() => {
+        srv_().withSuccessHandler(() => {
           done(); emp.active = !emp.active; btn.textContent = emp.active ? 'Deactivate' : 'Reactivate'; btn.classList.toggle('danger', emp.active);
           showToast(emp.active ? 'Reactivated.' : 'Deactivated.', 'success');
         }).withFailureHandler(err => { done(); handleServerError(err); }).updateEmployee(token, id, { active: !emp.active });
@@ -2533,7 +2628,7 @@ function renderAdminEmployees() {
       document.querySelectorAll('[data-reset-pw]').forEach(btn => btn.addEventListener('click', async () => {
         const pw = await showDialog({ title: 'Reset password', message: 'Enter a new temporary password for this employee.', showInput: true, inputType: 'text', inputPlaceholder: '6+ characters', confirmLabel: 'Reset password' });
         if (!pw) return;
-        google.script.run.withSuccessHandler(() => showToast('Password reset.', 'success')).withFailureHandler(handleServerError).setEmployeePassword(token, btn.getAttribute('data-reset-pw'), pw);
+        srv_().withSuccessHandler(() => showToast('Password reset.', 'success')).withFailureHandler(handleServerError).setEmployeePassword(token, btn.getAttribute('data-reset-pw'), pw);
       }));
     }).withFailureHandler(handleServerError).listAllDepartmentsForAdmin(token);
   }).withFailureHandler(handleServerError).listEmployees(token);
@@ -2550,7 +2645,7 @@ function renderAdminEmployees() {
     if (!name || !email) { showToast('Name and email are required.', 'error'); return; }
     if (password.length < 6) { showToast('Password must be at least 6 characters.', 'error'); return; }
     const done = startButtonBusy(btn, 'Adding…');
-    google.script.run
+    srv_()
       .withSuccessHandler(() => {
         done();
         refreshDirectory(() => {});
@@ -2579,7 +2674,7 @@ const CH = {
 const COMPOSERS = {};
 
 function srv(fn, ...args) {
-  return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
+  return new Promise((res, rej) => srv_().withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
 }
 function chatKey_() { return 'dtt_chat_' + (me && me.id); }
 function personById(id) { return CH.people.find(p => p.id === id) || (taggableById[id]) || (me && me.id === id ? me : null); }
@@ -4176,6 +4271,83 @@ function openGroupEditor(group) {
 setInterval(() => { if (CH.started && !document.hidden && (currentView === 'feed' || currentView === 'chats')) { CH.briefsAt = 0; loadBriefs(true); } }, 30000);
 
 boot();
+</script>
+<!-- ═══ Maintenance Mode screen (the same block in every Travalate app) ═══ -->
+<style>
+#maintX{position:fixed;inset:0;z-index:2147483000;background:#0d1828;color:#f3f6fb;display:none;overflow:auto;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+#maintX.on{display:flex}#maintX .mxIn{margin:auto;width:100%;max-width:440px;padding:24px 20px 32px;box-sizing:border-box}
+#maintX svg{width:100%;height:auto;display:block}#maintX .mxPic{display:block;margin:0 auto;max-width:100%;max-height:52vh;border-radius:16px}#maintX h1{font-size:clamp(25px,7.4vw,34px);line-height:1.15;margin:22px 0 6px;font-weight:800;letter-spacing:-.01em;color:#f3f6fb}
+#maintX .mx8{font-size:19px;font-weight:600;color:#e8c36a;margin:0}#maintX .mxNote{font-size:15px;line-height:1.45;color:#b4c2d6;margin:14px 0 0}
+#maintX button{font:inherit;font-size:15px;border:0;border-radius:10px;padding:12px 16px;min-height:46px;cursor:pointer;margin:0}#maintX .mxGo{background:#e8c36a;color:#1b2434;font-weight:700;width:100%;margin-top:20px}
+#maintX .mxMe{background:none;color:#b4c2d6;text-decoration:underline;margin-top:6px}#maintX form{display:none;gap:8px;margin-top:8px}#maintX form.on{display:flex}
+#maintX input{flex:1;min-width:0;font:inherit;font-size:16px;border:1px solid #42587a;border-radius:10px;background:#14233a;color:#fff;padding:10px 12px;margin:0}#maintX .mxErr{color:#ffb4a6;font-size:14px;min-height:20px;margin:8px 0 0}
+#maintX button:focus-visible,#maintX input:focus-visible{outline:3px solid #9cc3ee;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){#maintX .mxArm{animation:mxSew 1.6s ease-in-out infinite}@keyframes mxSew{50%{transform:translateY(3px)}}}
+</style>
+<div id="maintX" role="dialog" aria-modal="true" aria-labelledby="mxT"><div class="mxIn">
+<svg viewBox="0 0 360 300" role="img" aria-label="A suitcase robot, half built, in a workshop">
+<defs><linearGradient id="mrA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#36a090"/><stop offset="1" stop-color="#1c665d"/></linearGradient><linearGradient id="mrM" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d9cb3"/><stop offset=".5" stop-color="#dbe3ee"/><stop offset="1" stop-color="#8392aa"/></linearGradient><radialGradient id="mrL" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#2b4668"/><stop offset="1" stop-color="#101d30"/></radialGradient></defs>
+<rect width="360" height="300" rx="16" fill="url(#mrL)"/>
+<g stroke="#30496b" stroke-width="2" fill="none"><path d="M18 60h54M18 104h54"/><path d="M28 60V44h12v16M48 60V38h9v22M28 104V84h22v20M56 104V90h9v14"/></g>
+<rect x="0" y="262" width="360" height="38" fill="#0c1626"/><path d="M0 262h360" stroke="#3a5275" stroke-width="2"/>
+<rect x="96" y="250" width="168" height="14" rx="4" fill="#5b6b84"/><path d="M108 257h144" stroke="#e8c36a" stroke-width="5" stroke-dasharray="12 10"/>
+<path d="M180 0v44" stroke="#c7d2e2" stroke-width="3"/><path d="M164 0h32v12h-32z" fill="#e0793a"/><path d="M180 44c-9 0-9 13 0 13" fill="none" stroke="#c7d2e2" stroke-width="4" stroke-linecap="round"/>
+<g><path d="M150 58h60" stroke="#c7d2e2" stroke-width="3"/><rect x="134" y="60" width="92" height="56" rx="20" fill="url(#mrA)"/><rect x="144" y="69" width="72" height="38" rx="13" fill="#0e1a2b"/><circle cx="165" cy="87" r="7.5" fill="#ffd98a"/><circle cx="195" cy="87" r="7.5" fill="#ffd98a"/><path d="M171 98c5 4 13 4 18 0" fill="none" stroke="#ffd98a" stroke-width="2.5" stroke-linecap="round"/><path d="M134 80h-8v16h8M226 80h8v16h-8" fill="#e0793a"/></g>
+<g fill="none" stroke-width="3" stroke-linecap="round"><path d="M168 116c-6 10 8 12 2 24" stroke="#e8c36a"/><path d="M180 116c5 9-5 14 0 24" stroke="#e0793a"/><path d="M192 116c7 9-6 13-1 24" stroke="#9cc3ee"/></g>
+<rect x="120" y="140" width="120" height="92" rx="16" fill="#0e1a2b" stroke="#8d9cb3" stroke-width="3"/>
+<path d="M184 141.500H136c-8 0-14 6-14 14v61c0 8 6 14 14 14h48z" fill="url(#mrA)"/><path d="M138 152v68M152 152v68M166 152v68" stroke="#17564f" stroke-width="4" stroke-linecap="round"/><rect x="132" y="176" width="44" height="20" rx="4" fill="#f3ead7"/><text x="154" y="190" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" font-weight="800" fill="#17564f">MARK 8</text>
+<g><circle cx="207" cy="168" r="13" fill="none" stroke="#e8c36a" stroke-width="6" stroke-dasharray="5 3.170"/><circle cx="207" cy="168" r="8" fill="#b98947"/><circle cx="224" cy="190" r="8" fill="none" stroke="#c7d2e2" stroke-width="5" stroke-dasharray="3.500 2.780"/><circle cx="224" cy="190" r="4" fill="#8d9cb3"/></g>
+<path d="M190 200c10 10 20-4 26 10s14 4 18 10M190 212c12 8 18 2 26 12" fill="none" stroke="#e0793a" stroke-width="3" stroke-linecap="round"/><path d="M184 142v88" stroke="#e8c36a" stroke-width="2.500" stroke-dasharray="4 4"/>
+<path d="M120 164H98v34" fill="none" stroke="url(#mrA)" stroke-width="0"/><path d="M120 164h-16c-8 0-12 5-12 12v22" fill="none" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="120" cy="164" r="9" fill="#e0793a"/><path d="M82 212c0-14 20-14 20 0" fill="none" stroke="#e0793a" stroke-width="7" stroke-linecap="round"/>
+<g fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="6 5"><path d="M240 158h18c10 0 15 6 15 15v25h-10v-22c0-5-3-8-8-8h-15z"/><path d="M257 214c0-16 22-16 22 0"/></g>
+<path d="M146 232v8M214 232v8" stroke="#c7d2e2" stroke-width="8"/><circle cx="146" cy="243" r="9" fill="#1b2434" stroke="#8d9cb3" stroke-width="4"/><circle cx="214" cy="243" r="9" fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="5 4"/>
+<g transform="translate(270 283) rotate(-6)"><path d="M0 0h30" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="-2" cy="0" r="8" fill="#e0793a"/><path d="M38-8c14 0 14 16 0 16" fill="none" stroke="#e0793a" stroke-width="6" stroke-linecap="round"/></g>
+<path d="M36 280l34-8" stroke="#8d9cb3" stroke-width="6" stroke-linecap="round"/><path d="M78 263c-8 0-11 8-6 13s12 3 13-3" fill="none" stroke="#8d9cb3" stroke-width="5" stroke-linecap="round"/>
+<g class="mxArm"><path d="M336 262V130l-46-14" fill="none" stroke="url(#mrM)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/><circle cx="336" cy="130" r="9" fill="#e0793a"/><path d="M290 116l-40 34" stroke="#c7d2e2" stroke-width="8" stroke-linecap="round"/><circle cx="290" cy="116" r="8" fill="#e0793a"/><path d="M250 150l-7 6" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+<g stroke="#ffd98a" stroke-width="2.500" stroke-linecap="round"><path d="M240 148l-5-9M236 157l-10-3M248 163l4 9M238 164l-6 7M251 146l1-9"/></g><circle cx="242" cy="157" r="5" fill="#fff6dc"/>
+</svg>
+<h1 id="mxT">Maintenance Mode On</h1><p class="mx8">Mark 8 in Production</p>
+<p class="mxNote">This app is closed for now. It opens again by itself when the work is finished.</p>
+<button type="button" class="mxGo">Try again</button><button type="button" class="mxMe">Pramil’s login</button>
+<form autocomplete="off"><input type="password" inputmode="numeric" placeholder="Pramil’s PIN" aria-label="Pramil’s PIN"><button type="submit" class="mxGo" style="width:auto;margin:0">Open</button></form>
+<p class="mxErr" role="alert"></p>
+</div></div>
+<script>
+(function () {
+  // Each page sets: maintAsk(fn, args…) → promise of a server call; maintLogin() → shows its login screen (apps with a
+  // login), or maintPin = true (apps opened with a pass).
+  var x = document.getElementById('maintX'), q = function (s) { return x.querySelector(s); }, timer = null, checking = false;
+  // Pramil's own picture, when he uploaded one (TravalBook → Admin → Maintenance); the built-in drawing until it arrives.
+  function picture() {
+    if (!window.maintAsk || q('.mxPic')) return;
+    window.maintAsk('maintImage').then(function (src) {
+      if (!/^data:image\/(png|jpeg);base64,/.test(String(src || '')) || q('.mxPic')) return;
+      var i = new Image(); i.className = 'mxPic'; i.alt = ''; i.onload = function () { var s = q('svg'); if (s) s.replaceWith(i); }; i.src = src;
+    }, function () {});
+  }
+  function open() { if (x.classList.contains('on')) return; x.classList.add('on'); picture(); q('.mxErr').textContent = ''; timer = setInterval(function () { look(true); }, 60000); }
+  function close() { x.classList.remove('on'); clearInterval(timer); }
+  function look(quiet) {
+    if (checking || !window.maintAsk) return; checking = true; if (!quiet) q('.mxGo').textContent = 'Checking…';
+    window.maintAsk('maintStatus').then(function (on) { if (!on) location.reload(); else if (!quiet) q('.mxErr').textContent = 'Still closed. Please try again later.'; },
+      function (e) { if (!quiet) q('.mxErr').textContent = String((e && e.message) || e); }).then(function () { checking = false; q('.mxGo').textContent = 'Try again'; });
+  }
+  /** Called with every server error: true (and the screen opens) when it is the Maintenance Mode answer. */
+  window.maintHit = function (e) { if (String((e && e.message) || e || '').indexOf('Maintenance Mode On') < 0) return false; open(); return true; };
+  /** For login screens: opens the screen when Maintenance Mode is on. */
+  window.maintCheck = function () { if (window.maintAsk && !window.maintMe) window.maintAsk('maintStatus').then(function (on) { if (on && !window.maintMe) open(); }, function () {}); };
+  if (window.maintWant) window.maintCheck(); // the login screen opened before this block was read
+  q('.mxGo').onclick = function () { look(false); };
+  q('.mxMe').onclick = function () {
+    if (window.maintPin) { q('form').classList.add('on'); q('input').focus(); return; }
+    window.maintMe = true; close(); if (window.maintLogin) window.maintLogin();
+  };
+  q('form').onsubmit = function (ev) {
+    ev.preventDefault(); q('.mxErr').textContent = 'Checking…';
+    window.maintAsk('maintUnlock', q('input').value).then(function (pass) { try { sessionStorage.setItem('maint_pass', pass); } catch (e) { /* asked again */ } location.reload(); },
+      function (e) { q('.mxErr').textContent = String((e && e.message) || e).replace(/^\w*(Error|Exception):\s*/, ''); });
+  };
+})();
 </script>
 </body>
 </html>
