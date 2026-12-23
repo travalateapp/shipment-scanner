@@ -25,8 +25,9 @@ RO Invoice and the Tally Excel. The ledger names are the same for every GST rate
 **State** comes from the warehouse's GSTIN (`stateFromGstin_`); the saved State is only used if the GSTIN is not valid.
 
 **Narration** (after item description, first row only) holds the R.O. number and the shipment's total boxes.
-**Round off** (first row only, signed) takes the total to whole rupees.
-**Dispatch Doc No.** is the R.O./PO number and **Destination** is `City, State` (first row only, last two columns).
+**Round off** (first row only, signed) takes the total to whole rupees. The last three columns, **Round off Ledger / Amount /
+Dr/Cr**, hold the same value the way Tally imports it: a positive amount with its side. Map those, not the signed column.
+**Dispatch Doc No.** is the R.O./PO number and **Destination** is `City, State` (first row only).
 **Godown** is always `Main Location`. Tracking No. and Order No. are left out so Tally keeps them as Not Applicable.
 
 ## Dummy RO Invoice for the Blinkit Planner
