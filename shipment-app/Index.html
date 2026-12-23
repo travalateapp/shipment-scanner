@@ -5446,7 +5446,8 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
   ];
   if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
   // Add any new column after these, so columns already mapped in Tally don't move.
-  headers.push('Godown', 'Dispatch Doc No.', 'Destination');
+  headers.push('Godown', 'Dispatch Doc No.', 'Destination',
+    'Round off Ledger', 'Round off Amount', 'Round off Dr/Cr');
 
   // Boxes are counted from the shipment itself: totals.box adds up each
   // SKU's boxes, so a box holding two SKUs is in it twice.
@@ -5522,6 +5523,10 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     ];
     if (isIntraState) row.push(SGST_LEDGER, it.halfTax);
     row.push('Main Location', idx === 0 ? dispatchDocNo : '', idx === 0 ? destination : '');
+    // Tally skips a minus amount on a Cr ledger, so it gets the ledger, a
+    // positive amount and its side: Dr lowers the total, Cr raises it.
+    if (idx === 0 && roundOff !== 0) row.push('Round Off', Math.abs(roundOff), roundOff < 0 ? 'Dr' : 'Cr');
+    else row.push('', '', '');
     return row;
   });
 
@@ -5533,7 +5538,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
     {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
-    {wch:30},{wch:17},{wch:14},{wch:14},{wch:18},{wch:26}
+    {wch:30},{wch:17},{wch:14},{wch:14},{wch:18},{wch:26},{wch:16},{wch:16},{wch:15}
   ];
   // Wrap text so the multi-line Address and item description cells
   // actually display their line breaks instead of showing them
