@@ -5392,8 +5392,8 @@ function showTallyUnavailableReason_(i, btnEl) {
  *  amounts are the taxable (GST-EXCLUSIVE) value, since GST is posted
  *  separately via the CGST/SGST or IGST ledgers  -  CGST+SGST for a
  *  Rajasthan (intra-state) warehouse, IGST otherwise. The Round Off is
- *  computed as the plug to the PDF's grand total so the voucher always
- *  balances and matches the printed invoice exactly. */
+ *  computed as the plug to the grand total in whole rupees, so the
+ *  voucher always balances. */
 function buildRoInvoiceTallyExcel_(invoice, shipment) {
   // Rajasthan → Rajasthan: CGST goes in GST TYPE / GST AMOUNT and SGST in
   // two extra columns at the end, so it needs its own Tally mapping
@@ -5445,13 +5445,20 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description', 'Narration'
   ];
   if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
-  headers.push('Godown'); // always last, so columns already mapped in Tally don't move
+  // Add any new column after these, so columns already mapped in Tally don't move.
+  headers.push('Godown', 'Dispatch Doc No.', 'Destination');
 
   // Boxes are counted from the shipment itself: totals.box adds up each
   // SKU's boxes, so a box holding two SKUs is in it twice.
   const boxTotal = ((shipment && shipment.boxes) || []).length;
+  const dispatchDocNo = String(invoice.roNumber || invoice.poNumber || '');
+  // "Mumbai M12 (5406)" -> "Mumbai, Maharashtra": drop the warehouse's Code
+  // and Blinkit's own suffix from its name.
+  const city = String(invoice.city || (shipment && shipment.city) || '')
+    .replace(/\s*\([^()]*\)\s*$/, '').replace(/\s+[A-Z]\d+$/, '').trim();
+  const destination = [city, state].filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
   const narration = [
-    'R.O. Number : ' + (invoice.roNumber || invoice.poNumber || ''),
+    'R.O. Number : ' + dispatchDocNo,
     boxTotal ? 'Total Boxes : ' + boxTotal : ''
   ].filter(l => l).join('\n');
 
@@ -5493,13 +5500,12 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     return { name: itemName, description: fullDescription, qty, rate: rateExcl, amount: taxable, taxAmt, halfTax };
   });
 
-  // Grand total is the PDF's official total; Round Off is the plug so
-  // Sales + GST + Round Off == the invoice's official total exactly.
-  const invoiceTotal = round2(totals.total != null ? totals.total : (taxableTotal + taxTotal));
+  // The voucher total is the invoice's total in whole rupees; Round Off is
+  // the plug, so Sales + GST + Round Off equals it exactly.
+  const invoiceTotal = Math.round(round2(totals.total != null ? totals.total : (taxableTotal + taxTotal)));
   const roundOff = round2(invoiceTotal - taxableTotal - taxTotal);
 
   const rows = itemLines.map((it, idx) => {
-    const isLast = idx === itemLines.length - 1;
     const row = [
       voucherDate, 'New Sale', voucherNo,
       idx === 0 ? addressType : '',
@@ -5510,12 +5516,12 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       it.name, it.qty, round2(it.rate), 'Nos', it.amount,
       isIntraState ? CGST_LEDGER : IGST_LEDGER, isIntraState ? it.halfTax : it.taxAmt,
       'Invoice', 'Regular',
-      isLast && roundOff !== 0 ? round2(roundOff) : '', // Round off only on the last row
+      idx === 0 && roundOff !== 0 ? roundOff : '', // voucher-level, like Narration: first row only
       it.description,
       idx === 0 ? narration : ''
     ];
     if (isIntraState) row.push(SGST_LEDGER, it.halfTax);
-    row.push('Main Location');
+    row.push('Main Location', idx === 0 ? dispatchDocNo : '', idx === 0 ? destination : '');
     return row;
   });
 
@@ -5527,7 +5533,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
     {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
-    {wch:30},{wch:17},{wch:14},{wch:14}
+    {wch:30},{wch:17},{wch:14},{wch:14},{wch:18},{wch:26}
   ];
   // Wrap text so the multi-line Address and item description cells
   // actually display their line breaks instead of showing them
