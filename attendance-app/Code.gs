@@ -185,7 +185,7 @@ function memo_(key, fn) {
 function forget_() {
   for (let i = 0; i < arguments.length; i++) {
     delete MEMO[arguments[i]];
-    if (arguments[i] === 'att') newAttVersion_();
+    if (arguments[i] === 'att') { delete MEMO.attMonths; newAttVersion_(); }
     else if (CACHED_SHEETS[arguments[i]]) newLeaderVersion_(); // employees, settings, holidays … change the OT ranking
     if (arguments[i] === 'employees') delete MEMO.periods; // periods depend on Join Date / Active
     if (CACHED_SHEETS[arguments[i]]) dropSheetCache_(CACHED_SHEETS[arguments[i]]);
@@ -638,7 +638,7 @@ function getHome(token) {
   const s = getSettings_();
   const today = todayStr_();
   const holidays = getHolidays_();
-  const rec = byDate_(readAttendance_(), emp.id)[today];
+  const rec = recOn_(emp.id, today);
   const offType = offType_(today, s, holidays, emp.id);
   const day = rec ? evaluateDay_(rec, s, offType, true) : { status: offType || 'NOT_MARKED' };
   const open = openOvernight_(emp, s);
@@ -707,7 +707,7 @@ function otLeaders_(gender, ym) {
   } catch (e) { key = null; }
   const s = getSettings_(), holidays = getHolidays_();
   const locked = !!getLocks_()[ym];
-  const att = locked ? null : readAttendance_().filter(r => r.date.indexOf(ym) === 0);
+  const att = locked ? null : attMonth_(ym);
   const list = getEmployees_().filter(e => e.gender === gender && e.leaderboard !== false && employedInMonth_(e, ym)).map(e => {
     let min = 0;
     if (locked) {
@@ -715,7 +715,7 @@ function otLeaders_(gender, ym) {
       min = snap && snap.totals ? leaderOtMin_(snap.totals) : 0;
     } else {
       const emp = Object.assign({}, e, { salary: salaryFor_(e, ym), baseSalary: baseSalary_(e) });
-      min = leaderOtMin_(monthSummary_(emp, ym, s, byDate_(att, e.id), holidays, 0).totals);
+      min = leaderOtMin_(monthSummary_(emp, ym, s, att.byEmp[e.id] || {}, holidays, 0).totals);
     }
     return { id: e.id, name: e.name, min: Math.round(min) };
   }).filter(x => x.min > 0)
@@ -751,10 +751,10 @@ function punctualLeaders_(gender, ym) {
     if (hit) return JSON.parse(hit);
   } catch (e) { key = null; }
   const s = getSettings_(), holidays = getHolidays_();
-  const att = readAttendance_().filter(r => r.date.indexOf(ym) === 0);
+  const att = attMonth_(ym);
   const list = getEmployees_().filter(e => e.gender === gender && e.leaderboard !== false && employedInMonth_(e, ym)).map(e => {
     const emp = Object.assign({}, e, { salary: salaryFor_(e, ym), baseSalary: baseSalary_(e) });
-    const sum = monthSummary_(emp, ym, s, byDate_(att, e.id), holidays, 0);
+    const sum = monthSummary_(emp, ym, s, att.byEmp[e.id] || {}, holidays, 0);
     let days = 0, min = 0;
     sum.days.forEach(d => {
       if (d.planned || ['PRESENT', 'WORKING', 'HALF_DAY'].indexOf(d.status) < 0) return;
@@ -1081,7 +1081,7 @@ function openOvernight_(emp, s) {
   if (!s.overnight) return null;
   const today = todayStr_();
   const y = addDays_(today, -1);
-  const rec = byDate_(readAttendance_(), emp.id)[y];
+  const rec = recOn_(emp.id, y);
   if (!rec || !rec.in || rec.out || rec.review) return null;
   const nowMin = toMinutes_(Utilities.formatDate(new Date(), tz_(), 'HH:mm'));
   return nowMin + 1440 - toMinutes_(rec.in) <= s.maxShiftHours * 60 ? rec : null;
@@ -1321,7 +1321,6 @@ function proxyList(token) {
   const s = getSettings_();
   const today = todayStr_();
   const offType = offType_(today, s, getHolidays_());
-  const att = readAttendance_();
   return {
     date: today, offType: offType, walkie: ctx.emp.role === 'GUARD' ? guardWalkieOn_(ctx.emp) : false,
     raised: raisedRequests_(ctx.emp), requestBackDays: s.requestBackDays, // time corrections this guard asked for
@@ -1329,8 +1328,7 @@ function proxyList(token) {
       lat: isFinite(s.officeLat) ? s.officeLat : null, lng: isFinite(s.officeLng) ? s.officeLng : null },
     server: serverClock_(), clockTolerance: s.clockTolerance,
     list: getEmployees_().filter(e => e.active && employedOn_(e, today) && e.id !== ctx.emp.id && canEditEmployee_(ctx, e.id)).map(e => {
-      const recs = byDate_(att, e.id);
-      let r = recs[today];
+      let r = recOn_(e.id, today);
       const open = (!r || !r.in) ? openOvernight_(e, s) : null;
       if (open) r = open;
       return {
@@ -1585,9 +1583,7 @@ function adminMonth(token, ym) {
 
 function payrollRows_(ctx, ym) {
   const s = getSettings_();
-  const att = readAttendance_().filter(r => r.date.indexOf(ym) === 0);
-  const withRecords = {};
-  att.forEach(r => { withRecords[r.empId] = true; });
+  const withRecords = attMonth_(ym).byEmp;
   const lock = getLocks_()[ym];
 
   const rows = getEmployees_().filter(e => (employedInMonth_(e, ym) || withRecords[e.id]) && canManage_(ctx, e.id)).map(e => {
@@ -2940,8 +2936,7 @@ function adminAttendanceRegister(token, ym) {
   const ctx = authAdmin_(token, ['exportPayroll', 'viewPayroll', 'viewSummary']);
   ym = validYm_(ym);
   const s = getSettings_();
-  const withRecords = {};
-  readAttendance_().forEach(r => { if (r.date.indexOf(ym) === 0) withRecords[r.empId] = true; });
+  const withRecords = attMonth_(ym).byEmp;
   const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)), dim = new Date(y, mo, 0).getDate();
   const DOW = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   // Used when a day has no check-in time (Present / Half Day only when an admin set it without times).
@@ -3379,11 +3374,10 @@ function buildMonth_(emp, ym) {
 
 function computeMonth_(emp, ym) {
   const s = getSettings_();
-  const att = readAttendance_().filter(r => r.date.indexOf(ym) === 0);
   const adv = advancesForMonth_(emp.id, ym);
   emp = Object.assign({}, emp, { salary: salaryFor_(emp, ym), baseSalary: baseSalary_(emp) }); // increments in effect that month
   const arr = arrearsFor_(emp.id, ym), pur = purchasesFor_(emp.id, ym);
-  const m = monthSummary_(emp, ym, s, byDate_(att, emp.id), getHolidays_(), adv.total, arr.reduce((n, a) => n + a.amount, 0),
+  const m = monthSummary_(emp, ym, s, attMonth_(ym).byEmp[emp.id] || {}, getHolidays_(), adv.total, arr.reduce((n, a) => n + a.amount, 0),
     pur.reduce((n, x) => n + x.amount, 0));
   m.arrearItems = arr.map(a => ({ id: a.id, amount: a.amount, reason: a.reason, auto: a.auto }));
   m.purchaseItems = pur.map(x => ({ id: x.id, item: x.item, qty: x.qty, price: x.price, amount: x.amount, date: x.date }));
@@ -4151,9 +4145,13 @@ function setSetting_(key, value) {
  * mark attendance for others and have no attendance, salary or requests of their own.
  */
 function getEmployees_() {
-  // A–Z by name everywhere (payroll, summary, export, PF, advances, entries, pickers).
-  return getPeople_().filter(e => e.role !== 'GUARD')
-    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+  // A–Z by name everywhere (payroll, summary, export, PF, advances, entries, pickers). Sorted once per request.
+  const people = getPeople_();
+  if (!people.sorted) {
+    people.sorted = people.filter(e => e.role !== 'GUARD')
+      .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+  }
+  return people.sorted;
 }
 
 /** Every row of the Employees tab, guards included (login, PINs, the Employees screen). */
@@ -4405,6 +4403,29 @@ function byDate_(att, empId) {
     if (!map[r.date] || (!map[r.date].in && r.in)) map[r.date] = r;
   });
   return map;
+}
+
+/**
+ * One month's entries, sorted out once per request: { byEmp: { empId: { date: record } } }, with the same row
+ * chosen per date as byDate_. Screens that work out everyone's month use this instead of going through every
+ * entry again for each employee.
+ */
+function attMonth_(ym) {
+  const months = memo_('attMonths', () => {
+    const map = {};
+    readAttendance_().forEach(r => {
+      const k = r.date.slice(0, 7), m = map[k] || (map[k] = { byEmp: {} });
+      const days = m.byEmp[r.empId] || (m.byEmp[r.empId] = {});
+      if (!days[r.date] || (!days[r.date].in && r.in)) days[r.date] = r;
+    });
+    return map;
+  });
+  return months[ym] || { byEmp: {} };
+}
+
+/** One employee's entry on one date (undefined when there is none). */
+function recOn_(empId, date) {
+  return (attMonth_(date.slice(0, 7)).byEmp[empId] || {})[date];
 }
 
 function readRequests_() {
@@ -4883,8 +4904,17 @@ function adminDeleteHoliday(token, date) {
 /** WEEK_OFF / HOLIDAY / ''. With empId: a holiday that does not apply to this employee is a normal day for them. */
 function offType_(dateStr, s, holidays, empId) {
   if (holidays[dateStr] && (!empId || holidayAppliesTo_(dateStr, empId))) return 'HOLIDAY';
-  const p = dateStr.split('-').map(Number);
-  return s.weeklyOff.indexOf(new Date(p[0], p[1] - 1, p[2]).getDay()) >= 0 ? 'WEEK_OFF' : '';
+  return s.weeklyOff.indexOf(weekday_(dateStr)) >= 0 ? 'WEEK_OFF' : '';
+}
+
+/** Day of the week (0 = Sunday) of 'yyyy-MM-dd'; each date is worked out once. */
+const WEEKDAYS_ = {};
+function weekday_(dateStr) {
+  if (WEEKDAYS_[dateStr] === undefined) {
+    const p = dateStr.split('-').map(Number);
+    WEEKDAYS_[dateStr] = new Date(p[0], p[1] - 1, p[2]).getDay();
+  }
+  return WEEKDAYS_[dateStr];
 }
 
 function sheet_(name) {
@@ -4970,6 +5000,7 @@ function toYm_(v) {
 }
 
 function toTimeStr_(v) {
+  if (typeof v === 'string' && v.length === 5 && /^\d\d:\d\d$/.test(v)) return v; // already 'HH:mm'
   if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'HH:mm');
   const m = /(\d{1,2}):(\d{2})/.exec(String(v || ''));
   return m ? pad2_(m[1]) + ':' + m[2] : '';
