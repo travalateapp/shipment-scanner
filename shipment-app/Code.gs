@@ -3261,7 +3261,10 @@ function saveShipment(payload) {
 // RANGE [dateFilter, dateFilterEnd] (e.g. the Dashboard's "Last 7 Days"
 // widgets link through to Shipments with both bounds set). Visible to
 // every logged-in employee (not restricted by who created it).
-function getShipments(dateFilter, dateFilterEnd) {
+// opts (sent by the Shipments tab for "all dates"; without it the answer is the plain list, as before):
+//   { limit, platform, city, po } = only the newest `limit` (0 = all) that match, as { list, total }. The boxes of
+//   the others are never opened, so a long history doesn't slow this down.
+function getShipments(dateFilter, dateFilterEnd, opts) {
   maint_();
   try {
     const sheet = ensureShipmentsSheet_();
@@ -3282,7 +3285,9 @@ function getShipments(dateFilter, dateFilterEnd) {
         .forEach(r => { if (r[0]) roShipmentIds.add(r[0]); });
     }
 
-    const result = [];
+    const low = v => (v === null || v === undefined ? "" : String(v)).trim().toLowerCase();
+    const wantPlatform = low(opts && opts.platform), wantCity = low(opts && opts.city), wantPo = low(opts && opts.po);
+    let picked = [];
     for (const r of rows) {
       const deleted = r[SHIP_COLS.DELETED - 1];
       if (deleted === true || deleted === "TRUE") continue;
@@ -3293,9 +3298,20 @@ function getShipments(dateFilter, dateFilterEnd) {
         if (dateFilter && rowDate < dateFilter) continue;
         if (rowDate > dateFilterEnd) continue;
       } else if (dateFilter && rowDate !== dateFilter) continue;
+      if (wantPlatform && low(r[SHIP_COLS.PLATFORM - 1]) !== wantPlatform) continue;
+      if (wantCity && low(r[SHIP_COLS.CITY - 1]).indexOf(wantCity) === -1) continue;
+      if (wantPo && low(r[SHIP_COLS.PO_NUMBER - 1]).indexOf(wantPo) === -1) continue;
+      picked.push({ r: r, rowDate: rowDate, at: +new Date(r[SHIP_COLS.TIMESTAMP - 1]) });
+    }
+    picked.sort((a, b) => b.at - a.at); // newest first
+    const total = picked.length;
+    if (opts && Number(opts.limit) > 0) picked = picked.slice(0, Number(opts.limit));
+
+    const result = picked.map(p => {
+      const r = p.r, rowDate = p.rowDate;
       let boxes = [];
       try { boxes = JSON.parse(r[SHIP_COLS.BOXES_JSON - 1] || "[]"); } catch (e) { boxes = []; }
-      result.push({
+      return {
         id:             r[SHIP_COLS.ID - 1],
         ts:             r[SHIP_COLS.TIMESTAMP - 1] instanceof Date ? r[SHIP_COLS.TIMESTAMP - 1].toISOString() : r[SHIP_COLS.TIMESTAMP - 1],
         employee:       r[SHIP_COLS.EMPLOYEE - 1],
@@ -3308,13 +3324,11 @@ function getShipments(dateFilter, dateFilterEnd) {
         hasRoInvoice:   roShipmentIds.has(r[SHIP_COLS.ID - 1]),
         adjustments:    parseShipmentAdjustments_(r[SHIP_COLS.ADJUSTMENTS_JSON - 1]),
         dispatchDate:   r.length >= SHIP_COLS.DISPATCH_DATE ? formatDateForCompare_(r[SHIP_COLS.DISPATCH_DATE - 1]) : ""
-      });
-    }
-    // newest first
-    result.sort((a, b) => new Date(b.ts) - new Date(a.ts));
-    return result;
+      };
+    });
+    return opts ? { list: result, total: total } : result;
   } catch (err) {
-    return [];
+    return opts ? { list: [], total: 0 } : [];
   }
 }
 

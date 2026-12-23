@@ -6474,10 +6474,47 @@ function buildLabel(boxLabel, items, payload, isMain) {
    shipment, even after logging out and back in, and can
    filter by date.
 ============================================== */
-function loadShipments(dateFilter, dateFilterEnd) {
+/* "All dates" loads the newest shipments first; older ones come with "Load older", or by searching: the server then
+   looks through every date and sends only what matches. A date or range is loaded whole, as before. */
+const SHIPMENTS_RECENT_ = 100;
+let shipmentsAll_ = false;       // "Load older" was pressed
+let shipmentsAsked_ = null;      // what the list on screen was asked with ('' = everything)
+let shipmentsLoaded_ = 0, shipmentsTotal_ = 0, shipmentsSeq_ = 0, shipmentsSearchTimer_ = null;
+function shipmentsTerms_() {
+  const v = id => (document.getElementById(id)?.value || '').trim().toLowerCase();
+  return { platform: v('shipmentsPlatformFilter'), city: v('shipmentsCityFilter'), po: v('shipmentsPoFilter') };
+}
+/** What to ask the server for; null = every shipment (a date, or a search that needs the GRN & DN data of all of them). */
+function shipmentsOpts_() {
+  if (currentDateFilter || currentDateFilterEnd) return null;
+  const t = shipmentsTerms_();
+  if (grnDnSession_.active && (t.po || grnDnSession_.issuesOnly)) return null; // DN numbers are only known on this page
+  if (shipmentsAll_ && !t.platform && !t.city && !t.po) return null;
+  return Object.assign({ limit: shipmentsAll_ ? 0 : SHIPMENTS_RECENT_ }, t);
+}
+/** After a filter changed: asks the server only when the shipments already here cannot answer it. */
+function filterShipments_() {
+  shipmentsPage_ = 0;
+  clearTimeout(shipmentsSearchTimer_);
+  const o = shipmentsOpts_(), want = o ? JSON.stringify(o) : '';
+  const everything = shipmentsAsked_ === '' || (shipmentsAsked_ === JSON.stringify({ limit: SHIPMENTS_RECENT_, platform: '', city: '', po: '' }) && shipmentsLoaded_ && shipmentsLoaded_ >= shipmentsTotal_);
+  if (!currentDateFilter && !currentDateFilterEnd && !everything && want !== shipmentsAsked_) {
+    const hint = document.getElementById('shipmentsLoadingHint');
+    if (hint) hint.textContent = 'Searching all dates…';
+    shipmentsSearchTimer_ = setTimeout(() => loadShipments('', '', true), 350); // once typing pauses
+  }
+  renderShipmentsList();
+}
+function loadOlderShipments_() { shipmentsAll_ = true; loadShipments('', '', true); }
+
+function loadShipments(dateFilter, dateFilterEnd, listOnly) {
+  clearTimeout(shipmentsSearchTimer_);
   forgetShortLines_(); // shipments may have been edited: ask again which lines are short
   currentDateFilter = dateFilter || '';
   currentDateFilterEnd = dateFilterEnd || '';
+  if (currentDateFilter || currentDateFilterEnd) shipmentsAll_ = false;
+  const opts = shipmentsOpts_(), seq = ++shipmentsSeq_;
+  shipmentsAsked_ = opts ? JSON.stringify(opts) : ''; shipmentsLoaded_ = 0; shipmentsTotal_ = 0;
   const rangeHint = document.getElementById('shipmentsRangeHint');
   if (rangeHint) {
     rangeHint.textContent = currentDateFilterEnd
@@ -6498,7 +6535,7 @@ function loadShipments(dateFilter, dateFilterEnd) {
   // one round-trip per platform, keyed the same way as poFulfillmentMap_
   // so renderShipmentsList() can decide "Upload POD" vs "View POD" per
   // row with no extra per-row RPC.
-  ['blinkit','zepto','swiggy'].forEach(platform => {
+  if (!listOnly) ['blinkit','zepto','swiggy'].forEach(platform => {
     const rpc = poRpc_(platform);
     if (rpc && rpc.fulfillmentMap) {
       srv_()
@@ -6526,7 +6563,10 @@ function loadShipments(dateFilter, dateFilterEnd) {
   // is closed/reloaded (savedShipments is plain JS memory).
   const dummyEntries_ = savedShipments.filter(s => s.isDummy);
   srv_()
-    .withSuccessHandler(list => {
+    .withSuccessHandler(res => {
+      if (seq !== shipmentsSeq_) return; // an older question: a newer one is on its way
+      const list = Array.isArray(res) ? res : ((res && res.list) || []);
+      shipmentsLoaded_ = list.length; shipmentsTotal_ = Array.isArray(res) ? list.length : ((res && res.total) || 0);
       try {
         savedShipments = dummyEntries_.concat((list || []).map(s => {
           // Defensive: ensure boxes is always an array, even if the server
@@ -6547,11 +6587,13 @@ function loadShipments(dateFilter, dateFilterEnd) {
       }
     })
     .withFailureHandler(err => {
+      if (seq !== shipmentsSeq_) return;
+      shipmentsAsked_ = null;
       if (hint) hint.textContent = '';
       const el = document.getElementById('shipmentsListEl');
       if (el) el.innerHTML = '<div style="color:#dc2626;font-size:13px;text-align:center;padding:30px">Could not load shipments: ' + err.message + '</div>';
     })
-    .getShipments(currentDateFilter || null, currentDateFilterEnd || null);
+    .getShipments(currentDateFilter || null, currentDateFilterEnd || null, opts);
 }
 
 function onShipmentsDateFilterChange() {
@@ -6591,6 +6633,7 @@ function setShipmentsFilterLast7Days_() {
 
 function clearShipmentsDateFilter() {
   document.getElementById('shipmentsDateFilter').value = '';
+  shipmentsAll_ = false;
   loadShipments('');
 }
 
@@ -6619,13 +6662,12 @@ function onShipmentsSearchFilterChange_() {
     loadShipments(''); // its success handler calls renderShipmentsList() once loaded
     return;
   }
-  renderShipmentsList();
+  filterShipments_();
 }
 
 function clearShipmentsSearchFilters_() {
   resetShipmentsSearchFilterFields_();
-  shipmentsPage_ = 0;
-  renderShipmentsList();
+  filterShipments_();
 }
 
 /** ignoreGrnDnIssues: leave out the GRN & DN "issues only" chip (used to count how many it would show). */
@@ -6673,7 +6715,7 @@ function renderShipmentsList() {
   if (!savedShipments.length) {
     const msg = currentDateFilter
       ? 'No shipments found for ' + formatDDMMYYYY_(currentDateFilter) + '.'
-      : 'No shipments saved yet.';
+      : Object.values(shipmentsTerms_()).some(Boolean) ? 'No shipments match this filter.' : 'No shipments saved yet.';
     el.innerHTML = '<div style="color:#64748b;font-size:13px;text-align:center;padding:30px">' + msg + '</div>';
     if (pagEl) pagEl.style.display = 'none';
     if (countHint) countHint.textContent = '';
@@ -6685,6 +6727,10 @@ function renderShipmentsList() {
       countHint.textContent = filteredIndices.length === savedShipments.length
         ? ''
         : filteredIndices.length + ' of ' + savedShipments.length + ' shipments match';
+      if (shipmentsLoaded_ < shipmentsTotal_) {
+        const found = Object.values(shipmentsTerms_()).some(Boolean) ? ' matching' : '';
+        countHint.innerHTML = 'Newest ' + shipmentsLoaded_ + ' of ' + shipmentsTotal_ + found + ' shipments <button type="button" class="btn btn-outline btn-sm" onclick="loadOlderShipments_()">Load older</button>';
+      }
     }
     if (!filteredIndices.length) {
       // Ask for any GRN & DN data still missing first, so the message below can say it is loading.
@@ -9534,7 +9580,7 @@ function toggleGrnDnIssuesFilter_() {
   if (!grnDnSession_.active) return;
   grnDnSession_.issuesOnly = !grnDnSession_.issuesOnly;
   shipmentsPage_ = 0;
-  renderShipmentsList();
+  filterShipments_();
 }
 function grnDnInr_(n) { return '₹' + (Math.round(Number(n) || 0)).toLocaleString('en-IN'); }
 function grnDnWhen_(t) { // "yyyy-mm-dd HH:mm" -> "dd-mm-yyyy HH:mm"
@@ -9667,7 +9713,7 @@ function syncGrnDnSessionUi_() {
   const chipOn = grnDnSession_.issuesOnly;
   const chip = `<button type="button" class="btn btn-sm" onclick="toggleGrnDnIssuesFilter_()" aria-pressed="${chipOn}"
       title="${chipOn ? 'Showing only shipments short at GRN or with a debit note. Click to show all again.' : 'Show only shipments short at GRN or with a debit note. Works with the date, platform, warehouse and PO filters.'}"
-      style="border-radius:999px;padding:4px 14px;font-weight:700;${chipOn ? 'background:#b91c1c;border:1.5px solid #b91c1c;color:#fff' : 'background:#fff;border:1.5px solid #fca5a5;color:#991b1b'}">${chipOn ? '✓ ' : ''}⚠️ GRN &amp; DN issues (${issueCount}${grnDnSession_.loading ? '…' : ''})</button>`;
+      style="border-radius:999px;padding:4px 14px;font-weight:700;${chipOn ? 'background:#b91c1c;border:1.5px solid #b91c1c;color:#fff' : 'background:#fff;border:1.5px solid #fca5a5;color:#991b1b'}">${chipOn ? '✓ ' : ''}⚠️ GRN &amp; DN issues (${issueCount}${shipmentsLoaded_ < shipmentsTotal_ ? "+" : ""}${grnDnSession_.loading ? '…' : ''})</button>`;
   const row = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap';
   // Debit notes with no PO: their own chip, since they cannot sit on a shipment.
   const unl = grnDnSession_.unlinked ? unlinkedDnMatches_('') : null;
