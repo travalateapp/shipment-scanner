@@ -25,6 +25,9 @@ RO Invoice and the Tally Excel. The ledger names are the same for every GST rate
 **State** comes from the warehouse's GSTIN (`stateFromGstin_`); the saved State is only used if the GSTIN is not valid.
 
 **Narration** (after item description, first row only) holds the R.O. number and the shipment's total boxes.
+GST amounts are worked out item by item from the taxable value, because Tally does its own GST calculation and ignores
+the amount sent. Taking price minus taxable value instead can differ by a few paise and leave the voucher off a whole rupee.
+
 **Round off Ledger / Amount / Dr/Cr** (last three columns, first row only) take the total to whole rupees. The amount is
 always positive: `Dr` lowers the total, `Cr` raises it. Blank when there is nothing to round.
 **Dispatch Doc No.** is the R.O./PO number and **Destination** is `City, State` (first row only).
