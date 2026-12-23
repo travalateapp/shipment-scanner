@@ -2390,7 +2390,7 @@ function renderAdminMaint() {
       PNG or JPG. It is made smaller by itself. Everyone who opens an app during maintenance sees it, even without logging in.
       <div id="maintPic" style="margin:10px 0;min-height:20px">Loading…</div>
       <input type="file" id="maintFile" accept="image/png,image/jpeg" hidden>
-      <button class="mini-btn" id="maintPick">Choose picture</button> <button class="mini-btn primary" id="maintSave" hidden>Save picture</button> <button class="mini-btn danger" id="maintDel" hidden>Remove picture</button></div>`;
+      <button class="mini-btn" id="maintPick">Choose picture</button> <button class="mini-btn" id="maintSee">See full screen</button> <button class="mini-btn primary" id="maintSave" hidden>Save picture</button> <button class="mini-btn danger" id="maintDel" hidden>Remove picture</button></div>`;
     maintPicture();
     document.getElementById('maintBtn').addEventListener('click', async () => {
       if (!on && !await showDialog({ title: 'Turn on Maintenance Mode?', message: 'All 8 apps close for everyone except you, including check-in and check-out.', confirmLabel: 'Turn on', danger: true })) return;
@@ -2402,11 +2402,12 @@ function renderAdminMaint() {
 
 /** Upload, preview, save and remove the maintenance picture. */
 function maintPicture() {
-  const $i = id => document.getElementById(id); let chosen = '';
+  const $i = id => document.getElementById(id); let chosen = '', inUse = '';
   const show = (src, note) => { const box = $i('maintPic'); if (!box) return; box.textContent = ''; if (src) { const im = new Image(); im.src = src; im.alt = 'Maintenance picture'; im.style.cssText = 'display:block;max-width:100%;max-height:220px;border-radius:12px;background:#0d1828'; box.appendChild(im); } const p = document.createElement('div'); p.style.marginTop = '6px'; p.textContent = note; box.appendChild(p); };
-  const saved = src => { chosen = ''; show(src, src ? 'Your picture is in use.' : 'The built-in robot drawing is in use.'); if ($i('maintDel')) { $i('maintDel').hidden = !src; $i('maintSave').hidden = true; } };
+  const saved = src => { chosen = ''; inUse = src; show(src, src ? 'Your picture is in use.' : 'The built-in robot drawing is in use.'); if ($i('maintDel')) { $i('maintDel').hidden = !src; $i('maintSave').hidden = true; } };
   window.maintAsk('maintImage').then(saved, handleServerError);
   $i('maintPick').addEventListener('click', () => $i('maintFile').click());
+  $i('maintSee').addEventListener('click', () => maintSee(chosen || inUse));
   $i('maintFile').addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     try { if (!/^image\/(png|jpeg)$/.test(f.type)) throw new Error('Choose a PNG or JPG picture.'); chosen = await maintShrink(f); show(chosen, 'Preview. Not saved yet.'); $i('maintSave').hidden = false; }
@@ -2415,6 +2416,14 @@ function maintPicture() {
   const send = (btn, v, msg) => { const done = startButtonBusy(btn, 'Saving…'); window.maintAsk('setMaintenanceImage', token, v).then(src => { done(); saved(src); showToast(msg, 'success'); }, err => { done(); handleServerError(err); }); };
   $i('maintSave').addEventListener('click', () => { if (chosen) send($i('maintSave'), chosen, 'Picture saved. All apps show it within 10 minutes.'); });
   $i('maintDel').addEventListener('click', () => send($i('maintDel'), '', 'Picture removed.'));
+}
+/** The maintenance screen exactly as the others see it, only on this screen; Maintenance Mode itself is not touched. */
+function maintSee(src) {
+  const s = document.getElementById('maintX').cloneNode(true), pic = s.querySelector('svg, .mxPic');
+  s.querySelectorAll('.mxMe, form, .mxErr').forEach(x => x.remove());
+  if (src) { const im = new Image(); im.className = 'mxPic'; im.alt = ''; im.src = src; pic.replaceWith(im); }
+  const b = s.querySelector('.mxGo'); b.textContent = 'Close preview'; b.addEventListener('click', () => s.remove());
+  s.classList.add('on'); document.body.appendChild(s); b.focus();
 }
 /** Any PNG / JPG → a JPG small enough for the sheet (see-through parts get the screen's dark blue). */
 function maintShrink(file) {
