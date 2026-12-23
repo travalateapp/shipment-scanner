@@ -4995,7 +4995,8 @@ function cacheRows_(name) {
       if (x === '\u0000end') break;
       parts.push(x);
     }
-    return JSON.parse(parts.join('')).map(r => r.map(x => (x && typeof x === 'object' && '$d' in x ? new Date(x.$d) : x)));
+    const json = parts.join(''), rows = JSON.parse(json);
+    return json.indexOf('"$d"') < 0 ? rows : rows.map(r => r.map(x => (x && typeof x === 'object' && '$d' in x ? new Date(x.$d) : x)));
   } catch (e) { return null; }
 }
 function cacheStore_(name, rows) {
@@ -5131,10 +5132,11 @@ function addUnit(token, unit) {
   return materialList(token);
 }
 
+/** Material code → material; made once per reading of the Materials tab. */
 function materialMap_() {
-  const m = {};
-  readMaterials_().forEach(x => { m[x.code] = x; });
-  return m;
+  const list = readMaterials_();
+  if (!list.byCode) { list.byCode = {}; list.forEach(x => { list.byCode[x.code] = x; }); }
+  return list.byCode;
 }
 
 function bomMap_() {
@@ -5236,6 +5238,7 @@ function readMoves_() {
 }
 
 function parseJson_(v, dflt) {
+  if (!v) return dflt; // an empty cell (most of them): no need to try
   try { const x = JSON.parse(String(v || '')); return x === null || x === undefined ? dflt : x; } catch (e) { return dflt; }
 }
 
@@ -5296,10 +5299,11 @@ function readLog_() {
   return rows_(SHEET.LOG).map(r => ({ at: String(r[0]), by: String(r[1]), action: String(r[2]), ref: String(r[3]), details: String(r[4]) }));
 }
 
+/** Karigar ID → name; made once per reading of the Karigars tab. */
 function karigarNames_() {
-  const m = {};
-  readKarigars_().forEach(k => { m[k.id] = k.name; });
-  return m;
+  const list = readKarigars_();
+  if (!list.names) { list.names = {}; list.forEach(k => { list.names[k.id] = k.name; }); }
+  return list.names;
 }
 
 function staffName_(id) {
@@ -5467,6 +5471,7 @@ function todayStr_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-d
 function nowStr_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'); }
 
 function toDateStr_(v) {
+  if (typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v)) return v.slice(0, 10); // already yyyy-MM-dd (with or without a time)
   if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
   const s = String(v || '').trim().replace(/^'/, '');
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
