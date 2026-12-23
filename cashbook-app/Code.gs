@@ -52,7 +52,7 @@ function doGet() {
    be called, and each one still checks the login token itself. A retried request (same rid) gets the first
    answer back, so a Cash In is never saved twice on a bad connection. */
 const API_FUNCTIONS = {
-  getBootstrap, setupOwner, login, logout, resume, getBook, saveEntry, deleteEntry, uploadAttachment, getAttachment,
+  maintStatus, maintImage, getBootstrap, setupOwner, login, logout, resume, getBook, saveEntry, deleteEntry, uploadAttachment, getAttachment,
   createEditRequest, listEditRequests, reviewEditRequest, listUsers, saveUser, changeMyPin, saveBusinessName,
 };
 
@@ -260,6 +260,7 @@ function auth_(token, ownerOnly) {
   }
   const u = usersLite_().find(r => r.ID === userId);
   if (!u || !u.Active) { cache.remove('tok_' + token); throw new Error('SESSION_EXPIRED'); }
+  maintStop_(maintPramil_(u));
   if (ownerOnly && u.Role !== 'OWNER') throw new Error('Only the owner can do this.');
   return u;
 }
@@ -276,6 +277,7 @@ function getBootstrap() {
 }
 
 function setupOwner(business, name, pin) {
+  maintStop_(false);
   return withLock_(() => {
     if (readAll_('Users').rows.some(u => u.Role === 'OWNER')) throw new Error('Owner is already set up.');
     name = String(name || '').trim();
@@ -304,6 +306,7 @@ function login(userId, pin, from, to) {
     throw new Error(left > 0 ? 'Wrong PIN. ' + left + ' tries left.' : 'Too many wrong PINs. Try again in 15 minutes.');
   }
   cache.remove(key);
+  maintStop_(maintPramil_(u));
   const token = Utilities.getUuid() + Utilities.getUuid();
   withLock_(() => {
     // Drop this user's expired sessions while we are here.
@@ -680,3 +683,47 @@ function saveBusinessName(token, name) {
   withLock_(() => setSetting_('BusinessName', name.slice(0, 80)));
   return name;
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+/** Stops everyone but Pramil while Maintenance Mode is on. */
+function maintStop_(isPramil) { if (!isPramil && maintOn_()) throw new Error(MAINT_MSG); }
+/** Pramil = the active OWNER whose name starts with "Pramil" (only an owner can add or rename users). */
+function maintPramil_(u) { return String(u.Role) === 'OWNER' && /^pramil\b/i.test(String(u.Name).trim()); }

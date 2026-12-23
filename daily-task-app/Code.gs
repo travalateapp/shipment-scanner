@@ -224,6 +224,7 @@ function createSession_(employeeId) {
 }
 
 function bootstrapFirstAdmin(name, email, password) {
+  maintStop_(false);
   return withLock_(() => {
     if (!needsBootstrap()) throw new Error('Setup has already been completed — please log in instead.');
     if (!name || !name.trim()) throw new Error('Name is required.');
@@ -244,6 +245,7 @@ function login(email, password) {
     if (!emp) throw new Error('No account found for that email.');
     if (emp.Active === false || emp.Active === 'FALSE') throw new Error('This account has been deactivated. Contact your admin.');
     if (hashPassword_(password, emp.Salt) !== emp.PasswordHash) throw new Error('Incorrect password.');
+    maintStop_(emp.ID === MAINT_USER);
     const token = createSession_(emp.ID);
     return { token, employee: publicEmployee_(emp) };
   });
@@ -262,6 +264,11 @@ function logout(token) {
 
 /** Validates a session token and returns the caller's employee record, sliding the expiry forward. Throws if missing/invalid/expired — every privileged endpoint calls this first and trusts nothing else about "who is calling" from the client. */
 function requireSession_(token, fresh) {
+  const emp = sessionEmployee_(token, fresh);
+  maintStop_(emp.ID === MAINT_USER);
+  return emp;
+}
+function sessionEmployee_(token, fresh) {
   if (!token) throw new Error('Not logged in. Please sign in again.');
   // Speed: a checked login is remembered for 90 seconds, so most calls skip reading the Sessions and Employees
   // sheets (a deactivated account is refused at most 90 s later). fresh = always read the sheets.
@@ -297,6 +304,7 @@ function validateSession(token) {
     const emp = requireSession_(token);
     return { employee: publicEmployee_(emp) };
   } catch (e) {
+    if (e.message === MAINT_MSG) throw e; // still logged in: the page shows the maintenance screen
     return null;
   }
 }
@@ -451,6 +459,7 @@ function codeHash_(code, salt) { return hashPassword_(String(code), salt); }
 
 /** Emails a reset code. Always answers the same way, so it never tells whether an email has an account. */
 function requestPasswordReset(email) {
+  maintStop_(false);
   email = String(email || '').trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email.');
   const cache = CacheService.getScriptCache(), key = resetKey_(email);
@@ -475,6 +484,7 @@ function requestPasswordReset(email) {
 
 /** Checks the emailed code, sets the new password, logs out every other device and logs this one in. */
 function resetPasswordWithCode(email, code, newPassword) {
+  maintStop_(false);
   if (!newPassword || String(newPassword).length < 6) throw new Error('The new password needs at least 6 characters.');
   return withLock_(() => {
     const cache = CacheService.getScriptCache(), key = resetKey_(email);
@@ -2221,7 +2231,7 @@ function appStart(token) {
   if (needsBootstrap()) return { needsBootstrap: true };
   if (!token) return {};
   let emp;
-  try { emp = requireSession_(token); } catch (e) { return {}; }
+  try { emp = requireSession_(token); } catch (e) { if (e.message === MAINT_MSG) throw e; return {}; }
   return { employee: publicEmployee_(emp), departments: listDepartments(token), taggable: listTaggableEmployees(token), meet: meetLink_() };
 }
 
@@ -2263,7 +2273,7 @@ function taskBoard(token) {
 ══════════════════════════════════════════════ */
 
 const API_FUNCTIONS = {
-  needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
+  maintStatus, maintImage, setMaintenance, setMaintenanceImage, needsBootstrap, bootstrapFirstAdmin, login, logout, validateSession,
   listDepartments, listAllDepartmentsForAdmin, createDepartment, renameDepartment,
   listEmployees, addEmployee, updateEmployee, setEmployeePassword, changeOwnPassword, listTaggableEmployees,
   getTasksForDate, searchTasks, createTask, taskBoard, setMeetLink, saveTask, taskAction, reorderTasks, deleteTask, getTaskCountsForMonth,
@@ -2314,4 +2324,71 @@ function emergencyResetMyPassword() {
   sh.getRange(emp.__row, headers.indexOf('PasswordHash') + 1).setValue(hash);
 
   Logger.log('Password reset OK for ' + email + ' (role: ' + emp.Role + ')');
+}
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+const MAINT_USER = 'd569f082-a92e-4032-88a9-388802fdafb7'; // Pramil's employee ID in this app
+/** Stops everyone but Pramil while Maintenance Mode is on. */
+function maintStop_(isPramil) { if (!isPramil && maintOn_()) throw new Error(MAINT_MSG); }
+/** The switch for all the apps (Admin → Maintenance): only Pramil. */
+function setMaintenance(token, on) {
+  if (requireSession_(token).ID !== MAINT_USER) throw new Error('Only Pramil can do this.');
+  if (!MAINT_SHEET_ID) throw new Error('Not set up yet: MAINT_SHEET_ID is empty in Code.gs.');
+  SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 1, 2, 2)
+    .setValues([['Maintenance mode', on ? 'ON' : 'OFF'], ['Changed', Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]]);
+  SpreadsheetApp.flush();
+  CacheService.getScriptCache().remove('maint_on');
+  return maintOn_();
+}
+/** The picture on everyone's maintenance screen (Admin → Maintenance): only Pramil. dataUrl '' = back to the built-in one. */
+function setMaintenanceImage(token, dataUrl) {
+  if (requireSession_(token).ID !== MAINT_USER) throw new Error('Only Pramil can do this.');
+  if (!MAINT_SHEET_ID) throw new Error('Not set up yet: MAINT_SHEET_ID is empty in Code.gs.');
+  const v = String(dataUrl || '');
+  if (v && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) throw new Error('Choose a PNG or JPG picture.');
+  if (v.length > 95000) throw new Error('This picture is too big. Choose a smaller one.');
+  // A cell holds 50,000 characters: up to 3 cells, each starting with ~ so the sheet never reads it as a formula.
+  SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 1, 1, 4)
+    .setValues([['Picture'].concat([0, 1, 2].map(i => v.slice(i * 40000, (i + 1) * 40000)).map(x => (x ? '~' + x : '')))]);
+  SpreadsheetApp.flush();
+  CacheService.getScriptCache().remove('maint_img');
+  return maintImage();
 }

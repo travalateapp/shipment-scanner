@@ -1091,6 +1091,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function apiCall_(fn, args) {
     var fail = function (err) {
       var msg = String((err && err.message) || err).replace(/^Exception:\s*/, '');
+      if (window.maintHit) window.maintHit(msg);
       if (msg.indexOf('SESSION_EXPIRED') >= 0) { clearCaches(); store('bp_token', null); S.token = null; showLogin('Please log in again.'); }
       else if (msg.indexOf('MAINTENANCE|') >= 0) { showMaintenance(msg.slice(msg.indexOf('MAINTENANCE|') + 12)); msg = 'The planner is under maintenance.'; }
       return Promise.reject(new Error(msg));
@@ -1184,7 +1185,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     $('maintOff').onclick = function () { if (typeof go === 'function') go('settings'); else location.hash = '#settings'; };
   }
 
+  window.maintAsk = function (fn) { return apiCall_(fn, Array.prototype.slice.call(arguments, 1)); };
+  window.maintLogin = function () { clearCaches(); store('bp_token', null); S.token = null; showLogin(); };
   function showLogin(note) {
+    window.maintWant = true; if (window.maintCheck) window.maintCheck();
     $('nav').classList.add('hidden'); $('bar').classList.add('hidden'); $('who').textContent = '';
     $('app').innerHTML = '<div class="card login"><h2>Log in</h2>' + (note ? '<div class="msg info">' + esc(note) + '</div>' : '') +
       '<label class="f">User ID</label><input type="text" id="lu" autocomplete="username" value="' + esc(load('bp_user') || '') + '">' +
@@ -6584,6 +6588,83 @@ function getRoInvoiceStyles_() {
   } else {
     showLogin();
   }
+})();
+</script>
+<!-- ═══ Maintenance Mode screen (the same block in every Travalate app) ═══ -->
+<style>
+#maintX{position:fixed;inset:0;z-index:2147483000;background:#0d1828;color:#f3f6fb;display:none;overflow:auto;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+#maintX.on{display:flex}#maintX .mxIn{margin:auto;width:100%;max-width:440px;padding:24px 20px 32px;box-sizing:border-box}
+#maintX svg{width:100%;height:auto;display:block}#maintX .mxPic{display:block;margin:0 auto;max-width:100%;max-height:52vh;border-radius:16px}#maintX h1{font-size:clamp(25px,7.4vw,34px);line-height:1.15;margin:22px 0 6px;font-weight:800;letter-spacing:-.01em;color:#f3f6fb}
+#maintX .mx8{font-size:19px;font-weight:600;color:#e8c36a;margin:0}#maintX .mxNote{font-size:15px;line-height:1.45;color:#b4c2d6;margin:14px 0 0}
+#maintX button{font:inherit;font-size:15px;border:0;border-radius:10px;padding:12px 16px;min-height:46px;cursor:pointer;margin:0}#maintX .mxGo{background:#e8c36a;color:#1b2434;font-weight:700;width:100%;margin-top:20px}
+#maintX .mxMe{background:none;color:#b4c2d6;text-decoration:underline;margin-top:6px}#maintX form{display:none;gap:8px;margin-top:8px}#maintX form.on{display:flex}
+#maintX input{flex:1;min-width:0;font:inherit;font-size:16px;border:1px solid #42587a;border-radius:10px;background:#14233a;color:#fff;padding:10px 12px;margin:0}#maintX .mxErr{color:#ffb4a6;font-size:14px;min-height:20px;margin:8px 0 0}
+#maintX button:focus-visible,#maintX input:focus-visible{outline:3px solid #9cc3ee;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){#maintX .mxArm{animation:mxSew 1.6s ease-in-out infinite}@keyframes mxSew{50%{transform:translateY(3px)}}}
+</style>
+<div id="maintX" role="dialog" aria-modal="true" aria-labelledby="mxT"><div class="mxIn">
+<svg viewBox="0 0 360 300" role="img" aria-label="A suitcase robot, half built, in a workshop">
+<defs><linearGradient id="mrA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#36a090"/><stop offset="1" stop-color="#1c665d"/></linearGradient><linearGradient id="mrM" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d9cb3"/><stop offset=".5" stop-color="#dbe3ee"/><stop offset="1" stop-color="#8392aa"/></linearGradient><radialGradient id="mrL" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#2b4668"/><stop offset="1" stop-color="#101d30"/></radialGradient></defs>
+<rect width="360" height="300" rx="16" fill="url(#mrL)"/>
+<g stroke="#30496b" stroke-width="2" fill="none"><path d="M18 60h54M18 104h54"/><path d="M28 60V44h12v16M48 60V38h9v22M28 104V84h22v20M56 104V90h9v14"/></g>
+<rect x="0" y="262" width="360" height="38" fill="#0c1626"/><path d="M0 262h360" stroke="#3a5275" stroke-width="2"/>
+<rect x="96" y="250" width="168" height="14" rx="4" fill="#5b6b84"/><path d="M108 257h144" stroke="#e8c36a" stroke-width="5" stroke-dasharray="12 10"/>
+<path d="M180 0v44" stroke="#c7d2e2" stroke-width="3"/><path d="M164 0h32v12h-32z" fill="#e0793a"/><path d="M180 44c-9 0-9 13 0 13" fill="none" stroke="#c7d2e2" stroke-width="4" stroke-linecap="round"/>
+<g><path d="M150 58h60" stroke="#c7d2e2" stroke-width="3"/><rect x="134" y="60" width="92" height="56" rx="20" fill="url(#mrA)"/><rect x="144" y="69" width="72" height="38" rx="13" fill="#0e1a2b"/><circle cx="165" cy="87" r="7.5" fill="#ffd98a"/><circle cx="195" cy="87" r="7.5" fill="#ffd98a"/><path d="M171 98c5 4 13 4 18 0" fill="none" stroke="#ffd98a" stroke-width="2.5" stroke-linecap="round"/><path d="M134 80h-8v16h8M226 80h8v16h-8" fill="#e0793a"/></g>
+<g fill="none" stroke-width="3" stroke-linecap="round"><path d="M168 116c-6 10 8 12 2 24" stroke="#e8c36a"/><path d="M180 116c5 9-5 14 0 24" stroke="#e0793a"/><path d="M192 116c7 9-6 13-1 24" stroke="#9cc3ee"/></g>
+<rect x="120" y="140" width="120" height="92" rx="16" fill="#0e1a2b" stroke="#8d9cb3" stroke-width="3"/>
+<path d="M184 141.500H136c-8 0-14 6-14 14v61c0 8 6 14 14 14h48z" fill="url(#mrA)"/><path d="M138 152v68M152 152v68M166 152v68" stroke="#17564f" stroke-width="4" stroke-linecap="round"/><rect x="132" y="176" width="44" height="20" rx="4" fill="#f3ead7"/><text x="154" y="190" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" font-weight="800" fill="#17564f">MARK 8</text>
+<g><circle cx="207" cy="168" r="13" fill="none" stroke="#e8c36a" stroke-width="6" stroke-dasharray="5 3.170"/><circle cx="207" cy="168" r="8" fill="#b98947"/><circle cx="224" cy="190" r="8" fill="none" stroke="#c7d2e2" stroke-width="5" stroke-dasharray="3.500 2.780"/><circle cx="224" cy="190" r="4" fill="#8d9cb3"/></g>
+<path d="M190 200c10 10 20-4 26 10s14 4 18 10M190 212c12 8 18 2 26 12" fill="none" stroke="#e0793a" stroke-width="3" stroke-linecap="round"/><path d="M184 142v88" stroke="#e8c36a" stroke-width="2.500" stroke-dasharray="4 4"/>
+<path d="M120 164H98v34" fill="none" stroke="url(#mrA)" stroke-width="0"/><path d="M120 164h-16c-8 0-12 5-12 12v22" fill="none" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="120" cy="164" r="9" fill="#e0793a"/><path d="M82 212c0-14 20-14 20 0" fill="none" stroke="#e0793a" stroke-width="7" stroke-linecap="round"/>
+<g fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="6 5"><path d="M240 158h18c10 0 15 6 15 15v25h-10v-22c0-5-3-8-8-8h-15z"/><path d="M257 214c0-16 22-16 22 0"/></g>
+<path d="M146 232v8M214 232v8" stroke="#c7d2e2" stroke-width="8"/><circle cx="146" cy="243" r="9" fill="#1b2434" stroke="#8d9cb3" stroke-width="4"/><circle cx="214" cy="243" r="9" fill="none" stroke="#9cc3ee" stroke-width="2" stroke-dasharray="5 4"/>
+<g transform="translate(270 283) rotate(-6)"><path d="M0 0h30" stroke="#c7d2e2" stroke-width="10" stroke-linecap="round"/><circle cx="-2" cy="0" r="8" fill="#e0793a"/><path d="M38-8c14 0 14 16 0 16" fill="none" stroke="#e0793a" stroke-width="6" stroke-linecap="round"/></g>
+<path d="M36 280l34-8" stroke="#8d9cb3" stroke-width="6" stroke-linecap="round"/><path d="M78 263c-8 0-11 8-6 13s12 3 13-3" fill="none" stroke="#8d9cb3" stroke-width="5" stroke-linecap="round"/>
+<g class="mxArm"><path d="M336 262V130l-46-14" fill="none" stroke="url(#mrM)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/><circle cx="336" cy="130" r="9" fill="#e0793a"/><path d="M290 116l-40 34" stroke="#c7d2e2" stroke-width="8" stroke-linecap="round"/><circle cx="290" cy="116" r="8" fill="#e0793a"/><path d="M250 150l-7 6" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+<g stroke="#ffd98a" stroke-width="2.500" stroke-linecap="round"><path d="M240 148l-5-9M236 157l-10-3M248 163l4 9M238 164l-6 7M251 146l1-9"/></g><circle cx="242" cy="157" r="5" fill="#fff6dc"/>
+</svg>
+<h1 id="mxT">Maintenance Mode On</h1><p class="mx8">Mark 8 in Production</p>
+<p class="mxNote">This app is closed for now. It opens again by itself when the work is finished.</p>
+<button type="button" class="mxGo">Try again</button><button type="button" class="mxMe">Pramil’s login</button>
+<form autocomplete="off"><input type="password" inputmode="numeric" placeholder="Pramil’s PIN" aria-label="Pramil’s PIN"><button type="submit" class="mxGo" style="width:auto;margin:0">Open</button></form>
+<p class="mxErr" role="alert"></p>
+</div></div>
+<script>
+(function () {
+  // Each page sets: maintAsk(fn, args…) → promise of a server call; maintLogin() → shows its login screen (apps with a
+  // login), or maintPin = true (apps opened with a pass).
+  var x = document.getElementById('maintX'), q = function (s) { return x.querySelector(s); }, timer = null, checking = false;
+  // Pramil's own picture, when he uploaded one (TravalBook → Admin → Maintenance); the built-in drawing until it arrives.
+  function picture() {
+    if (!window.maintAsk || q('.mxPic')) return;
+    window.maintAsk('maintImage').then(function (src) {
+      if (!/^data:image\/(png|jpeg);base64,/.test(String(src || '')) || q('.mxPic')) return;
+      var i = new Image(); i.className = 'mxPic'; i.alt = ''; i.onload = function () { var s = q('svg'); if (s) s.replaceWith(i); }; i.src = src;
+    }, function () {});
+  }
+  function open() { if (x.classList.contains('on')) return; x.classList.add('on'); picture(); q('.mxErr').textContent = ''; timer = setInterval(function () { look(true); }, 60000); }
+  function close() { x.classList.remove('on'); clearInterval(timer); }
+  function look(quiet) {
+    if (checking || !window.maintAsk) return; checking = true; if (!quiet) q('.mxGo').textContent = 'Checking…';
+    window.maintAsk('maintStatus').then(function (on) { if (!on) location.reload(); else if (!quiet) q('.mxErr').textContent = 'Still closed. Please try again later.'; },
+      function (e) { if (!quiet) q('.mxErr').textContent = String((e && e.message) || e); }).then(function () { checking = false; q('.mxGo').textContent = 'Try again'; });
+  }
+  /** Called with every server error: true (and the screen opens) when it is the Maintenance Mode answer. */
+  window.maintHit = function (e) { if (String((e && e.message) || e || '').indexOf('Maintenance Mode On') < 0) return false; open(); return true; };
+  /** For login screens: opens the screen when Maintenance Mode is on. */
+  window.maintCheck = function () { if (window.maintAsk && !window.maintMe) window.maintAsk('maintStatus').then(function (on) { if (on && !window.maintMe) open(); }, function () {}); };
+  if (window.maintWant) window.maintCheck(); // the login screen opened before this block was read
+  q('.mxGo').onclick = function () { look(false); };
+  q('.mxMe').onclick = function () {
+    if (window.maintPin) { q('form').classList.add('on'); q('input').focus(); return; }
+    window.maintMe = true; close(); if (window.maintLogin) window.maintLogin();
+  };
+  q('form').onsubmit = function (ev) {
+    ev.preventDefault(); q('.mxErr').textContent = 'Checking…';
+    window.maintAsk('maintUnlock', q('input').value).then(function (pass) { try { sessionStorage.setItem('maint_pass', pass); } catch (e) { /* asked again */ } location.reload(); },
+      function (e) { q('.mxErr').textContent = String((e && e.message) || e).replace(/^\w*(Error|Exception):\s*/, ''); });
+  };
 })();
 </script>
 </body>

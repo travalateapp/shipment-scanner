@@ -55,6 +55,8 @@ const SETTING_DEFAULTS = [
   ['App PIN', ''],
   // Shared secret for the Production App (it creates POs here and downloads their PDFs). Empty = no other app can.
   ['API Secret', ''],
+  // Opens the app for Pramil during Maintenance Mode (this app has no users). Empty = nobody.
+  ['Maintenance PIN', ''],
 ];
 
 const PDF_MIN_ROWS = 15; // empty rows keep the item table the same height as the template
@@ -103,6 +105,7 @@ function checkPin_(pin) {
 }
 
 function getInitData(pin) {
+  maint_();
   checkPin_(pin);
   ensureSchema_();
   return initData_();
@@ -211,6 +214,7 @@ function appendItems_(d) {
  * Returns the PDF itself (base64) so the page downloads it to the device, plus the refreshed lists.
  */
 function savePO(po, pin) {
+  maint_();
   checkPin_(pin);
   return savePO_(po);
 }
@@ -250,6 +254,7 @@ function savePO_(po) {
 
 /** Everything about a saved PO, to open it on the New PO screen for editing. */
 function getPo(poNumber, pin) {
+  maint_();
   checkPin_(pin);
   return getPo_(poNumber);
 }
@@ -283,6 +288,7 @@ function poItems_(poNumber) {
  * and returns the new PDF like savePO. The PO # stays the same.
  */
 function updatePO(po, pin) {
+  maint_();
   checkPin_(pin);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -334,12 +340,14 @@ function updatePO_(po) {
 
 /** Makes the PDF again for an existing PO (e.g. after changing Settings or vendor details) and returns it. */
 function regeneratePdf(poNumber, pin) {
+  maint_();
   checkPin_(pin);
   return pdfResult_(regenerate_(poNumber));
 }
 
 /** The PDF of an existing PO for download. Made again if the Drive copy was deleted. */
 function getPdf(poNumber, pin) {
+  maint_();
   checkPin_(pin);
   return getPdf_(poNumber);
 }
@@ -618,6 +626,7 @@ function getVendors_() {
  * payload = { vendor: {...}, products: [{item, description, rate}] }
  */
 function saveVendor(payload, pin) {
+  maint_();
   checkPin_(pin);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -657,6 +666,7 @@ function saveVendor(payload, pin) {
 
 /** Items of an existing PO, used by "Repeat last order". */
 function getPoItems(poNumber, pin) {
+  maint_();
   checkPin_(pin);
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ITEMS);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -1054,3 +1064,68 @@ function esc_(t) {
   return String(t == null ? '' : t)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+/*
+ * This app's functions do not carry a login, so Pramil opens it with his PIN on the maintenance screen: that gives his
+ * page a pass (6 hours), and its calls come through maintCall. maint_() is the first line of every function the page
+ * can call. MAINT_PASS_ is set for this one request only.
+ */
+let MAINT_PASS_ = false;
+function maint_() { if (!MAINT_PASS_ && maintOn_()) throw new Error(MAINT_MSG); }
+function maintUnlock(pin) {
+  const cache = CacheService.getScriptCache(), fails = Number(cache.get('maint_fail') || 0);
+  if (fails >= 5) throw new Error('Too many wrong PINs. Try again in 15 minutes.');
+  if (!String(pin || '').trim() || !maintPinOk_(String(pin).trim())) { cache.put('maint_fail', String(fails + 1), 900); throw new Error('Wrong PIN.'); }
+  cache.remove('maint_fail');
+  const pass = Utilities.getUuid();
+  cache.put('maint_pass_' + pass, '1', 21600);
+  return pass;
+}
+function maintCall(pass, fn, args) {
+  if (maintOn_() && !(pass && CacheService.getScriptCache().get('maint_pass_' + pass))) throw new Error(MAINT_MSG);
+  const f = Object.prototype.hasOwnProperty.call(MAINT_FNS_(), fn) ? MAINT_FNS_()[fn] : null;
+  if (!f) throw new Error('Unknown action.');
+  MAINT_PASS_ = true;
+  try { return f.apply(null, Array.isArray(args) ? args : []); } finally { MAINT_PASS_ = false; }
+}
+function MAINT_FNS_() { return { getInitData, savePO, getPo, updatePO, regeneratePdf, getPdf, saveVendor, getPoItems }; }
+function maintPinOk_(pin) { const want = String(getSettings_()['Maintenance PIN'] || '').trim(); return !!want && pin === want; }

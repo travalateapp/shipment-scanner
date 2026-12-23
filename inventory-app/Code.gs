@@ -279,6 +279,7 @@ function packagingLinkList_() {
 }
 
 function getPackagingLinks(adminCode) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
   return { success: true, links: packagingLinkList_() };
@@ -287,6 +288,7 @@ function getPackagingLinks(adminCode) {
 /** Links packaging to a product (qty > 0), changes its qty, or unlinks it
  *  (qty 0). Requires a valid Admin PIN. Returns the new link list. */
 function setPackagingLink(adminCode, productSku, packagingSku, qty) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -367,11 +369,13 @@ function loadFavorites() {
 
 /** Returns favorites for display purposes (any user can VIEW which are starred). */
 function getFavorites() {
+  maint_();
   return loadFavorites();
 }
 
 /** Toggles a SKU's favorite status. Requires a valid Admin PIN. */
 function toggleFavorite(adminCode, sku) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -431,6 +435,7 @@ function prettifyDateHeader_(raw) {
 //  them without a second round-trip.
 // ─────────────────────────────────────────────────────────────
 function getInventorySnapshot() {
+  maint_();
   try {
     const srSh = getActiveStockSheet();
     const lastRow = srSh.getLastRow();
@@ -678,6 +683,7 @@ function getNextGroupId_(txSh) {
 }
 
 function processInventoryEntry(payload) {
+  maint_();
   try {
     const ss    = SpreadsheetApp.getActiveSpreadsheet();
     const txSh  = ss.getSheetByName(CONFIG.SHEETS.TRANSACTIONS);
@@ -1165,6 +1171,7 @@ function buildReportEmailHtml(title, rows, qtyLabel, startDate, endDate) {
 /** TRIGGERED weekly (Saturday morning). Builds and emails both reports
  *  for the most recent Sat→Fri window to all REPORT_EMAILS. */
 function sendWeeklyFavoriteReport() {
+  MAINT_PASS_ = true; // an automatic job: goes on during Maintenance Mode
   const { start, end } = getLastWeekRange();
   const { outRows, inRows } = buildFavoriteProductReport(start, end);
 
@@ -1216,6 +1223,7 @@ function installWeeklyReportTrigger() {
  *  ANY custom date range, returned as data for client-side download
  *  (not emailed). reportType: "out" | "in". scope: "favorites" | "all" */
 function getCustomRangeReport(startDateStr, endDateStr, reportType, scope) {
+  maint_();
   const start = new Date(startDateStr + "T00:00:00");
   const end   = new Date(endDateStr + "T00:00:00");
   const { outRows, inRows } = buildFavoriteProductReport(start, end, scope);
@@ -1245,6 +1253,7 @@ function getCustomRangeReport(startDateStr, endDateStr, reportType, scope) {
  *  (today, -1, -2, -3 = 4 days total), formatted for the "edit my
  *  entry" list. Excludes already-edited entries (one-time-edit rule). */
 function getMyTodayEntries(employeeName) {
+  maint_();
   const ss   = SpreadsheetApp.getActiveSpreadsheet();
   const txSh = ss.getSheetByName(CONFIG.SHEETS.TRANSACTIONS);
   ensureTransactionsEditColumns(txSh);
@@ -1331,6 +1340,7 @@ function getMyTodayEntries(employeeName) {
  *  server-side to a maximum 7-day span and cannot extend into the
  *  future, regardless of what the client sends. */
 function getAllEntriesForAdmin(adminCode, startDateStr, endDateStr) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -1594,6 +1604,7 @@ function editTransaction(params) {
  *  edited again via the employee path (matches the single-row behavior,
  *  just applied once per group instead of per row). */
 function editTransactionGroup(params) {
+  maint_();
   try {
     const ss   = SpreadsheetApp.getActiveSpreadsheet();
     const txSh = ss.getSheetByName(CONFIG.SHEETS.TRANSACTIONS);
@@ -1953,6 +1964,7 @@ function recalculateSkuCascadeFromDate(srSh, fromDate, skuKey, preloadedSrData, 
 //  6. Re-installs itself for next month
 // ─────────────────────────────────────────────────────────────
 function monthlyRollover() {
+  MAINT_PASS_ = true; // an automatic job: goes on during Maintenance Mode
   const ss  = SpreadsheetApp.getActiveSpreadsheet();
   const now = new Date();
 
@@ -2139,6 +2151,7 @@ function monthlyRollover() {
 //  carry-forward values are written.
 // ─────────────────────────────────────────────────────────────
 function carryForwardStock() {
+  MAINT_PASS_ = true; // an automatic job: goes on during Maintenance Mode
   const srSh      = getActiveStockSheet();
   const dataRange = srSh.getDataRange();
   let   data      = dataRange.getValues();
@@ -2217,6 +2230,7 @@ function carryForwardStock() {
 //  into ONE server round-trip instead of two separate calls on page load.
 // ─────────────────────────────────────────────────────────────
 function getFormInitData() {
+  maint_();
   return {
     skus: getSKUs(),
     employees: getEmployees()
@@ -2233,6 +2247,7 @@ function getFormInitData() {
 //  as the rest of the reporting functions in this file.
 // ─────────────────────────────────────────────────────────────
 function getDashboardData() {
+  maint_();
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -2384,6 +2399,7 @@ function getSkuCanonicalCaseMap_() {
 //  execution) plus a single targeted row read — NOT a full-sheet read.
 // ─────────────────────────────────────────────────────────────
 function getCurrentStock(sku) {
+  maint_();
   const srSh   = getActiveStockSheet();
   const skuKey = String(sku).trim().toUpperCase();
 
@@ -2424,6 +2440,7 @@ function getCurrentStock(sku) {
 //                    (no opening qty — value is FLOOR(component stock / N))
 // ─────────────────────────────────────────────────────────────
 function addNewSKU(payload) {
+  maint_();
   /*
     SINGLE payload = {
       type: "single",
@@ -2776,6 +2793,7 @@ function loadEmployees() {
 
 /** Names for the login / My Entries dropdowns: disabled employees are left out. */
 function getEmployees() {
+  maint_();
   return loadEmployees().filter(e => !e.disabled).map(e => e.name);
 }
 
@@ -2789,6 +2807,7 @@ function isEmployeeDisabled_(name) {
 }
 
 function verifyEmployeeCode(name, code) {
+  maint_();
   const emp = loadEmployees().find(e => e.name === name);
   if (!emp) return { valid: false, message: "Employee not found." };
   if (emp.disabled) return { valid: false, message: EMPLOYEE_DISABLED_MSG_ };
@@ -2799,6 +2818,7 @@ function verifyEmployeeCode(name, code) {
 /** Verifies a PIN belongs to an Admin specifically. Used to gate the
  *  Add/Remove Employee panel. Does NOT reveal which names are admins. */
 function verifyAdminCode(code) {
+  maint_();
   const emp = loadEmployees().find(e => e.isAdmin && !e.disabled && e.code === String(code).trim());
   if (!emp) return { valid: false, message: "Incorrect Admin PIN." };
   return { valid: true, name: emp.name };
@@ -2811,6 +2831,7 @@ function verifyAdminCode(code) {
  *  the identity shown in the topbar and whether the Admin Panel nav item
  *  is visible; it does NOT bypass the per-entry PIN check. */
 function loginEmployeeSession(name, pin) {
+  maint_();
   const check = verifyEmployeeCode(name, pin);
   if (!check.valid) return { success: false, message: check.message || "Invalid name or PIN." };
   return { success: true, name: name, isAdmin: !!check.isAdmin };
@@ -2820,6 +2841,7 @@ function loginEmployeeSession(name, pin) {
  *  own account. Always requires the CURRENT pin as reauthentication.
  *  newPin may be null/'' if nothing changed (no-op success). */
 function updateOwnPin(name, currentPin, newPin) {
+  maint_();
   try {
     const check = verifyEmployeeCode(name, currentPin);
     if (!check.valid) return { success: false, message: "Current PIN is incorrect." };
@@ -2849,6 +2871,7 @@ function updateOwnPin(name, currentPin, newPin) {
  *  employee is required — the admin is resetting a forgotten/compromised
  *  PIN, not proving their own identity. */
 function resetEmployeePin(adminCode, targetName, newPin) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -2869,6 +2892,7 @@ function resetEmployeePin(adminCode, targetName, newPin) {
 
 /** Adds a new employee. Requires a valid Admin PIN. */
 function addEmployee(adminCode, newName, newCode) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -2896,6 +2920,7 @@ function addEmployee(adminCode, newName, newCode) {
  *  refused) and the name disappears from the login dropdowns. Their old
  *  entries stay as they are. Enabling brings everything back. */
 function setEmployeeStatus(adminCode, targetName, enable) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -2919,6 +2944,7 @@ function adminEmployeeRows_() {
 /** Removes an employee by name. Requires a valid Admin PIN.
  *  Prevents removing the last remaining Admin. */
 function removeEmployee(adminCode, targetName) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -2943,6 +2969,7 @@ function removeEmployee(adminCode, targetName) {
  *  excluded so the panel only manages regular employees, and PINs
  *  are never sent to the client. */
 function getEmployeeNamesForAdmin(adminCode) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
   const employees = adminEmployeeRows_();
@@ -2953,6 +2980,7 @@ function getEmployeeNamesForAdmin(adminCode) {
  *  7-day entries list into ONE server round-trip, instead of firing
  *  3 separate google.script.run calls when the Admin panel unlocks. */
 function getAdminPanelInitData(adminCode) {
+  maint_();
   const adminCheck = verifyAdminCode(adminCode);
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
@@ -3702,6 +3730,7 @@ function addSkuFromPost_(body) {
 //  the cache instead of saving an entry twice.
 // ─────────────────────────────────────────────────────────────
 const PAGE_API_ = {
+  maintStatus, maintImage, maintUnlock, maintCall,
   getFormInitData, getDashboardData, getInventorySnapshot, getCurrentStock, getEmployees,
   loginEmployeeSession, verifyEmployeeCode, verifyAdminCode, updateOwnPin,
   processInventoryEntry, addNewSKU, getMyTodayEntries, editTransactionGroup,
@@ -3747,6 +3776,7 @@ function doPost(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
+  MAINT_PASS_ = true; // another Travalate app, with the shared secret: goes on during Maintenance Mode
   let result;
   try {
     if (body.action === "sync") {
@@ -3987,3 +4017,68 @@ function getProductionSnapshotExtras_() {
     return { inProduction: {}, inProductionParts: {}, repairs: {}, repairParts: {} };
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+/*
+ * This app's functions do not carry a login, so Pramil opens it with his PIN on the maintenance screen: that gives his
+ * page a pass (6 hours), and its calls come through maintCall. maint_() is the first line of every function the page
+ * can call. MAINT_PASS_ is set for this one request only.
+ */
+let MAINT_PASS_ = false;
+function maint_() { if (!MAINT_PASS_ && maintOn_()) throw new Error(MAINT_MSG); }
+function maintUnlock(pin) {
+  const cache = CacheService.getScriptCache(), fails = Number(cache.get('maint_fail') || 0);
+  if (fails >= 5) throw new Error('Too many wrong PINs. Try again in 15 minutes.');
+  if (!String(pin || '').trim() || !maintPinOk_(String(pin).trim())) { cache.put('maint_fail', String(fails + 1), 900); throw new Error('Wrong PIN.'); }
+  cache.remove('maint_fail');
+  const pass = Utilities.getUuid();
+  cache.put('maint_pass_' + pass, '1', 21600);
+  return pass;
+}
+function maintCall(pass, fn, args) {
+  if (maintOn_() && !(pass && CacheService.getScriptCache().get('maint_pass_' + pass))) throw new Error(MAINT_MSG);
+  const f = Object.prototype.hasOwnProperty.call(MAINT_FNS_(), fn) ? MAINT_FNS_()[fn] : null;
+  if (!f) throw new Error('Unknown action.');
+  MAINT_PASS_ = true;
+  try { return f.apply(null, Array.isArray(args) ? args : []); } finally { MAINT_PASS_ = false; }
+}
+function MAINT_FNS_() { return PAGE_API_; }
+function maintPinOk_(pin) { return loadEmployees().some(e => /^pramil\b/i.test(e.name) && e.isAdmin && !e.disabled && e.code === pin); }

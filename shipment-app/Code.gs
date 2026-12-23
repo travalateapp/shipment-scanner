@@ -99,6 +99,7 @@ function deriveSessionFromEmployeeRow_(row) {
 }
 
 function loginEmployee(name, pin) {
+  maint_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(SHEET_EMPLOYEES);
   if (!sheet) {
@@ -149,6 +150,7 @@ function loginEmployee(name, pin) {
  *  and callers must not treat a bare name match here as proof of
  *  identity the way a successful loginEmployee() call is. */
 function getEmployeeSession(name) {
+  maint_();
   const sheet = ensureEmployeesSheet_();
   const data = sheet.getDataRange().getValues();
   const nameLower = (name || "").toString().trim().toLowerCase();
@@ -177,6 +179,7 @@ function ensureEmployeesSheet_() {
 }
 
 function getEmployees() {
+  maint_();
   const sheet = ensureEmployeesSheet_();
   const data = sheet.getDataRange().getValues();
   return data.slice(1).map(r => ({
@@ -189,6 +192,7 @@ function getEmployees() {
 }
 
 function addEmployee(name, pin, role, modules, requesterName, requesterRole) {
+  maint_();
   if (!isRequesterAdmin_(requesterName)) {
     return { success: false, message: "You do not have permission to add employees." };
   }
@@ -205,6 +209,7 @@ function addEmployee(name, pin, role, modules, requesterName, requesterRole) {
  *  reauthentication is required, since the admin is resetting someone
  *  else's forgotten/compromised PIN, not proving their own identity. */
 function updateEmployee(name, updates, requesterName, requesterRole) {
+  maint_();
   try {
     if (!isRequesterAdmin_(requesterName)) {
       return { success: false, message: "You do not have permission to update employees." };
@@ -242,6 +247,7 @@ function updateEmployee(name, updates, requesterName, requesterRole) {
  *  newName:     required, the (possibly unchanged) name to save.
  *  newPin:      optional — pass null/'' to keep the existing PIN. */
 function updateOwnProfile(currentName, currentPin, newName, newPin) {
+  maint_();
   try {
     const sheet = ensureEmployeesSheet_();
     const data = sheet.getDataRange().getValues();
@@ -286,6 +292,7 @@ function updateOwnProfile(currentName, currentPin, newName, newPin) {
 
 /** Enable or disable an employee account. Admins cannot be disabled. */
 function toggleEmployeeStatus(name, newStatus, requesterName, requesterRole) {
+  maint_();
   try {
     if (!isRequesterAdmin_(requesterName)) {
       return { success: false, message: "You do not have permission to enable/disable employees." };
@@ -307,6 +314,7 @@ function toggleEmployeeStatus(name, newStatus, requesterName, requesterRole) {
 }
 
 function deleteEmployee(name, requesterName, requesterRole) {
+  maint_();
   if (!isRequesterAdmin_(requesterName)) {
     return { success: false, message: "You do not have permission to delete employees." };
   }
@@ -331,6 +339,7 @@ function deleteEmployee(name, requesterName, requesterRole) {
 
 // ── SKU MASTER EDITOR (admin only) ────────────────────────────
 function getSkuMasterFull() {
+  maint_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_SKU);
   if (!sheet) return { headers: [], rows: [] };
@@ -354,6 +363,7 @@ function getSkuMasterFull() {
  *  call succeeds — see saveSkuForm_), so writing here is all it takes
  *  for the change to be live everywhere. */
 function updateSkuRow(rowIndex, cells, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SKU_MASTER")) {
       return { success: false, message: "You do not have permission to edit SKU Master." };
@@ -374,6 +384,7 @@ function updateSkuRow(rowIndex, cells, requesterName, requesterRole) {
  *  Requires the SKU_MASTER_DELETE module specifically (not just
  *  SKU_MASTER) — enforced here now, not just hidden client-side. */
 function deleteSkuRow(rowIndex, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SKU_MASTER_DELETE")) {
       return { success: false, message: "You do not have permission to delete SKU rows." };
@@ -388,6 +399,7 @@ function deleteSkuRow(rowIndex, requesterName, requesterRole) {
 }
 
 function addSkuRow(cells, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SKU_MASTER")) {
       return { success: false, message: "You do not have permission to add SKU rows." };
@@ -454,6 +466,7 @@ function getSkuHeaderMap_() {
 
 // ── SKU DATA ──────────────────────────────────────────────────
 function getSkuData() {
+  maint_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_SKU);
   if (!sheet) return { skus: [], data: [] };
@@ -748,6 +761,7 @@ function columnLetter_(col) {
 // a normal SKU (column B) or an Amazon SKU (column C) — whichever list
 // the employee was actually choosing from.
 function setInventorySkuMapping(sku, inventorySku) {
+  maint_();
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_SKU);
@@ -780,6 +794,7 @@ function setInventorySkuMapping(sku, inventorySku) {
 // actually present are updated, so this works both for the full
 // "Map Now" flow (all 6 at once) and for editing just one field later.
 function setRoFieldsForSku(sku, fields) {
+  maint_();
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_SKU);
@@ -815,6 +830,7 @@ function setRoFieldsForSku(sku, fields) {
 // Master_SKU list, so an employee can pick the correct match
 // instead of typing it by hand.
 function getInventorySkuListFromInventory() {
+  maint_();
   try {
     const res = callInventoryWebApp_({ action: "getSkuList" });
     if (!res.success) return { success: false, message: res.error || "Failed to fetch Inventory SKU list." };
@@ -859,6 +875,7 @@ function getInventoryStockForSku(sku) {
 // the same "latest non-blank value" as getStock), kept 30 s in the script
 // cache. Returns JSON { sku: { success, stock, unmapped } }.
 function getInventoryStockForSkus(skus) {
+  maint_();
   const out = {};
   const list = (Array.isArray(skus) ? skus : []).map(s => String(s || "").trim()).filter(Boolean);
   if (!list.length) return JSON.stringify(out);
@@ -903,6 +920,7 @@ function getInventoryStockForSkus(skus) {
 // by the time this is called, `sku` already IS an Amazon SKU, not the
 // normal column-B SKU.
 function addUpc(sku, platform, upc) {
+  maint_();
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_SKU);
@@ -968,6 +986,7 @@ function callInventoryWebApp_(body) {
  *  auth (INVENTORY_SHARED_SECRET) against Inventory's own new
  *  getCurrentStockSnapshot() (action "getStockSnapshot" in its doPost). */
 function getInventoryStockSnapshot() {
+  maint_();
   return callInventoryWebApp_({ action: "getStockSnapshot" });
 }
 
@@ -1061,6 +1080,7 @@ function reverseShipmentInventory_(shipmentId, date, employee, platform, city, p
 
 // ── SUBMIT SHIPMENT ───────────────────────────────────────────
 function submitShipment(payload) {
+  maint_();
   /*
   payload = {
     employee, platform, poNumber, date, city,
@@ -1245,6 +1265,7 @@ function ensureShipmentsSheet_() {
 /** 🚚 Dispatch Date: the day a shipment actually left. ymd = 'yyyy-mm-dd', or '' to clear it. The Blinkit Planner
  *  counts an RO as shipped on this day (for shipments entered from 26-11-2026 on), not on the shipment's DATE. */
 function setShipmentDispatchDate(id, ymd, employee) {
+  maint_();
   const v = String(ymd || '').trim();
   if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { success: false, message: 'Pick a date.' };
   const lock = LockService.getScriptLock();
@@ -1332,6 +1353,7 @@ function sumPackedBySkuFromBoxes_(boxes) {
  *  Inventory again ("reverseAdjustment", the stock-out counterpart of
  *  the stock-in the reduction made). A line cannot have both. */
 function adjustShipmentQuantities(shipmentId, adjustments, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_ADJUST")) {
       return { success: false, message: "You do not have permission to adjust shipments." };
@@ -1615,6 +1637,7 @@ function warehouseDisplayKey_(w) {
  *  for looking up Consignee/Billed-To details when generating an RO
  *  Invoice. */
 function getBlinkitWarehouses() {
+  maint_();
   const sheet = ensureWarehousesSheet_();
   const data = sheet.getDataRange().getValues();
   return data.slice(1)
@@ -1686,6 +1709,7 @@ function getWarehouseByName_(name) {
  *  its own, exactly as before this feature existed, so the simple
  *  single-warehouse-per-name case needs no extra steps. */
 function addBlinkitWarehouse(name, address, gst, consignee, state, extra, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "WAREHOUSES")) {
       return { success: false, message: "You do not have permission to add warehouses." };
@@ -1757,6 +1781,7 @@ function findWarehouseRow_(data, name, fields) {
  *  fields.originalCode (the Code it had when the form was opened, "" if
  *  none). See findWarehouseRow_. */
 function updateBlinkitWarehouse(name, fields, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "WAREHOUSES")) {
       return { success: false, message: "You do not have permission to edit warehouses." };
@@ -1833,6 +1858,7 @@ function ensureRoSettingsSheet_() {
  *  client-side same as other admin-gated screens — see
  *  updateRoSettings for the actual write-side guard). */
 function getRoSettings() {
+  maint_();
   const sheet = ensureRoSettingsSheet_();
   const data = sheet.getDataRange().getValues();
   const map = {};
@@ -1849,6 +1875,7 @@ function getRoSettings() {
  *  (the client never trusts its own role flag for a write like this;
  *  the PIN is re-checked here). */
 function updateRoSettings(adminPin, settings) {
+  maint_();
   try {
     const employees = getEmployees();
     const admin = employees.find(e =>
@@ -2004,6 +2031,7 @@ function isInvoiceNumberCancelled_(invoiceNumber) {
  *  Admin tab's list only shows numbers someone might genuinely want
  *  restored, not routine delete history. Newest first. */
 function getCancelledInvoiceNumbers() {
+  maint_();
   const sheet = ensureCancelledInvoicesSheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
@@ -2033,6 +2061,7 @@ function getCancelledInvoiceNumbers() {
  *  client's claimed role is never trusted for this, same pattern as
  *  deleteShipmentRecord. */
 function restoreCancelledInvoiceNumber(invoiceNumber, requesterName, requesterRole) {
+  maint_();
   try {
     if (!isRequesterAdmin_(requesterName)) {
       return { success: false, message: "Only an admin can restore a cancelled invoice number." };
@@ -2229,6 +2258,7 @@ function checkRoEligibility_(shipmentId, opts) {
  *  Invoice", and "unmapped SKUs" early, so an employee never fills in
  *  all 6 required fields only to be blocked at the very end. */
 function getRoEligibility(shipmentId) {
+  maint_();
   const result = checkRoEligibility_(shipmentId);
   if (!result.success) return result;
   return { success: true };
@@ -2468,6 +2498,7 @@ function redownloadRoInvoice_impl_(shipmentId) {
  *  bypasses that broken pathway entirely by sending a single plain string
  *  instead of a nested object graph. */
 function redownloadRoInvoice(shipmentId) {
+  maint_();
   return JSON.stringify(redownloadRoInvoice_impl_(shipmentId));
 }
 
@@ -2557,6 +2588,7 @@ function createRoInvoice_impl_(params) {
  *  why this explicitly JSON.stringify's instead of returning the object
  *  directly. */
 function createRoInvoice(params) {
+  maint_();
   return JSON.stringify(createRoInvoice_impl_(params));
 }
 
@@ -2629,6 +2661,7 @@ function checkDummyRoEligibility_(boxes, platform) {
  *  getRoEligibility() but takes the boxes straight from the client's
  *  in-memory dummy shipment instead of looking one up by ID. */
 function getDummyRoEligibility(boxes, platform) {
+  maint_();
   const result = checkDummyRoEligibility_(boxes, platform);
   if (!result.success) return result;
   return { success:true };
@@ -2684,6 +2717,7 @@ function createDummyRoInvoice_impl_(params) {
 /** Public wrapper — JSON.stringify'd for the same reason as
  *  createRoInvoice's wrapper (see redownloadRoInvoice's comment). */
 function createDummyRoInvoice(params) {
+  maint_();
   return JSON.stringify(createDummyRoInvoice_impl_(params));
 }
 
@@ -2697,6 +2731,7 @@ function createDummyRoInvoice(params) {
  *  shipments never touch SHIPPED_QTY. Only ever cancels a PO actually
  *  flagged IS_DUMMY, as a guard against this path voiding a real one. */
 function cancelDummyPo(platform, poNumber) {
+  maint_();
   try {
     platform = (platform || 'blinkit').toString().trim().toLowerCase();
     if (platform !== 'blinkit') return { success: false, message: "Dummy Order is only available for Blinkit." };
@@ -2738,6 +2773,7 @@ function plannerDummyRoFromPost_(e) {
   let body;
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return null; }
   if (!body || body.action !== 'plannerDummyRoInvoice') return null;
+  MAINT_PASS_ = true; // the Planner, with its key: goes on during Maintenance Mode
   const out = plannerDummyRoInvoice_(body);
   out.from = 'plannerDummyRo'; // tells the Planner this hook answered (not some other web app)
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
@@ -2753,6 +2789,7 @@ function plannerDummyRoFromPost_(e) {
 //  answer from the cache instead of saving a shipment twice.
 // ─────────────────────────────────────────────────────────────
 const PAGE_API_ = {
+  maintStatus, maintImage, maintUnlock, maintCall,
   addBlinkitWarehouse, addDnNote, addEmployee, addSkuRow, addUpc, adjustShipmentQuantities, cancelDummyPo,
   createDummyRoInvoice, createRoInvoice, deleteEmployee, deleteShipmentRecord, deleteSkuRow,
   generateSkuLabelTspl, getAiSuggestedBoxLayout, getBlinkitShortLines, getBlinkitWarehouses,
@@ -2904,6 +2941,7 @@ function getRoInvoiceDetails_impl_(shipmentId) {
  *  silently corrupting moderately complex return values into garbage,
  *  which the client then receives as a bare null). */
 function getRoInvoiceDetails(shipmentId) {
+  maint_();
   return JSON.stringify(getRoInvoiceDetails_impl_(shipmentId));
 }
 
@@ -2914,6 +2952,7 @@ function getRoInvoiceDetails(shipmentId) {
  *  the shipments list, without touching invoice numbering, dates, or
  *  any of the tax-calculated line items. */
 function updateRoInvoiceDetails(shipmentId, ewayBillNumber, deliveryPartner) {
+  maint_();
   try {
     ewayBillNumber = (ewayBillNumber || "").toString().trim();
     deliveryPartner = (deliveryPartner || "").toString().trim();
@@ -3042,6 +3081,7 @@ function updateRoInvoice_impl_(params) {
  *  why this explicitly JSON.stringify's instead of returning the object
  *  directly. */
 function updateRoInvoice(params) {
+  maint_();
   return JSON.stringify(updateRoInvoice_impl_(params));
 }
 
@@ -3085,6 +3125,7 @@ function autoCreateRoInvoice_(shipmentId, invoiceNumber, employee) {
  *  Returns hasRoInvoice + an optional warning if RO couldn't be
  *  auto-created (the invoice number is still saved either way). */
 function setInvoiceNumberAndSyncRo(shipmentId, invoiceNumber, platform, employee) {
+  maint_();
   try {
     invoiceNumber = (invoiceNumber || "").toString().trim();
     if (!invoiceNumber) return { success: false, message: "Invoice Number is required." };
@@ -3133,6 +3174,7 @@ function setInvoiceNumberAndSyncRo(shipmentId, invoiceNumber, platform, employee
  *  platform (Blinkit/Zepto/Swiggy) — see setInvoiceNumberAndSyncRo's
  *  comment for why this can't be Blinkit-only. */
 function syncRoInvoiceNumber(shipmentId, invoiceNumber, platform, employee) {
+  maint_();
   try {
     invoiceNumber = (invoiceNumber || "").toString().trim();
     const result = { success: true, hasRoInvoice: false, roCreated: false, warning: "" };
@@ -3220,6 +3262,7 @@ function saveShipment(payload) {
 // widgets link through to Shipments with both bounds set). Visible to
 // every logged-in employee (not restricted by who created it).
 function getShipments(dateFilter, dateFilterEnd) {
+  maint_();
   try {
     const sheet = ensureShipmentsSheet_();
     const data = sheet.getDataRange().getValues();
@@ -3294,6 +3337,7 @@ function formatDateForCompare_(val) {
  *  name is the shipment's CITY field (for Blinkit shipments this IS the
  *  warehouse name — see the "+ Add New Warehouse" flow). */
 function getDashboardStats() {
+  maint_();
   try {
     const sheet = ensureShipmentsSheet_();
     const data = sheet.getDataRange().getValues();
@@ -3403,6 +3447,7 @@ function getDashboardStats() {
 }
 
 function updateShipment(id, updates) {
+  maint_();
   try {
     const sheet = ensureShipmentsSheet_();
     const data = sheet.getDataRange().getValues();
@@ -3602,6 +3647,7 @@ function isRequesterAdmin_(name) {
 }
 
 function deleteShipmentRecord(id, requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_DELETE")) {
       return { success: false, message: "You do not have permission to delete shipments." };
@@ -3749,6 +3795,7 @@ function ensureShortReasonCol_(sheet) {
  *  shipped short (less than the PO quantity, not cancelled) of non-dummy Blinkit POs. Returned as a JSON string
  *  (see getPoLineItems: arrays of objects can arrive corrupted otherwise). */
 function getBlinkitShortLines(poNumbers, platform) {
+  maint_();
   return JSON.stringify(getBlinkitShortLines_(poNumbers, platform));
 }
 /** platform: 'blinkit' (default), 'zepto' or 'swiggy' — their PO sheets have the same columns. */
@@ -3783,6 +3830,7 @@ function getBlinkitShortLines_(poNumbers, platform) {
 
 /** Saves why lines were shipped short: reasons = [{ itemCode, reason }]. Only lines still short are written. */
 function saveBlinkitShortReasons(poNumber, reasons, employee, platform) {
+  maint_();
   const po = String(poNumber || '').trim();
   if (!po || !Array.isArray(reasons) || !reasons.length) return { success: false, message: 'Nothing to save.' };
   const lock = LockService.getScriptLock();
@@ -4219,6 +4267,7 @@ function existingOpenPoLines_(sheet, poNumber, dupCheck) {
 /** Server receives the plain text already extracted by PDF.js in the browser.
  *  No DriveApp needed — avoids permission errors entirely. */
 function parsePoPdfBytes(rawText) {
+  maint_();
   try {
     const parsed = parseBlinkitRoPdf_(rawText||"");
     if (!parsed.success) { parsed.rawText=(rawText||"").slice(0,3000); return parsed; }
@@ -4231,6 +4280,7 @@ function parsePoPdfBytes(rawText) {
 }
 
 function uploadBlinkitPo(params) {
+  maint_();
   try {
     const parsed = parseBlinkitRoPdf_(params.rawText||"");
     if (!parsed.success) return parsed;
@@ -4598,6 +4648,7 @@ function parseZeptoRowsCrossLine_(text) {
 /** Preview step — mirrors parsePoPdfBytes. Server receives the plain
  *  text already extracted by PDF.js in the browser. */
 function parseZeptoPoPdfBytes(rawText) {
+  maint_();
   try {
     const parsed = parseZeptoPo_(rawText||"");
     if (!parsed.success) { parsed.rawText=(rawText||"").slice(0,3000); return parsed; }
@@ -4611,6 +4662,7 @@ function parseZeptoPoPdfBytes(rawText) {
  *  (UPC column doubling as Item Code, unmapped-item-code flagging,
  *  dedupe-by-existing-Item-Code logic). */
 function uploadZeptoPo(params) {
+  maint_();
   try {
     const parsed = parseZeptoPo_(params.rawText||"");
     if (!parsed.success) return parsed;
@@ -4914,6 +4966,7 @@ function parseSwiggyRows_(text) {
 /** Preview step — mirrors parseZeptoPoPdfBytes. Server receives the
  *  plain text already extracted by PDF.js in the browser. */
 function parseSwiggyPoPdfBytes(rawText) {
+  maint_();
   try {
     const parsed = parseSwiggyPo_(rawText||"");
     if (!parsed.success) { parsed.rawText=(rawText||"").slice(0,3000); return parsed; }
@@ -4928,6 +4981,7 @@ function parseSwiggyPoPdfBytes(rawText) {
  *  doubling as Item Code, unmapped-item-code flagging, dedupe-by-
  *  existing-Item-Code logic). */
 function uploadSwiggyPo(params) {
+  maint_();
   try {
     const parsed = parseSwiggyPo_(params.rawText||"");
     if (!parsed.success) return parsed;
@@ -5057,9 +5111,9 @@ function openPosCache_put_(platform, result) {
 function invalidateOpenPosCache_(platform) {
   try { CacheService.getScriptCache().remove('openpos_'+platform); } catch(e) { /* non-fatal */ }
 }
-function getOpenBlinkitPos() { return getOpenPosForPlatform_('blinkit'); }
-function getOpenZeptoPos()   { return getOpenPosForPlatform_('zepto'); }
-function getOpenSwiggyPos()  { return getOpenPosForPlatform_('swiggy'); }
+function getOpenBlinkitPos() { maint_(); return getOpenPosForPlatform_('blinkit'); }
+function getOpenZeptoPos()   { maint_(); return getOpenPosForPlatform_('zepto'); }
+function getOpenSwiggyPos()  { maint_(); return getOpenPosForPlatform_('swiggy'); }
 
 function getPoLineItems_impl_(poNumber, platform) {
   const sheet = ensurePoSheet_(platform);
@@ -5075,12 +5129,15 @@ function getPoLineItems_impl_(poNumber, platform) {
  *  comment for the full story). Explicitly JSON.stringify-ing here and
  *  JSON.parse-ing on the client sidesteps that broken pathway. */
 function getPoLineItems(poNumber) {
+  maint_();
   return JSON.stringify(getPoLineItems_impl_(poNumber, 'blinkit'));
 }
 function getZeptoPoLineItems(poNumber) {
+  maint_();
   return JSON.stringify(getPoLineItems_impl_(poNumber, 'zepto'));
 }
 function getSwiggyPoLineItems(poNumber) {
+  maint_();
   return JSON.stringify(getPoLineItems_impl_(poNumber, 'swiggy'));
 }
 
@@ -5304,12 +5361,15 @@ function getPoFulfillmentMap_impl_(platform) {
  *  this explicitly JSON.stringify's instead of returning the object
  *  directly. */
 function getPoFulfillmentMap() {
+  maint_();
   return JSON.stringify(getPoFulfillmentMap_impl_('blinkit'));
 }
 function getZeptoPoFulfillmentMap() {
+  maint_();
   return JSON.stringify(getPoFulfillmentMap_impl_('zepto'));
 }
 function getSwiggyPoFulfillmentMap() {
+  maint_();
   return JSON.stringify(getPoFulfillmentMap_impl_('swiggy'));
 }
 
@@ -5414,6 +5474,7 @@ function isPoFullyFulfilled_(platform, poNumber) {
  *  full "data:image/jpeg;base64,...." string produced client-side after
  *  canvas compression (see compressImageFile_ in the frontend). */
 function uploadPod(params) {
+  maint_();
   const started = Date.now();
   try {
     const platform = (params.platform||"").toString().toLowerCase().trim();
@@ -5526,6 +5587,7 @@ function getPod_impl_(platform, poNumber) {
 /** Public wrapper — JSON.stringify's for the same reason as
  *  getPoLineItems etc. (see that comment above). */
 function getPod(platform, poNumber) {
+  maint_();
   return JSON.stringify(getPod_impl_(platform, poNumber));
 }
 
@@ -5535,6 +5597,7 @@ function getPod(platform, poNumber) {
  *    18 Boxes Done
  *  Warehouse and box count come from all of this PO's (not deleted) shipments. Read only. */
 function getPodShare(platform, poNumber) {
+  maint_();
   const plat = (platform || "").toString().toLowerCase().trim();
   const po = (poNumber || "").toString().trim();
   const pod = getPod_impl_(plat, po);
@@ -5565,6 +5628,7 @@ function getPodStatusMap_impl_(platform) {
   return map;
 }
 function getPodStatusMap(platform) {
+  maint_();
   return JSON.stringify(getPodStatusMap_impl_(platform));
 }
 
@@ -5829,6 +5893,7 @@ function evaluatePodRead_(read, ctx, platform, poNumber) {
  *  imageDataUrl (the small copy that gets saved), checkImageDataUrl (a sharper copy just for reading),
  *  fileHash (SHA-256 of the original file, if the page could work it out), photoTakenMs (the file's date)}. */
 function checkPod(params) {
+  maint_();
   try {
     params = params || {};
     const platform = String(params.platform || "").toLowerCase().trim();
@@ -5866,6 +5931,7 @@ function checkPod(params) {
 
 /** Runs the number check on a POD that is already saved (View POD, and the Check PODs list). Read only. */
 function checkSavedPod(requesterName, platform, poNumber) {
+  maint_();
   try {
     platform = String(platform || "").toLowerCase().trim();
     poNumber = String(poNumber || "").trim();
@@ -5888,6 +5954,7 @@ function checkSavedPod(requesterName, platform, poNumber) {
 /** Check PODs list: the PODs saved in the last `days` days, and every group of POs that share the very same
  *  photo file (all dates, newest first). Read only: nothing is written or moved. */
 function getPodCheckList(requesterName, days) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, "", "SHIPMENT_POD")) return { success: false, message: "You do not have access to Upload POD." };
     const d = Math.max(1, Math.min(31, Number(days) || 3));
@@ -6302,6 +6369,7 @@ function reconcileAiBoxes_(aiBoxes, allowedItemCodes, itemCodeToSkuInfo, poItems
  *  AI or not. See the section header above for how "memory" works
  *  here (re-mined live from the shipment log, not a separate store). */
 function getAiSuggestedBoxLayout(poNumber, platform) {
+  maint_();
   try {
     const mined = mineBoxPatterns_(poNumber, platform);
     if (!mined.success) return mined;
@@ -6808,6 +6876,7 @@ function generateSkuLabelTspl_impl_(sku, platform, qty, employeeName) {
 /** Public wrapper called from the Balance popup's 🟢 All / 🟡 Custom
  *  buttons. */
 function generateSkuLabelTspl(sku, platform, qty, employeeName) {
+  maint_();
   return generateSkuLabelTspl_impl_(sku, platform, qty, employeeName);
 }
 
@@ -6861,6 +6930,7 @@ ShRBbClANV4oHDTJNm4tjFpztkQUxIIy0y0h+U3f33VUF0MDfkBIAKN5xM6T8lCQ
 /** Returns the QZ Tray digital certificate text (the PUBLIC half) so
  *  the page can supply it via qz.security.setCertificatePromise(). */
 function getQzCertificate() {
+  maint_();
   return LABEL_CONFIG_.QZ_CERTIFICATE || "";
 }
 
@@ -6869,6 +6939,7 @@ function getQzCertificate() {
  *  page calls this via google.script.run instead of signing locally,
  *  so the private key never leaves the server. */
 function signQzRequest(valueToSign) {
+  maint_();
   const privateKey = PropertiesService.getScriptProperties().getProperty("QZ_PRIVATE_KEY");
   if (!privateKey) {
     throw new Error("QZ Tray private key not configured — run setQzPrivateKey() once from the Apps Script editor first.");
@@ -7085,6 +7156,7 @@ function storeDnPdfBytes_(platform, refNo, dnNo, bytes, source) {
  *  Run by the hourly trigger, by ?archiveDnPdfs=1 and by the check itself.
  *  Only links from the QC sheet are ever fetched. */
 function archiveQcDnPdfs() {
+  MAINT_PASS_ = true; // an automatic job: goes on during Maintenance Mode
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return { success: true, saved: 0, failed: 0, message: "Another copy is already running." };
   const started = Date.now();
@@ -7209,6 +7281,7 @@ function shippedByPoItem_(want) {
  *  poKeys: [{platform, poNumber}]. Returns a JSON string (see getPoLineItems
  *  for why): {success, pos: {"platform|PO": {...}}, scrapedAt: {platform: "yyyy-MM-dd HH:mm"}}. */
 function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7426,6 +7499,7 @@ function dnNotesIndex_() {
 /** Adds an acknowledgement, a note or a return tracking entry to one DN.
  *  Returns a JSON string: {success, notes: [...this DN's entries]} or {success:false, message}. */
 function addDnNote(requesterName, requesterRole, platform, poNumber, dnNo, type, text) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7572,6 +7646,7 @@ function sendDnReturnRows_(platform, dnNo, poNumber, receiptId, rows, employee) 
  *  lines = [{sku, qty}] (Shipment Manager SKUs). Returns a JSON string:
  *  {success, returns: [...this DN's receipts], warning} or {success:false, message}. */
 function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, lines) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7636,6 +7711,7 @@ function recordDnReturn(requesterName, requesterRole, platform, poNumber, dnNo, 
 
 /** Sends a receipt's FAILED lines to Travalate Inventory again. Returns the same JSON as recordDnReturn. */
 function retryDnReturn(requesterName, requesterRole, platform, dnNo, receiptId) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7671,6 +7747,7 @@ function retryDnReturn(requesterName, requesterRole, platform, dnNo, receiptId) 
 
 /** One DN's PDF as base64 (JSON string): {success, fileName, base64} or {success:false, message}. */
 function getDnPdf(requesterName, requesterRole, platform, dnNo) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7702,6 +7779,7 @@ function getDnPdf(requesterName, requesterRole, platform, dnNo) {
  *  are payment entries, not debit notes. Returns a JSON string:
  *  {success, dns: [{platform, dnNo, date, total, balance, classification, note, pdf, notes}]}. */
 function getUnlinkedDns(requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7766,6 +7844,7 @@ const PICKLIST_ACCESSORIES_DEFAULT_ = [
 
 /** The Accessories SKU list, for the Picklist. Anyone logged in may read it. */
 function getPicklistAccessories() {
+  maint_();
   const raw = PropertiesService.getScriptProperties().getProperty(PICKLIST_ACCESSORIES_PROP_);
   if (raw) {
     try {
@@ -7778,6 +7857,7 @@ function getPicklistAccessories() {
 
 /** Saves the Accessories SKU list. Admins only (checked in EMPLOYEES). */
 function savePicklistAccessories(requesterName, requesterRole, skus) {
+  maint_();
   try {
     if (!isRequesterAdmin_(requesterName)) {
       return { success: false, message: "Only admins can change the Accessories list." };
@@ -7855,6 +7935,7 @@ function poNotesIndex_() {
  * 20 seconds while the Shipments or GRN & DN tab is on screen. JSON {success, poNotes, dnNotes}.
  */
 function getGrnDnNotes(requesterName, requesterRole) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7868,6 +7949,7 @@ function getGrnDnNotes(requesterName, requesterRole) {
 }
 
 function setPoNote(requesterName, requesterRole, platform, poNumber, text) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7894,6 +7976,7 @@ function setPoNote(requesterName, requesterRole, platform, poNumber, text) {
  *  {success, rows: [{key, platform, poNumber, cities, invoices, shipDates, dispatchDates, shipments}],
  *   pos: {key: (as getGrnDnForShipments)}, scrapedAt, days}. */
 function getGrnDnDashboard(requesterName, requesterRole, fresh) {
+  maint_();
   try {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
@@ -7945,4 +8028,72 @@ function getGrnDnDashboard(requesterName, requesterRole, fresh) {
   } catch (e) {
     return JSON.stringify({ success: false, message: e.message });
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Maintenance Mode (the same block in every Travalate app)            */
+/* ------------------------------------------------------------------ */
+/*
+ * One switch for all the apps: cell B1 (ON / OFF) of the "Travalate Maintenance" Google Sheet. Pramil turns it on and
+ * off in TravalBook → Admin → Maintenance (or types ON / OFF in the cell). While it is ON, only Pramil can use the
+ * apps: every other request is refused here on the server, whatever page or phone it comes from. The answer is kept
+ * for 30 seconds, so a change reaches every app within that time. Automatic jobs (midnight stock, auto check-out …)
+ * and calls between the apps go on.
+ */
+const MAINT_SHEET_ID = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4'; // private to Pramil's Google account
+const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production';
+function maintOn_() {
+  if (!MAINT_SHEET_ID) return false;
+  let cache = null, v = null;
+  try { cache = CacheService.getScriptCache(); v = cache.get('maint_on'); } catch (e) { /* read the sheet */ }
+  if (v === null || v === undefined) {
+    const props = PropertiesService.getScriptProperties();
+    try {
+      v = /^(on|yes|true|1)$/i.test(String(SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(1, 2).getValue()).trim()) ? '1' : '0';
+      if ((props.getProperty('MAINT_LAST') || '0') !== v) props.setProperty('MAINT_LAST', v);
+    } catch (e) { v = props.getProperty('MAINT_LAST') || '0'; } // sheet not reachable: as it last was
+    try { cache.put('maint_on', v, 30); } catch (e) { /* ignore */ }
+  }
+  return v === '1';
+}
+/** For the pages: is Maintenance Mode on? */
+function maintStatus() { return maintOn_(); }
+/** For the pages: the picture Pramil uploaded for the maintenance screen (a data: link), or '' for the built-in one. Row 3 of the sheet. */
+function maintImage() {
+  if (!MAINT_SHEET_ID) return '';
+  const cache = CacheService.getScriptCache(), hit = cache.get('maint_img');
+  if (hit !== null && hit !== undefined) return hit === '-' ? '' : hit;
+  let v = '';
+  try { v = SpreadsheetApp.openById(MAINT_SHEET_ID).getSheets()[0].getRange(3, 2, 1, 3).getValues()[0].map(x => String(x).replace(/^~/, '')).join(''); } catch (e) { return ''; }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v)) v = '';
+  try { cache.put('maint_img', v || '-', 600); } catch (e) { /* ignore */ }
+  return v;
+}
+/*
+ * This app's functions do not carry a login, so Pramil opens it with his PIN on the maintenance screen: that gives his
+ * page a pass (6 hours), and its calls come through maintCall. maint_() is the first line of every function the page
+ * can call. MAINT_PASS_ is set for this one request only.
+ */
+let MAINT_PASS_ = false;
+function maint_() { if (!MAINT_PASS_ && maintOn_()) throw new Error(MAINT_MSG); }
+function maintUnlock(pin) {
+  const cache = CacheService.getScriptCache(), fails = Number(cache.get('maint_fail') || 0);
+  if (fails >= 5) throw new Error('Too many wrong PINs. Try again in 15 minutes.');
+  if (!String(pin || '').trim() || !maintPinOk_(String(pin).trim())) { cache.put('maint_fail', String(fails + 1), 900); throw new Error('Wrong PIN.'); }
+  cache.remove('maint_fail');
+  const pass = Utilities.getUuid();
+  cache.put('maint_pass_' + pass, '1', 21600);
+  return pass;
+}
+function maintCall(pass, fn, args) {
+  if (maintOn_() && !(pass && CacheService.getScriptCache().get('maint_pass_' + pass))) throw new Error(MAINT_MSG);
+  const f = Object.prototype.hasOwnProperty.call(MAINT_FNS_(), fn) ? MAINT_FNS_()[fn] : null;
+  if (!f) throw new Error('Unknown action.');
+  MAINT_PASS_ = true;
+  try { return f.apply(null, Array.isArray(args) ? args : []); } finally { MAINT_PASS_ = false; }
+}
+function MAINT_FNS_() { return PAGE_API_; }
+function maintPinOk_(pin) {
+  return ensureEmployeesSheet_().getDataRange().getValues().slice(1).some(r => /^pramil\b/i.test(String(r[0]).trim()) &&
+    String(r[2]).trim().toLowerCase() === 'admin' && String(r[3] || 'enabled').trim().toLowerCase() !== 'disabled' && String(r[1]).trim() === pin);
 }
