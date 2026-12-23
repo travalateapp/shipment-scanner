@@ -5473,10 +5473,13 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     const gstPct = Number(r.gstRatePct) || 0;
     const inclTotal = round2(r.totalAmtInr);                // tax-inclusive line total (matches PDF)
     const taxable = round2(inclTotal / (1 + gstPct / 100)); // reverse out GST
-    // CGST and SGST must be equal, so each is worked out on its own; any
-    // paisa left over goes into Round Off.
-    const halfTax = round2(taxable * gstPct / 200);
-    const taxAmt = isIntraState ? round2(halfTax * 2) : round2(inclTotal - taxable);
+    // Tally ignores the tax we send and works it out from the taxable value,
+    // so do the same here (not inclTotal - taxable, which can differ by a
+    // paisa). CGST and SGST are each worked out on their own. The paise left
+    // over go into Round Off. 1e-6 keeps an exact half paisa rounding up.
+    const taxAt = pct => Math.round(taxable * pct + 1e-6) / 100;
+    const halfTax = taxAt(gstPct / 2);
+    const taxAmt = isIntraState ? round2(halfTax * 2) : taxAt(gstPct);
     const rateExcl = qty ? round2(taxable / qty) : 0;
     taxableTotal = round2(taxableTotal + taxable);
     taxTotal = round2(taxTotal + taxAmt);
