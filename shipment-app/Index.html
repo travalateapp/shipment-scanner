@@ -5442,7 +5442,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     'Buyer/Supplier - State', 'Buyer/Supplier - GSTIN/UIN',
     'Ledger Name', 'Ledger Amount Dr/Cr',
     'Item Name', 'Billed Quantity', 'Item Rate', 'Item Rate per', 'Item Amount',
-    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'Round off', 'item description', 'Narration'
+    'GST TYPE', 'GST AMOUNT', 'Change Mode ', 'registration type', 'item description', 'Narration'
   ];
   if (isIntraState) headers.push('GST TYPE 2', 'GST AMOUNT 2');
   // Add any new column after these, so columns already mapped in Tally don't move.
@@ -5517,7 +5517,6 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
       it.name, it.qty, round2(it.rate), 'Nos', it.amount,
       isIntraState ? CGST_LEDGER : IGST_LEDGER, isIntraState ? it.halfTax : it.taxAmt,
       'Invoice', 'Regular',
-      idx === 0 && roundOff !== 0 ? roundOff : '', // voucher-level, like Narration: first row only
       it.description,
       idx === 0 ? narration : ''
     ];
@@ -5537,7 +5536,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
     {wch:14},{wch:17},
     {wch:30},{wch:9},
     {wch:16},{wch:14},{wch:12},{wch:11},{wch:14},
-    {wch:17},{wch:12},{wch:12},{wch:14},{wch:10},{wch:34},
+    {wch:17},{wch:12},{wch:12},{wch:14},{wch:34},
     {wch:30},{wch:17},{wch:14},{wch:14},{wch:18},{wch:26},{wch:16},{wch:16},{wch:15}
   ];
   // Wrap text so the multi-line Address and item description cells
@@ -5546,7 +5545,7 @@ function buildRoInvoiceTallyExcel_(invoice, shipment) {
   for (let r = 2; r <= rows.length + 1; r++) {
     const dateCell = wsData['A' + r];
     if (dateCell) dateCell.z = 'dd-mm-yyyy';
-    ['E', 'U', 'V'].forEach(col => {
+    ['E', 'T', 'U'].forEach(col => { // Address, item description, Narration
       const cell = wsData[col + r];
       if (cell) cell.s = { alignment: { wrapText: true } };
     });
