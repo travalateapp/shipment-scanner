@@ -2,7 +2,7 @@ name: Deploy Inventory (Cloudflare)
 
 # Puts the Inventory (cloud/apps/inventory) on Cloudflare: https://inventory.travalate.workers.dev . Its server is inventory-app/Code.gs
 # and StockSnapshot.gs themselves, unchanged; its page is made from inventory-app/InventoryForm.html.
-# A TEST COPY for now: the team still uses the Inventory on Google, and no other app sends anything here.
+# The whole team uses it since 24 Dec 2026.
 
 on:
   push:

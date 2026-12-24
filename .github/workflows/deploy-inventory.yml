@@ -1,14 +1,10 @@
 # Deploys inventory-app/ to its Apps Script web app after every merge to main that changes it (same app link).
 # Can also be run by hand from the Actions tab ("dry run" only checks the setup).
 # Setup: see _new-app-template/AUTO-DEPLOY.md. Secrets: CLASPRC_JSON, INVENTORY_SCRIPT_ID, INVENTORY_DEPLOYMENT_ID, TRAVALATE_SHARED_SECRET
-name: Deploy Inventory App
+name: Deploy the OLD Inventory (Google, closed)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'inventory-app/*.gs'
-      - 'inventory-app/*.html'
+  # Only by hand since the Inventory moved to Cloudflare: running this opens the closed old app again.
   workflow_dispatch:
     inputs:
       dry_run:
