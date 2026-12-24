@@ -19,7 +19,12 @@ android {
         buildConfigField 'String', 'DEPLOYMENT_ID', '"' + prop('deploymentId', '') + '"'
         // owner/repo whose "inventory-apk" release holds the newest APK (for in-app updates).
         buildConfigField 'String', 'UPDATE_REPO', '"' + prop('updateRepo', '') + '"'
+        // Where newer screens come from.
+        buildConfigField 'String', 'SCREENS_URL', '"' + prop('screensUrl', 'https://inventory.travalate.workers.dev') + '"'
     }
+
+    // Self-updating screens, shared by all apps.
+    sourceSets { main { java.srcDirs += '../../android-shared/src' } }
 
     buildFeatures {
         buildConfig true
