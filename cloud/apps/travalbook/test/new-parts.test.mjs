@@ -52,6 +52,7 @@ assert.equal((await one('SELECT done FROM reminders')).done, 1); done('reminders
 const PR = 'd569f082-a92e-4032-88a9-388802fdafb7', G = neu.bridge, PIC = 'data:image/png;base64,' + 'Ab+/'.repeat(23000);
 await neu.db.batch(['UPDATE employees SET id = ? WHERE id = ?', 'UPDATE sessions SET employee_id = ? WHERE employee_id = ?'].map(q => neu.db.prepare(q).bind(PR, boss.employee.id)));
 await assert.rejects(N('setMaintenance', boss.token, true), /test copy/); assert.equal(G.d[0][1], 'OFF'); done('the test copy cannot close the real apps');
+const sentBefore = neu.out.filter(o => o.text.includes('addCuttings')).length; await assert.rejects(N('chatSend', boss.token, 'feed', { cuttings: [{ sku: 'BELT-01', qty: 5 }] }), /test copy/); assert.equal(neu.out.filter(o => o.text.includes('addCuttings')).length, sentBefore); done('the test copy sends no cuttings to the real Production app');
 await neu.db.prepare("INSERT INTO meta (key, value) VALUES ('live', '1')").run();
 assert.equal(await N('setMaintenance', boss.token, true), true); assert.equal(G.d[0][1], 'ON'); await assert.rejects(N('taskBoard', ashaTok), /Maintenance Mode On/); assert.equal((await (await neu.http('/upload?name=x', { method: 'POST', headers: auth, body: 'x' })).json()).ok, false); assert.match((await (await neu.http('/file?msg=' + fm.id + '&i=0', { headers: auth })).json()).error, /Maintenance/); done('the switch reaches the Sheet of the other apps; files are closed too');
 await N('setMaintenanceImage', boss.token, PIC); assert.equal(G.d[2].slice(1).map(x => x.replace(/^~/, '')).join(''), PIC); assert.equal(await N('maintImage'), PIC); done('the picture is in the Sheet, exactly the same');
@@ -64,7 +65,7 @@ assert.equal((await neu.http('/api', { method: 'POST', body: '{}', headers: { Or
 // ── Live switch
 await runCopy('copyAllAndGoLive'); await assert.rejects(runCopy('copyAll'), /live/); done('after going live a copy can no longer overwrite anything');
 // ── Nightly copy to a Sheet
-const to = new URL('../../../tools/copy-to-sheet.gs', import.meta.url), backup = {}, P = { WORKER_URL: 'http://t', BACKUP_SECRET: 'b'.repeat(32), BACKUP_ID: 'bk' };
+const to = new URL('../../../google/Backup.gs', import.meta.url), backup = {}, P = { WORKER_URL: 'http://t', BACKUP_SECRET: 'b'.repeat(32), BACKUP_ID: 'bk' };
 await N('chatSend', ashaTok, 'feed', { text: '=2+2 is text' }); for (let i = 0; i < 310; i++) await neu.db.prepare("INSERT INTO reminders (id, employee_id, at, text, created_at, done) VALUES (?, 'x', '2026-01-01', '0012', '2026-01-01', 1)").bind('r' + i).run();
 const night = (secret = P.BACKUP_SECRET) => runScript(to, 'nightlyCopy', { props: { ...P, BACKUP_SECRET: secret }, books: { bk: backup }, http: neu.http, log });
 await assert.rejects(night('wrong'), /Not allowed/); await night(); await night();

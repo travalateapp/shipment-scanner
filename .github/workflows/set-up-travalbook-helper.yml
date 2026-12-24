@@ -1,0 +1,46 @@
+name: Set up the TravalBook helper (Google)
+
+# Makes or updates ONE Apps Script project of its own, "TravalBook helper (Cloudflare)": reset emails, the maintenance switch
+# of the apps still on Google, and the nightly copy to a Sheet. No other app's script is touched. Every run makes new secrets
+# and gives them to the helper and to the test copy on Cloudflare. After the first run Pramil opens the project once and runs
+# setUpHelper to allow the permissions.
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/google/**', 'cloud/tools/google-helper.mjs', '.github/workflows/set-up-travalbook-helper.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: travalbook-cloud
+  cancel-in-progress: false
+
+jobs:
+  helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign in (clasp)
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          [ -n "$CLASPRC_JSON" ] || { echo "::error::The secret CLASPRC_JSON is missing."; exit 1; }
+          npm install -g @google/clasp@3.4.1 --no-audit --no-fund
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+      - name: Make or update the helper
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_URL: https://travalbook.travalate.workers.dev
+          MAINT_SHEET_ID: 1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4 # private Sheet, the same ID as in every Code.gs
+        run: node cloud/tools/google-helper.mjs
+      - name: Remove the sign-in file
+        if: always()
+        run: rm -f ~/.clasprc.json

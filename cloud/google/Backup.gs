@@ -1,12 +1,10 @@
-/* FROM CLOUDFLARE BACK TO GOOGLE SHEETS. The same script for every app; make a NEW, separate Apps Script project for it.
-   Script properties:
-        WORKER_URL      https://travalbook.YOUR-ACCOUNT.workers.dev
-        BACKUP_SECRET   the same text as in: npx wrangler secret put BACKUP_SECRET
-        BACKUP_ID       the id of a NEW, empty spreadsheet for the nightly copy
-   A) Nightly copy, to look at and as a backup: run turnOnNightlyCopy once. Every night around 2 am all tabs are
-      refreshed. Passwords, logins and phone keys are left out. Changing this copy changes nothing in the app.
-   B) Going back to the old app: also add SHEET_ID (the app's ORIGINAL spreadsheet) and COPY_BACK = YES, stop the
-      Cloudflare app, then run copyBackToOldApp. It first saves a full copy of the original spreadsheet. */
+/* FROM CLOUDFLARE BACK TO GOOGLE SHEETS. The same script for every app.
+   A) Nightly copy, to look at and as a backup. Installed with Bridge.gs by .github/workflows/set-up-travalbook-helper.yml and
+      turned on by setUpHelper: every night around 2 am all tabs are refreshed. Passwords, logins and phone keys are left
+      out. Changing this copy changes nothing in the app.
+   B) Going back to the old app: put this file in a NEW Apps Script project of its own (the helper may not touch Drive) with
+      the script properties WORKER_URL, BACKUP_SECRET (from the helper's Config.gs), SHEET_ID (the app's ORIGINAL
+      spreadsheet) and COPY_BACK = YES. Run copyBackToOldApp. It first saves a full copy of the original spreadsheet. */
 function turnOnNightlyCopy() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'nightlyCopy') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('nightlyCopy').timeBased().atHour(2).everyDays(1).create();
@@ -56,7 +54,7 @@ function bringFiles_(tabs, data, props) {
           if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(a.fileId)) return; // was in Drive already
           var known = props.getProperty('file_' + a.fileId);
           if (!known) {
-            var res = UrlFetchApp.fetch(props.getProperty('WORKER_URL') + '/backup/file?id=' + a.fileId, { headers: { 'X-Secret': props.getProperty('BACKUP_SECRET') }, muteHttpExceptions: true });
+            var res = UrlFetchApp.fetch(setting_('WORKER_URL') + '/backup/file?id=' + a.fileId, { headers: { 'X-Secret': setting_('BACKUP_SECRET') }, muteHttpExceptions: true });
             if (/^application\/json/.test(res.getHeaders()['Content-Type'] || '') && a.mime !== 'application/json') { missing.push(a.name || a.fileId); return; }
             folder = folder || DriveApp.createFolder('App files from Cloudflare');
             known = folder.createFile(Utilities.newBlob(res.getContent(), a.mime || 'application/octet-stream', a.name || 'file')).getId();
@@ -95,8 +93,9 @@ function write_(sh, tab, head, rows) {
 function parse_(s) { try { return JSON.parse(s || 'null'); } catch (e) { return null; } }
 function get_(path) {
   var props = PropertiesService.getScriptProperties();
-  var r = UrlFetchApp.fetch(props.getProperty('WORKER_URL') + '/backup/' + path, { headers: { 'X-Secret': props.getProperty('BACKUP_SECRET') }, muteHttpExceptions: true });
+  var r = UrlFetchApp.fetch(setting_('WORKER_URL') + '/backup/' + path, { headers: { 'X-Secret': setting_('BACKUP_SECRET') }, muteHttpExceptions: true });
   var out = parse_(r.getContentText());
   if (!out || !out.ok) throw new Error(path.split('?')[0] + ': ' + (out ? out.error : 'the server did not answer (' + r.getResponseCode() + ')'));
   return out.result;
 }
+function setting_(k) { return (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }

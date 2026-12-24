@@ -7,7 +7,8 @@ One folder for all apps. TravalBook is the first; the others follow with the sam
 | `shared/` | Used by every app: safe saving (`lib`), requests (`server`), photos and files (`files`), Maintenance Mode (`maintenance`), notifications (`firebase`), Sheet copy and backup (`sheets`), app-to-app calls (`connect`) |
 | `apps/travalbook/` | TravalBook: its rules (`src`), tables (`migrations`), page (`public`), settings (`wrangler.toml`) |
 | `apps/_template/` | The starting point for the next app, with its own test |
-| `tools/` | `copy-from-sheet.gs` (move an app's data in), `copy-to-sheet.gs` (nightly copy, and going back), `google-bridge.gs` (reset emails, and the maintenance switch of the apps still on Google), `build-page.mjs` |
+| `tools/` | `copy-from-sheet.gs` (move an app's data in), `build-page.mjs`, `install.mjs`, `google-helper.mjs` |
+| `google/` | The "TravalBook helper" Apps Script: reset emails and the maintenance switch of the apps still on Google (`Bridge.gs`), nightly copy and going back (`Backup.gs`) |
 | `test/` | Runs the old Apps Script code and the new server side by side. `npm test` |
 
 Every app has its **own** Worker, database and file storage. Change `shared/` → run `npm test` → deploy the apps one by one.
@@ -19,13 +20,12 @@ workflow): it tests, makes the database and file storage if they are missing, up
 
 1. GitHub secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts, D1 and Workers R2 Storage: write) and `CLOUDFLARE_ACCOUNT_ID`
 2. Run it. The summary shows the `workers.dev` address. `SETTINGS_KEY` is made once and stays in Cloudflare only.
-3. Three different long random texts as GitHub secrets, then run it again: `TRAVALBOOK_IMPORT_SECRET`, `TRAVALBOOK_BACKUP_SECRET`,
-   `TRAVALBOOK_BRIDGE_SECRET` (and `TRAVALBOOK_BRIDGE_URL` after step 4)
-4. `tools/google-bridge.gs`: the steps are in the file
-5. `tools/copy-from-sheet.gs`: run `copyAll`. The log must say "All rows match" and list no files as not copied.
-6. Open the `workers.dev` link and test. While `PUSH_ONLY = "nobody"` nobody gets notifications; put your own employee id there to test them.
-7. Admin → More: set the PIN, the Firebase files and the Production link again (they cannot be copied).
-8. `tools/copy-to-sheet.gs`: run `turnOnNightlyCopy`
+3. GitHub secret `TRAVALBOOK_IMPORT_SECRET` (a long random text), run it again, then `tools/copy-from-sheet.gs`: run `copyAll`.
+   The log must say "All rows match" and list no files as not copied.
+4. `set-up-travalbook-helper.yml` makes the Apps Script project "TravalBook helper (Cloudflare)" with new secrets on both sides. Open it
+   once in script.google.com and run `setUpHelper`: it asks for the permissions, makes the nightly-copy Sheet and turns the copy on.
+5. Open the `workers.dev` link and test. `PUSH_ONLY` names who gets notifications (only Pramil while testing).
+6. Admin → More: set the PIN, the Firebase files and the Production link again (they cannot be copied).
 
 ## Instant screens and taps
 
@@ -54,7 +54,7 @@ close the real apps. `MAINT_USER` in `wrangler.toml` is Pramil's employee id; it
 
 ## Going back to the old app
 
-1. In `tools/copy-to-sheet.gs` add the script properties `SHEET_ID` and `COPY_BACK = YES`.
+1. Put `google/Backup.gs` in a new Apps Script project (see the top of the file). Script properties `SHEET_ID` and `COPY_BACK = YES`.
 2. `npx wrangler delete -c apps/travalbook/wrangler.toml` stops the app. Do this **after** step 3 (the script needs it), with the team told not to use it.
 3. Run `copyBackToOldApp`. It first saves a full copy of the original spreadsheet, then the log shows a `chat_seq` number.
 4. In the old app's Apps Script set the script property `chat_seq` to that number, set "Who has access" back to **Anyone**, and add the

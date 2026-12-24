@@ -1,17 +1,10 @@
-/* Google bridge: a NEW, separate Apps Script project (not the TravalBook one). It does the two things a Cloudflare
-   Worker cannot do itself: send the password-reset emails, and read and change the "Travalate Maintenance" Sheet that
-   the apps still on Google follow. It can do nothing else.
-   1. script.google.com (signed in as pramiltravalate@gmail.com) → New project → paste this.
-   2. Project settings → Script properties → add
-        BRIDGE_SECRET   a long random text
-        MAINT_SHEET_ID  the ID of the "Travalate Maintenance" Sheet (the long part of its link)
-   3. Run testBridge once and allow the permissions. The log must show the switch as it is now.
-   4. Deploy → New deployment → Web app → Execute as: Me, Who has access: Anyone. Copy the /exec link.
-   5. GitHub secrets: TRAVALBOOK_BRIDGE_URL (the link) and TRAVALBOOK_BRIDGE_SECRET (the same text), then run the install again. */
+/* Google bridge: the two things a Cloudflare Worker cannot do itself: send the password-reset emails, and read and change
+   the "Travalate Maintenance" Sheet that the apps still on Google follow. It can do nothing else, and only for a caller
+   that knows BRIDGE_SECRET. Installed by .github/workflows/set-up-travalbook-helper.yml together with Backup.gs. */
 function doPost(e) {
   var out = { ok: false };
   try {
-    var p = JSON.parse(e.postData.contents), secret = PropertiesService.getScriptProperties().getProperty('BRIDGE_SECRET');
+    var p = JSON.parse(e.postData.contents), secret = setting_('BRIDGE_SECRET');
     if (secret && secret.length >= 20 && p.secret === secret) out = bridge_(p);
   } catch (err) { /* answers ok: false */ }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
@@ -22,7 +15,7 @@ function bridge_(p) {
     MailApp.sendEmail({ to: String(p.to), subject: p.subject, body: String(p.body).slice(0, 2000), name: 'TravalBook' });
     return { ok: true };
   }
-  var sh = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('MAINT_SHEET_ID')).getSheets()[0];
+  var sh = SpreadsheetApp.openById(setting_('MAINT_SHEET_ID')).getSheets()[0];
   if (p.do === 'setMaintenance') {
     sh.getRange(1, 1, 2, 2).setValues([['Maintenance mode', p.on === true ? 'ON' : 'OFF'], ['Changed', Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm')]]);
     SpreadsheetApp.flush();
@@ -38,4 +31,5 @@ function bridge_(p) {
   if (p.picture === true) out.picture = sh.getRange(3, 2, 1, 3).getValues()[0].map(function (x) { return String(x).replace(/^~/, ''); }).join('');
   return out;
 }
-function testBridge() { MailApp.getRemainingDailyQuota(); Logger.log(JSON.stringify(bridge_({ do: 'maintenance' }))); }
+/** Set by the workflow (Config.gs), or by hand as a script property. */
+function setting_(k) { return (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }

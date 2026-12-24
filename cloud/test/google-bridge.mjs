@@ -1,4 +1,4 @@
-// Runs the real tools/google-bridge.gs with a stand-in maintenance Sheet and mailbox.
+// Runs the real google/Bridge.gs with a stand-in maintenance Sheet and mailbox.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 export function googleBridge(secret) {
@@ -8,6 +8,6 @@ export function googleBridge(secret) {
   const g = { SpreadsheetApp: { openById: id => { if (id !== 'SHEET') throw new Error('no'); return { getSheets: () => [{ getRange: range }] }; }, flush() {} }, MailApp: { sendEmail: m => mails.push(m), getRemainingDailyQuota: () => 100 }, Logger: { log() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => ({ BRIDGE_SECRET: secret, MAINT_SHEET_ID: 'SHEET' })[k] ?? null }) }, Utilities: { formatDate: () => '2026-12-24 10:00' },
     ContentService: { MimeType: {}, createTextOutput: t => ({ setMimeType: () => t }) } };
-  vm.createContext(g); vm.runInContext(readFileSync(new URL('../tools/google-bridge.gs', import.meta.url), 'utf8'), g);
+  vm.createContext(g); vm.runInContext(readFileSync(new URL('../google/Bridge.gs', import.meta.url), 'utf8'), g);
   return { d, mails, down: false, answer: text => g.doPost({ postData: { contents: text } }) };
 }
