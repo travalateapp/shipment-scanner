@@ -109,7 +109,7 @@ async function server(step, body = {}, tries = 8) {
 }
 /** The same questions to both servers, on the same data. '' = every answer is the same. */
 async function compare() {
-  const old = post(MOVER, { secret: SECRET, do: 'check', SHEET_ID: A.sheet, sandbox: rehearse }), now = await server('check');
+  const old = await asked({ do: 'check', SHEET_ID: A.sheet, sandbox: rehearse }), now = await server('check');
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
@@ -167,19 +167,21 @@ async function finishRaw(KEY, stub) {
   return '';
 }
 /** The copy of the Sheet follows the new server through many random changes; after every round both are compared cell by cell. */
+const asked = async body => { for (let i = 0; ; i++) { const r = post(MOVER, { secret: SECRET, ...body }); if (i >= 20 || (r && r.error !== 'BUSY')) return r; await sleep(WAIT); } };
 async function rehearsal() {
   const cf = async (n, body) => { const r = await server(n, body, 2); return r; }, rounds = Number(env.ROUNDS) || 10, total = {};
   let w = await cf('follow', { on: true });
   try {
     for (let i = 1; i <= rounds; i++) {
+      const t0 = Date.now();
       const seed = (Number(env.GITHUB_RUN_NUMBER) || 1) * 100 + i, d = await cf('play', { seed, n: Number(env.ACTIONS) || 14 }); for (const [k, v] of Object.entries(d)) if (k !== 'errors') total[k] = (total[k] || 0) + v; if (d.errors) console.log('Refused: ' + [...new Set(d.errors)].join(' | '));
       for (let k = 0; k < 12; k++) { w = await cf('drain'); if (!w.n) break; await sleep(WAIT); } if (w.n || w.error) return `Round ${i}: the Sheet did not follow (${w.error || 'still waiting'}).`;
-      const a = post(MOVER, { secret: SECRET, do: 'check2' }), b = await cf('check2'); if (!a || !a.ok) return 'The copy of the Sheet could not be asked: ' + String((a && a.error) || 'no answer').slice(0, 150);
+      const a = await asked({ do: 'check2' }), b = await cf('check2'); if (!a || !a.ok) return 'The copy of the Sheet could not be asked: ' + String((a && a.error) || 'no answer').slice(0, 150);
       const bad = [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); if (bad.length) {
-        for (const only of bad.slice(0, 3)) { const x = (post(MOVER, { secret: SECRET, do: 'check2', only }) || {}).check || {}, y = await cf('check2', { only }), l = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => x[k] !== y[k]); console.log(`${only}: ${l.length} cells differ (row column: Sheet / app = kind, length, note length, fingerprint): ` + l.slice(0, 12).map(k => `[${k}: ${x[k] || '-'} / ${y[k] || '-'}]`).join(' ')); }
+        for (const only of bad.slice(0, 3)) { const x = (await asked({ do: 'check2', only }) || {}).check || {}, y = await cf('check2', { only }), l = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => x[k] !== y[k]); console.log(`${only}: ${l.length} cells differ (row column: Sheet / app = kind, length, note length, fingerprint): ` + l.slice(0, 12).map(k => `[${k}: ${x[k] || '-'} / ${y[k] || '-'}]`).join(' ')); }
         return `Round ${i} (${seed}): not the same in ` + bad.join(', ');
       }
-      console.log(`Round ${i}: ${Object.keys(b).length} tabs the same.`);
+      console.log(`Round ${i}: ${Object.keys(b).length} tabs the same (${Math.round((Date.now() - t0) / 1000)} s).`);
     }
     const p = await cf('pull'); if (!p.done) return 'The daily upload could not be fetched.'; const c = await compare(); if (c) return 'After fetching: ' + c;
   } finally { await cf('follow', { on: false }).catch(() => {}); }
