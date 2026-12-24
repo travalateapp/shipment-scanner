@@ -1,6 +1,7 @@
 // Used by .github/workflows/move-app.yml. Moves an app's data from Google to Cloudflare. Never prints a secret or how many rows there are.
 //   node tools/move.mjs cashbook setup     makes or updates the mover (google-mover/) and says if it still needs the one Allow
 //   node tools/move.mjs cashbook test      a test copy. The old app is not touched
+//   node tools/move.mjs planner rehearse   on a COPY of the Sheet: the app and the Sheet that follows it, with many random changes. The live app is not touched
 //   node tools/move.mjs cashbook live      test copy → old app closed → last copy → live. Anything wrong: the old app is opened again
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ const APPS = {
     stub: ['carryForwardStock', 'monthlyRollover', 'sendWeeklyFavoriteReport', 'dailyStockSnapshot'], notAfter: 23, how: 'Please update the app on your phone. On a computer open __NEW__' },
   // The Shipment Manager, Karigar and Planner find the new Inventory by themselves (invUrl_).,
   // A test copy only: the Blinkit Sheet stays the real one. second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
-  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, testOnly: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
+  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, testOnly: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
@@ -24,7 +25,7 @@ const APPS = {
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-if (!A || !['setup', 'test', 'live'].includes(mode)) stop('Unknown app or mode.');
+if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
 if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
 if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 00:20, India time, and not on the 1st of a month
   const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
@@ -66,9 +67,9 @@ if (!id) { mkdirSync(join(dir, 'new')); id = run(dir, 'Making the mover', 'creat
 if (!ID.test(id)) stop('No project ID came back.');
 const SECRET = secret(), src = join(dir, 'mover', 'src'); mkdirSync(src, { recursive: true });
 for (const f of ['Mover.gs', 'appsscript.json']) cpSync(tool('../google-mover/' + f), join(src, f));
-cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs'));
+cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs')); if (A.play) cpSync(tool('../google-follow/Follow.gs'), join(src, 'Follow.gs'));
 if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, (A.files || ['Code.gs']).map(f => tool(`../../${A.folder}/${f}`).pathname).join(','), 'function app_'));
-writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet }) + ';\n');
+writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet, ...(A.second ? { SECOND: A.second.sheet, SECOND_ONLY: A.second.only } : {}) }) + ';\n');
 writeFileSync(join(dir, 'mover', '.clasp.json'), JSON.stringify({ scriptId: id, rootDir: 'src' }));
 const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--force'); const d = run(cwd, 'Deploying ' + what, 'create-deployment', '--description', what, ...(dep ? ['--deploymentId', dep] : [])); if (!d || !ID.test(d.deploymentId) || !d.versionNumber) throw new Error(what + ': no version came back.'); return d; };
 const had = run(join(dir, 'mover'), 'Reading the deployments', 'list-deployments').filter(d => d.versionNumber)[0];
@@ -79,12 +80,13 @@ if (!ready) { say(`One step left for Pramil: open https://script.google.com/d/${
 say('✅ The mover is ready.'); if (mode === 'setup') process.exit(0);
 
 // 2. Copying
+const rehearse = mode.startsWith('rehearse');
 const WORKER_URL = `https://${app}.travalate.workers.dev`, IMPORT_SECRET = secret();
-const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET } });
+const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET, ...(mode.startsWith('rehearse') ? { FOLLOW_URL: MOVER, FOLLOW_SECRET: SECRET } : {}) } });
 /** Runs the copy until it is complete. Gives '' when everything is the same, otherwise what is wrong (without numbers). */
 async function copy(live, S = A) {
   for (let i = 0; i < 40; i++) {
-    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: S.sheet, only: S.only, prefix: S.prefix, add: S !== A, formulas: S.formulas === true, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
+    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: S.sheet, sandbox: rehearse && S === A, only: S.only, prefix: S.prefix, add: S !== A, formulas: S.formulas === true, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
     if (/The app is live/.test(err)) return live && i ? '' : 'The app is live already.'; // its last answer was lost on the way
     if (/^BUSY$|^\w+: Not allowed\.$/.test(err) || /did not answer/.test(err)) { if (i > 30) return 'No answer from the mover or the server.'; await sleep(WAIT * 2); continue; }
     if (notes.includes('MORE')) { console.log('Still copying files…'); continue; }
@@ -98,16 +100,16 @@ async function copy(live, S = A) {
 }
 
 /** What the new server is asked directly (same secret). Several tries: the secret needs a moment to arrive everywhere. */
-async function server(step, body = {}) {
+async function server(step, body = {}, tries = 8) {
   for (let i = 0; ; i++) {
     const r = await fetch((env.WORKER_TEST_URL || WORKER_URL) + '/import/' + step, { method: 'POST', headers: { 'X-Secret': IMPORT_SECRET }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => null);
     if (r && r.ok) return r.result;
-    if (i >= 8) throw new Error('The new server did not answer: ' + step); await sleep(WAIT);
+    if (i >= tries) throw new Error('The new server did not answer: ' + step + (r && r.error ? ' (' + String(r.error).slice(0, 160) + ')' : '')); await sleep(WAIT);
   }
 }
 /** The same questions to both servers, on the same data. '' = every answer is the same. */
 async function compare() {
-  const old = post(MOVER, { secret: SECRET, do: 'check', SHEET_ID: A.sheet }), now = await server('check');
+  const old = post(MOVER, { secret: SECRET, do: 'check', SHEET_ID: A.sheet, sandbox: rehearse }), now = await server('check');
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
@@ -164,12 +166,30 @@ async function finishRaw(KEY, stub) {
   if (!(await server('finish', { live: true })).live) return 'The new server did not go live.';
   return '';
 }
+/** The copy of the Sheet follows the new server through many random changes; after every round both are compared cell by cell. */
+async function rehearsal() {
+  const cf = async (n, body) => { const r = await server(n, body, 2); return r; }, rounds = Number(env.ROUNDS) || 10, total = {};
+  let w = await cf('follow', { on: true });
+  try {
+    for (let i = 1; i <= rounds; i++) {
+      const seed = (Number(env.GITHUB_RUN_NUMBER) || 1) * 100 + i, d = await cf('play', { seed, n: Number(env.ACTIONS) || 14 }); for (const [k, v] of Object.entries(d)) if (k !== 'errors') total[k] = (total[k] || 0) + v; if (d.errors) console.log('Refused: ' + [...new Set(d.errors)].join(' | '));
+      for (let k = 0; k < 12; k++) { w = await cf('drain'); if (!w.n) break; await sleep(WAIT); } if (w.n || w.error) return `Round ${i}: the Sheet did not follow (${w.error || 'still waiting'}).`;
+      const a = post(MOVER, { secret: SECRET, do: 'check2' }), b = await cf('check2'); if (!a || !a.ok) return 'The copy of the Sheet could not be asked: ' + String((a && a.error) || 'no answer').slice(0, 150);
+      const bad = [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); if (bad.length) return `Round ${i} (${seed}): not the same in ` + bad.join(', ');
+      console.log(`Round ${i}: ${Object.keys(b).length} tabs the same.`);
+    }
+    const p = await cf('pull'); if (!p.done) return 'The daily upload could not be fetched.'; const c = await compare(); if (c) return 'After fetching: ' + c;
+  } finally { await cf('follow', { on: false }).catch(() => {}); }
+  say(`✅ Rehearsal: ${rounds} rounds, ${Object.entries(total).filter(([k]) => !/^(getBoot|listROs)/.test(k)).reduce((s, [, v]) => s + v, 0)} changes on the new server; the copy of the Blinkit Sheet followed every one. ${Object.entries(total).map(x => x.join(' ')).join(', ')}`); return '';
+}
 let before = '', others = [], closed = false, code = '', wrong = '';
 const reopen = async () => { writeFileSync(join(gas, code), before); others.forEach(([f, t]) => writeFileSync(join(gas, f), t)); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
 try {
+  if (rehearse) { const s = post(MOVER, { secret: SECRET, do: 'sandbox', SHEET_ID: A.sheet, fresh: mode === 'rehearse-new-copy' }); if (!s || !s.ok) throw new Error('No copy of the Sheet: ' + ((s && s.error) || 'no answer')); console.log(s.made ? 'A new copy of the Sheet was made.' : 'The copy of the Sheet from before is used.'); }
   install('secrets'); await sleep(WAIT * 6); // a new secret reaches Cloudflare's servers one after the other: a refusal just means again
   wrong = A.raw ? await copyRaw() : await copy(false);
   if (!wrong) say('✅ Test copy: all rows and files are the same.');
+  if (!wrong && rehearse) wrong = await rehearsal();
   if (!wrong && mode === 'live') {
     if (!ID.test(NEW || '') || !ID.test(env.OLD_DEPLOYMENT_ID || '')) throw new Error('The secrets with the old app\'s script ID and deployment ID are missing.');
     code = download();

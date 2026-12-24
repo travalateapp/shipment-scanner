@@ -24,11 +24,11 @@ export function formatDate(d, tz, f) {
 }
 /* Cells that Google keeps as a date or a time are saved as {"$d": "2026-12-24T09:30:00"} (India time) and given back as a Date. */
 const fromIst = t => new Date(Date.parse(t + 'Z') - TZ), toIst = d => new Date(d.getTime() + TZ).toISOString().slice(0, 23).replace('.000', '');
-const pack = v => (v instanceof Date ? { $d: toIst(v) } : v), unpack = v => (v && typeof v === 'object' && v.$d ? fromIst(v.$d) : v);
+export const pack = v => (v instanceof Date ? { $d: toIst(v) } : v), unpack = v => (v && typeof v === 'object' && v.$d ? fromIst(v.$d) : v);
 /* A row is a list of cells; cell notes hang on it as row.notes = { column: text }, formulas as row.forms = { column: '=…' } (the cell itself holds
    the result; formulas are only kept and copied, never worked out here). In the database such a row is { r: cells, n: notes, f: formulas }. */
-const packRow = r => (r.notes || r.forms ? { r: Array.from(r, pack), ...(r.notes ? { n: r.notes } : {}), ...(r.forms ? { f: r.forms } : {}) } : r.map(pack));
-const unpackRow = x => { if (Array.isArray(x)) return x.map(unpack); const r = x.r.map(unpack); if (x.n) r.notes = x.n; if (x.f) r.forms = x.f; return r; };
+export const packRow = r => (r.notes || r.forms ? { r: Array.from(r, pack), ...(r.notes ? { n: r.notes } : {}), ...(r.forms ? { f: r.forms } : {}) } : r.map(pack));
+export const unpackRow = x => { if (Array.isArray(x)) return x.map(unpack); const r = x.r.map(unpack); if (x.n) r.notes = x.n; if (x.f) r.forms = x.f; return r; };
 const slide = (o, from, by) => { if (!o) return o; const out = {}; for (const [k, v] of Object.entries(o)) { const c = Number(k); if (by < 0 && c >= from && c < from - by) continue; out[c >= from ? c + by : c] = v; } return Object.keys(out).length ? out : undefined; };
 const slideRow = (r, from, by) => { for (const k of ['notes', 'forms']) if (r[k]) { const o = slide(r[k], from, by); if (o) r[k] = o; else delete r[k]; } };
 const copyRow = r => { const n = r.slice(); if (r.notes) n.notes = { ...r.notes }; if (r.forms) n.forms = { ...r.forms }; return n; };
@@ -41,7 +41,7 @@ export function shown(v) { // the text a cell shows
 }
 const col = s => [...s].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
 
-class Tab {
+export class Tab {
   constructor(eng, name, pos) { this.eng = eng; this.name = name; this.pos = pos; this.size = eng.opts.wide && eng.opts.wide.test(name) ? 10 : 50; this.list = null; this.dirty = new Set(); this.pieces = 0; this.end = null; }
   get rows() {
     if (!this.list) {
@@ -89,7 +89,7 @@ class Tab {
     return new Range(this, r - 1, c - 1, h, w);
   }
 }
-class Range {
+export class Range {
   constructor(t, r, c, h, w) { this.t = t; this.r = r; this.c = c; this.h = h; this.w = w; }
   getSheet() { return this.t; } getRow() { return this.r + 1; } getColumn() { return this.c + 1; }
   getValues() {
@@ -133,7 +133,7 @@ class Need extends Error {}
 
 export class Engine {
   constructor(sql, env, opts) {
-    this.sql = sql; this.env = env; this.opts = opts; this.tabs = new Map(); this.changed = new Set(); this.got = new Map(); this.need = null; this.Date = opts.india ? IstDate : Date; this.mails = []; this.maint = { on: false, pic: '' };
+    this.sql = sql; this.env = env; this.opts = opts; this.tabs = new Map(); this.changed = new Set(); this.got = new Map(); this.need = null; this.Date = opts.india ? IstDate : Date; this.mails = []; this.ops = []; this.expect = {}; this.seq = 0; this.recording = false; this.deep = false; this.maint = { on: false, pic: '' };
     sql.exec(`CREATE TABLE IF NOT EXISTS tabs (name TEXT PRIMARY KEY, pos INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS pieces (tab TEXT NOT NULL, i INTEGER NOT NULL, v TEXT NOT NULL, PRIMARY KEY (tab, i)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS props (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
@@ -146,15 +146,19 @@ export class Engine {
   }
   load() {
     this.tabs.clear(); this.changed.clear(); for (const r of this.sql.exec('SELECT name, pos FROM tabs ORDER BY pos')) this.tabs.set(r.name, new Tab(this, r.name, r.pos));
-    this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.cache = new Map([...this.sql.exec('SELECT k, v, until FROM cache WHERE until > ?', Date.now())].map(r => [r.k, r])); this.newProps = new Set(); this.newCache = new Set(); this.puts = []; this.drops = []; this.mails = [];
+    this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.cache = new Map([...this.sql.exec('SELECT k, v, until FROM cache WHERE until > ?', Date.now())].map(r => [r.k, r])); this.newProps = new Set(); this.newCache = new Set(); this.puts = []; this.drops = []; this.mails = []; this.ops = []; this.expect = {};
   }
   get meta() { const s = this.sql; return { get: k => [...s.exec('SELECT v FROM meta WHERE k = ?', k)].map(r => r.v)[0], set: (k, v) => s.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, String(v)) }; }
   addTab(name) { const t = new Tab(this, name, this.tabs.size); this.tabs.set(name, t); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', name, t.pos); return t; }
   rename(t, n) { this.sql.exec('DELETE FROM pieces WHERE tab = ?', t.name); this.sql.exec('DELETE FROM tabs WHERE name = ?', t.name); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', n, t.pos); t.rows; this.tabs = new Map([...this.tabs].map(([k, v]) => (v === t ? [n, t] : [k, v]))); t.name = n; t.touch(0, true); }
   place(t, at) { const l = [...this.tabs.values()].filter(x => x !== t); l.splice(at - 1, 0, t); this.tabs = new Map(l.map((x, i) => { if (x.pos !== i) { x.pos = i; this.sql.exec('UPDATE tabs SET pos = ? WHERE name = ?', i, x.name); } return [x.name, x]; })); }
-  dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length + this.mails.length > 0; }
+  dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length + this.mails.length + this.ops.length > 0; }
   /** Saves everything the last request changed. Called inside one transaction. */
   save() {
+    if (this.ops.length) { // for the Sheet that follows (follow.js); a very big change in several parts
+      this.seq++; let part = [], size = 0, expect = this.expect; const put = () => { if (part.length) this.sql.exec('INSERT INTO journal (at, v) VALUES (?, ?)', Date.now(), JSON.stringify({ expect, ops: part })); part = []; size = 0; expect = {}; };
+      for (const o of this.ops) { const n = JSON.stringify(o).length; if (size + n > 800000) put(); part.push(o); size += n; } put(); this.ops = [];
+    } this.expect = {};
     for (const t of this.changed) t.save(); this.changed.clear();
     for (const k of this.newProps) { if (this.props.has(k)) this.sql.exec('INSERT OR REPLACE INTO props (k, v) VALUES (?, ?)', k, this.props.get(k)); else this.sql.exec('DELETE FROM props WHERE k = ?', k); } this.newProps.clear();
     for (const k of this.newCache) { const c = this.cache.get(k); if (c) this.sql.exec('INSERT OR REPLACE INTO cache (k, v, until) VALUES (?, ?, ?)', k, c.v, c.until); else this.sql.exec('DELETE FROM cache WHERE k = ?', k); } this.newCache.clear();
@@ -171,7 +175,7 @@ export class Engine {
     const E = this, tab = n => E.tabs.get(n) || null, now = () => Date.now();
     const other = E.opts.other, second = other && { getSheetByName: n => tab(other + n), getSheets: () => [...E.tabs.values()].filter(t => t.name.startsWith(other)) }, MAINT = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4';
     const maint = { getSheets: () => [{ getRange: (r, c, h, w) => ({ getValue: () => (r === 1 && c === 2 ? (E.maint.on ? 'ON' : 'OFF') : ''), getValues: () => [r === 3 ? [E.maint.pic, '', ''] : Array(w || 1).fill('')] }) }] };
-    this.book = { getSheetByName: tab, getSheets: () => [...E.tabs.values()].filter(t => !other || !t.name.startsWith(other)), setActiveSheet: t => { E.active = t; return t; }, moveActiveSheet: n => { if (E.active) E.place(E.active, n); }, toast() {}, insertSheet: n => { if (tab(n)) throw new Error('A sheet with that name already exists.'); return E.addTab(n); }, getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
+    this.book = { getSheetByName: tab, getSheets: () => [...E.tabs.values()].filter(t => !other || !t.name.startsWith(other)), setActiveSheet: t => { E.active = t; return t; }, moveActiveSheet: n => { if (E.active) E.place(E.active, n); }, toast() {}, insertSheet: n => { if (tab(n)) throw new Error('A sheet with that name already exists.'); if (E.recording) E.ops.push([n, 'insertSheet', null, []]); return E.addTab(n); }, getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
     const rule = () => { const o = {}; for (const k of ['requireValueInList', 'setAllowInvalid', 'setHelpText']) o[k] = () => o; o.build = () => null; return o; };
     // Kept only in memory (they can always be made again): copies of tabs, rankings, speed notes, sessions (also in the properties).
     const memoryOnly = k => E.opts.memoryOnly.test(k) || (k.startsWith('rid_') && !E.dirty() && !E.newCache.size);
@@ -195,7 +199,7 @@ export class Engine {
       ScriptApp: { WeekDay: {}, getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => chain({ create() {} }) }, // the timers are app.js jobs
       MailApp: { sendEmail: m => { E.mails.push({ to: String(m.to), subject: String(m.subject), html: String(m.htmlBody || ''), body: String(m.body || '') }); } },
       SpreadsheetApp: { ProtectionType: { SHEET: 'SHEET' }, getUi() { throw new Error('No Sheet window here.'); }, getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: id => { if (!second || id === MAINT) return maint; if (!second.getSheets().length) throw new Error('That Sheet is not copied yet.'); return second; }, flush() {}, newDataValidation: rule,
-        CopyPasteType: { PASTE_FORMAT: 'FORMAT', PASTE_NORMAL: 'NORMAL' }, newRichTextValue: () => chain({}), newTextStyle: () => chain({}) },
+        CopyPasteType: { PASTE_FORMAT: 'FORMAT', PASTE_NORMAL: 'NORMAL' }, newRichTextValue: () => { const v = { text: '', styles: [] }, b = { setText: t => { v.text = String(t); return b; }, setTextStyle: (from, to, s) => { v.styles.push({ from, to, size: s.size }); return b; }, build: () => ({ rich: v }) }; return b; }, newTextStyle: () => { const s = {}, b = { setFontSize: n => { s.size = n; return b; }, build: () => s }; return b; } },
       UrlFetchApp: { fetch: (url, o = {}) => { const a = E.want('fetch ' + createHash('sha256').update(url + '\n' + String(o.payload || '')).digest('hex'), { fetch: { url, o } }); if (a.error) throw new Error(a.error); return { getContentText: () => a.text, getResponseCode: () => a.status }; } },
       CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P, getDocumentProperties: () => ({ getProperty: k => P.getProperty('doc ' + k), setProperty: (k, v) => P.setProperty('doc ' + k, v), deleteProperty: k => P.deleteProperty('doc ' + k) }) }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
       Session: { getScriptTimeZone: () => 'Asia/Kolkata' }, Logger: { log: x => console.log(String(x)) },

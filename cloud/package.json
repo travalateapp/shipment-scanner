@@ -8,7 +8,7 @@
     "build:inventory": "node tools/build-gas.mjs inventory ../inventory-app/Code.gs,../inventory-app/StockSnapshot.gs && node apps/inventory/build-page.mjs",
     "test:inventory": "node apps/inventory/test/app.test.mjs && node apps/inventory/test/compare.test.mjs && node apps/inventory/test/move.test.mjs",
     "build:planner": "node tools/build-gas.mjs planner ../blinkit-planner-app/Planner.gs && node apps/planner/build-page.mjs",
-    "test:planner": "node apps/planner/test/compare.test.mjs && node apps/planner/test/move.test.mjs",
+    "test:planner": "node apps/planner/test/compare.test.mjs && FOLLOW=1 SEEDS=4 node apps/planner/test/compare.test.mjs && node apps/planner/test/move.test.mjs",
     "deploy:travalbook": "wrangler deploy -c apps/travalbook/wrangler.toml",
     "test": "node apps/travalbook/test/compare.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/new-parts.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/sync.test.mjs && node apps/travalbook/test/instant.test.mjs && node apps/_template/test.mjs" },
   "devDependencies": { "esbuild": "^0.25.0", "miniflare": "^4", "wrangler": "^4" } }

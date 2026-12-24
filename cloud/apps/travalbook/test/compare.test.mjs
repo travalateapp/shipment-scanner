@@ -2,6 +2,7 @@
 import { oldBackend } from '../../../test/apps-script.mjs';
 import { worker } from '../../../test/worker.mjs';
 import { generateKeyPairSync } from 'node:crypto';
+process.env.TZ = 'Asia/Kolkata'; // GitHub's computers work in UTC: between midnight and 5:30 the old code would think it is yesterday
 const old = oldBackend(process.argv[2] || '../daily-task-app/Code.gs'), neu = await worker('travalbook', { ALLOW_BOOTSTRAP: '1' });
 // Phones for everyone, so the new side really sends notifications we can compare with the old side's queue.
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;

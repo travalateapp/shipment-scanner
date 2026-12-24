@@ -15,7 +15,7 @@ on:
         required: true
       mode:
         type: choice
-        options: [setup, test, live]
+        options: [setup, test, live, rehearse, rehearse-new-copy]
         default: setup
 
 permissions:
