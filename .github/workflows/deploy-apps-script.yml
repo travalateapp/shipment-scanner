@@ -6,14 +6,10 @@
 #   CLASPRC_JSON          contents of .clasprc.json after `npx @google/clasp login` (the script owner's account)
 #   APPS_SCRIPT_ID        Apps Script → Project Settings → Script ID
 #   APPS_DEPLOYMENT_ID    Deploy → Manage deployments → the web app's Deployment ID (AKfycb…)
-name: Deploy Apps Script
+name: Deploy the OLD Attendance app (Google, closed)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - attendance-app/Code.gs
-      - attendance-app/Index.html
+  # Only by hand since the Attendance app moved to Cloudflare (Dec 2026): running this opens the closed old app again.
   workflow_dispatch:
     inputs:
       dry_run:

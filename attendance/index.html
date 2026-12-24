@@ -858,20 +858,8 @@
   var COMPANY = document.querySelector('meta[name="company"]').getAttribute('content'); // filled in by Apps Script
   var IN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 
-  function serverUrl() {
-    var id = null;
-    try { id = new URLSearchParams(location.search).get('id'); } catch (e) {}
-    if (id) store('att_api', id); else {
-      id = load('att_api') || API_URL;
-      // Keep the id in the address: an iPhone home-screen icon opens the address it was added from, with its
-      // own empty storage, so it must carry the id.
-      if (id && !IN_APPS_SCRIPT && window.history && history.replaceState) {
-        try { history.replaceState(null, '', location.pathname + '?id=' + encodeURIComponent(id) + location.hash); } catch (e) {}
-      }
-    }
-    if (!id) return null;
-    return /^https?:/.test(id) ? id : 'https://script.google.com/macros/s/' + id + '/exec';
-  }
+  /* On Cloudflare since Dec 2026. The page from GitHub (phones) and from attendance.travalate.workers.dev use the same server. */
+  function serverUrl() { return (/github\.io$/.test(location.hostname) ? 'https://attendance.travalate.workers.dev' : location.origin) + '/exec'; }
 
   /** Calls a server function and returns a Promise. Handles expired sessions centrally. */
   /** Calls that only read. Any other call changes data, so screens kept in memory are forgotten. */
@@ -964,9 +952,7 @@
       .then(function (j) { return j && j.ok ? 'The server did not answer in time. Please try again.' : null; })
       .catch(function () {
         return fetch(url, { mode: 'no-cors', credentials: 'omit' }).then(function () {
-          return 'The app server is not set up correctly. Admin: in Apps Script open Deploy → Manage deployments → ✏ Edit, ' +
-            'set "Execute as: Me" and "Who has access: Anyone", choose "New version" and Deploy. ' +
-            'Also make sure the link contains that deployment\'s ID.';
+          return 'The server is not answering right now. Please try again in a minute.';
         }, function () {
           return 'No internet connection. Please check your mobile data / Wi-Fi and try again.';
         });
