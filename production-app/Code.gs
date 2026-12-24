@@ -948,6 +948,29 @@ function batchSummary_(b, u) {
   };
 }
 
+/* The Inventory moves to Cloudflare (the same block in the Shipment Manager, the Production App and the Planner). Until it says
+   there that it is live, calls go to the old link; from that moment on to the new one, by themselves. */
+const INV_NEW_ = 'https://inventory.travalate.workers.dev';
+function invUrl_(url, askNow) {
+  if (!/^https:\/\/script\.google\.com\//.test(url)) return url;
+  const props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
+  if (props.getProperty('INV_MOVED') === '1') return INV_NEW_ + '/exec';
+  if (!askNow && cache.get('inv_old')) return url;
+  try {
+    const a = JSON.parse(UrlFetchApp.fetch(INV_NEW_ + '/live', { muteHttpExceptions: true }).getContentText());
+    if (a.app === 'Inventory' && a.live === true) { props.setProperty('INV_MOVED', '1'); return INV_NEW_ + '/exec'; }
+  } catch (e) { /* not reachable: the old link */ }
+  cache.put('inv_old', '1', 600);
+  return url;
+}
+/** Like UrlFetchApp.fetch. The closed old app changes nothing, so asking the new one again is safe. */
+function invFetch_(url, options) {
+  const resp = UrlFetchApp.fetch(invUrl_(url, false), options);
+  if (!/^\{"ok":false,"error":"Inventory has moved/.test(resp.getContentText())) return resp;
+  const now = invUrl_(url, true);
+  return now === url ? resp : UrlFetchApp.fetch(now, options);
+}
+
 /* ------------------------------------------------------------------ */
 /* Travalate Inventory App link                                        */
 /* ------------------------------------------------------------------ */
@@ -955,7 +978,7 @@ function batchSummary_(b, u) {
 function inventoryCall_(body) {
   const s = getSettings_();
   if (!s.inventoryUrl || !s.inventorySecret) throw new Error('The Inventory App link is not set up (Settings tab).');
-  const res = UrlFetchApp.fetch(s.inventoryUrl, {
+  const res = invFetch_(s.inventoryUrl, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: true,
     payload: JSON.stringify(Object.assign({ secret: s.inventorySecret }, body)),
   });

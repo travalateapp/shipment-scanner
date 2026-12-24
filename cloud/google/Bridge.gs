@@ -19,6 +19,11 @@ function bridge_(p) {
     if (typeof p.html !== 'string' || p.html.length > 500000) return { ok: false };
     return { ok: true, pdf: Utilities.base64Encode(Utilities.newBlob(p.html, 'text/html', 'payslip.html').getAs('application/pdf').getBytes()) };
   }
+  if (p.do === 'report') { // the Inventory's weekly report, to the two people it has always gone to
+    if (!/^Weekly (Sales|Received) Report \([^\r\n]{5,40}\)/.test(p.subject) || !/^(pramiltravalate|venu\.sethi)@gmail\.com(,(pramiltravalate|venu\.sethi)@gmail\.com)?$/.test(p.to)) return { ok: false };
+    MailApp.sendEmail({ to: p.to, subject: p.subject, htmlBody: String(p.html).slice(0, 200000), name: 'Travalate Inventory' });
+    return { ok: true };
+  }
   if (p.do === 'copyNow') { if (!HELPER.APPS || !HELPER.APPS[p.app]) return { ok: false }; copyOne_(p.app); return { ok: true }; }
   var sh = SpreadsheetApp.openById(setting_('MAINT_SHEET_ID')).getSheets()[0];
   if (p.do === 'setMaintenance') {

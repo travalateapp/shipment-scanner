@@ -10,5 +10,9 @@ https://inventory.travalate.workers.dev . The team still works in the Inventory 
 - **Test copy**: Actions → "Move an app" → inventory / test. The Sheet ID is looked up while running and must never be written into this repository.
 - **Tests**: `npm run build:inventory && npm run test:inventory`.
 
-Still to do before the switch: `move.mjs live` for this app (with the new address in the Shipment Manager, Karigar and Planner), `report` emails in
-`google/Bridge.gs` (`{ do: 'report', to, subject, html }`), the nightly copy (`tools/google-helper.mjs`), the last Android app, not before 2 January 2027.
+## The switch (between 0:20 and 23:00, not on the 1st)
+
+1. Maintenance Mode on. Actions → "Move an app" → inventory / live. Anything wrong: the old app is opened again by itself.
+2. The Shipment Manager, Karigar and Planner ask `/live` (every 10 minutes, and at once when the old app says it has moved) and change over by themselves.
+3. Actions → "Set up the TravalBook helper": nightly copy and the Saturday report start (both only once the app is live).
+4. Merge the pull request with the last Android app. It also stops `deploy-inventory.yml` from opening the old app again.
