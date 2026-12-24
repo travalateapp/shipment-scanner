@@ -952,6 +952,29 @@ function addUpc(sku, platform, upc) {
 
 // ── TRAVALATE INVENTORY INTEGRATION HELPERS ───────────────────
 
+/* The Inventory moves to Cloudflare (the same block in the Shipment Manager, the Production App and the Planner). Until it says
+   there that it is live, calls go to the old link; from that moment on to the new one, by themselves. */
+const INV_NEW_ = 'https://inventory.travalate.workers.dev';
+function invUrl_(url, askNow) {
+  if (!/^https:\/\/script\.google\.com\//.test(url)) return url;
+  const props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
+  if (props.getProperty('INV_MOVED') === '1') return INV_NEW_ + '/exec';
+  if (!askNow && cache.get('inv_old')) return url;
+  try {
+    const a = JSON.parse(UrlFetchApp.fetch(INV_NEW_ + '/live', { muteHttpExceptions: true }).getContentText());
+    if (a.app === 'Inventory' && a.live === true) { props.setProperty('INV_MOVED', '1'); return INV_NEW_ + '/exec'; }
+  } catch (e) { /* not reachable: the old link */ }
+  cache.put('inv_old', '1', 600);
+  return url;
+}
+/** Like UrlFetchApp.fetch. The closed old app changes nothing, so asking the new one again is safe. */
+function invFetch_(url, options) {
+  const resp = UrlFetchApp.fetch(invUrl_(url, false), options);
+  if (!/^\{"ok":false,"error":"Inventory has moved/.test(resp.getContentText())) return resp;
+  const now = invUrl_(url, true);
+  return now === url ? resp : UrlFetchApp.fetch(now, options);
+}
+
 /** Low-level POST to the Inventory Web App. Returns the parsed JSON
  *  response, or { success:false, error: "..." } on any failure
  *  (network error, non-200, bad JSON). Never throws. */
@@ -961,7 +984,7 @@ function callInventoryWebApp_(body) {
       return { success: false, error: "Inventory Web App URL is not configured yet." };
     }
     const fullBody = Object.assign({ secret: INVENTORY_SHARED_SECRET }, body);
-    const resp = UrlFetchApp.fetch(INVENTORY_WEBAPP_URL, {
+    const resp = invFetch_(INVENTORY_WEBAPP_URL, {
       method: "post",
       contentType: "application/json",
       payload: JSON.stringify(fullBody),

@@ -10,8 +10,9 @@ import { join } from 'node:path';
 import { wrap } from './build-gas.mjs';
 const APPS = {
   cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', how: 'Please update the app on your phone. On a computer open __NEW__' },
-  // The real switch of the Inventory also has to point the Shipment Manager, Karigar and Planner to the new address: not built yet.
-  inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, testOnly: true },
+  inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, api: 'PAGE_API_',
+    stub: ['carryForwardStock', 'monthlyRollover', 'sendWeeklyFavoriteReport', 'dailyStockSnapshot'], notAfter: 23, how: 'Please update the app on your phone. On a computer open __NEW__' },
+  // The Shipment Manager, Karigar and Planner find the new Inventory by themselves (invUrl_).,
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
@@ -21,7 +22,10 @@ const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAM
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
 if (!A || !['setup', 'test', 'live'].includes(mode)) stop('Unknown app or mode.');
-if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
+if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 02:00, India time, and not on the 1st of a month
+  const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
+  if (h >= A.notAfter || h < 2 || t.getUTCDate() === 1) stop('Not now: the night jobs of the old app come first. Any time from 2:00 to 23:00, but not on the 1st.');
+}
 const dir = mkdtempSync(join(tmpdir(), 'move-')), tool = f => new URL(f, import.meta.url), secret = () => { const s = randomBytes(32).toString('hex'); console.log('::add-mask::' + s); return s; };
 function run(cwd, what, ...args) { // throws, so that a closed app can be opened again
   try { const out = execFileSync('clasp', ['--json', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), at = out.search(/[[{]/); return at < 0 ? null : JSON.parse(out.slice(at)); }
@@ -129,10 +133,10 @@ const own = f => readFileSync(tool(`../../${A.folder}/${f}`), 'utf8');
 function download() {
   mkdirSync(gas); run(gas, 'Opening the old app', 'clone', NEW, '--rootDir', '.');
   const files = readdirSync(gas).filter(f => /\.(js|gs|html)$/.test(f)).sort();
-  const main = files.filter(f => !f.endsWith('.html') && /API_FUNCTIONS = \{/.test(readFileSync(join(gas, f), 'utf8'))), rest = files.filter(f => !f.endsWith('.html') && !main.includes(f));
-  if (main.length !== 1 || rest.length) throw new Error('The old app has other files than expected: ' + files.join(', '));
+  const main = files.filter(f => !f.endsWith('.html') && (A.api ? new RegExp('const ' + A.api + ' = \\{') : /API_FUNCTIONS = \{/).test(readFileSync(join(gas, f), 'utf8'))), rest = files.filter(f => !f.endsWith('.html') && !main.includes(f)), known = (A.files || []).map(f => f.replace(/\.gs$/, ''));
+  if (main.length !== 1 || rest.some(f => !known.includes(f.replace(/\.\w+$/, '')))) throw new Error('The old app has other files than expected: ' + files.join(', '));
   if (!JSON.parse(readFileSync(join(gas, 'appsscript.json'), 'utf8')).webapp) throw new Error('The old app has no web-app settings.');
-  before = readFileSync(join(gas, main[0]), 'utf8'); return main[0];
+  before = readFileSync(join(gas, main[0]), 'utf8'); others = rest.map(f => [f, readFileSync(join(gas, f), 'utf8')]); return main[0];
 }
 async function state(closed) { // what does the old link answer?
   for (let i = 0; i < 8; i++) { const r = post(OLD_URL, { fn: 'maintStatus', args: [] }); if (r && (closed ? r.ok === false && / has moved\. /.test(r.error) : r.ok === true)) return true; await sleep(WAIT); }
@@ -149,8 +153,8 @@ async function finishRaw(KEY, stub) {
   if (!(await server('finish', { live: true })).live) return 'The new server did not go live.';
   return '';
 }
-let before = '', closed = false, code = '', wrong = '';
-const reopen = async () => { writeFileSync(join(gas, code), before); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
+let before = '', others = [], closed = false, code = '', wrong = '';
+const reopen = async () => { writeFileSync(join(gas, code), before); others.forEach(([f, t]) => writeFileSync(join(gas, f), t)); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
 try {
   install('secrets'); await sleep(WAIT * 6); // a new secret reaches Cloudflare's servers one after the other: a refusal just means again
   wrong = A.raw ? await copyRaw() : await copy(false);
@@ -158,10 +162,10 @@ try {
   if (!wrong && mode === 'live') {
     if (!ID.test(NEW || '') || !ID.test(env.OLD_DEPLOYMENT_ID || '')) throw new Error('The secrets with the old app\'s script ID and deployment ID are missing.');
     code = download();
-    const names = [...own('Code.gs').match(/API_FUNCTIONS = \{([^}]*)\}/)[1].matchAll(/\w+/g)].map(m => m[0]);
+    const names = [...own('Code.gs').match(new RegExp((A.api || 'API_FUNCTIONS') + ' = \\{([^}]*)\\}'))[1].matchAll(/\w+/g)].map(m => m[0]);
     const KEY = secret(), at = Date.now(), post1 = 'function doPost(e) { var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* no matter */ } return moved_(p); }';
     const stub = withKey => readFileSync(tool('../google-mover/moved.gs.txt'), 'utf8').replace('__POST__', () => (withKey ? readFileSync(tool('../google-mover/export.gs.txt'), 'utf8').replace('__SECRET__', KEY) : post1)).replace('__RELOAD__', JSON.stringify(A.reload || null)).replace('__AT__', at).replace('__HOW__', A.how).replaceAll('__NAME__', A.name).replaceAll('__NEW__', WORKER_URL).replaceAll('__FOLDER__', A.folder).replace('__STUBS__', () => names.map(n => `function ${n}() { throw new Error(MOVED); }`).concat((A.stub || []).map(n => `function ${n}() {}`)).join('\n'));
-    writeFileSync(join(gas, code), stub(A.raw)); closed = true; deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
+    writeFileSync(join(gas, code), stub(A.raw)); others.forEach(([f]) => writeFileSync(join(gas, f), '// Moved to Cloudflare with the rest of the app.\n')); closed = true; deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
     if (!(await state(true))) throw new Error('The old app could not be closed.');
     say('✅ The old app is closed and shows the new address.');
     wrong = A.raw ? await finishRaw(KEY, stub) : await copy(true);

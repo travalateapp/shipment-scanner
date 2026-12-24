@@ -116,6 +116,7 @@ export function gasApp(app) {
     async fetch(request) {
       const url = new URL(request.url), path = url.pathname, q = k => url.searchParams.get(k) || '', json = x => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
       try {
+        if (path === '/live') return json({ ok: true, app: app.name, live: this.live }); // the other apps ask when to change over
         if (path === '/exec') {
           if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           if (!app.ping) return json({ ok: true, app: app.app });
@@ -170,7 +171,7 @@ export function gasApp(app) {
       if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
       if (path === '/health') return Response.json({ ok: true, app: app.name }, { headers: h });
-      if (path !== '/exec' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
+      if (path !== '/exec' && path !== '/live' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
       const r = await env.BOOK.get(env.BOOK.idFromName(app.app), { locationHint: 'apac' }).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;
     },
   };

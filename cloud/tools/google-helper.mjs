@@ -23,8 +23,9 @@ if (!ID.test(id)) stop('No project ID came back.');
 
 const src = join(dir, 'src'), both = { BRIDGE_SECRET: secret(), BACKUP_SECRET: secret() };
 // The other apps that are already on Cloudflare: their nightly copy, each with its own secret and its own Sheet.
-const OTHERS = { cashbook: 'Cash Book', attendance: 'Attendance' }, BRIDGED = ['attendance'] /* these also use the bridge: payslip PDFs */, apps = {};
+const OTHERS = { cashbook: 'Cash Book', attendance: 'Attendance', inventory: 'Inventory' }, BRIDGED = ['attendance', 'inventory'] /* these also use the bridge: payslip PDFs, weekly report */, ONCE_LIVE = ['inventory'] /* a test copy gets no nightly copy */, apps = {};
 for (const [app, title] of Object.entries(OTHERS)) {
+  if (ONCE_LIVE.includes(app)) { const l = await fetch((env.LIVE_BASE || worker.replace('//travalbook.', `//${app}.`)) + '/live').then(x => x.json()).catch(() => null); if (!l || l.live !== true) { say(`${title}: not live yet, no nightly copy.`); continue; } }
   const r = await fetch(`${env.CLOUDFLARE_API || 'https://api.cloudflare.com/client/v4'}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${app}/secrets`, { headers: { Authorization: 'Bearer ' + env.CLOUDFLARE_API_TOKEN } });
   if (r.ok) apps[app] = { NAME: title, WORKER_URL: worker.replace('//travalbook.', `//${app}.`), BACKUP_SECRET: secret() }; else if (r.status !== 404) stop(`${title}: Cloudflare answered ${r.status}.`);
 }
