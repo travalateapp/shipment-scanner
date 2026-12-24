@@ -1,10 +1,12 @@
 // Runs one of tools/*.gs against stand-in spreadsheets and a real local Worker. Apps Script waits for each web request;
 // Node cannot, so the script is run again from the start with the answers so far until it needs no new one.
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { formatDate as fmt } from '../shared/gas/engine.js';
 const bytes = p => (typeof p === 'string' ? p : Buffer.from(Array.from(p, x => x & 255)));
 class Sheet {
-  constructor(d) { this.d = d; }
+  constructor(d, name) { this.d = d; this.name = name; } getName() { return this.name; }
   getLastRow() { return this.d.length; } getLastColumn() { return Math.max(0, ...this.d.map(r => r.length)); } getMaxRows() { return 1000; } getMaxColumns() { return 26; } insertRowsAfter() {} insertColumnsAfter() {}
   getDataRange() { return this.getRange(1, 1, this.d.length, this.getLastColumn()); }
   getRange(r, c, h = 1, w = 1) {
@@ -19,11 +21,11 @@ export async function runScript(file, fn, { props, books, http, log = [], driveF
   for (;;) {
     let i = 0, want = null, copies = 0; log.length = 0; made.length = 0;
     const P = { ...props }, work = {}; // sheet changes are only kept from the last, complete run
-    for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, new Sheet(s.d.map(r => r.slice()))]));
-    const book = id => ({ getName: () => 'x', getId: () => id, getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
+    for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, new Sheet(s.d.map(r => r.slice()), n)]));
+    const book = id => ({ getName: () => 'x', getId: () => id, getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheets: () => Object.values(work[id]), getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
     const g = { Date,
       PropertiesService: { getScriptProperties: () => ({ getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }, deleteProperty: k => { delete P[k]; } }) }, Logger: { log: x => log.push(x) },
-      Utilities: { formatDate: (d, tz, f) => { const s = new Date(d.getTime() + 198e5).toISOString(); return f === 'HH:mm' ? s.slice(11, 16) : f === 'yyyy-MM-dd' ? s.slice(0, 10) : s.slice(0, 16); }, newBlob: b => b }, SpreadsheetApp: { openById: book, create: n => { const id = 'new ' + n; work[id] = {}; return book(id); } },
+      Utilities: { formatDate: (d, tz, f) => { const s = new Date(d.getTime() + 198e5).toISOString(); return f === 'HH:mm' ? s.slice(11, 16) : f === 'yyyy-MM-dd' ? s.slice(0, 10) : f === "yyyy-MM-dd'T'HH:mm:ss" ? s.slice(0, 19) : /^yyyy-MM-dd.*mm$/.test(f) ? s.slice(0, 16) : fmt(d, tz, f); }, computeDigest: (_, x) => Array.from(createHash('sha256').update(String(x)).digest(), y => (y > 127 ? y - 256 : y)), base64Encode: b => Buffer.from(b.map(y => y & 255)).toString('base64'), DigestAlgorithm: {}, Charset: {}, newBlob: b => b }, SpreadsheetApp: { openById: book, create: n => { const id = 'new ' + n; work[id] = {}; return book(id); } },
       DriveApp: { getFileById: id => (books[id] ? { makeCopy: () => { copies++; } } : driveFile(id)), createFolder: () => ({ createFile: b => ({ getId: () => { made.push(b); return 'NEWFILE' + (made.length - 1); } }) }) },
       UrlFetchApp: { fetch: (url, o) => { if (i < answers.length) { const a = answers[i++]; return { getContentText: () => a.text(), getContent: () => a.body, getHeaders: () => ({ 'Content-Type': a.type }), getResponseCode: () => 200 }; } want = want || { url, o }; throw new Error('WAIT'); } },
     };

@@ -1,0 +1,6 @@
+/* Only during the move, only for the caller that knows this run's secret: logins and settings that are not in the Sheet. */
+function doPost(e) {
+  var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* moved() */ }
+  if (p.secret === '__SECRET__' && p.do === 'props') return ContentService.createTextOutput(JSON.stringify({ ok: true, props: PropertiesService.getScriptProperties().getProperties() })).setMimeType(ContentService.MimeType.JSON);
+  return moved_(p);
+}

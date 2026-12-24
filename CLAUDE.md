@@ -14,7 +14,7 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `production/` | Hosted copy of `production-app/Index.html` (GitHub Pages) | Keep identical to `production-app/Index.html` |
 | `android/` | Android wrapper app (APK built by `.github/workflows/android-apk.yml`) | |
 | `walkie-worker/` | Walkie-talkie relay for the Attendance app (Cloudflare Worker, not Apps Script) | Deployed by hand with `npx wrangler deploy`; see its `README.md` |
-| `cloud/` | Apps on Cloudflare (Workers + D1 + R2). **TravalBook runs here** since 24 Dec 2026: server in `cloud/apps/travalbook/src/` | Auto-deploy: `.github/workflows/deploy-travalbook-cloud.yml`; Google helper: `set-up-travalbook-helper.yml`. Cash Book: `cloud/apps/cashbook`, installed by `deploy-cashbook-cloud.yml`; `move-app.yml` moves an app's data |
+| `cloud/` | Apps on Cloudflare (Workers + D1 + R2). **TravalBook runs here** since 24 Dec 2026: server in `cloud/apps/travalbook/src/` | Auto-deploy: `.github/workflows/deploy-travalbook-cloud.yml`; Google helper: `set-up-travalbook-helper.yml`. Cash Book: `cloud/apps/cashbook`, installed by `deploy-cashbook-cloud.yml`; `move-app.yml` moves an app's data. Attendance (test copy): `cloud/apps/attendance` runs `attendance-app/Code.gs` unchanged, installed by `deploy-attendance-cloud.yml` |
 | `inventory-app/` | Travalate Inventory App | `Code.gs`, `StockSnapshot.gs`, `InventoryForm.html`; auto-deploy: `.github/workflows/deploy-inventory.yml` |
 | `inventory-android/` | Android app for the Inventory (APK built by `.github/workflows/inventory-apk.yml`, release `inventory-apk`) | Bundles `inventory-app/InventoryForm.html` at build time |
 | `shipment-app/` | Travalate Shipment Manager (Apps Script side) | `Code.gs` + `Index.html` |

@@ -24,8 +24,9 @@ const address = async () => {
 
 if (step === 'prepare') {
   await address();
-  let db = must(await api('/d1/database?per_page=100&name=' + app), 'Database').find(d => d.name === app);
-  if (!db) { db = must(await api('/d1/database', 'POST', { name: app, primary_location_hint: 'apac' }), 'New database'); say('Database made: ' + app); } else say('Database found: ' + app);
+  const own = readFileSync(toml, 'utf8').includes(`database_name = "${app}"`); // apps on shared/gas keep their data in a Durable Object
+  let db = own ? must(await api('/d1/database?per_page=100&name=' + app), 'Database').find(d => d.name === app) : null;
+  if (!own) say('Data: in the app itself (Durable Object)'); else if (!db) { db = must(await api('/d1/database', 'POST', { name: app, primary_location_hint: 'apac' }), 'New database'); say('Database made: ' + app); } else say('Database found: ' + app);
   const bucket = app + '-files', has = await api('/r2/buckets/' + bucket);
   if (has.ok) say('File storage found: ' + bucket);
   else if (has.status === 404) { must(await api('/r2/buckets', 'POST', { name: bucket, locationHint: 'apac' }), 'New file storage'); say('File storage made: ' + bucket); }
@@ -36,13 +37,13 @@ if (step === 'prepare') {
     const d = name === app ? db : ids.find(x => x.name === name);
     return d ? `${a}"${d.uuid}"` : stop('The database ' + name + ' does not exist yet.');
   });
-  if (!out.includes(db.uuid)) stop('No database_id line in wrangler.toml.');
+  if (own && !out.includes(db.uuid)) stop('No database_id line in wrangler.toml.');
   writeFileSync(toml, out);
 } else if (step === 'secrets') {
   const path = `/workers/scripts/${app}/secrets`, have = must(await api(path), 'Secrets').map(s => s.name);
   const put = async (name, text) => { must(await api(path, 'PUT', { name, text, type: 'secret_text' }), 'Secret ' + name); say('Secret set: ' + name); };
   // Only ever made once: with another key the saved Firebase and Production keys could not be read any more.
-  if (!have.includes('SETTINGS_KEY')) await put('SETTINGS_KEY', randomBytes(32).toString('hex'));
+  if (!have.includes('SETTINGS_KEY') && readFileSync(toml, 'utf8').includes('SETTINGS_KEY')) await put('SETTINGS_KEY', randomBytes(32).toString('hex'));
   for (const name of ['IMPORT_SECRET', 'BACKUP_SECRET', 'BRIDGE_URL', 'BRIDGE_SECRET'] /* the last three: tools/google-helper.mjs */) if (env[name]) await put(name, env[name]);
 } else if (step === 'forget') { // the copying is over
   await api(`/workers/scripts/${app}/secrets/IMPORT_SECRET`, 'DELETE'); say('Secret removed: IMPORT_SECRET');

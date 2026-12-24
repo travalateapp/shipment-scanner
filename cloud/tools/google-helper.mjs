@@ -23,7 +23,7 @@ if (!ID.test(id)) stop('No project ID came back.');
 
 const src = join(dir, 'src'), both = { BRIDGE_SECRET: secret(), BACKUP_SECRET: secret() };
 // The other apps that are already on Cloudflare: their nightly copy, each with its own secret and its own Sheet.
-const OTHERS = { cashbook: 'Cash Book' }, apps = {};
+const OTHERS = { cashbook: 'Cash Book', attendance: 'Attendance' }, BRIDGED = ['attendance'] /* these also use the bridge: payslip PDFs */, apps = {};
 for (const [app, title] of Object.entries(OTHERS)) {
   const r = await fetch(`${env.CLOUDFLARE_API || 'https://api.cloudflare.com/client/v4'}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${app}/secrets`, { headers: { Authorization: 'Bearer ' + env.CLOUDFLARE_API_TOKEN } });
   if (r.ok) apps[app] = { NAME: title, WORKER_URL: worker.replace('//travalbook.', `//${app}.`), BACKUP_SECRET: secret() }; else if (r.status !== 404) stop(`${title}: Cloudflare answered ${r.status}.`);
@@ -40,7 +40,7 @@ const url = `https://script.google.com/macros/s/${dep.deploymentId}/exec`; conso
 say(`Deployed: version ${dep.versionNumber}`);
 
 execFileSync('node', [new URL('install.mjs', import.meta.url).pathname, 'secrets', 'travalbook'], { stdio: 'inherit', env: { ...env, ...both, BRIDGE_URL: url } });
-for (const [app, a] of Object.entries(apps)) execFileSync('node', [new URL('install.mjs', import.meta.url).pathname, 'secrets', app], { stdio: 'inherit', env: { ...env, BACKUP_SECRET: a.BACKUP_SECRET } });
+for (const [app, a] of Object.entries(apps)) execFileSync('node', [new URL('install.mjs', import.meta.url).pathname, 'secrets', app], { stdio: 'inherit', env: { ...env, BACKUP_SECRET: a.BACKUP_SECRET, ...(BRIDGED.includes(app) ? { BRIDGE_SECRET: both.BRIDGE_SECRET, BRIDGE_URL: url } : {}) } });
 const ask = what => fetch(url, { method: 'POST', body: JSON.stringify({ secret: both.BRIDGE_SECRET, ...what }) }).then(r => r.json()).then(j => j.ok === true).catch(() => false);
 const ready = await ask({ do: 'maintenance' });
 say(ready ? '✅ The helper answers.' : `One step left: open https://script.google.com/d/${id}/edit , choose setUpHelper, press Run and allow the permissions.`);

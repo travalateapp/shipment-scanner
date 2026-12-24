@@ -7,6 +7,8 @@ One folder for all apps. TravalBook is the first; the others follow with the sam
 | `shared/` | Used by every app: safe saving (`lib`), requests (`server`), photos and files (`files`), Maintenance Mode (`maintenance`), notifications (`firebase`), Sheet copy and backup (`sheets`), app-to-app calls (`connect`) |
 | `apps/travalbook/` | TravalBook: its rules (`src`), tables (`migrations`), page (`public`), settings (`wrangler.toml`) |
 | `apps/cashbook/` | Cash Book, the same way. Reads the Maintenance switch straight from TravalBook's database |
+| `apps/attendance/` | Attendance: runs `attendance-app/Code.gs` itself, unchanged, on `shared/gas/` |
+| `shared/gas/` | Stand-in for the Google services (tabs, properties, cache, Drive files), inside a Durable Object. For big apps: no rewriting of their rules |
 | `apps/_template/` | The starting point for the next app, with its own test |
 | `tools/` | `copy-from-sheet.gs` (move an app's data in), `build-page.mjs`, `install.mjs`, `google-helper.mjs`, `move.mjs` (moves an app, see below) |
 | `google/` | The "TravalBook helper" Apps Script: reset emails and the maintenance switch of the apps still on Google (`Bridge.gs`), nightly copy and going back (`Backup.gs`) |
@@ -39,6 +41,13 @@ workflow): it tests, makes the database and file storage if they are missing, up
 
 Another app: add it to `APPS` in `tools/move.mjs`, to `OTHERS` in `tools/google-helper.mjs`, and to the two lists in `move-app.yml`.
 Going back: as for TravalBook below, then put `Code.gs` back in the old project and update its deployment (same link).
+
+## Apps that keep their own Code.gs (`shared/gas/`)
+
+`tools/build-gas.mjs` wraps `<app>/Code.gs` without changing a line; `engine.js` gives it tabs, properties, cache and files. All requests go
+to one Durable Object, one after the other (what LockService did). A new Google function used in Code.gs must be added to `engine.js`:
+the tests stop on an unknown one. `check.js` holds the questions that the mover asks to both servers. Data can be put back to any moment of the last 30 days
+(Durable Object point-in-time recovery). A payslip PDF and nothing else is still made by Google, through `google/Bridge.gs`.
 
 ## Instant screens and taps
 

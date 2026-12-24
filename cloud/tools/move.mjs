@@ -2,12 +2,18 @@
 //   node tools/move.mjs cashbook setup     makes or updates the mover (google-mover/) and says if it still needs the one Allow
 //   node tools/move.mjs cashbook test      a test copy. The old app is not touched
 //   node tools/move.mjs cashbook live      test copy → old app closed → last copy → live. Anything wrong: the old app is opened again
-import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const APPS = { cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y' } }; // private Sheets: an ID opens nothing by itself
+import { wrap } from './build-gas.mjs';
+const APPS = {
+  cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', how: 'Please update the app on your phone. On a computer open __NEW__' },
+  // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
+  attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
+};
+// Private Sheets: an ID opens nothing by itself.
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
@@ -19,8 +25,14 @@ function run(cwd, what, ...args) { // throws, so that a closed app can be opened
 }
 /** POST to an Apps Script web app and wait up to 7 minutes for the answer (curl follows Google's redirect the right way). */
 function post(url, body) {
-  const f = join(dir, 'body.json'), c = join(dir, 'curl.txt'); writeFileSync(f, JSON.stringify(body), { mode: 0o600 }); writeFileSync(c, `url = "${url}"\n`, { mode: 0o600 });
-  try { return JSON.parse(execFileSync('curl', ['-sS', '-L', '--max-time', '420', '-H', 'Content-Type: text/plain', '--data-binary', '@' + f, '-K', c], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 5e7 })); } catch { return null; }
+  const [f, a] = curl(url, body); try { return JSON.parse(execFileSync('curl', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 5e7 })); } catch { return null; } finally { rmSync(f, { force: true }); }
+}
+/** The same, but several at a time. */
+const postLater = (url, body) => new Promise(r => { const [f, a] = curl(url, body); execFile('curl', a, { maxBuffer: 5e7 }, (e, out) => { rmSync(f, { force: true }); try { r(JSON.parse(out)); } catch { r(null); } }); });
+let nth = 0;
+function curl(url, body) {
+  const f = join(dir, `body${++nth}.json`), c = join(dir, 'curl' + createHash('md5').update(url).digest('hex') + '.txt'); writeFileSync(f, JSON.stringify(body), { mode: 0o600 }); writeFileSync(c, `url = "${url}"\n`, { mode: 0o600 });
+  return [f, ['-sS', '-L', '--max-time', '420', '-H', 'Content-Type: text/plain', '--data-binary', '@' + f, '-K', c]];
 }
 
 // 1. The mover
@@ -32,6 +44,7 @@ if (!ID.test(id)) stop('No project ID came back.');
 const SECRET = secret(), src = join(dir, 'mover', 'src'); mkdirSync(src, { recursive: true });
 for (const f of ['Mover.gs', 'appsscript.json']) cpSync(tool('../google-mover/' + f), join(src, f));
 cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs'));
+if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, tool(`../../${A.folder}/Code.gs`).pathname, 'function app_'));
 writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet }) + ';\n');
 writeFileSync(join(dir, 'mover', '.clasp.json'), JSON.stringify({ scriptId: id, rootDir: 'src' }));
 const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--force'); const d = run(cwd, 'Deploying ' + what, 'create-deployment', '--description', what, ...(dep ? ['--deploymentId', dep] : [])); if (!d || !ID.test(d.deploymentId) || !d.versionNumber) throw new Error(what + ': no version came back.'); return d; };
@@ -61,36 +74,81 @@ async function copy(live) {
   return 'The copy did not finish.';
 }
 
+/** What the new server is asked directly (same secret). Several tries: the secret needs a moment to arrive everywhere. */
+async function server(step, body = {}) {
+  for (let i = 0; ; i++) {
+    const r = await fetch((env.WORKER_TEST_URL || WORKER_URL) + '/import/' + step, { method: 'POST', headers: { 'X-Secret': IMPORT_SECRET }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => null);
+    if (r && r.ok) return r.result;
+    if (i >= 8) throw new Error('The new server did not answer: ' + step); await sleep(WAIT);
+  }
+}
+/** The same questions to both servers, on the same data. '' = every answer is the same. */
+async function compare() {
+  const old = post(MOVER, { secret: SECRET, do: 'check', SHEET_ID: A.sheet }), now = await server('check');
+  if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
+  const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
+  if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
+  say(`✅ ${names.length - 2} questions to the old and the new server (payroll, summary, register and export of ${now.months} months, everybody's month and payslip): all answers the same.`); return '';
+}
+async function photos() {
+  for (let round = 0; round < 6; round++) {
+    const { files } = await server('wanted'); if (!files.length) return '';
+    console.log(`Photos to copy: ${files.length}`); let failed = 0, gone = 0; const parts = []; for (let i = 0; i < files.length; i += 40) parts.push(files.slice(i, i + 40));
+    const one = async () => { for (let p; (p = parts.shift());) { const r = await postLater(MOVER, { secret: SECRET, do: 'files', ids: p, WORKER_URL, IMPORT_SECRET }); if (r && r.ok) { failed += r.files.failed; gone += r.files.gone; } else failed += p.length; } };
+    await Promise.all(Array.from({ length: 8 }, one));
+    if (!failed) { say(`✅ Photos copied${gone ? ` (${gone} were already deleted in Drive)` : ''}.`); return ''; }
+    await sleep(WAIT);
+  }
+  return 'Some photos could not be copied.';
+}
+async function copyRaw() {
+  let wrong = '';
+  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare(); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
+  return wrong;
+}
+
 // 3. The old app: closed with a page that shows the new address, or opened again with its own code
 const gas = join(dir, 'old'), NEW = env.OLD_APP_ID, OLD_URL = env.OLD_TEST_URL || `https://script.google.com/macros/s/${env.OLD_DEPLOYMENT_ID}/exec`;
 const own = f => readFileSync(tool(`../../${A.folder}/${f}`), 'utf8');
 function download() {
   mkdirSync(gas); run(gas, 'Opening the old app', 'clone', NEW, '--rootDir', '.');
   const files = readdirSync(gas).filter(f => /\.(js|gs|html)$/.test(f)).sort();
-  if (files.join() !== 'Code.js,Index.html' && files.join() !== 'Code.gs,Index.html') throw new Error('The old app has other files than expected: ' + files.join(', '));
+  const main = files.filter(f => !f.endsWith('.html') && /API_FUNCTIONS = \{/.test(readFileSync(join(gas, f), 'utf8'))), rest = files.filter(f => !f.endsWith('.html') && !main.includes(f));
+  if (main.length !== 1 || rest.length) throw new Error('The old app has other files than expected: ' + files.join(', '));
   if (!JSON.parse(readFileSync(join(gas, 'appsscript.json'), 'utf8')).webapp) throw new Error('The old app has no web-app settings.');
-  return files[0];
+  before = readFileSync(join(gas, main[0]), 'utf8'); return main[0];
 }
 async function state(closed) { // what does the old link answer?
   for (let i = 0; i < 8; i++) { const r = post(OLD_URL, { fn: 'maintStatus', args: [] }); if (r && (closed ? r.ok === false && / has moved\. /.test(r.error) : r.ok === true)) return true; await sleep(WAIT); }
   return false;
 }
 
-let closed = false, code = '', wrong = '';
-const reopen = async () => { writeFileSync(join(gas, code), own('Code.gs')); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
+/** The last copy with the old app closed, then logins and settings, then live. */
+async function finishRaw(KEY, stub) {
+  const wrong = await copyRaw(); if (wrong) return wrong;
+  const got = post(OLD_URL, { secret: KEY, do: 'props' }); if (!got || !got.ok || !got.props) return 'The logins could not be read from the old app.';
+  delete got.props.MAINT_LAST; await server('props', got.props);
+  writeFileSync(join(gas, code), stub(false)); deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
+  if (!(await state(true))) return 'The old app does not answer as it should.';
+  if (!(await server('finish', { live: true })).live) return 'The new server did not go live.';
+  return '';
+}
+let before = '', closed = false, code = '', wrong = '';
+const reopen = async () => { writeFileSync(join(gas, code), before); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
 try {
   install('secrets'); await sleep(WAIT * 6); // a new secret reaches Cloudflare's servers one after the other: a refusal just means again
-  wrong = await copy(false);
+  wrong = A.raw ? await copyRaw() : await copy(false);
   if (!wrong) say('✅ Test copy: all rows and files are the same.');
   if (!wrong && mode === 'live') {
     if (!ID.test(NEW || '') || !ID.test(env.OLD_DEPLOYMENT_ID || '')) throw new Error('The secrets with the old app\'s script ID and deployment ID are missing.');
     code = download();
     const names = [...own('Code.gs').match(/API_FUNCTIONS = \{([^}]*)\}/)[1].matchAll(/\w+/g)].map(m => m[0]);
-    const text = readFileSync(tool('../google-mover/moved.gs.txt'), 'utf8').replaceAll('__NAME__', A.name).replaceAll('__NEW__', WORKER_URL).replaceAll('__FOLDER__', A.folder).replace('__STUBS__', () => names.map(n => `function ${n}() { throw new Error(MOVED); }`).join('\n'));
-    writeFileSync(join(gas, code), text); closed = true; deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
+    const KEY = secret(), at = Date.now(), post1 = 'function doPost(e) { var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* no matter */ } return moved_(p); }';
+    const stub = withKey => readFileSync(tool('../google-mover/moved.gs.txt'), 'utf8').replace('__POST__', () => (withKey ? readFileSync(tool('../google-mover/export.gs.txt'), 'utf8').replace('__SECRET__', KEY) : post1)).replace('__RELOAD__', JSON.stringify(A.reload || null)).replace('__AT__', at).replace('__HOW__', A.how).replaceAll('__NAME__', A.name).replaceAll('__NEW__', WORKER_URL).replaceAll('__FOLDER__', A.folder).replace('__STUBS__', () => names.map(n => `function ${n}() { throw new Error(MOVED); }`).concat((A.stub || []).map(n => `function ${n}() {}`)).join('\n'));
+    writeFileSync(join(gas, code), stub(A.raw)); closed = true; deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
     if (!(await state(true))) throw new Error('The old app could not be closed.');
     say('✅ The old app is closed and shows the new address.');
-    wrong = await copy(true);
+    wrong = A.raw ? await finishRaw(KEY, stub) : await copy(true);
     if (!wrong) { closed = false; say(`✅ ${A.name} is LIVE on Cloudflare: ${WORKER_URL}`); }
   }
 } catch (e) { wrong = e.message; }

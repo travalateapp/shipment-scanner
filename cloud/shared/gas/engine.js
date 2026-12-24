@@ -1,0 +1,163 @@
+// Runs an app's own Code.gs on Cloudflare, unchanged. This file is the stand-in for the Google services it uses: tabs, script
+// properties, script cache, Drive files, dates. It lives inside a Durable Object: one place with its own database, where requests
+// are handled one after the other, so two people can never overwrite each other (what LockService did on Google).
+// Tabs are kept in the database in pieces of 50 rows and in memory while the app is in use. After every request all changes
+// are saved together, or not at all.
+import { createHash, createHmac } from 'node:crypto';
+
+const PIECE = 50, TZ = 330 * 60000, p2 = n => String(n).padStart(2, '0');
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Utilities.formatDate, India time. */
+export function formatDate(d, tz, f) {
+  if (!(d instanceof Date) || isNaN(d)) throw new Error('formatDate: not a date');
+  const x = new Date(d.getTime() + TZ), Y = x.getUTCFullYear(), M = x.getUTCMonth(), D = x.getUTCDate(), h = x.getUTCHours(), m = x.getUTCMinutes(), s = x.getUTCSeconds(), w = x.getUTCDay();
+  return f.replace(/'([^']*)'|yyyy|yy|MMMM|MMM|MM|M|dd|d|HH|H|hh|h|mm|ss|a|EEEE|EEE|E|[A-Za-z]/g, (t, q) => {
+    if (q !== undefined) return q || "'";
+    switch (t) {
+      case 'yyyy': return String(Y).padStart(4, '0'); case 'yy': return p2(Y % 100); case 'MMMM': return MON[M]; case 'MMM': return MON[M].slice(0, 3); case 'MM': return p2(M + 1); case 'M': return String(M + 1);
+      case 'dd': return p2(D); case 'd': return String(D); case 'HH': return p2(h); case 'H': return String(h); case 'hh': return p2(h % 12 || 12); case 'h': return String(h % 12 || 12); case 'mm': return p2(m); case 'ss': return p2(s);
+      case 'a': return h < 12 ? 'AM' : 'PM'; case 'EEEE': return DAY[w]; case 'EEE': case 'E': return DAY[w].slice(0, 3);
+    }
+    throw new Error('formatDate: ' + t + ' is not known here');
+  });
+}
+/* Cells that Google keeps as a date or a time are saved as {"$d": "2026-12-24T09:30:00"} (India time) and given back as a Date. */
+const fromIst = t => new Date(Date.parse(t + 'Z') - TZ), toIst = d => new Date(d.getTime() + TZ).toISOString().slice(0, 19);
+const pack = v => (v instanceof Date ? { $d: toIst(v) } : v), unpack = v => (v && typeof v === 'object' && v.$d ? fromIst(v.$d) : v);
+const clean = v => (v === null || v === undefined ? '' : typeof v === 'string' ? (v[0] === "'" ? v.slice(1) : v) : typeof v === 'number' || typeof v === 'boolean' || v instanceof Date ? v : String(v));
+const blank = r => !r || r.every(x => x === '' || x === undefined);
+export function shown(v) { // the text a cell shows
+  if (!(v instanceof Date)) return typeof v === 'boolean' ? String(v).toUpperCase() : String(v ?? '');
+  const t = toIst(v); return v.getUTCFullYear() < 1900 ? t.slice(11, 16) : t.slice(11) === '00:00:00' ? t.slice(0, 10) : t.replace('T', ' ');
+}
+const col = s => [...s].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
+
+class Tab {
+  constructor(eng, name, pos) { this.eng = eng; this.name = name; this.pos = pos; this.list = null; this.dirty = new Set(); this.pieces = 0; this.end = null; }
+  get rows() {
+    if (!this.list) {
+      this.list = []; this.pieces = 0;
+      for (const r of this.eng.sql.exec('SELECT v FROM pieces WHERE tab = ? ORDER BY i', this.name)) { this.pieces++; for (const x of JSON.parse(r.v)) this.list.push(x.map(unpack)); }
+    }
+    return this.list;
+  }
+  touch(i, on) { this.end = null; const a = Math.floor(i / PIECE); if (on) for (let k = a; k <= Math.floor(this.rows.length / PIECE); k++) this.dirty.add(k); else this.dirty.add(a); this.eng.changed.add(this); }
+  row(i) { const l = this.rows; while (l.length <= i) { this.touch(l.length); l.push([]); } return l[i]; }
+  save() {
+    const l = this.rows, n = Math.ceil(l.length / PIECE), sql = this.eng.sql;
+    for (const k of this.dirty) if (k < n) sql.exec('INSERT OR REPLACE INTO pieces (tab, i, v) VALUES (?, ?, ?)', this.name, k, JSON.stringify(l.slice(k * PIECE, (k + 1) * PIECE).map(r => r.map(pack))));
+    if (this.pieces > n) sql.exec('DELETE FROM pieces WHERE tab = ? AND i >= ?', this.name, n);
+    this.pieces = n; this.dirty.clear();
+  }
+  // ---- what Code.gs sees
+  getName() { return this.name; } getSheetName() { return this.name; } getParent() { return this.eng.book; }
+  getLastRow() { if (this.end === null) { let n = this.rows.length; while (n && blank(this.rows[n - 1])) n--; this.end = n; } return this.end; }
+  getLastColumn() { let w = 0; for (const r of this.rows) for (let i = r.length; i > w; i--) if (r[i - 1] !== '' && r[i - 1] !== undefined) { w = i; break; } return w; }
+  getMaxRows() { return this.rows.length + 1000; } getMaxColumns() { return Math.max(26, this.getLastColumn()); }
+  getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
+  appendRow(r) { const i = this.getLastRow(); this.row(i); this.rows[i] = r.map(clean); this.touch(i); return this; }
+  deleteRow(n) { if (n < 1 || n > this.getMaxRows()) throw new Error('Those rows are out of bounds.'); if (n <= this.rows.length) { this.touch(n - 1, true); this.rows.splice(n - 1, 1); } return this; }
+  deleteRows(n, k) { for (let i = 0; i < k; i++) this.deleteRow(n); return this; }
+  setFrozenRows() { return this; } setColumnWidth() { return this; } hideSheet() { return this; } isSheetHidden() { return false; }
+  getRange(r, c, h = 1, w = 1) {
+    if (typeof r === 'string') {
+      const m = /^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/.exec(r); if (!m) throw new Error('Range not found: ' + r);
+      c = col(m[1]); r = Number(m[2]) || 1; w = m[3] ? col(m[3]) - c + 1 : 1; h = !m[3] ? 1 : m[4] ? Number(m[4]) - r + 1 : this.getMaxRows() - r + 1;
+    }
+    if (!(r >= 1 && c >= 1)) throw new Error('The starting row of the range is too small.');
+    if (!(h >= 1 && w >= 1)) throw new Error('The number of rows in the range must be at least 1.');
+    return new Range(this, r - 1, c - 1, h, w);
+  }
+}
+class Range {
+  constructor(t, r, c, h, w) { this.t = t; this.r = r; this.c = c; this.h = h; this.w = w; }
+  getSheet() { return this.t; } getRow() { return this.r + 1; } getColumn() { return this.c + 1; }
+  getValues() {
+    const l = this.t.rows, out = new Array(this.h);
+    for (let i = 0; i < this.h; i++) { const src = l[this.r + i], o = out[i] = new Array(this.w); for (let j = 0; j < this.w; j++) { const v = src ? src[this.c + j] : ''; o[j] = v === undefined ? '' : v instanceof Date ? new Date(v) : v; } }
+    return out;
+  }
+  getValue() { return this.getValues()[0][0]; } getDisplayValues() { return this.getValues().map(r => r.map(shown)); } getDisplayValue() { return this.getDisplayValues()[0][0]; }
+  setValues(v) {
+    if (v.length !== this.h || v.some(x => x.length !== this.w)) throw new Error('The number of rows or columns in the data does not match the range.');
+    v.forEach((x, i) => { const row = this.t.row(this.r + i); while (row.length < this.c) row.push(''); x.forEach((y, j) => { row[this.c + j] = clean(y); }); this.t.touch(this.r + i); });
+    return this;
+  }
+  setValue(v) { return this.setValues(Array.from({ length: this.h }, () => Array(this.w).fill(v))); } clearContent() { return this.setValue(''); }
+}
+for (const n of ['setNumberFormat', 'setDataValidation', 'setFontWeight', 'setBackground', 'setFontColor', 'setWrap', 'setHorizontalAlignment', 'setNote']) Range.prototype[n] = function () { return this; };
+
+const signed = b => Array.from(b, x => (x > 127 ? x - 256 : x)), buf = x => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map ? Array.from(x, y => y & 255) : x));
+class Blob_ { constructor(b, mime, name) { this.b = b; this.mime = mime; this.name = name; } getBytes() { return typeof this.b === 'string' ? Buffer.from(this.b, 'utf8') : this.b; } getContentType() { return this.mime; } getName() { return this.name; } }
+
+/** Something only the outside can give (a file, a PDF): the request stops here, it is fetched, and the request runs again. */
+class Need extends Error {}
+
+export class Engine {
+  constructor(sql, env, opts) {
+    this.sql = sql; this.env = env; this.opts = opts; this.tabs = new Map(); this.changed = new Set(); this.got = new Map(); this.need = null; this.maint = { on: false, pic: '' };
+    sql.exec(`CREATE TABLE IF NOT EXISTS tabs (name TEXT PRIMARY KEY, pos INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS pieces (tab TEXT NOT NULL, i INTEGER NOT NULL, v TEXT NOT NULL, PRIMARY KEY (tab, i)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS props (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS waiting (id TEXT PRIMARY KEY, body BLOB) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;`);
+    this.load();
+  }
+  load() {
+    this.tabs.clear(); this.changed.clear(); for (const r of this.sql.exec('SELECT name, pos FROM tabs ORDER BY pos')) this.tabs.set(r.name, new Tab(this, r.name, r.pos));
+    this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.cache = new Map([...this.sql.exec('SELECT k, v, until FROM cache WHERE until > ?', Date.now())].map(r => [r.k, r])); this.newProps = new Set(); this.newCache = new Set(); this.puts = []; this.drops = [];
+  }
+  get meta() { const s = this.sql; return { get: k => [...s.exec('SELECT v FROM meta WHERE k = ?', k)].map(r => r.v)[0], set: (k, v) => s.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, String(v)) }; }
+  addTab(name) { const t = new Tab(this, name, this.tabs.size); this.tabs.set(name, t); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', name, t.pos); return t; }
+  dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length > 0; }
+  /** Saves everything the last request changed. Called inside one transaction. */
+  save() {
+    for (const t of this.changed) t.save(); this.changed.clear();
+    for (const k of this.newProps) { if (this.props.has(k)) this.sql.exec('INSERT OR REPLACE INTO props (k, v) VALUES (?, ?)', k, this.props.get(k)); else this.sql.exec('DELETE FROM props WHERE k = ?', k); } this.newProps.clear();
+    for (const k of this.newCache) { const c = this.cache.get(k); if (c) this.sql.exec('INSERT OR REPLACE INTO cache (k, v, until) VALUES (?, ?, ?)', k, c.v, c.until); else this.sql.exec('DELETE FROM cache WHERE k = ?', k); } this.newCache.clear();
+    for (const f of this.puts) { this.sql.exec('INSERT INTO files (id, name, mime, at) VALUES (?, ?, ?, ?)', f.id, f.name, f.mime, f.at); this.sql.exec('INSERT INTO waiting (id, body) VALUES (?, ?)', f.id, f.body); } this.puts = [];
+    for (const id of this.drops) { this.sql.exec('DELETE FROM files WHERE id = ?', id); this.sql.exec('INSERT OR REPLACE INTO waiting (id, body) VALUES (?, NULL)', id); } this.drops = [];
+  }
+  /** A file's row: also one that was made a moment ago in this same request. */
+  file(id) { const f = this.puts.find(x => x.id === id) || (this.drops.includes(id) ? null : [...this.sql.exec('SELECT id, name, mime, at FROM files WHERE id = ?', id)][0]); return f || null; }
+  want(key, what) { if (this.got.has(key)) return this.got.get(key); this.need = { key, ...what }; throw new Need('WAIT'); }
+
+  /** The Google names that Code.gs uses. Anything else is unknown there and fails at once in the tests. */
+  google() {
+    const E = this, tab = n => E.tabs.get(n) || null, now = () => Date.now();
+    const maint = { getSheets: () => [{ getRange: (r, c, h, w) => ({ getValue: () => (r === 1 && c === 2 ? (E.maint.on ? 'ON' : 'OFF') : ''), getValues: () => [r === 3 ? [E.maint.pic, '', ''] : Array(w || 1).fill('')] }) }] };
+    this.book = { getSheetByName: tab, getSheets: () => [...E.tabs.values()], insertSheet: n => { if (tab(n)) throw new Error('A sheet with that name already exists.'); return E.addTab(n); }, getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
+    const rule = () => { const o = {}; for (const k of ['requireValueInList', 'setAllowInvalid', 'setHelpText']) o[k] = () => o; o.build = () => null; return o; };
+    // Kept only in memory (they can always be made again): copies of tabs, rankings, speed notes, sessions (also in the properties).
+    const memoryOnly = k => E.opts.memoryOnly.test(k) || (k.startsWith('rid_') && !E.dirty() && !E.newCache.size);
+    const C = {
+      get: k => { const c = E.cache.get(k); return c && c.until > now() ? c.v : null; },
+      put: (k, v, sec = 600) => { E.cache.set(k, { v: String(v), until: now() + sec * 1000 }); if (!memoryOnly(k)) E.newCache.add(k); },
+      remove: k => { if (E.cache.delete(k) && !E.opts.memoryOnly.test(k)) E.newCache.add(k); }, removeAll: a => a.forEach(C.remove),
+      getAll: a => Object.fromEntries(a.map(k => [k, C.get(k)]).filter(x => x[1] !== null)), putAll: (o, s) => Object.entries(o).forEach(([k, v]) => C.put(k, v, s)),
+    };
+    const P = {
+      getProperty: k => E.props.get(k) ?? null, getProperties: () => Object.fromEntries(E.props),
+      setProperty: (k, v) => { v = String(v); if (E.props.get(k) !== v) { E.props.set(k, v); E.newProps.add(k); } return P; }, deleteProperty: k => { if (E.props.delete(k)) E.newProps.add(k); return P; },
+    };
+    const link = id => ({ getId: () => id, getUrl: () => `${E.opts.address}/photo/d/${id}/view`, isTrashed: () => !E.file(id), setTrashed: () => { if (E.file(id)) E.drops.push(id); }, getName: () => E.file(id).name,
+      getDateCreated: () => new Date(E.file(id).at), getBlob: () => { const f = E.file(id), w = E.puts.find(x => x.id === id) || [...E.sql.exec('SELECT body FROM waiting WHERE id = ? AND body IS NOT NULL', id)][0]; return new Blob_(w ? Buffer.from(w.body) : E.want('file ' + id, { file: id }), f.mime, f.name); } });
+    const folder = id => ({ getId: () => id, createFile: b => { const f = { id: crypto.randomUUID().replace(/-/g, ''), name: b.getName() || 'file', mime: b.getContentType() || 'application/octet-stream', at: now(), body: new Uint8Array(b.getBytes()) }; E.puts.push(f); return link(f.id); },
+      getFiles: () => { const l = [...E.sql.exec('SELECT id, at FROM files ORDER BY at')], k = l.values(); let n = k.next(); return { hasNext: () => !n.done, next: () => { const f = n.value; n = k.next(); return { ...link(f.id), getDateCreated: () => new Date(f.at) }; } }; } });
+    return {
+      SpreadsheetApp: { getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: () => maint, flush() {}, newDataValidation: rule },
+      CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
+      Session: { getScriptTimeZone: () => 'Asia/Kolkata' }, Logger: { log: x => console.log(String(x)) },
+      ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
+      DriveApp: { getFolderById: folder, createFolder: () => folder('cloudflare'), getFileById: id => { if (!E.file(id)) throw new Error('No item with the given ID could be found.'); return link(id); } },
+      Utilities: {
+        DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' }, formatDate, getUuid: () => crypto.randomUUID(), sleep() {},
+        computeDigest: (a, s) => signed(createHash(a).update(buf(s)).digest()), computeHmacSha256Signature: (v, k) => signed(createHmac('sha256', buf(k)).update(buf(v)).digest()),
+        base64Encode: x => buf(x).toString('base64'), base64EncodeWebSafe: x => buf(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'), base64Decode: s => Buffer.from(s, 'base64'),
+        newBlob: (b, mime, name) => { const o = new Blob_(b, mime, name); o.getAs = t => { if (t !== 'application/pdf') throw new Error('Not known here: ' + t); return new Blob_(E.want('pdf ' + createHash('sha256').update(String(b)).digest('hex'), { pdf: String(b) }), t, name); }; return o; },
+      },
+    };
+  }
+}
