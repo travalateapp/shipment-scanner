@@ -1,0 +1,30 @@
+name = "cashbook"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]      # PINs are hashed 300 times: Node's own hashing is much quicker
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cashbook"
+database_id = "FILLED-IN-BY-THE-DEPLOY"
+migrations_dir = "migrations"
+
+# TravalBook's database, only to read the Maintenance switch and its picture: no delay, no timer.
+[[d1_databases]]
+binding = "MAINT_DB"
+database_name = "travalbook"
+database_id = "FILLED-IN-BY-THE-DEPLOY"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "cashbook-files"
+
+[vars]
+TIMEZONE = "Asia/Kolkata"
+ALLOWED_ORIGINS = "https://travalateapp.github.io,https://appassets.androidplatform.net"
+
+# Secrets, set by the workflows and never written here: SETTINGS_KEY, IMPORT_SECRET (only while copying), BACKUP_SECRET (nightly copy)

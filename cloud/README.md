@@ -6,9 +6,11 @@ One folder for all apps. TravalBook is the first; the others follow with the sam
 |---|---|
 | `shared/` | Used by every app: safe saving (`lib`), requests (`server`), photos and files (`files`), Maintenance Mode (`maintenance`), notifications (`firebase`), Sheet copy and backup (`sheets`), app-to-app calls (`connect`) |
 | `apps/travalbook/` | TravalBook: its rules (`src`), tables (`migrations`), page (`public`), settings (`wrangler.toml`) |
+| `apps/cashbook/` | Cash Book, the same way. Reads the Maintenance switch straight from TravalBook's database |
 | `apps/_template/` | The starting point for the next app, with its own test |
-| `tools/` | `copy-from-sheet.gs` (move an app's data in), `build-page.mjs`, `install.mjs`, `google-helper.mjs` |
+| `tools/` | `copy-from-sheet.gs` (move an app's data in), `build-page.mjs`, `install.mjs`, `google-helper.mjs`, `move.mjs` (moves an app, see below) |
 | `google/` | The "TravalBook helper" Apps Script: reset emails and the maintenance switch of the apps still on Google (`Bridge.gs`), nightly copy and going back (`Backup.gs`) |
+| `google-mover/` | The "Travalate mover" Apps Script: reads a Sheet and its Drive files for `move.mjs` |
 | `test/` | Runs the old Apps Script code and the new server side by side. `npm test` |
 
 Every app has its **own** Worker, database and file storage. Change `shared/` → run `npm test` → deploy the apps one by one.
@@ -26,6 +28,17 @@ workflow): it tests, makes the database and file storage if they are missing, up
    once in script.google.com and run `setUpHelper`: it asks for the permissions, makes the nightly-copy Sheet and turns the copy on.
 5. Open the `workers.dev` link and test. `PUSH_ONLY` names who gets notifications (only Pramil while testing).
 6. Admin → More: set the PIN, the Firebase files and the Production link again (they cannot be copied).
+
+## Moving an app (Cash Book and later ones)
+
+1. Merge the app: its own workflow (`deploy-cashbook-cloud.yml`) installs an empty server.
+2. Actions → **Move an app** → `setup`. Only the very first time: Pramil opens the project "Travalate mover (Cloudflare)" and runs `allow`.
+3. `test`: copies the Sheet and the bill photos. As often as you like; nothing on Google changes.
+4. `live`: test copy, the old link then shows "has moved", last copy, live. If anything differs, the old app is opened again by itself.
+5. Release the Android app with the new page, and run `set-up-travalbook-helper.yml` once: the app gets its own nightly-copy Sheet.
+
+Another app: add it to `APPS` in `tools/move.mjs`, to `OTHERS` in `tools/google-helper.mjs`, and to the two lists in `move-app.yml`.
+Going back: as for TravalBook below, then put `Code.gs` back in the old project and update its deployment (same link).
 
 ## Instant screens and taps
 

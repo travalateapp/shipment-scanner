@@ -1,0 +1,61 @@
+name: Deploy Cash Book (Cloudflare)
+
+# Puts the Cash Book (cloud/apps/cashbook) on Cloudflare: https://cashbook.travalate.workers.dev . Its page is made from
+# cashbook-app/Index.html. A test copy until move-app.yml has been run with mode "live".
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/apps/cashbook/**', 'cloud/shared/**', 'cloud/test/**', 'cloud/tools/connector.js', 'cloud/tools/build-page.mjs', 'cloud/tools/install.mjs', 'cloud/package*.json', 'cashbook-app/Index.html', '.github/workflows/deploy-cashbook-cloud.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: cashbook-cloud
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the page
+        run: npm run page:cashbook
+      - name: Compare with the old app's code (made-up people)
+        run: npm run test:cashbook
+      - name: Database and file storage
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs prepare cashbook
+      - name: Database tables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply cashbook --remote -c apps/cashbook/wrangler.toml
+      - name: Install the app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c apps/cashbook/wrangler.toml
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs secrets cashbook
+      - name: Does it answer?
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs check cashbook

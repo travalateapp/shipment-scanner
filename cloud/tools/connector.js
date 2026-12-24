@@ -29,7 +29,7 @@
     const r = await send('/file?' + new URLSearchParams(query), { headers: { Authorization: 'Bearer ' + token } });
     if (!r.headers.get('X-File-Name')) await answer(r);
     const blob = await r.blob();
-    return { name: decodeURIComponent(r.headers.get('X-File-Name') || 'file'), mime: blob.type, data: await base64Of(blob) };
+    return { name: decodeURIComponent(r.headers.get('X-File-Name') || 'file'), mime: blob.type, mimeType: blob.type, data: await base64Of(blob) };
   }
   async function call(fn, args) {
     if (APP.files[fn]) return download(args[0], APP.files[fn](args));
