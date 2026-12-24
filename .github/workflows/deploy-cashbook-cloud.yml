@@ -6,8 +6,13 @@ name: Deploy Cash Book (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/cashbook/**', 'cloud/shared/*.js', 'cloud/tools/connector.js', 'cloud/tools/build-page.mjs', 'cloud/tools/install.mjs', 'cloud/package-lock.json', 'cashbook-app/Index.html', '.github/workflows/deploy-cashbook-cloud.yml']
+    paths: ['cloud/apps/cashbook/**', 'cloud/shared/*.js', 'cloud/tools/connector.js', 'cloud/tools/screens-state.js', 'cloud/tools/page-opens.sh', 'cloud/tools/build-page.mjs', 'cloud/tools/install.mjs', 'cloud/package-lock.json', 'cashbook-app/Index.html', '.github/workflows/deploy-cashbook-cloud.yml']
   workflow_dispatch:
+    inputs:
+      urgent:
+        description: 'Urgent: open phones switch to the new screens at once (not while somebody is typing)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,8 +35,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - name: Make the page
-        run: npm run page:cashbook
+      - name: Make the page, and see that it opens
+        env:
+          URGENT: ${{ inputs.urgent }}
+        run: npm run page:cashbook && tools/page-opens.sh cashbook
       - name: Compare with the old app's code (made-up people)
         run: npm run test:cashbook
       - name: Database and file storage

@@ -850,6 +850,26 @@ tr.task-row.unack:hover{background:#fee2e2}
 </div>
 
 <script>
+/* Self-updating screens: read by the Android app (android-shared/) and by the check before each install (tools/page-opens.sh). */
+(function () {
+  var wrong = '';
+  window.addEventListener('error', function (e) { if (!wrong && e.message && e.message !== 'Script error.') wrong = String(e.message).replace(/["\\\n]/g, ' ').slice(0, 120); });
+  /* 'ok' = the page is there and ready, 'error: …' = it broke while starting, 'wait' = not ready yet */
+  window.screensState = function () {
+    if (wrong) return 'error: ' + wrong;
+    return typeof window.appBack === 'function' && document.body && document.body.innerText.trim().length > 10 ? 'ok' : 'wait';
+  };
+  /* Something typed that is not saved yet? Then newer screens wait. */
+  window.screensBusy = function () {
+    return Array.prototype.some.call(document.querySelectorAll('input,textarea,select,[contenteditable="true"]'), function (x) {
+      if (!x.offsetParent || /^(checkbox|radio|button|submit|date|month|search|hidden)$/.test(x.type || '')) return false;
+      if (x === document.activeElement) return true;
+      return x.tagName === 'SELECT' ? false : x.isContentEditable ? !!x.textContent.trim() : x.value !== x.defaultValue;
+    });
+  };
+})();
+</script>
+<script>
 /* ══════════════════════════════════════════════
    TRAVALBOOK — front end
    ------------------------------------------------------------
@@ -1373,7 +1393,7 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
 /* Update app: the Android app checks GitHub for a newer version and installs it; elsewhere the page reloads fresh. */
 (function () {
   const app = window.DailyTaskApp, v = document.getElementById('appVer');
-  try { if (app && app.version) v.textContent = 'v' + app.version(); } catch (e) { /* older app */ }
+  try { if (app && app.version) v.textContent = 'v' + app.version() + (app.screens ? ' · ' + app.screens() : ''); } catch (e) { /* older app */ }
   document.getElementById('updateBtn').addEventListener('click', async () => {
     document.getElementById('meMenu').classList.remove('show');
     if (app && app.checkUpdate) { showToast('Checking for a new version…', 'info'); app.checkUpdate(); return; }

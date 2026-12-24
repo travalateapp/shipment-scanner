@@ -2,6 +2,7 @@
 //   node tools/build-page.mjs travalbook ../daily-task-app/Index.html
 // A page that only knows Apps Script (no connection block) gets the block in front of its first script.
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const [app, src] = process.argv.slice(2), root = new URL('../', import.meta.url), html = readFileSync(src, 'utf8');
 const eol = html.includes('\r\n') ? '\r\n' : '\n', at = f => readFileSync(new URL(f, root), 'utf8');
@@ -29,6 +30,13 @@ if (existsSync(extra)) {
   if (at2.length !== 2) throw new Error('The start of the app was not found.');
   out = at2[0] + code.replace(/\r?\n/g, eol) + 'boot();' + eol + at2[1];
 }
+// For the Android apps, which fetch newer screens by themselves (android-shared/): the page says whether it opened properly and whether
+// somebody is typing. screens.json tells them which page is the newest; screens.txt is that page.
+const first = out.search(/<script/i); if (first < 0) throw new Error('No script found');
+out = out.slice(0, first) + '<script>' + eol + at('tools/screens-state.js').trim().replace(/\r?\n/g, eol) + eol + '</script>' + eol + out.slice(first);
+const made = Number(process.env.SCREENS_V) || Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: root.pathname, encoding: 'utf8' })), needs = new URL(`apps/${app}/needs-app`, root);
+const about = { v: made, sha256: createHash('sha256').update(out).digest('hex'), needsApp: existsSync(needs) ? Number(readFileSync(needs, 'utf8')) : 0, ...(process.env.URGENT === 'true' ? { urgent: true } : {}) };
 mkdirSync(new URL(`apps/${app}/public/`, root), { recursive: true });
+writeFileSync(new URL(`apps/${app}/public/screens.json`, root), JSON.stringify(about) + '\n'); writeFileSync(new URL(`apps/${app}/public/screens.txt`, root), out);
 writeFileSync(new URL(`apps/${app}/public/index.html`, root), out);
 console.log(`apps/${app}/public/index.html written (${Math.round(out.length / 1024)} KB)`);
