@@ -23,6 +23,9 @@ To add another app, see `_new-app-template/README.md`.
 Not an Apps Script app: `walkie-worker/` is the free Cloudflare Worker that carries the Attendance app's **Walkie** tab
 (push-to-talk). Setup: `walkie-worker/README.md`.
 
+`cloud/` is the Cloudflare version of the apps, TravalBook first. It is a test copy: the team still uses `daily-task-app/`.
+Installed by `deploy-travalbook-cloud.yml`; details in `cloud/README.md`.
+
 ## Maintenance Mode
 
 One switch closes all 8 apps for everyone except Pramil: **TravalBook → Admin → Maintenance** (only he sees that tab), or

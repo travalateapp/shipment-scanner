@@ -1,0 +1,26 @@
+// Any app's Worker in Cloudflare's own local runtime (workerd), with a local D1 and R2.
+import { Miniflare, Response as MfResponse } from 'miniflare';
+import { buildSync } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import { googleBridge } from './google-bridge.mjs';
+import { production } from './apps-script.mjs';
+export async function worker(app, bindings = {}) {
+  const js = buildSync({ entryPoints: [new URL(`../apps/${app}/src/index.js`, import.meta.url).pathname], bundle: true, format: 'esm', write: false }).outputFiles[0].text;
+  const out = [], bridge = googleBridge('m'.repeat(32));
+  const mf = new Miniflare({
+    modules: true, script: js, compatibilityDate: '2025-09-01', d1Databases: ['DB'], r2Buckets: ['FILES'],
+    bindings: { TIMEZONE: 'Asia/Kolkata', ALLOWED_ORIGINS: 'https://travalateapp.github.io', SETTINGS_KEY: 'k'.repeat(32), IMPORT_SECRET: 'i'.repeat(32), BACKUP_SECRET: 'b'.repeat(32), BRIDGE_URL: 'https://bridge.test/exec', BRIDGE_SECRET: 'm'.repeat(32), MAINT_USER: 'd569f082-a92e-4032-88a9-388802fdafb7', ...bindings },
+    outboundService: async req => {
+      const text = await req.text(); out.push({ url: req.url, text });
+      if (req.url.includes('oauth2')) return new MfResponse(JSON.stringify({ access_token: 'AT' }));
+      if (req.url.includes('fcm.')) return new MfResponse('{}');
+      if (req.url.includes('bridge.test')) return new MfResponse(bridge.down ? '<html>busy</html>' : bridge.answer(text));
+      return new MfResponse(JSON.stringify(production(JSON.parse(text))));
+    },
+  });
+  const db = await mf.getD1Database('DB');
+  const sql = readFileSync(new URL(`../apps/${app}/migrations/0001_init.sql`, import.meta.url), 'utf8').replace(/--.*$/gm, '');
+  await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  const http = (path, opts) => mf.dispatchFetch('http://travalbook.test' + path, opts);
+  return { mf, db, out, bridge, http, call: async req => (await http('/api', { method: 'POST', body: JSON.stringify(req) })).json() };
+}

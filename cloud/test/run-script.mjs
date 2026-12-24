@@ -1,0 +1,44 @@
+// Runs one of tools/*.gs against stand-in spreadsheets and a real local Worker. Apps Script waits for each web request;
+// Node cannot, so the script is run again from the start with the answers so far until it needs no new one.
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+const bytes = p => (typeof p === 'string' ? p : Buffer.from(Array.from(p, x => x & 255)));
+class Sheet {
+  constructor(d) { this.d = d; }
+  getLastRow() { return this.d.length; } getLastColumn() { return Math.max(0, ...this.d.map(r => r.length)); } getMaxRows() { return 1000; } getMaxColumns() { return 26; } insertRowsAfter() {} insertColumnsAfter() {}
+  getDataRange() { return this.getRange(1, 1, this.d.length, this.getLastColumn()); }
+  getRange(r, c, h = 1, w = 1) {
+    const s = this, each = f => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) f(i, j); };
+    return { setNumberFormat() {}, getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => (s.d[r - 1 + i] || [])[c - 1 + j] ?? '')),
+      setValues(v) { if (v.length !== h || v.some(x => x.length !== w)) throw new Error('size'); each((i, j) => { while (s.d.length < r + i) s.d.push([]); const x = v[i][j]; s.d[r - 1 + i][c - 1 + j] = typeof x === 'string' && x[0] === "'" ? x.slice(1) : typeof x === 'string' && x[0] === '=' ? '#FORMULA' : x; }); },
+      clearContent() { each((i, j) => { if (s.d[r - 1 + i]) s.d[r - 1 + i][c - 1 + j] = ''; }); while (s.d.length && s.d.at(-1).every(x => x === '' || x === undefined)) s.d.pop(); } };
+  }
+}
+export async function runScript(file, fn, { props, books, http, log = [], driveFile, newFile }) {
+  const answers = [], code = readFileSync(file, 'utf8'), kept = {}, made = [];
+  for (;;) {
+    let i = 0, want = null, copies = 0; log.length = 0; made.length = 0;
+    const P = { ...props, ...kept }, work = {}; // sheet changes are only kept from the last, complete run
+    for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, new Sheet(s.d.map(r => r.slice()))]));
+    const book = id => ({ getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
+    const g = {
+      PropertiesService: { getScriptProperties: () => ({ getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }, deleteProperty: k => { delete P[k]; } }) }, Logger: { log: x => log.push(x) },
+      Utilities: { formatDate: d => d.toISOString().slice(0, 10), newBlob: b => b }, SpreadsheetApp: { openById: book },
+      DriveApp: { getFileById: id => (books[id] ? { makeCopy: () => { copies++; } } : driveFile(id)), createFolder: () => ({ createFile: b => ({ getId: () => { made.push(b); return 'NEWFILE' + (made.length - 1); } }) }) },
+      UrlFetchApp: { fetch: (url, o) => { if (i < answers.length) { const a = answers[i++]; return { getContentText: () => a.text(), getContent: () => a.body, getHeaders: () => ({ 'Content-Type': a.type }), getResponseCode: () => 200 }; } want = want || { url, o }; throw new Error('WAIT'); } },
+    };
+    vm.createContext(g); vm.runInContext(code, g);
+    try { vm.runInContext(fn + '()', g); } catch (e) { if (!want) throw e; }
+    if (want) {
+      const r = await http(want.url.replace('http://t', ''), { method: want.o.method || 'GET', headers: want.o.headers, ...(want.o.payload !== undefined ? { body: bytes(want.o.payload) } : {}) }), body = Buffer.from(await r.arrayBuffer());
+      answers.push({ body, text: () => body.toString(), type: r.headers.get('Content-Type') || '' });
+      continue;
+    }
+    const ids = made.map(b => newFile(b)); // now the files are really made, and the rows point to them
+    for (const [b, tabs] of Object.entries(work)) for (const [n, s] of Object.entries(tabs)) {
+      const d = s.d.map(r => r.map(x => (typeof x === 'string' ? x.replace(/NEWFILE(\d+)/g, (_, k) => ids[k]) : x)));
+      if (books[b][n]) books[b][n].d = d; else books[b][n] = new Sheet(d);
+    }
+    return { copies };
+  }
+}

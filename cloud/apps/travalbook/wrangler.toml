@@ -1,0 +1,42 @@
+name = "travalbook"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "travalbook"
+database_id = "PUT-YOUR-DATABASE-ID-HERE"   # shown by: npx wrangler d1 create travalbook
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "travalbook-files"
+
+# The day the Production app is on Cloudflare too, remove the # below: the two apps then talk directly.
+# [[services]]
+# binding = "PRODUCTION"
+# service = "production"
+# entrypoint = "Link"
+
+[triggers]
+crons = ["* * * * *"]                        # reminders, morning digest, acknowledgement reminders
+
+[vars]
+TIMEZONE = "Asia/Kolkata"
+# Pages that may use this server: the iPhone page (GitHub Pages) and the Android app.
+ALLOWED_ORIGINS = "https://travalateapp.github.io,https://appassets.androidplatform.net"
+IPHONE_URL = "https://travalateapp.github.io/shipment-scanner/dailytask/"
+# While testing: only these employee ids get notifications (comma separated). Empty = everyone.
+PUSH_ONLY = "nobody"
+# Maintenance Mode: this employee id (Pramil) has the switch and is never locked out.
+MAINT_USER = "d569f082-a92e-4032-88a9-388802fdafb7"
+
+# Secrets are never written here. Set them with: npx wrangler secret put NAME
+#   SETTINGS_KEY   (long random text: encrypts the Firebase key and the Production secret in the database)
+#   IMPORT_SECRET  (long random text: only for copying the data; delete it afterwards)
+#   BACKUP_SECRET  (long random text: for the nightly copy to a Sheet and for going back)
+#   BRIDGE_URL, BRIDGE_SECRET  (reset emails and the maintenance switch of the other apps, see tools/google-bridge.gs)
