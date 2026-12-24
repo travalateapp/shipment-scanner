@@ -1,7 +1,7 @@
 name: Deploy Cash Book (Cloudflare)
 
 # Puts the Cash Book (cloud/apps/cashbook) on Cloudflare: https://cashbook.travalate.workers.dev . Its page is made from
-# cashbook-app/Index.html. A test copy until move-app.yml has been run with mode "live".
+# cashbook-app/Index.html. The whole team uses it since 24 Dec 2026.
 
 on:
   push:

@@ -50,7 +50,7 @@ async function copy(live) {
   for (let i = 0; i < 40; i++) {
     const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: A.sheet, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
     if (/The app is live/.test(err)) return live && i ? '' : 'The app is live already.'; // its last answer was lost on the way
-    if (/^(BUSY|start: Not allowed\.)$/.test(err) || /did not answer/.test(err)) { if (i > 30) return 'No answer from the mover or the server.'; await sleep(WAIT * 2); continue; }
+    if (/^BUSY$|^\w+: Not allowed\.$/.test(err) || /did not answer/.test(err)) { if (i > 30) return 'No answer from the mover or the server.'; await sleep(WAIT * 2); continue; }
     if (notes.includes('MORE')) { console.log('Still copying files…'); continue; }
     const wrong = notes.filter(n => /^NOT EQUAL|^Files not copied/.test(n)).map(n => (/^NOT/.test(n) ? 'Rows differ in: ' + [...n.matchAll(/(\w+): Sheet/g)].map(m => m[1]).join(', ') : 'Files that could not be copied: ' + n.split(' | ').length));
     if (wrong.length) return wrong.join('. ');
@@ -79,7 +79,7 @@ async function state(closed) { // what does the old link answer?
 let closed = false, code = '', wrong = '';
 const reopen = async () => { writeFileSync(join(gas, code), own('Code.gs')); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
 try {
-  install('secrets'); await sleep(WAIT);
+  install('secrets'); await sleep(WAIT * 6); // a new secret reaches Cloudflare's servers one after the other: a refusal just means again
   wrong = await copy(false);
   if (!wrong) say('✅ Test copy: all rows and files are the same.');
   if (!wrong && mode === 'live') {

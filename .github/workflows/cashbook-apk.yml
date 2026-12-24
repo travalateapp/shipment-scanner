@@ -1,7 +1,7 @@
 name: Build Cash Book APK
 
-# Builds the Android app for the Cash Book (cashbook-android/). The app carries the Cash Book page
-# (cashbook-app/Index.html, copied in here) and talks to the Cash Book's Apps Script web app.
+# Builds the Android app for the Cash Book (cashbook-android/). The app carries the Cash Book page for Cloudflare (made here
+# from cashbook-app/Index.html by cloud/tools/build-page.mjs) and talks to cashbook.travalate.workers.dev.
 #
 # - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
@@ -9,14 +9,14 @@ name: Build Cash Book APK
 #     https://github.com/<owner>/<repo>/releases/download/cashbook-apk/CashBook.apk
 #   Installed apps find it there and offer the update themselves. That release is never marked "latest", so the
 #   Attendance app's updates are not affected.
-#
-# The Cash Book's Apps Script Deployment ID (AKfycb…) is taken from the repository secret CASHBOOK_DEPLOYMENT_ID
-# when it exists; without it the app asks for the Cash Book link once on first start.
 on:
   push:
     paths:
       - 'cashbook-android/**'
       - 'cashbook-app/Index.html'
+      - 'cloud/apps/cashbook/page-*'
+      - 'cloud/tools/build-page.mjs'
+      - 'cloud/tools/connector.js'
       - '.github/workflows/cashbook-apk.yml'
 
 permissions:
@@ -46,7 +46,9 @@ jobs:
       - name: Put the Cash Book page into the app
         run: |
           mkdir -p cashbook-android/app/src/main/assets
-          cp cashbook-app/Index.html cashbook-android/app/src/main/assets/index.html
+          node cloud/tools/build-page.mjs cashbook cashbook-app/Index.html
+          grep -q 'https://cashbook.travalate.workers.dev' cloud/apps/cashbook/public/index.html
+          cp cloud/apps/cashbook/public/index.html cashbook-android/app/src/main/assets/index.html
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test
@@ -74,7 +76,6 @@ jobs:
           ORG_GRADLE_PROJECT_storeFile: secret.keystore
           ORG_GRADLE_PROJECT_storePassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
           ORG_GRADLE_PROJECT_keyPassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
-          ORG_GRADLE_PROJECT_deploymentId: ${{ secrets.CASHBOOK_DEPLOYMENT_ID }}
         run: |
           gradle --no-daemon assembleRelease \
             -PversionCode=${{ github.run_number }} \
