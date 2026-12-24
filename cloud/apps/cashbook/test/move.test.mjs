@@ -31,9 +31,10 @@ if(a[0]==='create-deployment'){const c=proj().scriptId,id=a.includes('--deployme
 fs.writeFileSync(F,JSON.stringify(s));
 `); chmodSync(join(dir, 'bin', 'clasp'), 0o755);
 const clasp = () => JSON.parse(readFileSync(state)), set = x => writeFileSync(state, JSON.stringify({ ...clasp(), ...x }));
-let neu, secrets = {}, allowed = false, breakRows = '', loseLive = false, books = { [SHEET]: old.sheets }, seen = [];
+let neu, secrets = {}, allowed = false, breakRows = '', loseLive = false, late = 0, books = { [SHEET]: old.sheets }, seen = [];
 const toWorker = async (path, o = {}) => { // the secret of this run is the one GitHub gave to Cloudflare
   const h = { ...o.headers }; if (h['X-Secret']) h['X-Secret'] = secrets.IMPORT_SECRET && h['X-Secret'] === secrets.IMPORT_SECRET ? 'i'.repeat(32) : 'x';
+  if (path === '/import/rows' && late-- > 0) h['X-Secret'] = 'x';
   if (breakRows && path === '/import/rows' && String(o.body).includes('"' + breakRows + '"')) o = { ...o, body: String(o.body).replace(/"ID":/g, '"Lost":') };
   const live = path === '/import/finish' && /"live":true/.test(String(o.body)), r = await neu.http(path, { ...o, headers: h });
   if (live && loseLive) { loseLive = false; await r.text(); return new Response('<html>', { headers: { 'Content-Type': 'text/html' } }); }
@@ -61,7 +62,7 @@ await new Promise(r => server.listen(0, r)); const at = 'http://127.0.0.1:' + se
 const move = mode => new Promise(r => execFile('node', [here('tools/move.mjs'), 'cashbook', mode], { env: { PATH: join(dir, 'bin') + ':' + process.env.PATH, HOME: dir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', WAIT: '1', CLOUDFLARE_API: at, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), MOVER_TEST_URL: at + '/mover', OLD_TEST_URL: at + '/old', OLD_APP_ID: OLD.id, OLD_DEPLOYMENT_ID: OLD.dep } }, (e, out, err) => r({ code: e ? e.code : 0, out: out.split('\n').filter(l => !l.startsWith('::add-mask::')).join('\n'), err, all: out })));
 const isOpen = () => clasp().projects[OLD.id]['Code.js'] === readFileSync(SRC, 'utf8'), before = JSON.stringify(old.sheets);
 
-neu = await worker('cashbook'); let r = await move('setup'); assert.equal(r.code, 0, r.err); assert.match(r.out, /One step left for Pramil/); allowed = true; r = await move('setup'); assert.match(r.out, /The mover is ready/); assert.equal(clasp().scripts.length, 1); done('setup: the mover is made once and asks for one Allow');
+neu = await worker('cashbook'); let r = await move('setup'); assert.equal(r.code, 0, r.err); assert.match(r.out, /One step left for Pramil/); allowed = true; late = 2; r = await move('setup'); assert.match(r.out, /The mover is ready/); assert.equal(clasp().scripts.length, 1); done('setup: the mover is made once and asks for one Allow');
 r = await move('test'); assert.equal(r.code, 0, r.out + r.err); assert.match(r.out, /all rows and files are the same/); assert.ok(isOpen()); assert.ok(!secrets.IMPORT_SECRET); assert.doesNotMatch(r.out, /[0-9a-f]{40}|Meena|"Entries"|\d+ rows/); assert.ok((await neu.call({ fn: 'getBook', args: [T, '2026-12-01', '2026-12-31'] })).ok); done('test copy: everything is there, the old app is untouched, no secret or number in the log');
 breakRows = 'Entries'; r = await move('live'); assert.equal(r.code, 1); assert.match(r.out, /Rows differ in: Entries/); assert.ok(isOpen()); assert.ok(!clasp().deps[OLD.id]); breakRows = ''; done('a difference in the test copy: the old app is never closed');
 { const f = toWorker; let n = 0; const orig = neu.http; neu.http = (p, o) => { if (p === '/import/start' && ++n === 2) breakRows = 'Users'; return orig(p, o); }; r = await move('live'); neu.http = orig; breakRows = ''; }
