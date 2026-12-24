@@ -1,7 +1,7 @@
 name: Build TravalBook APK
 
-# Builds the Android app for TravalBook (dailytask-android/). The app carries TravalBook page
-# (daily-task-app/Index.html, copied in here) and talks to the TravalBook's Apps Script web app.
+# Builds the Android app for TravalBook (dailytask-android/). The app carries the TravalBook page for Cloudflare (made here
+# from daily-task-app/Index.html by cloud/tools/build-page.mjs) and talks to travalbook.travalate.workers.dev.
 #
 # - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
@@ -11,13 +11,14 @@ name: Build TravalBook APK
 #   Installed apps find it there and offer the update themselves. That release is never marked "latest", so the
 #   Attendance app's updates are not affected.
 #
-# The TravalBook's Apps Script Deployment ID (AKfycb…) is taken from the repository secret DAILY_TASK_DEPLOYMENT_ID
-# when it exists; without it the app asks for TravalBook link once on first start.
 on:
   push:
     paths:
       - 'dailytask-android/**'
       - 'daily-task-app/Index.html'
+      - 'cloud/apps/travalbook/page-*'
+      - 'cloud/tools/build-page.mjs'
+      - 'cloud/tools/connector.js'
       - '.github/workflows/dailytask-apk.yml'
 
 permissions:
@@ -47,7 +48,9 @@ jobs:
       - name: Put TravalBook page into the app
         run: |
           mkdir -p dailytask-android/app/src/main/assets
-          cp daily-task-app/Index.html dailytask-android/app/src/main/assets/index.html
+          node cloud/tools/build-page.mjs travalbook daily-task-app/Index.html
+          grep -q 'https://travalbook.travalate.workers.dev' cloud/apps/travalbook/public/index.html
+          cp cloud/apps/travalbook/public/index.html dailytask-android/app/src/main/assets/index.html
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test
@@ -75,7 +78,6 @@ jobs:
           ORG_GRADLE_PROJECT_storeFile: secret.keystore
           ORG_GRADLE_PROJECT_storePassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
           ORG_GRADLE_PROJECT_keyPassword: ${{ steps.key.outputs.real == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build-only' }}
-          ORG_GRADLE_PROJECT_deploymentId: ${{ secrets.DAILY_TASK_DEPLOYMENT_ID }}
         run: |
           gradle --no-daemon assembleRelease \
             -PversionCode=${{ github.run_number }} \

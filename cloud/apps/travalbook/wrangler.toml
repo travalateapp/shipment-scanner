@@ -30,8 +30,8 @@ TIMEZONE = "Asia/Kolkata"
 # Pages that may use this server: the iPhone page (GitHub Pages) and the Android app.
 ALLOWED_ORIGINS = "https://travalateapp.github.io,https://appassets.androidplatform.net"
 IPHONE_URL = "https://travalateapp.github.io/shipment-scanner/dailytask/"
-# While testing: only these employee ids get notifications (comma separated; now Pramil). Empty = everyone, "nobody" = none.
-PUSH_ONLY = "d569f082-a92e-4032-88a9-388802fdafb7"
+# While testing: only these employee ids get notifications (comma separated). Empty = everyone, "nobody" = none.
+PUSH_ONLY = ""
 # Maintenance Mode: this employee id (Pramil) has the switch and is never locked out.
 MAINT_USER = "d569f082-a92e-4032-88a9-388802fdafb7"
 
