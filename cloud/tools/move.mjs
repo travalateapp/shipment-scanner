@@ -22,9 +22,9 @@ const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAM
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
 if (!A || !['setup', 'test', 'live'].includes(mode)) stop('Unknown app or mode.');
-if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 02:00, India time, and not on the 1st of a month
+if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 00:20, India time, and not on the 1st of a month
   const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
-  if (h >= A.notAfter || h < 2 || t.getUTCDate() === 1) stop('Not now: the night jobs of the old app come first. Any time from 2:00 to 23:00, but not on the 1st.');
+  if (h >= A.notAfter || (h === 0 && t.getUTCMinutes() < 20) || t.getUTCDate() === 1) stop('Not now: the night jobs of the old app come first. Any time from 0:20 to 23:00, but not on the 1st.');
 }
 const dir = mkdtempSync(join(tmpdir(), 'move-')), tool = f => new URL(f, import.meta.url), secret = () => { const s = randomBytes(32).toString('hex'); console.log('::add-mask::' + s); return s; };
 function run(cwd, what, ...args) { // throws, so that a closed app can be opened again
