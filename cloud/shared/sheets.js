@@ -3,7 +3,7 @@
 //  /backup/*  reading everything back (secret BACKUP_SECRET), used for the nightly copy and for going back
 //
 // tabs = { TabName: { table, key: 'ID', cols: { Header: 'column' or ['column', type, default] }, extra: { column: sql }, files: ['Header'], secret: ['Header'] } }
-// types: text (default), int, bool, on (a bool that is true when empty), json, date (yyyy-MM-dd), when (yyyy-MM-ddTHH:mm)
+// types: text (default), int, num (with decimals), clock (HH:mm), bool, on (a bool that is true when empty), json, date (yyyy-MM-dd), when (yyyy-MM-ddTHH:mm)
 import { metas, parseJson, row, rows, sameSecret } from './lib.js';
 
 const CELL = 45000; // a Sheet cell holds 50,000 characters
@@ -12,6 +12,7 @@ const spec = c => (Array.isArray(c) ? c : [c, 'text']);
 function toSql(h, [, type, dflt]) {
   const t = cell(h);
   if (type === 'int') return `COALESCE(CAST(json_extract(value, '$."${h}"') AS INTEGER), 0)`;
+  if (type === 'num') return `COALESCE(CAST(json_extract(value, '$."${h}"') AS REAL), 0)`;
   if (type === 'bool') return `CASE WHEN lower(${t}) IN ('true', '1') THEN 1 ELSE 0 END`;
   if (type === 'on') return `CASE WHEN lower(${t}) IN ('false', '0') THEN 0 ELSE 1 END`;
   if (type === 'date') return `substr(${t}, 1, 10)`;
@@ -19,7 +20,7 @@ function toSql(h, [, type, dflt]) {
 }
 const byType = (tab, ...types) => Object.keys(tab.cols).filter(h => types.includes(spec(tab.cols[h])[1]));
 const describe = (tabs, full) => Object.entries(tabs).filter(([, t]) => full || !t.private).map(([name, t]) => ({
-  name, key: t.key, headers: Object.keys(t.cols).filter(h => full || !(t.secret || []).includes(h)), dates: byType(t, 'date'), times: byType(t, 'when'), files: t.files || [], numbers: byType(t, 'int'), flags: byType(t, 'bool', 'on'),
+  name, key: t.key, headers: Object.keys(t.cols).filter(h => full || !(t.secret || []).includes(h)), dates: byType(t, 'date'), times: byType(t, 'when'), clocks: byType(t, 'clock'), files: t.files || [], numbers: byType(t, 'int', 'num'), flags: byType(t, 'bool', 'on'),
 }));
 async function allow(cx, request, name) {
   const secret = String(cx.env[name] || '');
@@ -70,7 +71,7 @@ export async function backupStep(cx, request, url, { sheets: tabs, backupInfo })
     const heads = Object.keys(tab.cols).filter(h => full || !(tab.secret || []).includes(h)), cols = heads.map(h => spec(tab.cols[h]));
     const list = tab.pages === 'offset' ? await rows(cx, `SELECT ${cols.map(c => c[0]).join(', ')} FROM ${tab.table} LIMIT ${max} OFFSET ?`, after)
       : await rows(cx, `SELECT n AS _n, ${cols.map(c => c[0]).join(', ')} FROM ${tab.table} WHERE n > ? ORDER BY n LIMIT ${max}`, after);
-    const out = list.map(r => cols.map(([c, type]) => (type === 'bool' || type === 'on' ? !!r[c] : type === 'int' ? Number(r[c]) || 0 : fit(String(r[c] ?? '')))));
+    const out = list.map(r => cols.map(([c, type]) => (type === 'bool' || type === 'on' ? !!r[c] : type === 'int' || type === 'num' ? Number(r[c]) || 0 : fit(String(r[c] ?? '')))));
     return { rows: out, next: list.length < max ? null : tab.pages === 'offset' ? after + max : list[list.length - 1]._n };
   }
   throw new Error('Unknown step.');

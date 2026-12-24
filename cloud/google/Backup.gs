@@ -10,8 +10,18 @@ function turnOnNightlyCopy() {
   ScriptApp.newTrigger('nightlyCopy').timeBased().atHour(2).everyDays(1).create();
   nightlyCopy();
 }
+/** TravalBook first, then every app in HELPER.APPS, each into its own Sheet. One app that fails does not stop the others. */
 function nightlyCopy() {
-  var props = PropertiesService.getScriptProperties(), id = props.getProperty('BACKUP_ID');
+  var bad = [], apps = (typeof HELPER !== 'undefined' && HELPER.APPS) || {};
+  [''].concat(Object.keys(apps)).forEach(function (app) { try { copyOne_(app); } catch (e) { bad.push((app || 'travalbook') + ': ' + e.message); } });
+  if (bad.length) throw new Error(bad.join(' | '));
+}
+var APP_ = null; // the app being copied; empty = TravalBook
+function copyOne_(app) {
+  var props = PropertiesService.getScriptProperties(), key = 'BACKUP_ID' + (app ? '_' + app : '');
+  APP_ = app ? HELPER.APPS[app] : null;
+  if (app && !props.getProperty(key)) props.setProperty(key, SpreadsheetApp.create(APP_.NAME + ' nightly copy (from Cloudflare)').getId());
+  var id = props.getProperty(key);
   if (!id || id === props.getProperty('SHEET_ID')) throw new Error('BACKUP_ID must be a separate, new spreadsheet.');
   var ss = SpreadsheetApp.openById(id), log = [];
   get_('tabs').tabs.forEach(function (tab) {
@@ -19,7 +29,8 @@ function nightlyCopy() {
     write_(sh, tab, tab.headers, rows);
     log.push(tab.name + ' ' + rows.length);
   });
-  Logger.log('Nightly copy done: ' + log.join(', '));
+  APP_ = null;
+  Logger.log('Nightly copy done' + (app ? ' (' + app + ')' : '') + ': ' + log.join(', '));
 }
 function copyBackToOldApp() {
   var props = PropertiesService.getScriptProperties(), id = props.getProperty('SHEET_ID');
@@ -28,7 +39,7 @@ function copyBackToOldApp() {
   var info = get_('tabs?full=1'), ss = SpreadsheetApp.openById(id), data = {}, log = [];
   // Everything is fetched before anything is changed.
   info.tabs.forEach(function (tab) { if (ss.getSheetByName(tab.name)) data[tab.name] = all_(tab, true); });
-  if (data.Employees && !data.Employees.length) throw new Error('Cloudflare returned no employees. Nothing was changed.');
+  ['Employees', 'Users'].forEach(function (t) { if (data[t] && !data[t].length) throw new Error('Cloudflare returned no ' + t.toLowerCase() + '. Nothing was changed.'); });
   var missing = bringFiles_(info.tabs, data, props);
   DriveApp.getFileById(id).makeCopy('Before going back — ' + new Date().toISOString().slice(0, 16));
   info.tabs.forEach(function (tab) {
@@ -50,17 +61,18 @@ function bringFiles_(tabs, data, props) {
       var i = tab.headers.indexOf(h);
       (data[tab.name] || []).forEach(function (r) {
         var x = parse_(r[i]), changed = false;
-        each_(x, function (a) {
-          if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(a.fileId)) return; // was in Drive already
-          var known = props.getProperty('file_' + a.fileId);
+        x = each_(x, function (a, k) {
+          var fid = a[k], mime = a.mime || a.mimeType;
+          if (!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/.test(fid)) return; // was in Drive already
+          var known = props.getProperty('file_' + fid);
           if (!known) {
-            var res = UrlFetchApp.fetch(setting_('WORKER_URL') + '/backup/file?id=' + a.fileId, { headers: { 'X-Secret': setting_('BACKUP_SECRET') }, muteHttpExceptions: true });
-            if (/^application\/json/.test(res.getHeaders()['Content-Type'] || '') && a.mime !== 'application/json') { missing.push(a.name || a.fileId); return; }
+            var res = UrlFetchApp.fetch(setting_('WORKER_URL') + '/backup/file?id=' + fid, { headers: { 'X-Secret': setting_('BACKUP_SECRET') }, muteHttpExceptions: true });
+            if (/^application\/json/.test(res.getHeaders()['Content-Type'] || '') && mime !== 'application/json') { missing.push(a.name || fid); return; }
             folder = folder || DriveApp.createFolder('App files from Cloudflare');
-            known = folder.createFile(Utilities.newBlob(res.getContent(), a.mime || 'application/octet-stream', a.name || 'file')).getId();
-            props.setProperty('file_' + a.fileId, known); // a second run does not make it again
+            known = folder.createFile(Utilities.newBlob(res.getContent(), mime || 'application/octet-stream', a.name || 'file')).getId();
+            props.setProperty('file_' + fid, known); // a second run does not make it again
           }
-          a.fileId = known; changed = true;
+          a[k] = known; changed = true;
         });
         if (changed) r[i] = JSON.stringify(x);
       });
@@ -68,10 +80,13 @@ function bringFiles_(tabs, data, props) {
   });
   return missing;
 }
+/** Every file mentioned in x, also inside a list written as text (Cash Book edit requests). Gives x back. */
 function each_(x, fn) {
-  if (!x || typeof x !== 'object') return;
-  if (x.fileId) fn(x);
-  Object.keys(x).forEach(function (k) { each_(x[k], fn); });
+  if (typeof x === 'string' && /^\[\{/.test(x)) { var inner = parse_(x); return inner ? JSON.stringify(each_(inner, fn)) : x; }
+  if (!x || typeof x !== 'object') return x;
+  if (x.fileId) fn(x, 'fileId'); else if (x.mimeType && x.id) fn(x, 'id');
+  Object.keys(x).forEach(function (k) { x[k] = each_(x[k], fn); });
+  return x;
 }
 function all_(tab, full) {
   var rows = [], after = 0;
@@ -98,4 +113,4 @@ function get_(path) {
   if (!out || !out.ok) throw new Error(path.split('?')[0] + ': ' + (out ? out.error : 'the server did not answer (' + r.getResponseCode() + ')'));
   return out.result;
 }
-function setting_(k) { return (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }
+function setting_(k) { return (typeof APP_ !== 'undefined' && APP_ && APP_[k]) || (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }

@@ -7,7 +7,10 @@ export const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production'; // the 
 export const PICTURE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 /** Added to the login check, so the lock costs no extra trip to the database. */
 export const maintSql = "(SELECT value FROM meta WHERE key = 'maint_on') AS s_maint";
-export const maintOn = async cx => (await metas(cx, 'maint_on')).maint_on === '1';
+// Other apps read TravalBook's database (binding MAINT_DB), so the switch reaches them at once.
+const where = cx => (cx.env.MAINT_DB ? { db: cx.env.MAINT_DB } : cx);
+export const maintOn = async cx => (await metas(where(cx), 'maint_on')).maint_on === '1';
+export const maintPicture = async cx => (await metas(where(cx), 'maint_pic')).maint_pic || '';
 /** Stops everyone but Pramil while Maintenance Mode is on. */
 export async function maintStop(cx, employeeId) {
   if (!isPramil(cx, employeeId) && await maintOn(cx)) throw new Error(MAINT_MSG);

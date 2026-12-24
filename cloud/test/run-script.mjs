@@ -14,31 +14,33 @@ class Sheet {
       clearContent() { each((i, j) => { if (s.d[r - 1 + i]) s.d[r - 1 + i][c - 1 + j] = ''; }); while (s.d.length && s.d.at(-1).every(x => x === '' || x === undefined)) s.d.pop(); } };
   }
 }
-export async function runScript(file, fn, { props, books, http, log = [], driveFile, newFile }) {
-  const answers = [], code = readFileSync(file, 'utf8'), kept = {}, made = [];
+export async function runScript(file, fn, { props, books, http, log = [], driveFile, newFile, extra = {} }) {
+  const answers = [], code = readFileSync(file, 'utf8'), made = [];
   for (;;) {
     let i = 0, want = null, copies = 0; log.length = 0; made.length = 0;
-    const P = { ...props, ...kept }, work = {}; // sheet changes are only kept from the last, complete run
+    const P = { ...props }, work = {}; // sheet changes are only kept from the last, complete run
     for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, new Sheet(s.d.map(r => r.slice()))]));
-    const book = id => ({ getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
-    const g = {
+    const book = id => ({ getName: () => 'x', getId: () => id, getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
+    const g = { Date,
       PropertiesService: { getScriptProperties: () => ({ getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }, deleteProperty: k => { delete P[k]; } }) }, Logger: { log: x => log.push(x) },
-      Utilities: { formatDate: d => d.toISOString().slice(0, 10), newBlob: b => b }, SpreadsheetApp: { openById: book },
+      Utilities: { formatDate: (d, tz, f) => { const s = new Date(d.getTime() + 198e5).toISOString(); return f === 'HH:mm' ? s.slice(11, 16) : f === 'yyyy-MM-dd' ? s.slice(0, 10) : s.slice(0, 16); }, newBlob: b => b }, SpreadsheetApp: { openById: book, create: n => { const id = 'new ' + n; work[id] = {}; return book(id); } },
       DriveApp: { getFileById: id => (books[id] ? { makeCopy: () => { copies++; } } : driveFile(id)), createFolder: () => ({ createFile: b => ({ getId: () => { made.push(b); return 'NEWFILE' + (made.length - 1); } }) }) },
       UrlFetchApp: { fetch: (url, o) => { if (i < answers.length) { const a = answers[i++]; return { getContentText: () => a.text(), getContent: () => a.body, getHeaders: () => ({ 'Content-Type': a.type }), getResponseCode: () => 200 }; } want = want || { url, o }; throw new Error('WAIT'); } },
     };
-    vm.createContext(g); vm.runInContext(code, g);
+    Object.assign(g, extra); vm.createContext(g); vm.runInContext(code, g);
     try { vm.runInContext(fn + '()', g); } catch (e) { if (!want) throw e; }
     if (want) {
-      const r = await http(want.url.replace('http://t', ''), { method: want.o.method || 'GET', headers: want.o.headers, ...(want.o.payload !== undefined ? { body: bytes(want.o.payload) } : {}) }), body = Buffer.from(await r.arrayBuffer());
+      const r = await http(want.url.replace(/^https?:\/\/[\w.-]+/, ''), { method: want.o.method || 'GET', headers: want.o.headers, ...(want.o.payload !== undefined ? { body: bytes(want.o.payload) } : {}) }), body = Buffer.from(await r.arrayBuffer());
       answers.push({ body, text: () => body.toString(), type: r.headers.get('Content-Type') || '' });
       continue;
     }
     const ids = made.map(b => newFile(b)); // now the files are really made, and the rows point to them
     for (const [b, tabs] of Object.entries(work)) for (const [n, s] of Object.entries(tabs)) {
       const d = s.d.map(r => r.map(x => (typeof x === 'string' ? x.replace(/NEWFILE(\d+)/g, (_, k) => ids[k]) : x)));
+      if (!books[b]) books[b] = {};
       if (books[b][n]) books[b][n].d = d; else books[b][n] = new Sheet(d);
     }
+    Object.assign(props, P); // script properties stay
     return { copies };
   }
 }

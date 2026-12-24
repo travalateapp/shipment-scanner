@@ -1,0 +1,55 @@
+name: Move an app (Google → Cloudflare)
+
+# Started by hand only. Copies an app's Sheet and bill photos to its Cloudflare database (cloud/tools/move.mjs).
+#   setup  makes the Apps Script project "Travalate mover (Cloudflare)"; Pramil runs "allow" there once, for all apps
+#   test   a test copy: nothing on Google is changed
+#   live   the real switch: test copy, old app closed, last copy, live. If anything is wrong the old app is opened again
+# Every run uses new secrets and removes them at the end.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        type: choice
+        options: [cashbook]
+        required: true
+      mode:
+        type: choice
+        options: [setup, test, live]
+        default: setup
+
+permissions:
+  contents: read
+concurrency:
+  group: move-app
+  cancel-in-progress: false
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign in (clasp)
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          [ -n "$CLASPRC_JSON" ] || { echo "::error::The secret CLASPRC_JSON is missing."; exit 1; }
+          npm install -g @google/clasp@3.4.1 --no-audit --no-fund
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+      - name: Move
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OLD_APP_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_SCRIPT_ID || '' }}
+          OLD_DEPLOYMENT_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_DEPLOYMENT_ID || '' }}
+          APP: ${{ inputs.app }}
+          MODE: ${{ inputs.mode }}
+        run: node cloud/tools/move.mjs "$APP" "$MODE"
+      - name: Remove the sign-in file
+        if: always()
+        run: rm -f ~/.clasprc.json

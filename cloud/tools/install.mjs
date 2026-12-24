@@ -30,7 +30,12 @@ if (step === 'prepare') {
   if (has.ok) say('File storage found: ' + bucket);
   else if (has.status === 404) { must(await api('/r2/buckets', 'POST', { name: bucket, locationHint: 'apac' }), 'New file storage'); say('File storage made: ' + bucket); }
   else stop(`File storage: Cloudflare answered "${has.why}". Is R2 turned on?`);
-  const t = readFileSync(toml, 'utf8'), out = t.replace(/^database_id = "[^"]*"/m, `database_id = "${db.uuid}"`);
+  // Every [[d1_databases]] block gets the ID of the database it names (an app may also read another app's database).
+  const ids = must(await api('/d1/database?per_page=100'), 'Databases');
+  const out = readFileSync(toml, 'utf8').replace(/^(database_name = "([^"]+)"\s*\ndatabase_id = )"[^"]*"/gm, (_, a, name) => {
+    const d = name === app ? db : ids.find(x => x.name === name);
+    return d ? `${a}"${d.uuid}"` : stop('The database ' + name + ' does not exist yet.');
+  });
   if (!out.includes(db.uuid)) stop('No database_id line in wrangler.toml.');
   writeFileSync(toml, out);
 } else if (step === 'secrets') {
@@ -39,6 +44,8 @@ if (step === 'prepare') {
   // Only ever made once: with another key the saved Firebase and Production keys could not be read any more.
   if (!have.includes('SETTINGS_KEY')) await put('SETTINGS_KEY', randomBytes(32).toString('hex'));
   for (const name of ['IMPORT_SECRET', 'BACKUP_SECRET', 'BRIDGE_URL', 'BRIDGE_SECRET'] /* the last three: tools/google-helper.mjs */) if (env[name]) await put(name, env[name]);
+} else if (step === 'forget') { // the copying is over
+  await api(`/workers/scripts/${app}/secrets/IMPORT_SECRET`, 'DELETE'); say('Secret removed: IMPORT_SECRET');
 } else if (step === 'check') {
   const url = `https://${app}.${await address()}.workers.dev`;
   for (let i = 0; ; i++) {

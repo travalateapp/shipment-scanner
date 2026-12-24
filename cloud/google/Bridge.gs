@@ -15,6 +15,7 @@ function bridge_(p) {
     MailApp.sendEmail({ to: String(p.to), subject: p.subject, body: String(p.body).slice(0, 2000), name: 'TravalBook' });
     return { ok: true };
   }
+  if (p.do === 'copyNow') { if (!HELPER.APPS || !HELPER.APPS[p.app]) return { ok: false }; copyOne_(p.app); return { ok: true }; }
   var sh = SpreadsheetApp.openById(setting_('MAINT_SHEET_ID')).getSheets()[0];
   if (p.do === 'setMaintenance') {
     sh.getRange(1, 1, 2, 2).setValues([['Maintenance mode', p.on === true ? 'ON' : 'OFF'], ['Changed', Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm')]]);
@@ -32,4 +33,4 @@ function bridge_(p) {
   return out;
 }
 /** Set by the workflow (Config.gs), or by hand as a script property. */
-function setting_(k) { return (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }
+function setting_(k) { return (typeof APP_ !== 'undefined' && APP_ && APP_[k]) || (typeof HELPER !== 'undefined' && HELPER[k]) || PropertiesService.getScriptProperties().getProperty(k); }

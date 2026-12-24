@@ -22,9 +22,15 @@ if (!id) { mkdirSync(join(dir, 'new')); id = clasp('Making the helper', 'create-
 if (!ID.test(id)) stop('No project ID came back.');
 
 const src = join(dir, 'src'), both = { BRIDGE_SECRET: secret(), BACKUP_SECRET: secret() };
-Object.values(both).forEach(s => console.log('::add-mask::' + s));
+// The other apps that are already on Cloudflare: their nightly copy, each with its own secret and its own Sheet.
+const OTHERS = { cashbook: 'Cash Book' }, apps = {};
+for (const [app, title] of Object.entries(OTHERS)) {
+  const r = await fetch(`${env.CLOUDFLARE_API || 'https://api.cloudflare.com/client/v4'}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${app}/secrets`, { headers: { Authorization: 'Bearer ' + env.CLOUDFLARE_API_TOKEN } });
+  if (r.ok) apps[app] = { NAME: title, WORKER_URL: worker.replace('//travalbook.', `//${app}.`), BACKUP_SECRET: secret() }; else if (r.status !== 404) stop(`${title}: Cloudflare answered ${r.status}.`);
+}
+[...Object.values(both), ...Object.values(apps).map(a => a.BACKUP_SECRET)].forEach(s => console.log('::add-mask::' + s));
 cpSync(new URL('../google', import.meta.url).pathname, src, { recursive: true });
-writeFileSync(join(src, 'Config.gs'), '// Written by GitHub. New secrets come with every run.\nvar HELPER = ' + JSON.stringify({ WORKER_URL: worker, MAINT_SHEET_ID: env.MAINT_SHEET_ID, ...both }, null, 2) + ';\n');
+writeFileSync(join(src, 'Config.gs'), '// Written by GitHub. New secrets come with every run.\nvar HELPER = ' + JSON.stringify({ WORKER_URL: worker, MAINT_SHEET_ID: env.MAINT_SHEET_ID, ...both, APPS: apps }, null, 2) + ';\n');
 writeFileSync(join(dir, '.clasp.json'), JSON.stringify({ scriptId: id, rootDir: 'src' }));
 clasp('Uploading', 'push', '--force');
 const old = clasp('Reading the deployments', 'list-deployments').filter(d => d.versionNumber);
@@ -34,5 +40,11 @@ const url = `https://script.google.com/macros/s/${dep.deploymentId}/exec`; conso
 say(`Deployed: version ${dep.versionNumber}`);
 
 execFileSync('node', [new URL('install.mjs', import.meta.url).pathname, 'secrets', 'travalbook'], { stdio: 'inherit', env: { ...env, ...both, BRIDGE_URL: url } });
-const ready = await fetch(url, { method: 'POST', body: JSON.stringify({ secret: both.BRIDGE_SECRET, do: 'maintenance' }) }).then(r => r.json()).then(j => j.ok === true).catch(() => false);
+for (const [app, a] of Object.entries(apps)) execFileSync('node', [new URL('install.mjs', import.meta.url).pathname, 'secrets', app], { stdio: 'inherit', env: { ...env, BACKUP_SECRET: a.BACKUP_SECRET } });
+const ask = what => fetch(url, { method: 'POST', body: JSON.stringify({ secret: both.BRIDGE_SECRET, ...what }) }).then(r => r.json()).then(j => j.ok === true).catch(() => false);
+const ready = await ask({ do: 'maintenance' });
 say(ready ? '✅ The helper answers.' : `One step left: open https://script.google.com/d/${id}/edit , choose setUpHelper, press Run and allow the permissions.`);
+for (const [app, a] of ready ? Object.entries(apps) : []) {
+  let ok = false; for (let i = 0; i < 4 && !ok; i++) { await new Promise(r => setTimeout(r, Number(env.WAIT) || 8000)); ok = await ask({ do: 'copyNow', app }); } // a new secret takes a moment to arrive
+  if (ok) say(`✅ ${a.NAME}: the nightly copy works.`); else stop(`${a.NAME}: the nightly copy did not work.`);
+}

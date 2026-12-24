@@ -8,7 +8,7 @@ name: Deploy TravalBook (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/**', 'daily-task-app/Index.html', '.github/workflows/deploy-travalbook-cloud.yml']
+    paths: ['cloud/**', '!cloud/apps/cashbook/**', '!cloud/google*/**', '!cloud/tools/move.mjs', '!cloud/**.md', 'daily-task-app/Index.html', '.github/workflows/deploy-travalbook-cloud.yml']
   workflow_dispatch:
 
 permissions:
