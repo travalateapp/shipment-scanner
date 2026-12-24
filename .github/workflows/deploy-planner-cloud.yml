@@ -1,0 +1,63 @@
+name: Deploy the Planner's test copy (Cloudflare)
+
+# Puts the Blinkit Planner (cloud/apps/planner) on Cloudflare: https://planner.travalate.workers.dev . Its server is
+# blinkit-planner-app/Planner.gs itself, unchanged.
+# A TEST COPY: the team uses the Planner on Google. The copy never writes to the Blinkit Sheet or the Shipment Manager's Sheet.
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/apps/planner/**', 'cloud/shared/gas/**', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'blinkit-planner-app/Planner.gs', 'blinkit-planner-app/Index.html', '.github/workflows/deploy-planner-cloud.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: planner-cloud
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the page and wrap the server code
+        run: npm run build:planner
+      - name: Compare with the old app's code (made-up ROs)
+        run: npm run test:planner
+      - name: Does the page open in a browser?
+        run: sh tools/page-opens.sh planner
+      - name: File storage
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs prepare planner
+      - name: Install the app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c apps/planner/wrangler.toml
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHARED_SECRET: ${{ secrets.TRAVALATE_SHARED_SECRET }}
+        run: |
+          [ "${#SHARED_SECRET}" -ge 16 ] || echo "::warning::TRAVALATE_SHARED_SECRET is missing or short: make a longer one before the switch."
+          node tools/install.mjs secrets planner
+          if [ -n "$SHARED_SECRET" ]; then printf '%s' "$SHARED_SECRET" | npx wrangler secret put SHARED_SECRET -c apps/planner/wrangler.toml; fi
+      - name: Does it answer?
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs check planner

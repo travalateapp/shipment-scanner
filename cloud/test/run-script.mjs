@@ -12,7 +12,7 @@ class Sheet {
   getRange(r, c, h = 1, w = 1) {
     if (typeof r === 'string') { const m = /^([A-Z])(\d+):([A-Z])(\d+)$/.exec(r), k = x => x.charCodeAt(0) - 64; r = +m[2]; c = k(m[1]); h = +m[4] - r + 1; w = k(m[3]) - c + 1; }
     const s = this, each = f => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) f(i, j); };
-    return { setNumberFormat() {}, getNotes: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => ((s.notes || {})[r - 1 + i] || {})[c - 1 + j] || '')), getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => (s.d[r - 1 + i] || [])[c - 1 + j] ?? '')),
+    return { setNumberFormat() {}, getValue: () => (s.d[r - 1] || [])[c - 1] ?? '', getFormulas: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => ((s.forms || {})[r - 1 + i] || {})[c - 1 + j] || '')), getNotes: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => ((s.notes || {})[r - 1 + i] || {})[c - 1 + j] || '')), getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => (s.d[r - 1 + i] || [])[c - 1 + j] ?? '')),
       setValues(v) { if (v.length !== h || v.some(x => x.length !== w)) throw new Error('size'); each((i, j) => { while (s.d.length < r + i) s.d.push([]); const x = v[i][j]; s.d[r - 1 + i][c - 1 + j] = typeof x === 'string' && x[0] === "'" ? x.slice(1) : typeof x === 'string' && x[0] === '=' ? '#FORMULA' : x; }); },
       clearContent() { each((i, j) => { if (s.d[r - 1 + i]) s.d[r - 1 + i][c - 1 + j] = ''; }); while (s.d.length && s.d.at(-1).every(x => x === '' || x === undefined)) s.d.pop(); } };
   }
@@ -22,7 +22,7 @@ export async function runScript(file, fn, { props, books, http, log = [], driveF
   for (;;) {
     let i = 0, want = null, copies = 0; log.length = 0; made.length = 0;
     const P = { ...props }, work = {}; // sheet changes are only kept from the last, complete run
-    for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, Object.assign(new Sheet(s.d.map(r => r.slice()), n), { notes: s.notes })]));
+    for (const [b, tabs] of Object.entries(books)) work[b] = Object.fromEntries(Object.entries(tabs).map(([n, s]) => [n, Object.assign(new Sheet(s.d.map(r => r.slice()), n), { notes: s.notes, forms: s.forms })]));
     const book = id => ({ getName: () => 'x', getId: () => id, getSpreadsheetTimeZone: () => 'Asia/Kolkata', getSheets: () => Object.values(work[id]), getSheetByName: n => work[id][n] || null, insertSheet: n => (work[id][n] = new Sheet([])) });
     const g = { Date,
       PropertiesService: { getScriptProperties: () => ({ getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }, deleteProperty: k => { delete P[k]; } }) }, Logger: { log: x => log.push(x) },

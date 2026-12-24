@@ -13,6 +13,9 @@ const APPS = {
   inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, api: 'PAGE_API_',
     stub: ['carryForwardStock', 'monthlyRollover', 'sendWeeklyFavoriteReport', 'dailyStockSnapshot'], notAfter: 23, how: 'Please update the app on your phone. On a computer open __NEW__' },
   // The Shipment Manager, Karigar and Planner find the new Inventory by themselves (invUrl_).,
+  // A test copy only: the Blinkit Sheet stays the real one. second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
+  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, testOnly: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
+    second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
@@ -22,6 +25,7 @@ const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAM
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
 if (!A || !['setup', 'test', 'live'].includes(mode)) stop('Unknown app or mode.');
+if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
 if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 00:20, India time, and not on the 1st of a month
   const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
   if (h >= A.notAfter || (h === 0 && t.getUTCMinutes() < 20) || t.getUTCDate() === 1) stop('Not now: the night jobs of the old app come first. Any time from 0:20 to 23:00, but not on the 1st.');
@@ -49,8 +53,8 @@ if (A.findSheet) {
     const all = JSON.parse(readFileSync(join(homedir(), '.clasprc.json'), 'utf8')), c = (all.tokens && all.tokens.default) || { ...(all.token || {}), client_id: (all.oauth2ClientSettings || {}).clientId, client_secret: (all.oauth2ClientSettings || {}).clientSecret };
     const t = await fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: c.refresh_token, grant_type: 'refresh_token' }) }).then(r => r.json());
     if (!t.access_token) throw new Error('no sign-in'); console.log('::add-mask::' + t.access_token);
-    const p = await fetch((env.GOOGLE_SCRIPT_API || 'https://script.googleapis.com/v1/projects/') + env.OLD_APP_ID, { headers: { Authorization: 'Bearer ' + t.access_token } }).then(r => r.json());
-    if (!ID.test(p.parentId || '')) throw new Error('no Sheet came back'); A.sheet = p.parentId; console.log('::add-mask::' + A.sheet);
+    const sheetOf = async script => { const p = await fetch((env.GOOGLE_SCRIPT_API || 'https://script.googleapis.com/v1/projects/') + script, { headers: { Authorization: 'Bearer ' + t.access_token } }).then(r => r.json()); if (!ID.test(p.parentId || '')) throw new Error('no Sheet came back'); console.log('::add-mask::' + p.parentId); return p.parentId; };
+    A.sheet = await sheetOf(env.OLD_APP_ID); if (A.second) A.second.sheet = await sheetOf(env.SECOND_APP_ID);
   } catch (e) { stop('Google did not say which Sheet the old app belongs to: ' + e.message.slice(0, 80)); }
 }
 
@@ -78,9 +82,9 @@ say('✅ The mover is ready.'); if (mode === 'setup') process.exit(0);
 const WORKER_URL = `https://${app}.travalate.workers.dev`, IMPORT_SECRET = secret();
 const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET } });
 /** Runs the copy until it is complete. Gives '' when everything is the same, otherwise what is wrong (without numbers). */
-async function copy(live) {
+async function copy(live, S = A) {
   for (let i = 0; i < 40; i++) {
-    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: A.sheet, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
+    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: S.sheet, only: S.only, prefix: S.prefix, add: S !== A, formulas: S.formulas === true, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
     if (/The app is live/.test(err)) return live && i ? '' : 'The app is live already.'; // its last answer was lost on the way
     if (/^BUSY$|^\w+: Not allowed\.$/.test(err) || /did not answer/.test(err)) { if (i > 30) return 'No answer from the mover or the server.'; await sleep(WAIT * 2); continue; }
     if (notes.includes('MORE')) { console.log('Still copying files…'); continue; }
@@ -107,7 +111,7 @@ async function compare() {
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
-  const what = now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
+  const what = app === 'planner' ? `dashboard, RO Log, stock, plans, and every cell, note and formula of ${now.tabs} tabs` : now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
   say(`✅ ${names.filter(n => !['tabs', 'people', 'months'].includes(n)).length} questions to the old and the new server (${what}): all answers the same.`); return '';
 }
 async function photos() {
@@ -121,9 +125,16 @@ async function photos() {
   }
   return 'Some photos could not be copied.';
 }
+/** Settings that the app keeps outside its Sheet (never logins or keys); the shared secret of the apps comes from GitHub. */
+async function settings() {
+  const url = env.OLD_TEST_URL || `https://script.google.com/macros/s/${env.OLD_DEPLOYMENT_ID}/exec`, r = post(url, { action: 'moveSettings', secret: env.SHARED_SECRET });
+  if (!r || !r.success) return 'The settings could not be read from the live app.';
+  if (r.settings.SHIP_SHEET_ID) console.log('::add-mask::' + r.settings.SHIP_SHEET_ID);
+  await server('props', { ...r.settings, TI_SECRET: env.SHARED_SECRET, INV_MOVED: '1' }); say(`✅ Settings copied${r.settings.SHIP_SHEET_ID ? '' : ' (no link to the Shipment Manager)'}.`); return '';
+}
 async function copyRaw() {
   let wrong = '';
-  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare(); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
+  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare() || (A.second ? await copy(false, A.second) : '') || (A.settings ? await settings() : ''); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
   return wrong;
 }
 

@@ -9,5 +9,7 @@ apps/attendance/public
 apps/attendance/src/code.js
 apps/inventory/public
 apps/inventory/src/code.js
+apps/planner/public
+apps/planner/src/code.js
 apps/*/public/screens.json
 apps/*/public/screens.txt

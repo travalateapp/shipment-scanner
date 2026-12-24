@@ -114,6 +114,8 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     // The Production App's Projections ask for Blinkit's sales with the shared secret (no login).
     if (req.action === 'productionSales') return ContentService.createTextOutput(JSON.stringify(productionSales_(req.secret))).setMimeType(ContentService.MimeType.JSON);
+    // Moving to Cloudflare: the settings that are not in the Sheet. Never logins, keys or links.
+    if (req.action === 'moveSettings') return ContentService.createTextOutput(JSON.stringify(moveSettings_(req.secret))).setMimeType(ContentService.MimeType.JSON);
     if (req.action === 'productionProjection') return ContentService.createTextOutput(JSON.stringify(productionProjection_(req.secret))).setMimeType(ContentService.MimeType.JSON);
     // The Production App sends its Karigar jobs and vendor orders per SKU (for the TI hover card).
     if (req.action === 'productionPipeline') return ContentService.createTextOutput(JSON.stringify(productionPipeline_(req))).setMimeType(ContentService.MimeType.JSON);
@@ -3010,6 +3012,15 @@ function saveTiLink(token, url, secret) {
   return { ok: true, skus: (res.stocks || []).length, monthLabel: res.monthLabel };
 }
 
+
+/** For the move to Cloudflare: settings that are kept outside the Sheet, for whoever knows the apps' shared secret. */
+function moveSettings_(secret) {
+  const p = PropertiesService.getScriptProperties().getProperties();
+  if (!p.TI_SECRET || String(secret || '') !== p.TI_SECRET) return { success: false, error: 'Unauthorized.' };
+  const out = {};
+  Object.keys(p).forEach(k => { if (/^(snap_meta|FROZEN_TABS|STOCK_HIST_LAST|TIDY_DAY|TIDY_PENDING|SHIP_SHEET_ID|SHORT_CELLS_V2|PROD_PIPE|PROD_PROJ_META|QC_META_\w+|ROWFIX1_.+)$/.test(k)) out[k] = p[k]; });
+  return { success: true, settings: out };
+}
 
 /* ---------------- Blinkit sales for the Production App ---------------- */
 

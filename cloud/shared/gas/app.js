@@ -7,6 +7,9 @@
 //   onLive          jobs to run once more at the moment of going live: Google's own time for them is not exact
 //   india           true: Date works in India time, as in Apps Script (ist-date.js)
 //   wide            tabs with long rows or many notes: saved in smaller pieces
+//   formulas        true: a text that starts with = is a formula
+//   other           'SM/': tabs of a second Sheet, which Code.gs opens by its id, carry this in front of their name
+//   bind            { 'host': 'BINDING' }: other apps of ours that Code.gs asks
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
@@ -54,7 +57,7 @@ export function gasApp(app) {
         const need = E.need; if (need) for (const k of E.cache.keys()) if (k.startsWith('rid_') && !before.has(k)) { E.cache.delete(k); E.newCache.delete(k); } // "wait" is not the answer
         this.save();
         if (!need) return out;
-        got.set(need.key, need.file ? await this.fileBody(need.file) : await this.pdf(need.pdf));
+        got.set(need.key, need.file ? await this.fileBody(need.file) : need.fetch ? await this.outside(need.fetch) : await this.pdf(need.pdf));
       }
       throw new Error('This took too many steps. Please try again.');
     }
@@ -95,6 +98,11 @@ export function gasApp(app) {
         await this.readMaint(false);
         try { await this.run(c => c[j.fn]()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
       }
+    }
+    /** UrlFetchApp: asked once per request, however often Code.gs starts again. Another app of ours is asked directly (bind: { host: 'BINDING' }). */
+    async outside({ url, o }) {
+      const b = (app.bind || {})[new URL(url).hostname], init = { method: String(o.method || 'get').toUpperCase(), headers: { ...(o.contentType ? { 'Content-Type': o.contentType } : {}), ...o.headers }, ...(o.payload !== undefined ? { body: String(o.payload) } : {}), signal: AbortSignal.timeout(60000) };
+      try { const r = await (b ? this.env[b] : globalThis).fetch(url, init); return { status: r.status, text: await r.text() }; } catch (e) { return { error: 'Address unavailable: ' + e.message }; }
     }
     async fileBody(id) { const o = await this.env.FILES.get(id); if (!o) throw new Error('This photo could not be found.'); return blobOf(o); }
     async pdf(html) {
@@ -137,7 +145,7 @@ export function gasApp(app) {
       if (step === 'rows') {
         const { sheet, from, rows } = await request.json(); let t = E.tabs.get(sheet) || E.addTab(sheet);
         if (t.rows.length !== from) throw new Error('rows out of order');
-        rows.forEach(r => { const n = r && r.n; t.rows.push((n ? r.r : r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? ''))); if (n) t.rows[t.rows.length - 1].notes = n; }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
+        rows.forEach(r => { const x = (Array.isArray(r) ? r : r.r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? '')); if (r.n) x.notes = r.n; if (r.f) x.forms = r.f; t.rows.push(x); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
       }
       if (step === 'wanted') return { files: app.wanted ? app.wanted(E).filter(id => !E.file(id)) : [] };
       if (step === 'file') { // the photo keeps its Drive id, so the tabs need no change

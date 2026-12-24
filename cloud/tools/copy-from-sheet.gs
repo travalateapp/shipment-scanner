@@ -12,7 +12,7 @@ function copyAllAndGoLive() { copy_(true); }
 
 function copy_(live) {
   var ss = SpreadsheetApp.openById(conf_('SHEET_ID')), tz = ss.getSpreadsheetTimeZone();
-  var began = Date.now(), counts = {}, files = {}, done = {}, missing = [], bad = [], start = send_('start', '{}');
+  var began = Date.now(), counts = {}, files = {}, done = {}, missing = [], bad = [], start = JOB && JOB.add ? { raw: true } : send_('start', '{}'); // add: the tabs of a second Sheet, next to what is there
   if (start.raw) { rawCopy_(ss, tz); if (live) throw new Error('raw'); return; }
   start.files.forEach(function (id) { done[id] = 1; });
   start.tabs.forEach(function (tab) {
@@ -61,14 +61,16 @@ function copy_(live) {
 function rawCopy_(ss, tz) {
   var counts = {}, bad = [];
   ss.getSheets().forEach(function (sh) {
+    if (JOB && JOB.only && !new RegExp(JOB.only).test(sh.getName())) return;
     if (!sh.getLastRow() || !sh.getLastColumn()) return;
-    var name = sh.getName(), range = sh.getDataRange(), v = range.getValues(), notes = range.getNotes(), part = [], size = 0, from = 0;
+    var name = ((JOB && JOB.prefix) || '') + sh.getName(), range = sh.getDataRange(), v = range.getValues(), notes = range.getNotes(), forms = JOB && JOB.formulas ? range.getFormulas() : null, part = [], size = 0, from = 0;
     while (v.length && v[v.length - 1].every(function (x) { return x === ''; })) v.pop();
     var flush = function () { if (part.length) send_('rows', JSON.stringify({ sheet: name, from: from, rows: part })); from += part.length; part = []; size = 0; };
     v.forEach(function (r, i) {
       r = r.map(function (x) { return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS").replace('.000', '') } : x; });
       var n1 = {}, has = false; notes[i].forEach(function (t, c) { if (t) { n1[c] = t; has = true; } });
-      if (has) r = { r: r, n: n1 }; // cell notes go along
+      var f1 = {}, hasF = false; if (forms) forms[i].forEach(function (t, c) { if (t) { f1[c] = t; hasF = true; } });
+      if (has || hasF) { r = { r: r }; if (has) r.n = n1; if (hasF) r.f = f1; } // cell notes and formulas go along
       var n = JSON.stringify(r).length; if (part.length >= 1000 || size + n > 2000000) flush();
       part.push(r); size += n;
     });
