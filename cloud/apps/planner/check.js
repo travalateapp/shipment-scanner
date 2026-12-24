@@ -33,7 +33,7 @@ function repair_(st) {
 }
 /** After changes: what both sides must have the same, cell by cell: the app's own tabs, and names, RO columns and notes of the month tabs. */
 function check2_(only) { // only: one tab, cell by cell (positions, kinds and short fingerprints; never the contents)
-  const out = {}, text = v => (v instanceof Date ? 'D' + Math.floor(v.getTime() / 1000) : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v).replace(/^'/, '').replace(/^0+(?=\d)/, ''));
+  const out = {}, text = v => (v instanceof Date ? Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') /* before 1907 India was not +5:30 for Google */ : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v).replace(/^'/, '').replace(/^0+(?=\d)/, ''));
   SpreadsheetApp.getActive().getSheets().forEach(sh => {
     const n = sh.getName(), month = /^[A-Z][a-z]+ 20\d\d$/.test(n), qc = /^(swiggy planning|zepto)\s*$/i.test(n); if (!sh.getLastRow() || !(month || qc || /^(Planner .+|RO Log)$/.test(n))) return;
     const w = month ? FIRST_RO_COL - 1 + roColCount_(sh) : sh.getLastColumn(), r = sh.getRange(1, 1, sh.getLastRow(), w), v = r.getValues(), nn = r.getNotes(), f = r.getFormulas(), cells = [];
@@ -62,9 +62,9 @@ function check_() {
     monthTabs_().slice(0, 4).forEach(t => { ask('RO cells of ' + t.name, () => expectedRoCells_(t.sheet)); ask('Blocks of ' + t.name, () => { const v = readBlockValues_(t.sheet); return blockWarehouses_(t.sheet).map(w => GROUPS.map(g => findBlock_(v, w, g))); }); });
     ask('Moving an SKU', () => previewGroupMove('t', getSkus_().slice(0, 6).map(s => ({ item: s.item, sku: s.sku, group: s.group === 'TBI' ? 'TBO' : 'TBI' }))));
     let found = 0;
-    const tabs = Object.keys(TAB).map(k => TAB[k]).concat([FORMULA_SHEET, TAB_STOCK_HIST, TAB_MANUAL, QC_SNAP, QC_SALES, QC_SKUS, TAB_PROD_PROJ, QC_TABS.swiggy, QC_TABS.zepto], monthTabs_().map(t => t.name));
+    const tabs = Object.keys(TAB).map(k => TAB[k]).concat([FORMULA_SHEET, TAB_STOCK_HIST, TAB_MANUAL, QC_SNAP, QC_SALES, QC_SKUS, TAB_PROD_PROJ, QC_TABS.swiggy, QC_TABS.zepto].map(n => (qcTab_(n) ? qcTab_(n).getName() : n)), monthTabs_().map(t => t.name));
     tabs.forEach(n => { const sh = ss.getSheetByName(n); if (!sh || !sh.getLastRow()) return; found++; const cells = [], more = [], r = sh.getDataRange(), nn = r.getNotes(), ff = r.getFormulas();
-      r.getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + v.getTime() : typeof v + v)); if (nn[i][j]) more.push(i + ' ' + j + ' n ' + nn[i][j]); if (ff[i][j]) more.push(i + ' ' + j + ' f ' + ff[i][j]); }));
+      r.getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') : typeof v + v)); if (nn[i][j]) more.push(i + ' ' + j + ' n ' + nn[i][j]); if (ff[i][j]) more.push(i + ' ' + j + ' f ' + ff[i][j]); }));
       note('Tab ' + n, cells.join('\n')); note('Notes and formulas ' + n, more.join('\n')); });
     out.tabs = String(found);
   } finally { [auth_, maintenance_, snapshotMeta_, ensureLog_, frozenTabs_] = real; }
