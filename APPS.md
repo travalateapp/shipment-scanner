@@ -8,7 +8,7 @@
 | 4 | TravalBook (on Cloudflare: https://travalbook.travalate.workers.dev) | `cloud/apps/travalbook/`, page in `daily-task-app/Index.html` (+ Android app `dailytask-android/`, iPhone Home Screen copy `dailytask/`) | Yes (`deploy-travalbook-cloud.yml`); Android APK: `dailytask-apk.yml` |
 | 5 | PO Web App with Vendor Autofill | `po-app/` | Yes, once set up (`deploy-po.yml`) |
 | 6 | Machine Production App (Karigar Production) | `production-app/` (+ hosted copy `production/`) | Yes (`deploy-production-apps-script.yml`) |
-| 7 | Blinkit Shipment Planner | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |
+| 7 | Blinkit Shipment Planner (on Google; test copy on Cloudflare: `cloud/apps/planner/`) | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |
 | 8 | Travalate Cash Book, on Cloudflare: https://cashbook.travalate.workers.dev | `cloud/apps/cashbook/`, page `cashbook-app/Index.html` (+ Android app `cashbook-android/`) | Yes (`deploy-cashbook-cloud.yml`); Android APK: `cashbook-apk.yml` |
 
 How the apps talk to each other: Shipment Manager → Inventory (shipped stock), Production → Inventory

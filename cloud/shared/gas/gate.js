@@ -1,7 +1,7 @@
 // The lock on the door of an app that had none of its own: on Google its link could not be guessed, a workers.dev address can.
 // Whoever signs in once with a PIN gets a pass for that phone or computer. Without a pass only the functions in `open` answer.
 // Wrong PINs are counted per device or internet connection, and for all unknown devices together.
-//   gate: { open: [functions before signing in], pin: [functions that check a PIN], login: 'function', active: (engine, name) => true/false }
+//   gate: { open: [functions before signing in; left out = the app checks its own login], weak: PINs that are not accepted here, pin: [functions that check a PIN], login: 'function', active: (engine, name) => true/false }
 import { createHash, randomBytes } from 'node:crypto';
 const MIN = 60000, DAYS = 86400000, hash = s => createHash('sha256').update(s).digest('hex');
 const net = ip => (ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip); // one home or office has many IPv6 addresses
@@ -26,7 +26,8 @@ export class Gate {
   /** Before Code.gs is asked: gives { no: 'why not' } or what after() needs. */
   before(b, ip) {
     const fn = b.fn === 'maintCall' && Array.isArray(b.args) ? String(b.args[1]) : b.fn, id = this.known(b.pass);
-    if (!id && !this.o.open.includes(fn)) return { no: SIGN_IN };
+    if (!id && this.o.open && !this.o.open.includes(fn)) return { no: SIGN_IN };
+    if (this.o.pin.includes(fn) && this.o.weak && Array.isArray(b.args) && b.args.some(x => this.o.weak.test(String(x)))) return { no: 'This PIN is too easy for a public address. Please change it in the app first.' };
     if (!this.o.pin.includes(fn)) return { fn };
     const from = id ? 'pass ' + id : 'ip ' + net(ip);
     if (this.count(from) >= 10 || (!id && this.count('all') >= 60)) return { no: 'Too many wrong PINs. Try again in 15 minutes.' };

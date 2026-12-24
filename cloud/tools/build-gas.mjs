@@ -3,8 +3,8 @@
 // apps/<app>/check.js (optional) is added inside, so it can ask the app's own functions; tools/move.mjs puts the same text in
 // the mover and compares the two answers.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-const NAMES = ['SpreadsheetApp', 'CacheService', 'PropertiesService', 'LockService', 'Session', 'Logger', 'ContentService', 'DriveApp', 'Utilities', 'ScriptApp', 'MailApp'], KEPT = ['MEMO', 'WEEKDAYS_'];
-const SIMPLE = /^let (\w+) = (null|true|false|0|'');/gm; // put back before every request: Apps Script starts afresh each time
+const NAMES = ['SpreadsheetApp', 'CacheService', 'PropertiesService', 'LockService', 'Session', 'Logger', 'ContentService', 'DriveApp', 'Utilities', 'ScriptApp', 'MailApp', 'UrlFetchApp'], KEPT = ['MEMO', 'WEEKDAYS_', 'L' /* column numbers of the RO Log */, 'SM_SS_' /* a second Sheet */];
+const SIMPLE = /^let (\w+) = (null|undefined|true|false|0|''|\{\}|\[\]);/gm; // put back before every request: Apps Script starts afresh each time
 export function wrap(app, src, start, add = '') {
   // Several files (Code.gs,StockSnapshot.gs) are one program, as in Apps Script. "XXXX" is the secret the apps share: it comes from the settings.
   const simple = n => [...code.matchAll(SIMPLE)].some(m => m[1] === n);

@@ -25,8 +25,13 @@ export function formatDate(d, tz, f) {
 /* Cells that Google keeps as a date or a time are saved as {"$d": "2026-12-24T09:30:00"} (India time) and given back as a Date. */
 const fromIst = t => new Date(Date.parse(t + 'Z') - TZ), toIst = d => new Date(d.getTime() + TZ).toISOString().slice(0, 23).replace('.000', '');
 const pack = v => (v instanceof Date ? { $d: toIst(v) } : v), unpack = v => (v && typeof v === 'object' && v.$d ? fromIst(v.$d) : v);
-/* A row is a list of cells; cell notes hang on it as row.notes = { column: text }. In the database such a row is { r: cells, n: notes }. */
-const packRow = r => (r.notes ? { r: Array.from(r, pack), n: r.notes } : r.map(pack)), unpackRow = x => { if (Array.isArray(x)) return x.map(unpack); const r = x.r.map(unpack); r.notes = x.n; return r; };
+/* A row is a list of cells; cell notes hang on it as row.notes = { column: text }, formulas as row.forms = { column: '=…' } (the cell itself holds
+   the result; formulas are only kept and copied, never worked out here). In the database such a row is { r: cells, n: notes, f: formulas }. */
+const packRow = r => (r.notes || r.forms ? { r: Array.from(r, pack), ...(r.notes ? { n: r.notes } : {}), ...(r.forms ? { f: r.forms } : {}) } : r.map(pack));
+const unpackRow = x => { if (Array.isArray(x)) return x.map(unpack); const r = x.r.map(unpack); if (x.n) r.notes = x.n; if (x.f) r.forms = x.f; return r; };
+const slide = (o, from, by) => { if (!o) return o; const out = {}; for (const [k, v] of Object.entries(o)) { const c = Number(k); if (by < 0 && c >= from && c < from - by) continue; out[c >= from ? c + by : c] = v; } return Object.keys(out).length ? out : undefined; };
+const slideRow = (r, from, by) => { for (const k of ['notes', 'forms']) if (r[k]) { const o = slide(r[k], from, by); if (o) r[k] = o; else delete r[k]; } };
+const copyRow = r => { const n = r.slice(); if (r.notes) n.notes = { ...r.notes }; if (r.forms) n.forms = { ...r.forms }; return n; };
 const same = (a, b) => a === b || (a instanceof Date && b instanceof Date && a.getTime() === b.getTime());
 const clean = v => (v === null || v === undefined ? '' : typeof v === 'string' ? (v[0] === "'" ? v.slice(1) : v) : typeof v === 'number' || typeof v === 'boolean' || v instanceof Date ? v : String(v));
 const blank = r => !r || r.every(x => x === '' || x === undefined);
@@ -62,7 +67,15 @@ class Tab {
   appendRow(r) { const i = this.getLastRow(); this.row(i); this.rows[i] = r.map(clean); this.touch(i); return this; }
   deleteRow(n) { if (n < 1 || n > this.getMaxRows()) throw new Error('Those rows are out of bounds.'); if (n <= this.rows.length) { this.touch(n - 1, true); this.rows.splice(n - 1, 1); } return this; }
   deleteRows(n, k) { for (let i = 0; i < k; i++) this.deleteRow(n); return this; }
-  insertColumnAfter(c) { this.rows.forEach(r => { if (r.length > c) r.splice(c, 0, ''); if (r.notes) r.notes = Object.fromEntries(Object.entries(r.notes).map(([k, v]) => [Number(k) >= c ? Number(k) + 1 : k, v])); }); this.touch(0, true); return this; }
+  insertColumnAfter(c) { this.rows.forEach(r => { if (r.length > c) r.splice(c, 0, ''); slideRow(r, c, 1); }); this.touch(0, true); return this; }
+  insertColumnBefore(c) { return this.insertColumnAfter(c - 1); } insertColumnsAfter(c, k) { for (let i = 0; i < k; i++) this.insertColumnAfter(c); return this; }
+  deleteColumn(c) { this.rows.forEach(r => { if (r.length >= c) r.splice(c - 1, 1); slideRow(r, c - 1, -1); }); this.touch(0, true); return this; }
+  insertRowsAfter(n, k) { if (n < this.rows.length) { this.touch(n, true); this.rows.splice(n, 0, ...Array.from({ length: k }, () => [])); this.touch(n, true); } return this; }
+  insertRowAfter(n) { return this.insertRowsAfter(n, 1); } insertRowBefore(n) { return this.insertRowsAfter(n - 1, 1); }
+  moveRows(range, to) { const from = range.r, k = range.h; this.row(from + k - 1); const cut = this.rows.splice(from, k); let at = to - 1; if (at > from) at -= k; while (this.rows.length < at) this.rows.push([]); this.rows.splice(at, 0, ...cut); this.touch(0, true); }
+  clear() { return this.clearContents(); } getColumnWidth() { return 100; } getIndex() { return this.eng.book.getSheets().indexOf(this) + 1; }
+  copyTo() { let n = 'Copy of ' + this.name; while (this.eng.tabs.has(n)) n += ' '; const t = this.eng.addTab(n); t.list = this.rows.map(copyRow); t.touch(0, true); return t; }
+  setName(n) { if (this.eng.tabs.has(n)) throw new Error('A sheet with that name already exists.'); this.eng.rename(this, n); return this; }
   clearContents() { return this.getDataRange().clearContent() && this; } clearFormats() { return this; } setFrozenColumns() { return this; }
   protect() { const p = { getEditors: () => [] }; for (const k of ['setDescription', 'removeEditors', 'addEditor', 'setWarningOnly', 'remove']) p[k] = () => p; return p; } getProtections() { return []; }
   setFrozenRows() { return this; } setColumnWidth() { return this; } hideSheet() { return this; } isSheetHidden() { return false; }
@@ -84,13 +97,24 @@ class Range {
     for (let i = 0; i < this.h; i++) { const src = l[this.r + i], o = out[i] = new Array(this.w); for (let j = 0; j < this.w; j++) { const v = src ? src[this.c + j] : ''; o[j] = v === undefined ? '' : v instanceof Date ? new this.t.eng.Date(v.getTime()) : v; } }
     return out;
   }
+  getNumRows() { return this.h; } getNumColumns() { return this.w; } getLastRow() { return this.r + this.h; } getLastColumn() { return this.c + this.w; }
+  grid(f) { return Array.from({ length: this.h }, (_, i) => Array.from({ length: this.w }, (_, j) => f(this.t.rows[this.r + i], this.c + j))); }
+  getFormulas() { return this.grid((r, c) => (r && r.forms && r.forms[c]) || ''); } getFormula() { return this.getFormulas()[0][0]; }
+  getFontColors() { return this.grid(() => '#000000'); } getBackgrounds() { return this.grid(() => '#ffffff'); } getFontWeights() { return this.grid(() => 'normal'); } getNumberFormats() { return this.grid(() => 'General'); }
+  /** Values, notes and formulas; looks are not kept here. */
+  copyTo(to, how) {
+    if (how === 'FORMAT') return;
+    const src = Array.from({ length: this.h }, (_, i) => copyRow(this.t.rows[this.r + i] || []));
+    src.forEach((s, i) => { const row = to.t.row(to.r + i); while (row.length < to.c + this.w) row.push(''); for (let j = 0; j < this.w; j++) { const a = this.c + j, b = to.c + j; row[b] = s[a] ?? ''; for (const k of ['notes', 'forms']) { const v = s[k] && s[k][a]; if (v) row[k] = { ...row[k], [b]: v }; else if (row[k] && row[k][b]) { const o = { ...row[k] }; delete o[b]; if (Object.keys(o).length) row[k] = o; else delete row[k]; } } } to.t.touch(to.r + i); });
+  }
+  clearNote() { return this.setNote(''); }
   getValue() { return this.getValues()[0][0]; } getDisplayValues() { return this.getValues().map(r => r.map(shown)); } getDisplayValue() { return this.getDisplayValues()[0][0]; }
   setValues(v) {
     if (v.length !== this.h || v.some(x => x.length !== this.w)) throw new Error('The number of rows or columns in the data does not match the range.');
-    v.forEach((x, i) => { const row = this.t.row(this.r + i); let on = false; while (row.length < this.c) { row.push(''); on = true; } x.forEach((y, j) => { y = clean(y); if (!same(row[this.c + j], y)) { row[this.c + j] = y; on = true; } }); if (on) this.t.touch(this.r + i); }); // only what really changed is saved
+    v.forEach((x, i) => { const row = this.t.row(this.r + i); let on = false; while (row.length < this.c) { row.push(''); on = true; } x.forEach((y, j) => { const k = this.c + j; if (row.forms || (typeof y === 'string' && y[0] === '=' && this.t.eng.opts.formulas)) { const was = row.forms && row.forms[k]; if (typeof y === 'string' && y[0] === '=') { if (was !== y) { row.forms = { ...row.forms, [k]: y }; on = true; } return; } if (was) { const o = { ...row.forms }; delete o[k]; if (Object.keys(o).length) row.forms = o; else delete row.forms; on = true; } } y = clean(y); if (!same(row[k], y)) { row[k] = y; on = true; } }); if (on) this.t.touch(this.r + i); }); // only what really changed is saved
     return this;
   }
-  setValue(v) { return this.setValues(Array.from({ length: this.h }, () => Array(this.w).fill(v))); } clearContent() { return this.setValue(''); }
+  setValue(v) { return this.setValues(Array.from({ length: this.h }, () => Array(this.w).fill(v))); } clearContent() { const n = this.t.rows.length - this.r; return n < this.h ? (n > 0 ? new Range(this.t, this.r, this.c, n, this.w).clearContent() : 0, this) : this.setValue(''); }
   getNotes() { const l = this.t.rows; return Array.from({ length: this.h }, (_, i) => { const n = (l[this.r + i] || {}).notes || {}; return Array.from({ length: this.w }, (_, j) => n[this.c + j] || ''); }); } getNote() { return this.getNotes()[0][0]; }
   setNotes(v) {
     if (v.length !== this.h || v.some(x => x.length !== this.w)) throw new Error('The number of rows or columns in the data does not match the range.');
@@ -99,7 +123,7 @@ class Range {
   }
   setNote(y) { return this.setNotes(Array.from({ length: this.h }, () => Array(this.w).fill(y))); }
 }
-for (const n of ['setNumberFormat', 'setDataValidation', 'setFontWeight', 'setBackground', 'setFontColor', 'setWrap', 'setHorizontalAlignment', 'setBackgrounds', 'setFontColors', 'setFontWeights', 'setFontSize']) Range.prototype[n] = function () { return this; };
+for (const n of ['setNumberFormat', 'setDataValidation', 'setFontWeight', 'setBackground', 'setFontColor', 'setWrap', 'setHorizontalAlignment', 'setBackgrounds', 'setFontColors', 'setFontWeights', 'setFontSize', 'setVerticalAlignment', 'setNumberFormats', 'setRichTextValue', 'clearFormat']) Range.prototype[n] = function () { return this; };
 
 const signed = b => Array.from(b, x => (x > 127 ? x - 256 : x)), buf = x => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map ? Array.from(x, y => y & 255) : x));
 class Blob_ { constructor(b, mime, name) { this.b = b; this.mime = mime; this.name = name; } getBytes() { return typeof this.b === 'string' ? Buffer.from(this.b, 'utf8') : this.b; } getContentType() { return this.mime; } getName() { return this.name; } }
@@ -126,6 +150,8 @@ export class Engine {
   }
   get meta() { const s = this.sql; return { get: k => [...s.exec('SELECT v FROM meta WHERE k = ?', k)].map(r => r.v)[0], set: (k, v) => s.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, String(v)) }; }
   addTab(name) { const t = new Tab(this, name, this.tabs.size); this.tabs.set(name, t); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', name, t.pos); return t; }
+  rename(t, n) { this.sql.exec('DELETE FROM pieces WHERE tab = ?', t.name); this.sql.exec('DELETE FROM tabs WHERE name = ?', t.name); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', n, t.pos); t.rows; this.tabs = new Map([...this.tabs].map(([k, v]) => (v === t ? [n, t] : [k, v]))); t.name = n; t.touch(0, true); }
+  place(t, at) { const l = [...this.tabs.values()].filter(x => x !== t); l.splice(at - 1, 0, t); this.tabs = new Map(l.map((x, i) => { if (x.pos !== i) { x.pos = i; this.sql.exec('UPDATE tabs SET pos = ? WHERE name = ?', i, x.name); } return [x.name, x]; })); }
   dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length + this.mails.length > 0; }
   /** Saves everything the last request changed. Called inside one transaction. */
   save() {
@@ -143,8 +169,9 @@ export class Engine {
   /** The Google names that Code.gs uses. Anything else is unknown there and fails at once in the tests. */
   google() {
     const E = this, tab = n => E.tabs.get(n) || null, now = () => Date.now();
+    const other = E.opts.other, second = other && { getSheetByName: n => tab(other + n), getSheets: () => [...E.tabs.values()].filter(t => t.name.startsWith(other)) }, MAINT = '1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4';
     const maint = { getSheets: () => [{ getRange: (r, c, h, w) => ({ getValue: () => (r === 1 && c === 2 ? (E.maint.on ? 'ON' : 'OFF') : ''), getValues: () => [r === 3 ? [E.maint.pic, '', ''] : Array(w || 1).fill('')] }) }] };
-    this.book = { getSheetByName: tab, getSheets: () => [...E.tabs.values()], insertSheet: n => { if (tab(n)) throw new Error('A sheet with that name already exists.'); return E.addTab(n); }, getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
+    this.book = { getSheetByName: tab, getSheets: () => [...E.tabs.values()].filter(t => !other || !t.name.startsWith(other)), setActiveSheet: t => { E.active = t; return t; }, moveActiveSheet: n => { if (E.active) E.place(E.active, n); }, toast() {}, insertSheet: n => { if (tab(n)) throw new Error('A sheet with that name already exists.'); return E.addTab(n); }, getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
     const rule = () => { const o = {}; for (const k of ['requireValueInList', 'setAllowInvalid', 'setHelpText']) o[k] = () => o; o.build = () => null; return o; };
     // Kept only in memory (they can always be made again): copies of tabs, rankings, speed notes, sessions (also in the properties).
     const memoryOnly = k => E.opts.memoryOnly.test(k) || (k.startsWith('rid_') && !E.dirty() && !E.newCache.size);
@@ -167,8 +194,10 @@ export class Engine {
       Date: this.Date, SHARED_SECRET: String(E.env.SHARED_SECRET || '') || crypto.randomUUID(), // not set: nobody knows it
       ScriptApp: { WeekDay: {}, getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => chain({ create() {} }) }, // the timers are app.js jobs
       MailApp: { sendEmail: m => { E.mails.push({ to: String(m.to), subject: String(m.subject), html: String(m.htmlBody || ''), body: String(m.body || '') }); } },
-      SpreadsheetApp: { ProtectionType: { SHEET: 'SHEET' }, getUi() { throw new Error('No Sheet window here.'); }, getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: () => maint, flush() {}, newDataValidation: rule },
-      CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
+      SpreadsheetApp: { ProtectionType: { SHEET: 'SHEET' }, getUi() { throw new Error('No Sheet window here.'); }, getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: id => { if (!second || id === MAINT) return maint; if (!second.getSheets().length) throw new Error('That Sheet is not copied yet.'); return second; }, flush() {}, newDataValidation: rule,
+        CopyPasteType: { PASTE_FORMAT: 'FORMAT', PASTE_NORMAL: 'NORMAL' }, newRichTextValue: () => chain({}), newTextStyle: () => chain({}) },
+      UrlFetchApp: { fetch: (url, o = {}) => { const a = E.want('fetch ' + createHash('sha256').update(url + '\n' + String(o.payload || '')).digest('hex'), { fetch: { url, o } }); if (a.error) throw new Error(a.error); return { getContentText: () => a.text, getResponseCode: () => a.status }; } },
+      CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P, getDocumentProperties: () => ({ getProperty: k => P.getProperty('doc ' + k), setProperty: (k, v) => P.setProperty('doc ' + k, v), deleteProperty: k => P.deleteProperty('doc ' + k) }) }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
       Session: { getScriptTimeZone: () => 'Asia/Kolkata' }, Logger: { log: x => console.log(String(x)) },
       ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
       DriveApp: { getFolderById: folder, createFolder: () => folder('cloudflare'), getFileById: id => { if (!E.file(id)) throw new Error('No item with the given ID could be found.'); return link(id); } },

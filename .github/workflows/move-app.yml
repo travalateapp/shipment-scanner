@@ -11,7 +11,7 @@ on:
     inputs:
       app:
         type: choice
-        options: [cashbook, attendance, inventory]
+        options: [cashbook, attendance, inventory, planner]
         required: true
       mode:
         type: choice
@@ -45,8 +45,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          OLD_APP_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_SCRIPT_ID || inputs.app == 'attendance' && secrets.APPS_SCRIPT_ID || inputs.app == 'inventory' && secrets.INVENTORY_SCRIPT_ID || '' }}
-          OLD_DEPLOYMENT_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_DEPLOYMENT_ID || inputs.app == 'attendance' && secrets.APPS_DEPLOYMENT_ID || inputs.app == 'inventory' && secrets.INVENTORY_DEPLOYMENT_ID || '' }}
+          OLD_APP_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_SCRIPT_ID || inputs.app == 'attendance' && secrets.APPS_SCRIPT_ID || inputs.app == 'inventory' && secrets.INVENTORY_SCRIPT_ID || inputs.app == 'planner' && secrets.PLANNER_SCRIPT_ID || '' }}
+          OLD_DEPLOYMENT_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_DEPLOYMENT_ID || inputs.app == 'attendance' && secrets.APPS_DEPLOYMENT_ID || inputs.app == 'inventory' && secrets.INVENTORY_DEPLOYMENT_ID || inputs.app == 'planner' && secrets.PLANNER_DEPLOYMENT_ID || '' }}
+          SECOND_APP_ID: ${{ inputs.app == 'planner' && secrets.SHIPMENT_SCRIPT_ID || '' }}
+          SHARED_SECRET: ${{ inputs.app == 'planner' && secrets.TRAVALATE_SHARED_SECRET || '' }}
           APP: ${{ inputs.app }}
           MODE: ${{ inputs.mode }}
         run: node cloud/tools/move.mjs "$APP" "$MODE"
