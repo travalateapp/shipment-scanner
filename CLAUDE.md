@@ -27,10 +27,18 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `planner/` | Hosted copy of `blinkit-planner-app/Index.html` (GitHub Pages) | Keep identical to `blinkit-planner-app/Index.html` |
 | `planner-android/` | Android app for the planner (APK built by `.github/workflows/planner-apk.yml`, release `planner-apk`) | Bundles `blinkit-planner-app/Index.html` at build time |
 | `cashbook-app/` | The Cash Book's page (`Index.html`, still the source) and its OLD server (`Code.gs`, closed; kept for going back and for the tests) | **Runs on Cloudflare** since 24 Dec 2026: `cloud/apps/cashbook/`. Do not deploy `Code.gs` |
-| `cashbook-android/` | Android app for the Cash Book (APK built by `.github/workflows/cashbook-apk.yml`, release `cashbook-apk`) | Bundles the Cloudflare page made from `cashbook-app/Index.html` |
+| `cashbook-android/` | Android app for the Cash Book (APK built by `.github/workflows/cashbook-apk.yml`, release `cashbook-apk`) | Bundles the Cloudflare page made from `cashbook-app/Index.html`; newer screens come by themselves |
 | `_new-app-template/` | How to add another app | |
 
 The full list with links is in `APPS.md`. Keep it up to date when an app is added.
+
+## Self-updating screens (Android)
+
+`android-shared/` is used by the Cash Book and TravalBook apps (the others follow when they move to Cloudflare). The app opens its own copy of
+the page and fetches newer screens from `https://<app>.travalate.workers.dev/screens.json`. So a page change needs **no new APK**: merge it, and phones have it
+the next time the app is opened. Urgent: run the app's "Deploy … (Cloudflare)" workflow by hand with *urgent*. Only changes in `*-android/` or `android-shared/` make a new APK.
+If a page needs a new function of the phone part, put the APK's version code in `cloud/apps/<app>/needs-app`; older apps then keep their screens.
+`test-self-updating-screens.yml` tries it on virtual phones.
 
 ## Conventions
 

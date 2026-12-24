@@ -3,7 +3,10 @@ name: Build Cash Book APK
 # Builds the Android app for the Cash Book (cashbook-android/). The app carries the Cash Book page for Cloudflare (made here
 # from cashbook-app/Index.html by cloud/tools/build-page.mjs) and talks to cashbook.travalate.workers.dev.
 #
-# - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
+# The screens update themselves (android-shared/): a change to the page needs NO new APK, phones fetch it from Cloudflare.
+# A new APK is only for changes to the phone part itself.
+#
+# - Every push that changes the phone part builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
 #   to the GitHub Release "cashbook-apk", so this link always gives the newest app:
 #     https://github.com/<owner>/<repo>/releases/download/cashbook-apk/CashBook.apk
@@ -13,10 +16,7 @@ on:
   push:
     paths:
       - 'cashbook-android/**'
-      - 'cashbook-app/Index.html'
-      - 'cloud/apps/cashbook/page-*'
-      - 'cloud/tools/build-page.mjs'
-      - 'cloud/tools/connector.js'
+      - 'android-shared/src/**'
       - '.github/workflows/cashbook-apk.yml'
 
 permissions:
@@ -48,7 +48,9 @@ jobs:
           mkdir -p cashbook-android/app/src/main/assets
           node cloud/tools/build-page.mjs cashbook cashbook-app/Index.html
           grep -q 'https://cashbook.travalate.workers.dev' cloud/apps/cashbook/public/index.html
-          cp cloud/apps/cashbook/public/index.html cashbook-android/app/src/main/assets/index.html
+          cloud/tools/page-opens.sh cashbook
+          cp cloud/apps/cashbook/public/index.html cloud/apps/cashbook/public/screens.json cashbook-android/app/src/main/assets/
+          android-shared/test/run.sh
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test

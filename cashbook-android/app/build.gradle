@@ -19,7 +19,13 @@ android {
         buildConfigField 'String', 'DEPLOYMENT_ID', '"' + prop('deploymentId', '') + '"'
         // owner/repo whose "cashbook-apk" release holds the newest APK (for in-app updates).
         buildConfigField 'String', 'UPDATE_REPO', '"' + prop('updateRepo', '') + '"'
+        // Where newer screens come from. The emulator test uses its own address (-PscreensUrl, -Pcleartext).
+        buildConfigField 'String', 'SCREENS_URL', '"' + prop('screensUrl', 'https://cashbook.travalate.workers.dev') + '"'
+        manifestPlaceholders = [cleartext: prop('cleartext', 'false')]
     }
+
+    // Self-updating screens, shared by all apps.
+    sourceSets { main { java.srcDirs += '../../android-shared/src' } }
 
     buildFeatures {
         buildConfig true

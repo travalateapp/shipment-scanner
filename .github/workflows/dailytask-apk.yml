@@ -3,7 +3,10 @@ name: Build TravalBook APK
 # Builds the Android app for TravalBook (dailytask-android/). The app carries the TravalBook page for Cloudflare (made here
 # from daily-task-app/Index.html by cloud/tools/build-page.mjs) and talks to travalbook.travalate.workers.dev.
 #
-# - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
+# The screens update themselves (android-shared/): a change to the page needs NO new APK, phones fetch it from Cloudflare.
+# A new APK is only for changes to the phone part itself.
+#
+# - Every push that changes the phone part builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
 #   to the GitHub Release "dailytask-apk", so this link always gives the newest app:
 #     https://github.com/<owner>/<repo>/releases/download/dailytask-apk/TravalBook.apk
@@ -15,10 +18,7 @@ on:
   push:
     paths:
       - 'dailytask-android/**'
-      - 'daily-task-app/Index.html'
-      - 'cloud/apps/travalbook/page-*'
-      - 'cloud/tools/build-page.mjs'
-      - 'cloud/tools/connector.js'
+      - 'android-shared/src/**'
       - '.github/workflows/dailytask-apk.yml'
 
 permissions:
@@ -50,7 +50,9 @@ jobs:
           mkdir -p dailytask-android/app/src/main/assets
           node cloud/tools/build-page.mjs travalbook daily-task-app/Index.html
           grep -q 'https://travalbook.travalate.workers.dev' cloud/apps/travalbook/public/index.html
-          cp cloud/apps/travalbook/public/index.html dailytask-android/app/src/main/assets/index.html
+          cloud/tools/page-opens.sh travalbook
+          cp cloud/apps/travalbook/public/index.html cloud/apps/travalbook/public/screens.json dailytask-android/app/src/main/assets/
+          android-shared/test/run.sh
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test

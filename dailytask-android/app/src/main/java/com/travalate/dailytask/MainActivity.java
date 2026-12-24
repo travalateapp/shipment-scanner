@@ -31,6 +31,8 @@ import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import com.travalate.screens.Screens;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -66,6 +68,7 @@ public class MainActivity extends Activity {
     private String openConv; // chat to open once the page is ready (from a tapped notification)
     private long lastBackAt;
     private Updater updater;
+    private Screens screens; // newer screens from the app's own server, without a new APK
     private int notifyId = 1;
 
     @Override
@@ -76,9 +79,14 @@ public class MainActivity extends Activity {
         updater = new Updater(this);
         // Newer APK on GitHub? Checked in onResume (every open / return to the screen, and every 10 min while open).
 
+        screens = new Screens(this, web, BuildConfig.SCREENS_URL, BuildConfig.VERSION_CODE, () -> web.loadUrl(startUrl()));
+        final WebViewAssetLoader.AssetsPathHandler builtIn = new WebViewAssetLoader.AssetsPathHandler(this);
         assets = new WebViewAssetLoader.Builder()
                 .setDomain(HOST)
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/assets/", path -> {
+                    WebResourceResponse newer = "index.html".equals(path) ? screens.page() : null;
+                    return newer != null ? newer : builtIn.handle(path);
+                })
                 .build();
 
         WebSettings ws = web.getSettings();
@@ -113,6 +121,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith(START)) screens.onPageFinished();
                 openPendingConv();
             }
         });
@@ -371,12 +380,14 @@ public class MainActivity extends Activity {
         onScreen = true;
         web.onResume();
         updater.onResume();
+        screens.onResume();
     }
 
     @Override
     protected void onPause() {
         onScreen = false;
         updater.onPause();
+        screens.onPause();
         web.onPause();
         super.onPause();
     }
@@ -402,7 +413,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void checkUpdate() {
-            runOnUiThread(() -> updater.check(true));
+            runOnUiThread(() -> { updater.check(true); screens.check(true); });
+        }
+
+        /** When the screens in use were made, e.g. "24 Dec 19:30". */
+        @JavascriptInterface
+        public String screens() {
+            return screens.version();
         }
 
         @JavascriptInterface
