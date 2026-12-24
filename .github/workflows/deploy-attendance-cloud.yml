@@ -2,7 +2,7 @@ name: Deploy Attendance (Cloudflare)
 
 # Puts the Attendance app (cloud/apps/attendance) on Cloudflare: https://attendance.travalate.workers.dev . Its server is
 # attendance-app/Code.gs itself, unchanged; its page is made from attendance-app/Index.html.
-# A test copy until move-app.yml has been run with mode "live".
+# The whole team uses it since Dec 2026. After a change to the page, also update the copy on GitHub Pages (attendance/README.md).
 
 on:
   push:

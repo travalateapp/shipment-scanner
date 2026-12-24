@@ -1,10 +1,12 @@
 # Attendance app – hosted page
 
-This folder is published by GitHub Pages. It is an identical copy of `attendance-app/Index.html`.
+This folder is published by GitHub Pages. It is the Cloudflare page made from `attendance-app/Index.html`:
+
+    cd cloud && npm run build:attendance && cp apps/attendance/public/index.html ../attendance/index.html
 
 Open it as:
 
     https://travalateapp.github.io/shipment-scanner/attendance/?id=<Apps Script deployment ID>
 
-The page sends every action to the Apps Script web app (`doPost` in `attendance-app/Code.gs`). It does this without any Google login, so it works in browsers that are signed into several Google accounts.
+Since Dec 2026 the page sends every action to https://attendance.travalate.workers.dev, whatever `?id=` says (the old links and icons keep working). It does this without any Google login, so it works in browsers that are signed into several Google accounts.
 See `attendance-app/README.md` for setup.

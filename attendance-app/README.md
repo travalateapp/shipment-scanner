@@ -1,4 +1,6 @@
-# Employee Attendance & Salary App (Google Apps Script)
+# Employee Attendance & Salary App
+
+> **Runs on Cloudflare since Dec 2026:** https://attendance.travalate.workers.dev . `Code.gs` and `Index.html` are still the app itself: change them here, and `deploy-attendance-cloud.yml` installs them (see `cloud/README.md`). The Google Sheet and Apps Script described below are the closed old home.
 
 A mobile-friendly web app that runs on a Google Sheet. It lets employees:
 
