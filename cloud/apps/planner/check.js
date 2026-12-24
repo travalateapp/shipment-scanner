@@ -45,9 +45,9 @@ function check2_(only) { // only: one tab, cell by cell (positions, kinds and sh
 }
 /* Not part of the app: the same questions are asked to the old and the new server while copying, and the answers compared.
    Only fingerprints of the answers leave the server, never the answers. Nothing is changed. */
-function check_() {
+function check_(loose) { // loose: after the app has worked, a Sheet may hold 900001 as a number where the app holds the text
   const out = {}, note = (name, x) => {
-    const text = JSON.stringify(x) || '';
+    const text = JSON.stringify(x, (k, v) => (k === 'meta' ? undefined : v)) || ''; // meta: settings that are not in the Sheet
     out[name] = text.length + ':' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)).slice(0, 16);
   };
   const ask = (name, f) => { let x; try { x = f(); } catch (e) { x = 'ERROR ' + e.message; } note(name, x); };
@@ -64,7 +64,7 @@ function check_() {
     let found = 0;
     const tabs = Object.keys(TAB).map(k => TAB[k]).concat([FORMULA_SHEET, TAB_STOCK_HIST, TAB_MANUAL, QC_SNAP, QC_SALES, QC_SKUS, TAB_PROD_PROJ, QC_TABS.swiggy, QC_TABS.zepto].map(n => (qcTab_(n) ? qcTab_(n).getName() : n)), monthTabs_().map(t => t.name));
     tabs.forEach(n => { const sh = ss.getSheetByName(n); if (!sh || !sh.getLastRow()) return; found++; const cells = [], more = [], r = sh.getDataRange(), nn = r.getNotes(), ff = r.getFormulas();
-      r.getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') : typeof v + v)); if (nn[i][j]) more.push(i + ' ' + j + ' n ' + nn[i][j]); if (ff[i][j]) more.push(i + ' ' + j + ' f ' + ff[i][j]); }));
+      r.getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') : loose ? String(v).replace(/^0+(?=\d)/, '') : typeof v + v)); if (nn[i][j]) more.push(i + ' ' + j + ' n ' + nn[i][j]); if (ff[i][j]) more.push(i + ' ' + j + ' f ' + ff[i][j]); }));
       note('Tab ' + n, cells.join('\n')); note('Notes and formulas ' + n, more.join('\n')); });
     out.tabs = String(found);
   } finally { [auth_, maintenance_, snapshotMeta_, ensureLog_, frozenTabs_] = real; }

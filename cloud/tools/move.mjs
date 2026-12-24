@@ -108,8 +108,8 @@ async function server(step, body = {}, tries = 8) {
   }
 }
 /** The same questions to both servers, on the same data. '' = every answer is the same. */
-async function compare() {
-  const old = await asked({ do: 'check', SHEET_ID: A.sheet, sandbox: rehearse }), now = await server('check');
+async function compare(loose = false) {
+  const old = await asked({ do: 'check', SHEET_ID: A.sheet, sandbox: rehearse, loose }), now = await server('check', { loose });
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
@@ -183,7 +183,7 @@ async function rehearsal() {
       }
       console.log(`Round ${i}: ${Object.keys(b).length} tabs the same (${Math.round((Date.now() - t0) / 1000)} s).`);
     }
-    const p = await cf('pull'); if (!p.done) return 'The daily upload could not be fetched.'; const c = await compare(); if (c) return 'After fetching: ' + c;
+    const p = await cf('pull'); if (!p.done) return 'The daily upload could not be fetched.'; const c = await compare(true); if (c) return 'After fetching: ' + c;
   } finally { await cf('follow', { on: false }).catch(() => {}); }
   say(`✅ Rehearsal: ${rounds} rounds, ${Object.entries(total).filter(([k]) => !/^(getBoot|listROs)/.test(k)).reduce((s, [, v]) => s + v, 0)} changes on the new server; the copy of the Blinkit Sheet followed every one. ${Object.entries(total).map(x => x.join(' ')).join(', ')}`); return '';
 }

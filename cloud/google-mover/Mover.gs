@@ -17,7 +17,7 @@ function sandboxBook_() {
   var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (!id || id === P.getProperty('SANDBOX_OF') || id === MOVER.CHECK_SHEET || id === MOVER.SECOND) throw new Error('No test copy of the Sheet.');
   var ss = SpreadsheetApp.openById(id); if (ss.getName().indexOf('TEST COPY') !== 0) throw new Error('Not a test copy.'); return ss;
 }
-function check_only_(id) { return app_(only_read_(SpreadsheetApp.openById(id))).check(); }
+function check_only_(id, loose) { return app_(only_read_(SpreadsheetApp.openById(id))).check(loose); }
 function only_read_(ss) {
   var view = function (o) { return new Proxy(o, { get: function (t, k) { if (!/^(get|is)[A-Z]/.test(k)) return function () { return view(o); }; return function () { var x = t[k].apply(t, arguments); return k === 'getRange' || k === 'getDataRange' ? view(x) : x; }; } }); };
   var tabs = {}, box = {}, nothing = { get: function (k) { return k in box ? box[k] : null; }, put: function (k, v) { box[k] = String(v); }, remove: function (k) { delete box[k]; }, getAll: function (a) { var o = {}; a.forEach(function (k) { if (k in box) o[k] = box[k]; }); return o; }, putAll: function (o) { for (var k in o) box[k] = o[k]; } };
@@ -39,7 +39,7 @@ function doPost(e) {
     if (p.do === 'check2') out = { ok: true, check: app_(only_read_(sandboxBook_())).check2(p.only) };
     if (p.do === 'follow') out = follow_(p, { book: sandboxBook_(), second: p.SECOND_ID || MOVER.SECOND ? SpreadsheetApp.openById(MOVER.SECOND) : null, secondOnly: new RegExp(MOVER.SECOND_ONLY || '^$'), key: 'sandbox', app: function (g) { return app_(g); } });
     if (p.sandbox) p.SHEET_ID = sandboxBook_().getId();
-    if (p.do === 'check') out = { ok: true, check: check_only_(p.SHEET_ID) };
+    if (p.do === 'check') out = { ok: true, check: check_only_(p.SHEET_ID, p.loose === true) };
     if (p.do === 'copy') {
       if (!/^https:\/\/[a-z-]+\.travalate\.workers\.dev$/.test(p.WORKER_URL)) throw new Error('Unknown server.');
       JOB = p; copy_(p.live === true);

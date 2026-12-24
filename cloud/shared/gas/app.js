@@ -171,7 +171,7 @@ export function gasApp(app) {
         const id = q('id'), mime = q('mime') || 'application/octet-stream', body = await request.arrayBuffer(); if (!/^[\w-]{10,100}$/.test(id)) throw new Error('Bad file id.');
         await this.env.FILES.put(id, body, { httpMetadata: { contentType: mime } }); sql.exec('INSERT OR REPLACE INTO files (id, name, mime, at) VALUES (?, ?, ?, ?)', id, q('name') || 'file', mime, Number(q('at')) || Date.now()); return { id };
       }
-      if (step === 'check') { const out = this.code.check ? this.code.check() : {}; this.code.reset(); if (E.dirty()) E.load(); return out; }
+      if (step === 'check') { const out = this.code.check ? this.code.check((await request.json().catch(() => ({}))).loose === true) : {}; this.code.reset(); if (E.dirty()) E.load(); return out; }
       if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
       if (step === 'finish') {
         const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));
