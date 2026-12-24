@@ -1,9 +1,10 @@
 name: Build Planner APK
 
 # Builds the Android app for the Blinkit Shipment Planner (planner-android/). The app carries the planner page
-# (blinkit-planner-app/Index.html, copied in here) and talks to the planner's Apps Script web app.
+# (planner/index.html, made by blinkit-planner-app/build-page.mjs) and talks to the planner's Apps Script web app.
+# The screens update themselves (android-shared/) from GitHub Pages: a change to the page needs NO new APK.
 #
-# - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
+# - Every push that changes the app itself builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
 #   to the GitHub Release "planner-apk", so this link always gives the newest app:
 #     https://github.com/<owner>/<repo>/releases/download/planner-apk/BlinkitPlanner.apk
@@ -16,7 +17,7 @@ on:
   push:
     paths:
       - 'planner-android/**'
-      - 'blinkit-planner-app/Index.html'
+      - 'android-shared/src/**'
       - '.github/workflows/planner-apk.yml'
 
 permissions:
@@ -46,8 +47,7 @@ jobs:
       - name: Put the planner page into the app
         run: |
           mkdir -p planner-android/app/src/main/assets
-          cp blinkit-planner-app/Index.html planner-android/app/src/main/assets/index.html
-          grep -o "PAGE_BUILD = '[^']*'" planner-android/app/src/main/assets/index.html || true
+          cp planner/index.html planner/screens.json planner-android/app/src/main/assets/
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test

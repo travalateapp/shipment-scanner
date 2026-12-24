@@ -51,7 +51,14 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.setup.outputs.ready == 'true'
         with:
-          node-version: 20
+          node-version: 22
+
+      - name: Is the page for the phones (planner/) made from this Index.html, and does it open?
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          (cd cloud && npm ci --no-audit --no-fund)
+          node blinkit-planner-app/build-page.mjs check
+          mkdir -p cloud/apps/planner/public && cp planner/index.html cloud/apps/planner/public/ && sh cloud/tools/page-opens.sh planner && rm -r cloud/apps/planner
 
       - name: Sign in (clasp)
         if: steps.setup.outputs.ready == 'true'

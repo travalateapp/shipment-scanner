@@ -24,8 +24,8 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `dailytask/` | Hosted copy of the Cloudflare page (GitHub Pages) for the iPhone Home Screen app, plus `sw.js`, manifest and icons | After changing the page: `cd cloud && npm run page:travalbook && cp apps/travalbook/public/index.html ../dailytask/index.html` |
 | `po-app/` | PO Web App with Vendor Autofill | `Code.gs` + `Index.html` |
 | `blinkit-planner-app/` | Blinkit Shipment Planner (lives in the Blinkit sheet's script, next to its inventory updater) | `Planner.gs` + `Index.html`; auto-deploy: `.github/workflows/deploy-blinkit-planner.yml` (replaces only `Planner` and `Index`) |
-| `planner/` | Hosted copy of `blinkit-planner-app/Index.html` (GitHub Pages) | Keep identical to `blinkit-planner-app/Index.html` |
-| `planner-android/` | Android app for the planner (APK built by `.github/workflows/planner-apk.yml`, release `planner-apk`) | Bundles `blinkit-planner-app/Index.html` at build time |
+| `planner/` | Shrunk copy of `blinkit-planner-app/Index.html` (GitHub Pages); the phones fetch their screens here | Never edit by hand: after every page change run `node blinkit-planner-app/build-page.mjs` (once `npm ci` in `cloud/`) |
+| `planner-android/` | Android app for the planner (APK built by `.github/workflows/planner-apk.yml`, release `planner-apk`) | Screens update themselves from `planner/`; a new APK only for changes to the app itself |
 | `cashbook-app/` | The Cash Book's page (`Index.html`, still the source) and its OLD server (`Code.gs`, closed; kept for going back and for the tests) | **Runs on Cloudflare** since 24 Dec 2026: `cloud/apps/cashbook/`. Do not deploy `Code.gs` |
 | `cashbook-android/` | Android app for the Cash Book (APK built by `.github/workflows/cashbook-apk.yml`, release `cashbook-apk`) | Bundles the Cloudflare page made from `cashbook-app/Index.html`; newer screens come by themselves |
 | `_new-app-template/` | How to add another app | |

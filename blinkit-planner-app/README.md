@@ -26,7 +26,7 @@ A web app for computers and phones that plans Blinkit shipments (ROs) and keeps 
   - *Add an RO by hand* is still there, under the upload, for an RO without a PDF.
 - **Planned vs Created:** *Planned* = not on Blinkit yet; it always counts as incoming in the next plan. *Created* = on Blinkit; it counts only until Blinkit's own Bulk RO file shows it as incoming, so it's never counted twice. For an RO from a PDF, "on Blinkit since" is the **R.O. date and time printed on the PDF** (RO Log column *Blinkit Created At*), not the upload time. An older RO's PDF is therefore never counted on top of a Bulk RO file that already shows it.
 - **Fill a whole block:** each warehouse block's *Send* heading has a small box: type a quantity and press Enter to put it in every Send box of that block (never above a line's Blinkit max; locked lines stay 0). **↺** next to it puts the block back to the suggested quantities.
-- **Android app:** a full-screen app with its own icon — see [`planner-android/README.md`](../planner-android/README.md). It updates itself when this page changes.
+- **Android app:** a full-screen app with its own icon — see [`planner-android/README.md`](../planner-android/README.md). Its screens update themselves when this page changes.
 - **Sort the lines:** click any heading in a New Plan block (SKU, Sold, Per day, Stock, Delivered, Shipped, Planned, Days now, Blinkit max, Send, TI, Days after) to sort by it. The sort applies to **every warehouse block at once**. Click it again to flip the order (▲ / ▼). **↺ Default order** (above the blocks) goes back to the planner's order, biggest suggestion first. The sort is kept on this device after a refresh. Lines don't move while you type; the new order applies the next time the list is drawn.
 - **Instant loading:** the RO Log, New Plan, the Formula Sheet inventory, TI and the Dashboard open at once from what this device already has (the last read, kept in the browser, and the open ROs loaded with the app), and the fresh data from the sheet replaces it quietly in the background ("Updating from the sheet…"). New Plan works the plan out at once and again only if the RO Log or the Formula Sheet changed (what you typed is kept). The kept copies are cleared on log out.
 - **Refresh-safe:** New Plan is kept in the browser (uploaded files, typed Send quantities, filters) and comes back after a page refresh. **🗑 Wipe plan** clears it. The Inventory read from the Formula Sheet is read again on refresh, so it's always the sheet's latest.
@@ -161,7 +161,7 @@ The page is also published on GitHub Pages. That works on phones signed into sev
 
 The `/exec` link from step 6 works too. On a phone, open the link in Chrome or Safari and tap **⋮ / Share → Add to Home Screen**.
 
-`planner/index.html` is a copy of `blinkit-planner-app/Index.html` (GitHub Pages). Keep the two identical.
+`planner/index.html` is the shrunk copy of `blinkit-planner-app/Index.html` (GitHub Pages); the Android app fetches its screens from there. Never edit it: after every page change run `node blinkit-planner-app/build-page.mjs` (once `npm ci` in `cloud/`) and commit `planner/`.
 
 ### Automatic deploy
 

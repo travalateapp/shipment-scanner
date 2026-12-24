@@ -17,10 +17,11 @@ the plan Excel are saved to **Downloads**. Back closes a pop-up, then goes to th
 
 ## Updates
 
-The app carries the planner page inside it. Whenever `blinkit-planner-app/Index.html` (or this app) changes on
-`main`, the **Build Planner APK** workflow builds a new APK and puts it on the `planner-apk` release.
-Installed apps check every few hours and offer **Update**; one tap on Android's install screen and it's done (you
-stay logged in and the plan is kept). Server changes (`Planner.gs`) need no new APK.
+The screens update themselves: the app opens its own copy at once, looks for newer screens on GitHub Pages (`planner/screens.json`)
+in the background and uses them the next time it is opened, never while something is being typed. Screens that do not open
+properly are thrown away and the ones before come back. No new APK and no install screen for a page change.
+Only a change to the app itself needs a new APK (**Build Planner APK**, release `planner-apk`): installed apps then offer **Update**.
+Server changes (`Planner.gs`) need nothing.
 
 ## How it's built
 
@@ -28,7 +29,7 @@ stay logged in and the plan is kept). Server changes (`Planner.gs`) need no new 
   Apps Script web app with `fetch` (like the GitHub Pages copy). `MainActivity` adds file picking, saving downloads
   (`window.PlannerApp.saveFile`) and Back (`appBack()` in the page). `Updater` reads only the `planner-apk` release,
   never the repository's "latest" release (that one is the Attendance app's).
-- `.github/workflows/planner-apk.yml` — copies `blinkit-planner-app/Index.html` into `app/src/main/assets/index.html`,
+- `.github/workflows/planner-apk.yml` — copies `planner/index.html` and `planner/screens.json` into `app/src/main/assets/`,
   builds, signs with the same private key as the Attendance app (repository secrets `ANDROID_KEYSTORE_BASE64`,
   `ANDROID_KEYSTORE_PASSWORD`) and publishes. Pushes to other branches make a test APK only (Actions → the run →
   Artifacts), signed with a throwaway key.

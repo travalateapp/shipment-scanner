@@ -26,6 +26,8 @@ import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import com.travalate.screens.Screens;
+
 import org.json.JSONArray;
 
 import java.io.File;
@@ -47,6 +49,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private WebViewAssetLoader assets;
+    private Screens screens; // newer screens from GitHub Pages (planner/), without a new APK
     private ValueCallback<Uri[]> fileCallback;
     private PendingFile pendingFile;
     private long lastBackAt;
@@ -65,9 +68,14 @@ public class MainActivity extends Activity {
         updater = new Updater(this);
         updater.check(false); // newer APK on GitHub? Ask once, download, open the installer
 
+        screens = new Screens(this, web, BuildConfig.SCREENS_URL, BuildConfig.VERSION_CODE, () -> web.loadUrl(startUrl()));
+        final WebViewAssetLoader.AssetsPathHandler builtIn = new WebViewAssetLoader.AssetsPathHandler(this);
         assets = new WebViewAssetLoader.Builder()
                 .setDomain(HOST)
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/assets/", path -> {
+                    WebResourceResponse newer = "index.html".equals(path) ? screens.page() : null;
+                    return newer != null ? newer : builtIn.handle(path);
+                })
                 .build();
 
         WebSettings ws = web.getSettings();
@@ -97,6 +105,11 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showOffline();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith(START)) screens.onPageFinished();
             }
         });
 
@@ -202,11 +215,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        screens.onResume();
         updater.onResume();
     }
 
     @Override
     protected void onPause() {
+        screens.onPause();
         web.onPause();
         super.onPause();
     }
@@ -270,7 +285,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void checkUpdate() {
-            runOnUiThread(() -> updater.check(true));
+            runOnUiThread(() -> { updater.check(true); screens.check(true); });
         }
     }
 }
