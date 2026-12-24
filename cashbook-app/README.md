@@ -1,4 +1,6 @@
-# Travalate Cash Book (Google Apps Script)
+# Travalate Cash Book
+
+> **Moved to Cloudflare on 24 Dec 2026:** https://cashbook.travalate.workers.dev . `Index.html` is still the source of the page; the server is `cloud/apps/cashbook/`. `Code.gs` is the closed old server (kept for going back and for the tests), and the text below about Google describes it.
 
 Cash In / Cash Out book for a business, used from a phone or computer.
 
