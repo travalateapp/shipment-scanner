@@ -2,5 +2,5 @@
   "scripts": {
     "page:travalbook": "node tools/build-page.mjs travalbook ../daily-task-app/Index.html",
     "deploy:travalbook": "wrangler deploy -c apps/travalbook/wrangler.toml",
-    "test": "node apps/travalbook/test/compare.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/new-parts.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/sync.test.mjs && node apps/_template/test.mjs" },
+    "test": "node apps/travalbook/test/compare.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/new-parts.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/sync.test.mjs && node apps/travalbook/test/instant.test.mjs && node apps/_template/test.mjs" },
   "devDependencies": { "esbuild": "^0.25.0", "miniflare": "^4", "wrangler": "^4" } }

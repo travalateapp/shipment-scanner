@@ -27,6 +27,13 @@ workflow): it tests, makes the database and file storage if they are missing, up
 7. Admin → More: set the PIN, the Firebase files and the Production link again (they cannot be copied).
 8. `tools/copy-to-sheet.gs`: run `turnOnNightlyCopy`
 
+## Instant screens and taps
+
+- `tools/connector.js`: lists named in `keep` (`page-app.js`) open with their last answer, then refresh. Tasks and the login stay on the phone.
+- `apps/travalbook/page-extra.js`: a task step shows before the server answers. `guessTask` must follow the rules of `taskAction` in
+  `src/tasks.js`; `instant.test.mjs` compares the two. Change them together.
+- Changed one of the replaced functions in the live page? The build stops and names it. Update `page-extra.js`, then build with `--accept`.
+
 ## Switch night
 
 1. Stop the old app **without archiving it** (an archived link can never be used again): Deploy → Manage deployments → ✏ Edit →
@@ -34,7 +41,7 @@ workflow): it tests, makes the database and file storage if they are missing, up
    `daily-task-app/` (its auto-deploy could open it again).
 2. Run `copyAllAndGoLive`.
 3. Set `PUSH_ONLY = ""` in `wrangler.toml` and merge it.
-4. Put the `workers.dev` address in `apps/travalbook/page-app.js`, run `npm run page:travalbook`, deploy, and release that page to
+4. Run `npm run page:travalbook` and release that page to
    GitHub Pages (`dailytask/`) and the Android app.
 5. Delete `TRAVALBOOK_IMPORT_SECRET` in GitHub, and IMPORT_SECRET in Cloudflare (Workers → travalbook → Settings)
 
