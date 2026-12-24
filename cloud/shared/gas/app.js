@@ -162,7 +162,7 @@ export function gasApp(app) {
         rows.forEach(r => { const x = (Array.isArray(r) ? r : r.r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? '')); if (r.n) x.notes = r.n; if (r.f) x.forms = r.f; t.rows.push(x); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
       }
       if (step === 'follow') { const { on } = await request.json(); if (on) { const a = await this.follow.ask({ step: 'begin' }); if (!a.ok) throw new Error(a.error); sql.exec("DELETE FROM sqlite_sequence WHERE name = 'journal'"); } this.follow.turn(on === true); if (on) await this.ctx.storage.setAlarm(Date.now() + 60000); return this.follow.waiting(); }
-      if (step === 'check2') { const o = this.code.check2(); this.code.reset(); return o; }
+      if (step === 'check2') { const o = this.code.check2((await request.json().catch(() => ({}))).only); this.code.reset(); return o; }
       if (step === 'drain') { await this.follow.drain(); return this.follow.waiting(); }
       if (step === 'pull') return { done: await this.follow.pull() };
       if (step === 'play') { const { seed, n } = await request.json(); return app.play(this, seed, n); }
@@ -171,7 +171,7 @@ export function gasApp(app) {
         const id = q('id'), mime = q('mime') || 'application/octet-stream', body = await request.arrayBuffer(); if (!/^[\w-]{10,100}$/.test(id)) throw new Error('Bad file id.');
         await this.env.FILES.put(id, body, { httpMetadata: { contentType: mime } }); sql.exec('INSERT OR REPLACE INTO files (id, name, mime, at) VALUES (?, ?, ?, ?)', id, q('name') || 'file', mime, Number(q('at')) || Date.now()); return { id };
       }
-      if (step === 'check') { const out = this.code.check ? this.code.check() : {}; this.code.reset(); if (E.dirty()) E.load(); return out; }
+      if (step === 'check') { const out = this.code.check ? this.code.check((await request.json().catch(() => ({}))).loose === true) : {}; this.code.reset(); if (E.dirty()) E.load(); return out; }
       if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
       if (step === 'finish') {
         const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));

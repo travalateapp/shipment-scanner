@@ -36,8 +36,10 @@ export class Follow {
   waiting() { const r = [...this.eng.sql.exec('SELECT COUNT(*) AS n, MIN(at) AS at FROM journal')][0]; return { on: this.on, n: r.n, since: r.at || 0, error: this.eng.meta.get('follow_err') || '' }; }
   async ask(what) {
     const env = this.b.env; if (!env.FOLLOW_URL || !env.FOLLOW_SECRET) throw new Error('The Sheet is not connected.');
+    for (let i = 0; ; i++) {
     const r = await fetch(env.FOLLOW_URL, { method: 'POST', body: JSON.stringify({ secret: env.FOLLOW_SECRET, do: 'follow', ...what }), signal: AbortSignal.timeout(340000) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { throw new Error('The Sheet gave no answer (' + r.status + ').'); }
-    return j;
+    if (j.error !== 'BUSY' || i >= 40) return j; await new Promise(x => setTimeout(x, 4000)); // the Sheet is still at work for somebody else
+    }
   }
   /** Everything that waits goes to the Sheet. Only one at a time; true = nothing waits any more. */
   drain() { return this.busy || (this.busy = this.drain_().catch(e => { this.eng.meta.set('follow_err', e.message); console.error('follow: ' + e.message); return false; }).finally(() => { this.busy = null; })); }
