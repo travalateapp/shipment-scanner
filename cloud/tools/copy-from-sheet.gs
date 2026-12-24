@@ -13,6 +13,7 @@ function copyAllAndGoLive() { copy_(true); }
 function copy_(live) {
   var ss = SpreadsheetApp.openById(conf_('SHEET_ID')), tz = ss.getSpreadsheetTimeZone();
   var began = Date.now(), counts = {}, files = {}, done = {}, missing = [], bad = [], start = send_('start', '{}');
+  if (start.raw) { rawCopy_(ss, tz); if (live) throw new Error('raw'); return; }
   start.files.forEach(function (id) { done[id] = 1; });
   start.tabs.forEach(function (tab) {
     var sh = ss.getSheetByName(tab.name), seen = {};
@@ -55,6 +56,36 @@ function copy_(live) {
   extra.live = true;
   send_('finish', JSON.stringify(extra));
   note_('Cloudflare is LIVE. Copying is now switched off.');
+}
+/** Apps that run their own Code.gs on Cloudflare: every tab as it is. Dates and times are sent as { $d: 'India time' }. */
+function rawCopy_(ss, tz) {
+  var counts = {}, bad = [];
+  ss.getSheets().forEach(function (sh) {
+    if (!sh.getLastRow() || !sh.getLastColumn()) return;
+    var name = sh.getName(), v = sh.getDataRange().getValues(), part = [], size = 0, from = 0;
+    while (v.length && v[v.length - 1].every(function (x) { return x === ''; })) v.pop();
+    var flush = function () { if (part.length) send_('rows', JSON.stringify({ sheet: name, from: from, rows: part })); from += part.length; part = []; size = 0; };
+    v.forEach(function (r) {
+      r = r.map(function (x) { return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss") } : x; });
+      var n = JSON.stringify(r).length; if (part.length >= 1000 || size + n > 2000000) flush();
+      part.push(r); size += n;
+    });
+    flush(); if (v.length) counts[name] = v.length;
+  });
+  var res = send_('finish', '{}');
+  Object.keys(counts).forEach(function (n) { if (res.counts[n] !== counts[n]) bad.push(n + ': Sheet ' + counts[n] + ', Cloudflare ' + res.counts[n]); });
+  note_(bad.length ? 'NOT EQUAL — ' + bad.join(' | ') : 'All rows match: ' + JSON.stringify(res.counts));
+}
+/** Photos by id, several calls at the same time. Deleted ones are only counted. */
+function rawFiles_(ids) {
+  var out = { sent: 0, gone: 0, failed: 0 };
+  ids.forEach(function (id) {
+    var f = null;
+    try { f = DriveApp.getFileById(id); if (f.isTrashed()) f = null; } catch (e) { if (!/No item with the given ID|not found/i.test(e.message)) { out.failed++; return; } }
+    if (!f) { out.gone++; return; }
+    try { var b = f.getBlob(); send_('file?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(f.getName()) + '&mime=' + encodeURIComponent(b.getContentType()) + '&at=' + f.getDateCreated().getTime(), b.getBytes()); out.sent++; } catch (e) { out.failed++; }
+  });
+  return out;
 }
 function findFiles_(x, out) {
   if (typeof x === 'string' && /^\[\{/.test(x)) x = parse_(x); // a list inside a list (Cash Book edit requests)

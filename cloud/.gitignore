@@ -5,3 +5,5 @@ node_modules
 # made during each install from ../daily-task-app/Index.html
 apps/travalbook/public/index.html
 apps/cashbook/public/index.html
+apps/attendance/public
+apps/attendance/src/code.js

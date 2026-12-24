@@ -15,6 +15,10 @@ function bridge_(p) {
     MailApp.sendEmail({ to: String(p.to), subject: p.subject, body: String(p.body).slice(0, 2000), name: 'TravalBook' });
     return { ok: true };
   }
+  if (p.do === 'pdf') { // payslips of the Attendance app: Google turns the page into a PDF, nothing is kept
+    if (typeof p.html !== 'string' || p.html.length > 500000) return { ok: false };
+    return { ok: true, pdf: Utilities.base64Encode(Utilities.newBlob(p.html, 'text/html', 'payslip.html').getAs('application/pdf').getBytes()) };
+  }
   if (p.do === 'copyNow') { if (!HELPER.APPS || !HELPER.APPS[p.app]) return { ok: false }; copyOne_(p.app); return { ok: true }; }
   var sh = SpreadsheetApp.openById(setting_('MAINT_SHEET_ID')).getSheets()[0];
   if (p.do === 'setMaintenance') {

@@ -1,11 +1,17 @@
 /* This app has moved to Cloudflare: __NEW__ . The old code is in GitHub (__FOLDER__/Code.gs); nothing here can read or change the Sheet. */
-var MOVED = '__NAME__ has moved. Please update the app on your phone. On a computer open __NEW__';
+var MOVED = '__NAME__ has moved. __HOW__';
 function doGet() {
   return HtmlService.createHtmlOutput('<div style="font:18px/1.6 system-ui,sans-serif;text-align:center;padding:15vh 20px"><h2>__NAME__ has moved</h2>' +
     '<p><a target="_top" style="display:inline-block;padding:12px 26px;border-radius:10px;background:#1d4ed8;color:#fff;text-decoration:none" href="__NEW__">Open __NAME__</a></p>' +
     '<p>Please save the new link: __NEW__</p></div>')
     .setTitle('__NAME__').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
-function doPost() { return ContentService.createTextOutput(JSON.stringify({ ok: false, error: MOVED })).setMimeType(ContentService.MimeType.JSON); }
+/** RELOAD: pages that can load themselves again (Attendance) are told to; they then find the new server. */
+var RELOAD = __RELOAD__, AT = __AT__;
+function moved_(p) {
+  var again = RELOAD && RELOAD.indexOf(p.fn) >= 0;
+  return ContentService.createTextOutput(JSON.stringify(again ? { ok: true, result: null, refreshAt: AT, sv: 99999999 } : { ok: false, error: MOVED })).setMimeType(ContentService.MimeType.JSON);
+}
+__POST__
 // Pages that are still open somewhere call these names.
 __STUBS__

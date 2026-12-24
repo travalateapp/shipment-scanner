@@ -6,7 +6,7 @@ name: Deploy Cash Book (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/cashbook/**', 'cloud/shared/**', 'cloud/test/**', 'cloud/tools/connector.js', 'cloud/tools/build-page.mjs', 'cloud/tools/install.mjs', 'cloud/package*.json', 'cashbook-app/Index.html', '.github/workflows/deploy-cashbook-cloud.yml']
+    paths: ['cloud/apps/cashbook/**', 'cloud/shared/*.js', 'cloud/tools/connector.js', 'cloud/tools/build-page.mjs', 'cloud/tools/install.mjs', 'cloud/package-lock.json', 'cashbook-app/Index.html', '.github/workflows/deploy-cashbook-cloud.yml']
   workflow_dispatch:
 
 permissions:

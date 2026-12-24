@@ -1,0 +1,141 @@
+// The front door of an app whose Code.gs runs unchanged (engine.js):  export const { worker, Book } = gasApp({ ... })
+//   name, app       'Attendance', 'attendance'
+//   code            the generated src/code.js (tools/build-gas.mjs)
+//   memoryOnly      cache keys that need not survive a restart
+//   hourly          function of Code.gs for the hourly timer
+//   wanted(engine)  Drive file ids that the moved tabs still point to
+//   secretColumns   { Tab: ['Header'] } and privateTabs: never in the nightly copy
+import { sameSecret } from '../lib.js';
+import { Engine, shown } from './engine.js';
+
+const HOUR = 3600000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
+async function allow(env, request, name) {
+  const secret = String(env[name] || '');
+  if (secret.length < 20 || !(await sameSecret(request.headers.get('X-Secret') || '', secret))) throw new Error('Not allowed.');
+}
+export function gasApp(app) {
+  class Book {
+    constructor(ctx, env) {
+      this.ctx = ctx; this.env = env; this.maintAt = 0;
+      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google());
+      ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR); });
+    }
+    get live() { return this.eng.meta.get('live') === '1'; }
+    /** The Maintenance switch and its picture are in TravalBook's database. Not reachable: as it last was. */
+    async readMaint(picture) {
+      if (!this.env.MAINT_DB || (Date.now() - this.maintAt < 10000 && !picture)) return;
+      this.maintAt = Date.now();
+      try {
+        const r = (await this.env.MAINT_DB.prepare(`SELECT key, value FROM meta WHERE key IN ('maint_on'${picture ? ", 'maint_pic'" : ''})`).all()).results, m = Object.fromEntries(r.map(x => [x.key, x.value]));
+        this.eng.maint.on = m.maint_on === '1'; if (picture) this.eng.maint.pic = m.maint_pic || '';
+      } catch (e) { console.error('maintenance: ' + e.message); }
+    }
+    /** One request to Code.gs, start to end without a pause; then everything it changed is saved in one go. */
+    async run(fn) {
+      const E = this.eng, got = new Map();
+      for (let i = 0; i < 4; i++) {
+        E.got = got; E.need = null; this.code.reset(); let out;
+        const before = new Set(E.cache.keys());
+        try { out = fn(this.code); } catch (e) { if (!E.need) { this.save(); throw e; } }
+        const need = E.need; if (need) for (const k of E.cache.keys()) if (k.startsWith('rid_') && !before.has(k)) { E.cache.delete(k); E.newCache.delete(k); } // "wait" is not the answer
+        this.save();
+        if (!need) return out;
+        got.set(need.key, need.file ? await this.fileBody(need.file) : await this.pdf(need.pdf));
+      }
+      throw new Error('This took too many steps. Please try again.');
+    }
+    save() {
+      const E = this.eng;
+      if (!E.dirty() && !E.newCache.size) return;
+      try { this.ctx.storage.transactionSync(() => E.save()); } catch (e) { E.load(); throw e; } // memory and database never differ
+      if ([...E.sql.exec('SELECT 1 FROM waiting LIMIT 1')].length) this.ctx.waitUntil(this.storeFiles());
+    }
+    /** Photos are first safe in the database, then move to the file storage. */
+    async storeFiles() {
+      if (this.storing) return; this.storing = true;
+      try {
+        for (;;) {
+          const w = [...this.eng.sql.exec('SELECT w.id, w.body, f.mime FROM waiting w LEFT JOIN files f ON f.id = w.id LIMIT 1')][0]; if (!w) break;
+          if (w.body) await this.env.FILES.put(w.id, w.body, { httpMetadata: { contentType: w.mime || 'application/octet-stream' } }); else await this.env.FILES.delete(w.id);
+          this.eng.sql.exec('DELETE FROM waiting WHERE id = ?', w.id);
+        }
+      } catch (e) { console.error('files: ' + e.message); /* the hourly timer tries again */ } finally { this.storing = false; }
+    }
+    async fileBody(id) { const o = await this.env.FILES.get(id); if (!o) throw new Error('This photo could not be found.'); return blobOf(o); }
+    async pdf(html) {
+      if (!this.env.BRIDGE_URL || !this.env.BRIDGE_SECRET) throw new Error('The PDF cannot be made yet: the Google helper is not set up.');
+      const r = await fetch(this.env.BRIDGE_URL, { method: 'POST', body: JSON.stringify({ secret: this.env.BRIDGE_SECRET, do: 'pdf', html }), signal: AbortSignal.timeout(35000) }), j = await r.json().catch(() => null);
+      if (!j || !j.ok || !j.pdf) throw new Error('The PDF could not be made. Please try again.');
+      return new Uint8Array(Buffer.from(j.pdf, 'base64'));
+    }
+    async exec(contents) {
+      let fn = ''; try { fn = JSON.parse(contents).fn; } catch { /* Code.gs answers */ }
+      await this.readMaint(fn === 'maintImage'); return (await this.run(c => c.doPost({ postData: { contents } }))).text;
+    }
+    async alarm() {
+      await this.ctx.storage.setAlarm(Date.now() + HOUR);
+      if (this.live && app.hourly) { await this.readMaint(false); try { await this.run(c => c[app.hourly]()); } catch (e) { console.error('hourly: ' + e.message); } }
+      this.eng.sql.exec('DELETE FROM cache WHERE until < ?', Date.now()); await this.storeFiles();
+    }
+    async fetch(request) {
+      const url = new URL(request.url), path = url.pathname, q = k => url.searchParams.get(k) || '', json = x => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+      try {
+        if (path === '/exec') {
+          if (request.method === 'POST') return new Response(await this.exec(await request.text()), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          return new Response((await this.run(c => c.doGet({ parameter: q('perf') ? { perf: '1' } : { ping: '1' } }))).text, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+        }
+        if (path.startsWith('/import/')) { await allow(this.env, request, 'IMPORT_SECRET'); return json({ ok: true, result: await this.import(path.slice(8), request, q) }); }
+        if (path.startsWith('/backup/')) { await allow(this.env, request, 'BACKUP_SECRET'); return json({ ok: true, result: this.backup(path.slice(8), q) }); }
+        return json({ ok: false, error: 'Not found.' });
+      } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /** Moving in: whole tabs, exactly as they are. Switched off for good once the app is live. */
+    async import(step, request, q) {
+      const E = this.eng, sql = E.sql;
+      if (this.live) throw new Error('The app is live: copying is switched off so nothing can be overwritten.');
+      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache']) sql.exec('DELETE FROM ' + t); }); E.load(); return { raw: true }; }
+      if (step === 'rows') {
+        const { sheet, from, rows } = await request.json(); let t = E.tabs.get(sheet) || E.addTab(sheet);
+        if (t.rows.length !== from) throw new Error('rows out of order');
+        rows.forEach(r => { t.rows.push(r.map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - 19800000) : v ?? ''))); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
+      }
+      if (step === 'wanted') return { files: app.wanted ? app.wanted(E).filter(id => !E.file(id)) : [] };
+      if (step === 'file') { // the photo keeps its Drive id, so the tabs need no change
+        const id = q('id'), mime = q('mime') || 'application/octet-stream', body = await request.arrayBuffer(); if (!/^[\w-]{10,100}$/.test(id)) throw new Error('Bad file id.');
+        await this.env.FILES.put(id, body, { httpMetadata: { contentType: mime } }); sql.exec('INSERT OR REPLACE INTO files (id, name, mime, at) VALUES (?, ?, ?, ?)', id, q('name') || 'file', mime, Number(q('at')) || Date.now()); return { id };
+      }
+      if (step === 'check') { const out = this.code.check ? this.code.check() : {}; this.code.reset(); if (E.dirty()) E.load(); return out; }
+      if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
+      if (step === 'finish') {
+        const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));
+        E.load(); if (live) E.meta.set('live', '1'); return { counts, live };
+      }
+      throw new Error('Unknown step.');
+    }
+    /** Reading everything back. PINs and fingerprints of faces only with full=1 (going back to Google). */
+    backup(step, q) {
+      const E = this.eng, full = q('full') === '1', tabs = [...E.tabs.values()].filter(t => t.getLastRow() && (full || !app.privateTabs.includes(t.name)));
+      const heads = t => t.rows[0].map((h, i) => [String(h).trim(), i]).filter(([h]) => h && (full || !((app.secretColumns || {})[t.name] || []).includes(h)));
+      if (step === 'tabs') return { info: {}, tabs: tabs.map(t => { const H = heads(t), d = t.rows.slice(1), all = (i, k) => { const v = d.map(r => r[i]).filter(x => x !== '' && x !== undefined); return v.length > 0 && v.every(x => typeof x === k); };
+        return { name: t.name, headers: H.map(h => h[0]), numbers: H.filter(h => all(h[1], 'number')).map(h => h[0]), flags: H.filter(h => all(h[1], 'boolean')).map(h => h[0]), files: [] }; }) };
+      if (step === 'rows') {
+        const t = tabs.find(x => x.name === q('tab')), at = Number(q('after')) || 0, max = 1000; if (!t) throw new Error('Unknown tab.');
+        const H = heads(t), end = t.getLastRow(); return { rows: t.rows.slice(at + 1, Math.min(end, at + 1 + max)).map(r => H.map(([, i]) => { const v = r[i] ?? ''; return v instanceof Date ? shown(v) : typeof v === 'string' ? v.slice(0, 49000) : v; })), next: at + 1 + max < end ? at + max : null };
+      }
+      throw new Error('Unknown step.');
+    }
+  }
+  const worker = {
+    async fetch(request, env) {
+      const url = new URL(request.url), path = url.pathname, origin = request.headers.get('Origin') || '', allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
+      const h = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
+      if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+      if (path === '/health') return Response.json({ ok: true, app: app.name }, { headers: h });
+      if (path !== '/exec' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
+      const r = await env.BOOK.get(env.BOOK.idFromName(app.app), { locationHint: 'apac' }).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;
+    },
+  };
+  return { worker, Book };
+}

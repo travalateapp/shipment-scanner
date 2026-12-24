@@ -1,0 +1,51 @@
+// Runs an app's Code.gs in Node on stand-in tabs: the OLD side of the comparisons for the apps on shared/gas.
+import vm from 'node:vm'; import { readFileSync } from 'node:fs'; import { createHash, randomUUID } from 'node:crypto';
+const R = '', now = () => performance.now();
+const DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d\d)(?::(\d\d))?)?$/;
+const conv = x => { if (typeof x !== 'string' || !x) return x; const m = DATE.exec(x); if (m && +m[1] <= 12) return new Date(+m[3], m[1] - 1, +m[2], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); if (x === 'TRUE') return true; if (x === 'FALSE') return false; return /^-?\d{1,9}(\.\d+)?$/.test(x) ? Number(x) : x; };
+// What Google Sheets does with text put into a cell that is not formatted as plain text. plain: { Tab: [column numbers from 0] }
+export const sheets = { on: false, plain: {} };
+const typed = (n, j, y) => { if (typeof y !== 'string') return y ?? ''; if (y[0] === "'") return y.slice(1); if (!sheets.on || (sheets.plain[n] || []).includes(j)) return y; let m; if ((m = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d)(?::(\d\d))?)?$/.exec(y))) return new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); if ((m = /^(\d\d?):(\d\d)$/.exec(y)) && +m[1] < 24) return new Date(Date.UTC(1899, 11, 30, +m[1], +m[2]) - 198e5); if ((m = /^(\d{4})-(\d\d)$/.exec(y))) return new Date(+m[1], m[2] - 1, 1); return conv(y); };
+export function app(file, tabs, extra = '') {
+  const sheets = {}, props = {}; let read = 0, rowsRead = 0, off = 0;
+  class S {
+    constructor(n, d) { this.n = n; this.w = Math.max(1, ...d.map(r => r.length)); this.d = d.map(r => Array.from({ length: this.w }, (_, i) => conv(r[i] ?? ''))); this.json = null; }
+    getName() { return this.n; } getSheetName() { return this.n; } getSheetId() { return 1; } getLastRow() { return this.d.length; } getLastColumn() { return this.w; } getMaxRows() { return this.d.length + 50; } getMaxColumns() { return this.w + 5; } isSheetHidden() { return false; } getFrozenRows() { return 1; }
+    getDataRange() { return this.getRange(1, 1, this.d.length, this.w); }
+    getRange(r, c, h = 1, w = 1) {
+      if (typeof r === 'string') { const m = /^([A-Z]+)(\d*):?([A-Z]*)(\d*)$/.exec(r), col = s => [...s].reduce((a, x) => a * 26 + x.charCodeAt(0) - 64, 0); c = col(m[1]); const r1 = +m[2] || 1; h = m[3] ? (+m[4] || this.d.length) - r1 + 1 : 1; w = m[3] ? col(m[3]) - c + 1 : 1; r = r1; }
+      const s = this, get = (fill = '') => { const t = now(), out = []; for (let i = 0; i < h; i++) { const src = s.d[r - 1 + i]; out.push(src ? (c === 1 && w === s.w ? src.slice() : Array.from({ length: w }, (_, j) => src[c - 1 + j] ?? fill)) : Array(w).fill(fill)); } const j = JSON.stringify(out); const t1 = now(); JSON.parse(j); read += now() - t1; rowsRead += h; off += t1 - t + (now() - t1); return out; };
+      const o = { getValues: () => get(), getDisplayValues: () => get().map(x => x.map(String)), getValue: () => get()[0][0], getDisplayValue: () => String(get()[0][0]), getNotes: () => Array.from({ length: h }, () => Array(w).fill('')), getBackgrounds: () => Array.from({ length: h }, () => Array(w).fill('#ffffff')), getFormulas: () => Array.from({ length: h }, () => Array(w).fill('')), getFontColors: () => Array.from({ length: h }, () => Array(w).fill('#000')), getFontWeights: () => Array.from({ length: h }, () => Array(w).fill('normal')), getMergedRanges: () => [], getRow: () => r, getColumn: () => c, getNumRows: () => h, getNumColumns: () => w,
+        setValues: v => { v.forEach((x, i) => { const row = s.d[r - 1 + i] || (s.d[r - 1 + i] = Array(s.w).fill('')); x.forEach((y, j) => { row[c - 1 + j] = typed(s.n, c - 1 + j, y); }); }); return px; }, setValue: v => o.setValues([[v]]) };
+      const px = new Proxy(o, { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^(set|clear|merge|break|insert|protect|copy|sort|auto|apply|activate)/.test(k) ? () => px : undefined) }); return px;
+    }
+    appendRow(r) { this.d.push(Array.from({ length: this.w = Math.max(this.w, r.length) }, (_, i) => (typed(this.n, i, r[i])))); }
+    deleteRow(n) { this.d.splice(n - 1, 1); }
+  }
+  const wrap = s => new Proxy(s, { get: (t, k) => (k in t ? (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) : typeof k === 'string' && /^(set|insert|delete|hide|show|auto|clear|get(Protections|ConditionalFormatRules|Developer))/.test(k) ? () => [] : undefined) });
+  for (const [n, d] of Object.entries(tabs)) sheets[n] = wrap(new S(n, d));
+  const ss = new Proxy({ getSheetByName: n => sheets[n] || null, getSheets: () => Object.values(sheets), insertSheet: n => (sheets[n] = wrap(new S(n, []))), getSpreadsheetTimeZone: () => 'Asia/Kolkata', getId: () => 'x', getUrl: () => '', getName: () => 'x' }, { get: (t, k) => (k in t ? t[k] : () => null) });
+  const cm = new Map(), ok = k => process.env.CACHE && (process.env.CACHE === 'all' || /^(att|sv2_)/.test(k)), C = { get: k => cm.get(k) ?? null, put: (k, v) => { if (ok(k)) cm.set(k, v); }, remove: k => cm.delete(k), getAll: ks => Object.fromEntries(ks.filter(k => cm.has(k)).map(k => [k, cm.get(k)])), putAll: o => Object.entries(o).forEach(([k, v]) => { if (ok(k)) cm.set(k, v); }), removeAll: ks => ks.forEach(k => cm.delete(k)) }, P = { getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: k => delete props[k], getProperties: () => ({ ...props }), setProperties: o => Object.assign(props, o) };
+  const parts = (d, tz) => { const x = new Date(d.getTime() + 198e5); return { yyyy: x.getUTCFullYear(), MM: x.getUTCMonth() + 1, dd: x.getUTCDate(), HH: x.getUTCHours(), mm: x.getUTCMinutes(), ss: x.getUTCSeconds(), wd: x.getUTCDay() }; }, p2 = n => String(n).padStart(2, '0'), MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const g = { console: { log() {}, warn() {}, error() {}, info() {} }, SpreadsheetApp: new Proxy({ getActive: () => ss, getActiveSpreadsheet: () => ss, newDataValidation: () => { const c = new Proxy({}, { get: () => () => c }); return c; }, openById: id => { if (id !== 'MAINTID') return ss; if (globalThis.__maintDown) throw new Error('no access'); globalThis.__maintReads = (globalThis.__maintReads || 0) + 1; return globalThis.__maintSheet; }, flush() {} }, { get: (t, k) => t[k] ?? (() => null) }),
+    CacheService: { getScriptCache: () => C, getUserCache: () => C }, PropertiesService: { getScriptProperties: () => P, getDocumentProperties: () => P, getUserProperties: () => P }, LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {}, hasLock: () => true }) }, Session: { getScriptTimeZone: () => 'Asia/Kolkata', getActiveUser: () => ({ getEmail: () => '' }), getEffectiveUser: () => ({ getEmail: () => '' }) },
+    ScriptApp: { getService: () => ({ getUrl: () => '' }), getProjectTriggers: () => [] }, Logger: { log() {} }, DriveApp: {}, MailApp: {}, UrlFetchApp: { fetch() { throw new Error('no net'); } }, HtmlService: {}, ContentService: { MimeType: {}, createTextOutput: t => ({ setMimeType: () => ({ getContent: () => t }) }) },
+    Utilities: { DigestAlgorithm: {}, Charset: {}, getUuid: () => (globalThis.__uuid ? globalThis.__uuid() : randomUUID()), sleep() {}, computeDigest: (_, s) => Array.from(createHash('sha256').update(String(s)).digest(), x => (x > 127 ? x - 256 : x)), base64Encode: s => Buffer.from(typeof s === 'string' ? s : s.map(x => x & 255)).toString('base64'), base64Decode: s => [...Buffer.from(s, 'base64')], newBlob: b => ({ getBytes: () => b }),
+      formatDate: (d, tz, f) => { const p = parts(d); return f.replace(/'([^']*)'|yyyy|yy|MMMM|MMM|MM|M|dd|d|HH|H|hh|h|mm|ss|a|EEEE|EEE|E/g, (m, q) => (q !== undefined ? q : ({ yyyy: p.yyyy, yy: p2(p.yyyy % 100), MMMM: FULL[p.MM - 1], MMM: MON[p.MM - 1], MM: p2(p.MM), M: p.MM, dd: p2(p.dd), d: p.dd, HH: p2(p.HH), H: p.HH, hh: p2(p.HH % 12 || 12), h: p.HH % 12 || 12, mm: p2(p.mm), ss: p2(p.ss), a: p.HH < 12 ? 'AM' : 'PM', EEEE: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][p.wd], EEE: DAY[p.wd], E: DAY[p.wd] })[m])); } } };
+  vm.createContext(g);
+  for (const f of [].concat(file)) vm.runInContext(readFileSync(f, 'utf8'), g);
+  if (extra) vm.runInContext(extra, g);
+  // Run as ordinary module code (a vm context makes every built-in lookup slow, which a Worker does not have).
+  const code = [].concat(file).map(f => readFileSync(f, 'utf8')).join('\n;\n'), names = Object.keys(g), vals = names.map(n => g[n]);
+  const has = n => new RegExp('(const|let|var) ' + n + '\\b').test(code), reset = ['MEMO', 'MEMO_', 'SM_SS_', 'TOUCHED'].filter(n => has(n) && new RegExp('(const|let|var) ' + n + ' *= *\\{').test(code)).map(n => `Object.keys(${n}).forEach(k => delete ${n}[k]);`).join('') + (has('CACHE_VERS') ? 'CACHE_VERS = null;' : '');
+  return { build: expr => new Function(...names, code + '\n;' + extra + `\n;return { go: () => { ${/^(let|try|WHO)/.test(expr) ? expr.replace(/; ?(\w+\([^;]*\))$/, '; return $1').replace(/try \{ /, 'try { return ') : 'return ' + expr} }, reset: () => { ${reset} } };`)(...vals),
+    run(name, expr, n = 25) {
+      const ms = []; let rr = 0, bytes = 0, rds = [], err = '', f; try { f = this.build(expr); } catch (e) { return { name, err: String(e) }; }
+      for (let i = 0; i < n; i++) {
+        f.reset(); read = 0; rowsRead = 0; off = 0; const c0 = process.cpuUsage(), t = now(); let out; try { out = f.go(); } catch (e) { err = String(e && e.stack || e).split('\n').slice(0, 3).join(' '); break; }
+        const s = JSON.stringify(out ?? null); ms.push(now() - t - off + read); rr = rowsRead; bytes = s.length; rds.push(read); if (/"success":false|"ok":false/.test(s.slice(0, 200))) { err = s.slice(0, 160); break; }
+      }
+      if (err) return { name, err };
+      const med = a => a.slice(5).sort((x, y) => x - y)[(a.length - 5) >> 1]; return { name, first: +ms[0].toFixed(1), ms: +med(ms).toFixed(1), read: +med(rds).toFixed(1), rows: rr, kb: Math.round(bytes / 1024) };
+    }, sheets, props, eval: e => vm.runInContext(e, g) };
+}

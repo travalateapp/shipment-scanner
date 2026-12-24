@@ -1,0 +1,57 @@
+name: Deploy Attendance (Cloudflare)
+
+# Puts the Attendance app (cloud/apps/attendance) on Cloudflare: https://attendance.travalate.workers.dev . Its server is
+# attendance-app/Code.gs itself, unchanged; its page is made from attendance-app/Index.html.
+# A test copy until move-app.yml has been run with mode "live".
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/apps/attendance/**', 'cloud/shared/gas/**', 'cloud/tools/build-gas.mjs', 'cloud/package*.json', 'attendance-app/Code.gs', 'attendance-app/Index.html', '.github/workflows/deploy-attendance-cloud.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: attendance-cloud
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the page and wrap the server code
+        run: npm run build:attendance
+      - name: Compare with the old app's code (made-up people)
+        run: npm run test:attendance
+      - name: File storage
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs prepare attendance
+      - name: Install the app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c apps/attendance/wrangler.toml
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs secrets attendance
+      - name: Does it answer?
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs check attendance

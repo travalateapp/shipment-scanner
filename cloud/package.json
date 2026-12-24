@@ -3,6 +3,8 @@
     "page:travalbook": "node tools/build-page.mjs travalbook ../daily-task-app/Index.html",
     "page:cashbook": "node tools/build-page.mjs cashbook ../cashbook-app/Index.html",
     "test:cashbook": "node apps/cashbook/test/compare.test.mjs ../cashbook-app/Code.gs && node apps/cashbook/test/move.test.mjs ../cashbook-app/Code.gs",
+    "build:attendance": "node tools/build-gas.mjs attendance ../attendance-app/Code.gs && node apps/attendance/build-page.mjs",
+    "test:attendance": "node apps/attendance/test/app.test.mjs && node apps/attendance/test/compare.test.mjs && SHEETS=1 node apps/attendance/test/compare.test.mjs && node apps/attendance/test/move.test.mjs",
     "deploy:travalbook": "wrangler deploy -c apps/travalbook/wrangler.toml",
     "test": "node apps/travalbook/test/compare.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/new-parts.test.mjs ../daily-task-app/Code.gs && node apps/travalbook/test/sync.test.mjs && node apps/travalbook/test/instant.test.mjs && node apps/_template/test.mjs" },
   "devDependencies": { "esbuild": "^0.25.0", "miniflare": "^4", "wrangler": "^4" } }

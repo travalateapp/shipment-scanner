@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import vm from 'node:vm';
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { oldBackend } from '../../../test/apps-script.mjs';
 import { worker } from '../../../test/worker.mjs';
+import { fakeClasp } from '../../../test/clasp.mjs';
 import { runScript } from '../../../test/run-script.mjs';
 const SRC = process.argv[2] || '../cashbook-app/Code.gs', done = m => console.log('ok  ' + m), here = f => new URL('../../../' + f, import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), 'mv-')), SHEET = '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', OLD = { id: 'O'.repeat(40), dep: 'P'.repeat(50) };
@@ -16,21 +17,8 @@ const old = oldBackend(SRC, 'Drive_'), C = (fn, ...args) => { const r = old.call
 const boss = C('setupOwner', 'Travalate', 'Boss', '1234').users[0].id, T = C('login', boss, '1234', '2026-12-01', '2026-12-31').token, bill = C('uploadAttachment', T, { name: 'bill.pdf', mimeType: 'application/pdf', data: Buffer.from('%PDF 1').toString('base64') });
 const e1 = C('saveEntry', T, { type: 'IN', amount: 500.25, date: '2026-12-05', time: '09:15', partyName: 'Meena', mode: 'Cash', attachments: [bill] }); C('saveUser', T, { name: 'Ravi', role: 'STAFF', pin: '4321' });
 const S = C('login', C('listUsers', T).find(u => u.name === 'Ravi').id, '4321', '2026-12-01', '2026-12-31').token; C('createEditRequest', S, e1.id, 'EDIT', { ...e1, attachments: [bill], amount: 400 }, 'wrong');
-// Stand-in clasp: remembers what is uploaded. A deployment runs the files uploaded last.
-mkdirSync(join(dir, 'bin')); const state = join(dir, 'clasp.json'); writeFileSync(state, JSON.stringify({ scripts: [], projects: { [OLD.id]: { 'Code.js': readFileSync(SRC, 'utf8'), 'Index.html': '<p>', 'appsscript.json': '{"webapp":{"access":"ANYONE_ANONYMOUS"}}' } }, deps: {}, v: 0, fail: '' }));
-writeFileSync(join(dir, 'bin', 'clasp'), `#!/usr/bin/env node
-const fs=require('fs'),p=require('path'),F=${JSON.stringify(state)},s=JSON.parse(fs.readFileSync(F)),a=process.argv.slice(3),out=x=>console.log(JSON.stringify(x,null,2)),proj=()=>JSON.parse(fs.readFileSync('.clasp.json'));
-const at=n=>a[a.indexOf(n)+1];
-if(s.fail&&a.join(' ').includes(s.fail)){console.error('Something went wrong');process.exit(1)}
-if(a[0]==='list-scripts')out(s.scripts);
-if(a[0]==='create-script'){const id='M'.repeat(40);s.scripts.push({id,name:at('--title')});out({scriptId:id})}
-if(a[0]==='clone'){for(const[f,t]of Object.entries(s.projects[a[1]]))fs.writeFileSync(f,t);fs.writeFileSync('.clasp.json',JSON.stringify({scriptId:a[1],rootDir:'.'}));out({scriptId:a[1],files:[]})}
-if(a[0]==='push'){const c=proj(),r=p.join('.',c.rootDir);s.projects[c.scriptId]=Object.fromEntries(fs.readdirSync(r).filter(f=>/\\.(gs|js|html|json)$/.test(f)&&f!=='.clasp.json').map(f=>[f,fs.readFileSync(p.join(r,f),'utf8')]));out([])}
-if(a[0]==='list-deployments')out(s.deps[proj().scriptId]||[]);
-if(a[0]==='create-deployment'){const c=proj().scriptId,id=a.includes('--deploymentId')?at('--deploymentId'):'N'.repeat(50),l=s.deps[c]=s.deps[c]||[];s.v++;const d=l.find(x=>x.deploymentId===id);d?d.versionNumber=s.v:l.push({deploymentId:id,versionNumber:s.v});out({deploymentId:id,versionNumber:s.v})}
-fs.writeFileSync(F,JSON.stringify(s));
-`); chmodSync(join(dir, 'bin', 'clasp'), 0o755);
-const clasp = () => JSON.parse(readFileSync(state)), set = x => writeFileSync(state, JSON.stringify({ ...clasp(), ...x }));
+const stage = fakeClasp(dir, { [OLD.id]: { 'Code.js': readFileSync(SRC, 'utf8'), 'Index.html': '<p>', 'appsscript.json': '{"webapp":{"access":"ANYONE_ANONYMOUS"}}' } });
+const clasp = stage.get;
 let neu, secrets = {}, allowed = false, breakRows = '', loseLive = false, late = 0, books = { [SHEET]: old.sheets }, seen = [];
 const toWorker = async (path, o = {}) => { // the secret of this run is the one GitHub gave to Cloudflare
   const h = { ...o.headers }; if (h['X-Secret']) h['X-Secret'] = secrets.IMPORT_SECRET && h['X-Secret'] === secrets.IMPORT_SECRET ? 'i'.repeat(32) : 'x';
