@@ -6,3 +6,5 @@ const APP = {
     keep: {}, store: {}, onPhone: [], changes: { saveEntry: 'book', createEditRequest: 'book', reviewEditRequest: 'book', deleteEntry: 'book' }, edited: [], editing: '',
     patch: () => null, prefetch: null, start: '', stop: /Maintenance Mode On/, started: () => {},
   };
+  // The Cash Book page calls a file's type "mimeType".
+  const plain = download; download = async (...a) => { const r = await plain(...a); r.mimeType = r.mime; return r; };
