@@ -14,14 +14,14 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `production/` | Hosted copy of `production-app/Index.html` (GitHub Pages) | Keep identical to `production-app/Index.html` |
 | `android/` | Android wrapper app (APK built by `.github/workflows/android-apk.yml`) | |
 | `walkie-worker/` | Walkie-talkie relay for the Attendance app (Cloudflare Worker, not Apps Script) | Deployed by hand with `npx wrangler deploy`; see its `README.md` |
-| `cloud/` | Cloudflare version of the apps (Workers + D1 + R2), TravalBook first; a test copy until switch night | Auto-install: `.github/workflows/deploy-travalbook-cloud.yml`; its tests compare it with `daily-task-app/Code.gs` |
+| `cloud/` | Apps on Cloudflare (Workers + D1 + R2). **TravalBook runs here** since 24 Dec 2026: server in `cloud/apps/travalbook/src/` | Auto-deploy: `.github/workflows/deploy-travalbook-cloud.yml`; Google helper: `set-up-travalbook-helper.yml` |
 | `inventory-app/` | Travalate Inventory App | `Code.gs`, `StockSnapshot.gs`, `InventoryForm.html`; auto-deploy: `.github/workflows/deploy-inventory.yml` |
 | `inventory-android/` | Android app for the Inventory (APK built by `.github/workflows/inventory-apk.yml`, release `inventory-apk`) | Bundles `inventory-app/InventoryForm.html` at build time |
 | `shipment-app/` | Travalate Shipment Manager (Apps Script side) | `Code.gs` + `Index.html` |
 | `shipment-android/` | Android app for the Shipment Manager (APK built by `.github/workflows/shipment-apk.yml`, release `shipment-apk`) | Bundles `shipment-app/Index.html` at build time |
-| `daily-task-app/` | TravalBook | `Code.gs` + `Index.html`; auto-deploy: `.github/workflows/deploy-daily-task.yml` |
-| `dailytask-android/` | Android app "TravalBook" (APK built by `.github/workflows/dailytask-apk.yml`, release `dailytask-apk`) | Bundles `daily-task-app/Index.html` at build time |
-| `dailytask/` | Hosted copy of `daily-task-app/Index.html` (GitHub Pages) for the iPhone Home Screen app, plus `sw.js`, manifest and icons | Keep `index.html` identical to `daily-task-app/Index.html` |
+| `daily-task-app/` | TravalBook's page (`Index.html`, still the source) and its OLD server (`Code.gs`, closed; kept for going back and for the tests) | The page is turned into the Cloudflare page by `cloud/tools/build-page.mjs`. Do not deploy `Code.gs` |
+| `dailytask-android/` | Android app "TravalBook" (APK built by `.github/workflows/dailytask-apk.yml`, release `dailytask-apk`) | Bundles the Cloudflare page, made at build time |
+| `dailytask/` | Hosted copy of the Cloudflare page (GitHub Pages) for the iPhone Home Screen app, plus `sw.js`, manifest and icons | After changing the page: `cd cloud && npm run page:travalbook && cp apps/travalbook/public/index.html ../dailytask/index.html` |
 | `po-app/` | PO Web App with Vendor Autofill | `Code.gs` + `Index.html` |
 | `blinkit-planner-app/` | Blinkit Shipment Planner (lives in the Blinkit sheet's script, next to its inventory updater) | `Planner.gs` + `Index.html`; auto-deploy: `.github/workflows/deploy-blinkit-planner.yml` (replaces only `Planner` and `Index`) |
 | `planner/` | Hosted copy of `blinkit-planner-app/Index.html` (GitHub Pages) | Keep identical to `blinkit-planner-app/Index.html` |

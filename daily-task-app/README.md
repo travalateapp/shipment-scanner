@@ -1,5 +1,7 @@
 # TravalBook (Google Apps Script)
 
+> **Moved to Cloudflare on 24 Dec 2026.** `Index.html` is still the source of the page; the server is `cloud/apps/travalbook/`. `Code.gs` is the closed old server.
+
 TravalBook — daily tasks per department: To do / In progress / Complete, subtasks, deadlines, calendar,
 whiteboard and chats, employee logins (email + password, stored hashed) and admin settings. `doPost` serves the
 Android app ([`dailytask-android/`](../dailytask-android/README.md)), so the web app must be deployed with

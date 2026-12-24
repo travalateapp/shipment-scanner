@@ -5,7 +5,7 @@
 | 1 | Travalate Inventory App | `inventory-app/` (+ Android app `inventory-android/`) | Yes, once set up (`deploy-inventory.yml`); Android APK: `inventory-apk.yml` |
 | 2 | Travalate Shipment Manager App | `shipment-app/` (+ Box Scanner page `index.html` at the top, + Android app `shipment-android/`) | Yes, once set up (`deploy-shipment.yml`); Box Scanner: GitHub Pages; Android APK: `shipment-apk.yml` |
 | 3 | Travalate Attendance App | `attendance-app/` (+ hosted copy `attendance/`) | Yes (`deploy-apps-script.yml`) |
-| 4 | TravalBook | `daily-task-app/` (+ Android app `dailytask-android/`, iPhone Home Screen copy `dailytask/`) | Yes, once set up (`deploy-daily-task.yml`); Android APK: `dailytask-apk.yml` |
+| 4 | TravalBook (on Cloudflare: https://travalbook.travalate.workers.dev) | `cloud/apps/travalbook/`, page in `daily-task-app/Index.html` (+ Android app `dailytask-android/`, iPhone Home Screen copy `dailytask/`) | Yes (`deploy-travalbook-cloud.yml`); Android APK: `dailytask-apk.yml` |
 | 5 | PO Web App with Vendor Autofill | `po-app/` | Yes, once set up (`deploy-po.yml`) |
 | 6 | Machine Production App (Karigar Production) | `production-app/` (+ hosted copy `production/`) | Yes (`deploy-production-apps-script.yml`) |
 | 7 | Blinkit Shipment Planner | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |
@@ -23,7 +23,7 @@ To add another app, see `_new-app-template/README.md`.
 Not an Apps Script app: `walkie-worker/` is the free Cloudflare Worker that carries the Attendance app's **Walkie** tab
 (push-to-talk). Setup: `walkie-worker/README.md`.
 
-`cloud/` is the Cloudflare version of the apps, TravalBook first. It is a test copy: the team still uses `daily-task-app/`.
+`cloud/` holds the apps on Cloudflare. TravalBook moved there on 24 Dec 2026; the others follow.
 Installed by `deploy-travalbook-cloud.yml`; its Google side (one extra Apps Script, "TravalBook helper") by
 `set-up-travalbook-helper.yml`; details in `cloud/README.md`.
 

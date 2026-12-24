@@ -1,14 +1,14 @@
-name: Install TravalBook on Cloudflare (test copy)
+name: Deploy TravalBook (Cloudflare)
 
-# Installs the Cloudflare version of TravalBook from cloud/. The TravalBook your team uses (daily-task-app/, on Google)
-# is not touched by this. It starts empty: nobody can log in until its data is copied, and it sends no notifications.
+# Puts TravalBook (cloud/) on Cloudflare: https://travalbook.travalate.workers.dev, the server the whole team uses since
+# 24 Dec 2026. Its page is made from daily-task-app/Index.html.
 # GitHub secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and TRAVALBOOK_IMPORT_SECRET for copying the data.
 # The Google side (reset emails, maintenance switch, nightly copy): set-up-travalbook-helper.yml.
 
 on:
   push:
     branches: [main]
-    paths: ['cloud/**', '.github/workflows/deploy-travalbook-cloud.yml']
+    paths: ['cloud/**', 'daily-task-app/Index.html', '.github/workflows/deploy-travalbook-cloud.yml']
   workflow_dispatch:
 
 permissions:
