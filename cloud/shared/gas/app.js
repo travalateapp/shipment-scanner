@@ -162,7 +162,7 @@ export function gasApp(app) {
         rows.forEach(r => { const x = (Array.isArray(r) ? r : r.r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? '')); if (r.n) x.notes = r.n; if (r.f) x.forms = r.f; t.rows.push(x); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
       }
       if (step === 'follow') { const { on } = await request.json(); if (on) { const a = await this.follow.ask({ step: 'begin' }); if (!a.ok) throw new Error(a.error); sql.exec("DELETE FROM sqlite_sequence WHERE name = 'journal'"); } this.follow.turn(on === true); if (on) await this.ctx.storage.setAlarm(Date.now() + 60000); return this.follow.waiting(); }
-      if (step === 'check2') { const o = this.code.check2(); this.code.reset(); return o; }
+      if (step === 'check2') { const o = this.code.check2((await request.json().catch(() => ({}))).only); this.code.reset(); return o; }
       if (step === 'drain') { await this.follow.drain(); return this.follow.waiting(); }
       if (step === 'pull') return { done: await this.follow.pull() };
       if (step === 'play') { const { seed, n } = await request.json(); return app.play(this, seed, n); }

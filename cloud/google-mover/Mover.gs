@@ -36,7 +36,7 @@ function doPost(e) {
     if (p.do === 'ready') { ready_(); out = { ok: true }; }
     // The rehearsal of an app whose Sheet follows it: only ever in a COPY of the Sheet, made here once.
     if (p.do === 'sandbox') { out = { ok: true, made: sandbox_(p.SHEET_ID, p.fresh === true) }; }
-    if (p.do === 'check2') out = { ok: true, check: app_(only_read_(sandboxBook_())).check2() };
+    if (p.do === 'check2') out = { ok: true, check: app_(only_read_(sandboxBook_())).check2(p.only) };
     if (p.do === 'follow') out = follow_(p, { book: sandboxBook_(), second: p.SECOND_ID || MOVER.SECOND ? SpreadsheetApp.openById(MOVER.SECOND) : null, secondOnly: new RegExp(MOVER.SECOND_ONLY || '^$'), key: 'sandbox', app: function (g) { return app_(g); } });
     if (p.sandbox) p.SHEET_ID = sandboxBook_().getId();
     if (p.do === 'check') out = { ok: true, check: check_only_(p.SHEET_ID) };

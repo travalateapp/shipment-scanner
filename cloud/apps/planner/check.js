@@ -32,12 +32,13 @@ function repair_(st) {
   return fixed;
 }
 /** After changes: what both sides must have the same, cell by cell: the app's own tabs, and names, RO columns and notes of the month tabs. */
-function check2_() {
+function check2_(only) { // only: one tab, cell by cell (positions, kinds and short fingerprints; never the contents)
   const out = {}, text = v => (v instanceof Date ? 'D' + Math.floor(v.getTime() / 1000) : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v).replace(/^'/, '').replace(/^0+(?=\d)/, ''));
   SpreadsheetApp.getActive().getSheets().forEach(sh => {
     const n = sh.getName(), month = /^[A-Z][a-z]+ 20\d\d$/.test(n), qc = /^(swiggy planning|zepto)\s*$/i.test(n); if (!sh.getLastRow() || !(month || qc || /^(Planner .+|RO Log)$/.test(n))) return;
     const w = month ? FIRST_RO_COL - 1 + roColCount_(sh) : sh.getLastColumn(), r = sh.getRange(1, 1, sh.getLastRow(), w), v = r.getValues(), nn = r.getNotes(), f = r.getFormulas(), cells = [];
     v.forEach((row, i) => row.forEach((x, j) => { if (x !== '' && !f[i][j]) cells.push(i + ' ' + j + ' ' + text(x)); if (nn[i][j]) cells.push(i + ' ' + j + ' n ' + nn[i][j]); }));
+    if (only) { if (n === only) v.forEach((row, i) => row.forEach((x, j) => { const k = f[i][j] ? 'formula' : x instanceof Date ? 'date' : typeof x, t = f[i][j] ? '' : text(x); if (x !== '' || nn[i][j] || f[i][j]) out[i + 1 + ' ' + (j + 1)] = [k, t.length, nn[i][j].length, Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t + '|' + nn[i][j], Utilities.Charset.UTF_8)).slice(0, 6)].join(' '); })); return; }
     out[n] = cells.length + ':' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, cells.join('\n'), Utilities.Charset.UTF_8)).slice(0, 16);
   });
   return out;
