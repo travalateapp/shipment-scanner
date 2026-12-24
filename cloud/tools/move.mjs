@@ -2,6 +2,7 @@
 //   node tools/move.mjs cashbook setup     makes or updates the mover (google-mover/) and says if it still needs the one Allow
 //   node tools/move.mjs cashbook test      a test copy. The old app is not touched
 //   node tools/move.mjs planner rehearse   on a COPY of the Sheet: the app and the Sheet that follows it, with many random changes. The live app is not touched
+//   node tools/move.mjs planner back       back to Google: the new server closes, the Sheet has everything already, the old app opens again
 //   node tools/move.mjs cashbook live      test copy → old app closed → last copy → live. Anything wrong: the old app is opened again
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -9,13 +10,14 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wrap } from './build-gas.mjs';
+import { files as followFiles, keyIn, nameIn, print, put, takeOut } from './planner-google.mjs';
 const APPS = {
   cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', how: 'Please update the app on your phone. On a computer open __NEW__' },
   inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, api: 'PAGE_API_',
     stub: ['carryForwardStock', 'monthlyRollover', 'sendWeeklyFavoriteReport', 'dailyStockSnapshot'], notAfter: 23, how: 'Please update the app on your phone. On a computer open __NEW__' },
   // The Shipment Manager, Karigar and Planner find the new Inventory by themselves (invUrl_).,
-  // A test copy only: the Blinkit Sheet stays the real one. second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
-  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, testOnly: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
+  // follows: after the switch the Blinkit Sheet follows the app (planner-google.mjs). second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
+  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, follows: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
@@ -25,8 +27,11 @@ const APPS = {
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
-if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
+if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
+if (A.follows && mode !== 'look' && mode !== 'setup') { // the keys of a live app must never be replaced
+  const l = await fetch((env.WORKER_TEST_URL || `https://${app}.travalate.workers.dev`) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.ok) stop('The new server does not answer.');
+  if (l.live && mode !== 'back') stop('The app is live already: nothing was changed.'); if (!l.live && mode === 'back') stop('The app is not live on Cloudflare: nothing to bring back.');
+}
 if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 00:20, India time, and not on the 1st of a month
   const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
   if (h >= A.notAfter || (h === 0 && t.getUTCMinutes() < 20) || t.getUTCDate() === 1) stop('Not now: the night jobs of the old app come first. Any time from 0:20 to 23:00, but not on the 1st.');
@@ -71,7 +76,7 @@ if (mine.length > 1) stop(`There are ${mine.length} projects called "${NAME}". D
 let id = mine[0] && mine[0].id;
 if (!id) { mkdirSync(join(dir, 'new')); id = run(dir, 'Making the mover', 'create-script', '--type', 'standalone', '--title', NAME, '--rootDir', 'new').scriptId; say('Made: ' + NAME); }
 if (!ID.test(id)) stop('No project ID came back.');
-const SECRET = secret(), src = join(dir, 'mover', 'src'); mkdirSync(src, { recursive: true });
+const SECRET = secret(), FOLLOW_KEY = mode === 'live' && A.follows ? secret() : '', src = join(dir, 'mover', 'src'); mkdirSync(src, { recursive: true });
 for (const f of ['Mover.gs', 'appsscript.json']) cpSync(tool('../google-mover/' + f), join(src, f));
 cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs')); if (A.play) cpSync(tool('../google-follow/Follow.gs'), join(src, 'Follow.gs'));
 if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, (A.files || ['Code.gs']).map(f => tool(`../../${A.folder}/${f}`).pathname).join(','), 'function app_'));
@@ -88,7 +93,7 @@ say('✅ The mover is ready.'); if (mode === 'setup') process.exit(0);
 // 2. Copying
 const rehearse = mode.startsWith('rehearse');
 const WORKER_URL = `https://${app}.travalate.workers.dev`, IMPORT_SECRET = secret();
-const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET, ...(mode.startsWith('rehearse') ? { FOLLOW_URL: MOVER, FOLLOW_SECRET: SECRET } : {}) } });
+const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET, ...(mode.startsWith('rehearse') ? { FOLLOW_URL: MOVER, FOLLOW_SECRET: SECRET } : FOLLOW_KEY ? { FOLLOW_URL: env.OLD_TEST_URL || `https://script.google.com/macros/s/${env.OLD_DEPLOYMENT_ID}/exec`, FOLLOW_SECRET: FOLLOW_KEY } : {}) } });
 /** Runs the copy until it is complete. Gives '' when everything is the same, otherwise what is wrong (without numbers). */
 async function copy(live, S = A) {
   for (let i = 0; i < 40; i++) {
@@ -140,9 +145,9 @@ async function settings() {
   if (r.settings.SHIP_SHEET_ID) console.log('::add-mask::' + r.settings.SHIP_SHEET_ID);
   await server('props', { ...r.settings, TI_SECRET: env.SHARED_SECRET, INV_MOVED: '1' }); say(`✅ Settings copied${r.settings.SHIP_SHEET_ID ? '' : ' (no link to the Shipment Manager)'}.`); return '';
 }
-async function copyRaw() {
+async function copyRaw(closed = false) {
   let wrong = '';
-  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare() || (A.second ? await copy(false, A.second) : '') || (A.settings ? await settings() : ''); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
+  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare() || (A.second ? await copy(false, A.second) : '') || (A.settings && !closed ? await settings() : ''); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
   return wrong;
 }
 
@@ -193,16 +198,40 @@ async function rehearsal() {
   } finally { await cf('follow', { on: false }).catch(() => {}); }
   say(`✅ Rehearsal: ${rounds} rounds, ${Object.entries(total).filter(([k]) => !/^(getBoot|listROs)/.test(k)).reduce((s, [, v]) => s + v, 0)} changes on the new server; the copy of the Blinkit Sheet followed every one. ${Object.entries(total).map(x => x.join(' ')).join(', ')}`); return '';
 }
-let before = '', others = [], closed = false, code = '', wrong = '';
-const reopen = async () => { writeFileSync(join(gas, code), before); others.forEach(([f, t]) => writeFileSync(join(gas, f), t)); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
+/** The switch of an app whose Sheet follows it. The old project keeps its other files; Planner.gs is replaced by planner-google.mjs's three. */
+const page = () => { mkdirSync(gas); run(gas, 'Opening the old app', 'clone', NEW, '--rootDir', '.'); }, putDeploy = (what, name) => { if (what) put(gas, what); else { takeOut(gas); writeFileSync(nameIn(gas, 'Planner'), own('Planner.gs')); } deploy(gas, name, env.OLD_DEPLOYMENT_ID); };
+async function followLive() {
+  page(); if (keyIn(gas) || readFileSync(nameIn(gas, 'Planner'), 'utf8').replace(/\r\n/g, '\n').trim() !== own('Planner.gs').replace(/\r\n/g, '\n').trim()) throw new Error('The Planner in Google is not the one in GitHub. Nothing was changed.');
+  const what = shut => followFiles({ fingerprint: print(FOLLOW_KEY), closed: shut }), follow = (step, more) => ({ secret: FOLLOW_KEY, do: 'follow', step, ...more });
+  closed = true; putDeploy(what(true), 'The Planner is being moved'); if (!(await state(true))) throw new Error('The old app could not be closed.'); say('✅ The old app is closed and shows the new address.');
+  const bad = await copyRaw(true); if (bad) return bad;
+  let got = null; for (let i = 0; i < 20 && !(got && got.ok); i++) { if (i) await sleep(WAIT); got = post(OLD_URL, { secret: FOLLOW_KEY, do: 'props' }); } if (!got || !got.ok || !got.props || !got.props.TI_SECRET) return 'The settings could not be read from the old app.';
+  for (const k of Object.keys(got.props)) if (/^(MAINT_LAST$|FOLLOW_)/.test(k)) delete got.props[k]; await server('props', { ...got.props, INV_MOVED: '1' });
+  await server('follow', { on: true }); let a = null; for (let i = 0; i < 20; i++) { a = post(OLD_URL, follow('check2')); if (a && a.error !== 'BUSY') break; await sleep(WAIT); } if (!a || !a.ok) return 'The Sheet does not follow: ' + String((a && a.error) || 'no answer').slice(0, 150);
+  const b = await server('check2'), diff = [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); if (diff.length) return 'The Sheet and the app are not the same in: ' + diff.join(', ');
+  say(`✅ The Blinkit Sheet is connected and follows the app (${Object.keys(b).length} tabs, every cell the same).`);
+  putDeploy(what(false), 'The Planner has moved'); if (!(await state(true))) return 'The old app does not answer as it should.';
+  try { if (!(await server('finish', { live: true })).live) return 'The new server did not go live.'; } catch (e) { const l = await fetch((env.WORKER_TEST_URL || WORKER_URL) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.live) throw e; } // its last answer was lost on the way
+  return '';
+}
+/** Back to Google. The Sheet already has every change; the new server closes, hands over its settings, and the old code goes back in. */
+async function followBack() {
+  page(); if (!keyIn(gas)) throw new Error('The Planner in Google has not moved.'); BACK_KEY = keyIn(gas); await server('back', {}, 1); say('✅ The new server is closed; the Blinkit Sheet has every change and all settings.');
+  try { putDeploy(null, 'The Planner is back'); if (!(await state(false))) throw new Error('The old app does not open.'); } catch (e) { const l = await server('back', { undo: true }); put(gas, followFiles({ fingerprint: BACK_KEY, closed: false })); try { deploy(gas, 'The Planner has moved', env.OLD_DEPLOYMENT_ID); } catch { /* it was not changed */ } return e.message + (l.live ? ' The new server is open again.' : ' The new server is NOT open.'); }
+  await server('back', { done: true }); say('✅ The Planner is back on Google, with everything that was done on Cloudflare.'); return '';
+}
+let before = '', others = [], closed = false, code = '', wrong = '', BACK_KEY = '';
+const reopen = async () => { if (A.follows) { await server('follow', { on: false }).catch(() => {}); putDeploy(null, 'the old app'); return state(false); } writeFileSync(join(gas, code), before); others.forEach(([f, t]) => writeFileSync(join(gas, f), t)); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };
 try {
   if (rehearse) { const s = post(MOVER, { secret: SECRET, do: 'sandbox', SHEET_ID: A.sheet, fresh: mode === 'rehearse-new-copy' }); if (!s || !s.ok) throw new Error('No copy of the Sheet: ' + ((s && s.error) || 'no answer')); console.log(s.made ? 'A new copy of the Sheet was made.' : 'The copy of the Sheet from before is used.'); }
   install('secrets'); await sleep(WAIT * 6); // a new secret reaches Cloudflare's servers one after the other: a refusal just means again
-  wrong = A.raw ? await copyRaw() : await copy(false);
-  if (!wrong) say('✅ Test copy: all rows and files are the same.');
+  if (mode === 'back') wrong = await followBack(); else wrong = A.raw ? await copyRaw() : await copy(false);
+  if (!wrong && mode !== 'back') say('✅ Test copy: all rows and files are the same.');
   if (!wrong && rehearse) wrong = await rehearsal();
   if (!wrong && mode === 'live') {
     if (!ID.test(NEW || '') || !ID.test(env.OLD_DEPLOYMENT_ID || '')) throw new Error('The secrets with the old app\'s script ID and deployment ID are missing.');
+    if (A.follows) { wrong = await followLive(); if (!wrong) { closed = false; say(`✅ ${A.name} is LIVE on Cloudflare: ${WORKER_URL}`); } }
+    else {
     code = download();
     const names = [...own('Code.gs').match(new RegExp((A.api || 'API_FUNCTIONS') + ' = \\{([^}]*)\\}'))[1].matchAll(/\w+/g)].map(m => m[0]);
     const KEY = secret(), at = Date.now(), post1 = 'function doPost(e) { var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* no matter */ } return moved_(p); }';
@@ -212,6 +241,7 @@ try {
     say('✅ The old app is closed and shows the new address.');
     wrong = A.raw ? await finishRaw(KEY, stub) : await copy(true);
     if (!wrong) { closed = false; say(`✅ ${A.name} is LIVE on Cloudflare: ${WORKER_URL}`); }
+    }
   }
 } catch (e) { wrong = e.message; }
 if (closed) { let back = false; try { back = await reopen(); } catch (e) { console.log(e.message); } say(back ? 'The old app is open again. Nothing has moved.' : '⚠️ The old app could NOT be opened again by itself: do it now.'); }
