@@ -4,6 +4,7 @@
 //   memoryOnly      cache keys that need not survive a restart
 //   hourly          function of Code.gs for the hourly timer
 //   jobs            [{ fn, at: 'HH:mm', day: 1 (of the month), weekday: 6 (Saturday) }] India time; what Google's timers did
+//   onLive          jobs to run once more at the moment of going live: Google's own time for them is not exact
 //   india           true: Date works in India time, as in Apps Script (ist-date.js)
 //   wide            tabs with long rows or many notes: saved in smaller pieces
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
@@ -147,7 +148,7 @@ export function gasApp(app) {
       if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
       if (step === 'finish') {
         const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));
-        E.load(); if (live) { for (const j of jobs) E.meta.set('job ' + j.fn, lastDue(j, Date.now())); /* Google did those */ E.meta.set('live', '1'); } return { counts, live };
+        E.load(); if (live) { for (const j of jobs) E.meta.set('job ' + j.fn, lastDue(j, Date.now())); /* Google did those */ E.meta.set('live', '1'); } for (const f of live ? app.onLive || [] : []) await this.run(c => c[f]()); return { counts, live };
       }
       throw new Error('Unknown step.');
     }
