@@ -1,6 +1,6 @@
-# Inventory on Cloudflare (test copy)
+# Inventory on Cloudflare (live since 24 Dec 2026)
 
-https://inventory.travalate.workers.dev . The team still works in the Inventory on Google; nothing sends data here yet.
+https://inventory.travalate.workers.dev . The old app on Google is closed; its Sheet is no longer used.
 
 - **Rules**: `inventory-app/Code.gs` and `StockSnapshot.gs` themselves, unchanged, on the stand-in for Google (`cloud/shared/gas/`). `Date` works in India time (`ist-date.js`).
 - **Night jobs** (only when live): 1st of the month 00:01 new month, 00:02 daily carry-forward, 23:45 stock snapshot, Saturday 07:00 report.
