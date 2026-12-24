@@ -3,7 +3,7 @@ import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 const DAYS = 62; // older photos were already deleted ("Keep Selfies (days)" is 60)
 export const { worker, Book } = gasApp({
-  name: 'Attendance', app: 'attendance', code, address: 'https://attendance.travalate.workers.dev', hourly: 'autoCheckout',
+  name: 'Attendance', app: 'attendance', code, address: 'https://attendance.travalate.workers.dev', hourly: 'autoCheckout', ping: true,
   memoryOnly: /^(sv2_|att|ldr|ldp|perf_|maint_|tok_)/,
   wanted(E) {
     const t = E.tabs.get('Attendance'); if (!t || !t.getLastRow()) return [];

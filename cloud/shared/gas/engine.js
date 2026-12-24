@@ -4,8 +4,9 @@
 // Tabs are kept in the database in pieces of 50 rows and in memory while the app is in use. After every request all changes
 // are saved together, or not at all.
 import { createHash, createHmac } from 'node:crypto';
+import { IstDate } from './ist-date.js';
 
-const PIECE = 50, TZ = 330 * 60000, p2 = n => String(n).padStart(2, '0');
+const TZ = 330 * 60000, p2 = n => String(n).padStart(2, '0');
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** Utilities.formatDate, India time. */
 export function formatDate(d, tz, f) {
@@ -22,30 +23,33 @@ export function formatDate(d, tz, f) {
   });
 }
 /* Cells that Google keeps as a date or a time are saved as {"$d": "2026-12-24T09:30:00"} (India time) and given back as a Date. */
-const fromIst = t => new Date(Date.parse(t + 'Z') - TZ), toIst = d => new Date(d.getTime() + TZ).toISOString().slice(0, 19);
+const fromIst = t => new Date(Date.parse(t + 'Z') - TZ), toIst = d => new Date(d.getTime() + TZ).toISOString().slice(0, 23).replace('.000', '');
 const pack = v => (v instanceof Date ? { $d: toIst(v) } : v), unpack = v => (v && typeof v === 'object' && v.$d ? fromIst(v.$d) : v);
+/* A row is a list of cells; cell notes hang on it as row.notes = { column: text }. In the database such a row is { r: cells, n: notes }. */
+const packRow = r => (r.notes ? { r: Array.from(r, pack), n: r.notes } : r.map(pack)), unpackRow = x => { if (Array.isArray(x)) return x.map(unpack); const r = x.r.map(unpack); r.notes = x.n; return r; };
+const same = (a, b) => a === b || (a instanceof Date && b instanceof Date && a.getTime() === b.getTime());
 const clean = v => (v === null || v === undefined ? '' : typeof v === 'string' ? (v[0] === "'" ? v.slice(1) : v) : typeof v === 'number' || typeof v === 'boolean' || v instanceof Date ? v : String(v));
 const blank = r => !r || r.every(x => x === '' || x === undefined);
 export function shown(v) { // the text a cell shows
   if (!(v instanceof Date)) return typeof v === 'boolean' ? String(v).toUpperCase() : String(v ?? '');
-  const t = toIst(v); return v.getUTCFullYear() < 1900 ? t.slice(11, 16) : t.slice(11) === '00:00:00' ? t.slice(0, 10) : t.replace('T', ' ');
+  const t = toIst(v).slice(0, 19); return v.getUTCFullYear() < 1900 ? t.slice(11, 16) : t.slice(11) === '00:00:00' ? t.slice(0, 10) : t.replace('T', ' ');
 }
 const col = s => [...s].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
 
 class Tab {
-  constructor(eng, name, pos) { this.eng = eng; this.name = name; this.pos = pos; this.list = null; this.dirty = new Set(); this.pieces = 0; this.end = null; }
+  constructor(eng, name, pos) { this.eng = eng; this.name = name; this.pos = pos; this.size = eng.opts.wide && eng.opts.wide.test(name) ? 10 : 50; this.list = null; this.dirty = new Set(); this.pieces = 0; this.end = null; }
   get rows() {
     if (!this.list) {
       this.list = []; this.pieces = 0;
-      for (const r of this.eng.sql.exec('SELECT v FROM pieces WHERE tab = ? ORDER BY i', this.name)) { this.pieces++; for (const x of JSON.parse(r.v)) this.list.push(x.map(unpack)); }
+      for (const r of this.eng.sql.exec('SELECT v FROM pieces WHERE tab = ? ORDER BY i', this.name)) { this.pieces++; for (const x of JSON.parse(r.v)) this.list.push(unpackRow(x)); }
     }
     return this.list;
   }
-  touch(i, on) { this.end = null; const a = Math.floor(i / PIECE); if (on) for (let k = a; k <= Math.floor(this.rows.length / PIECE); k++) this.dirty.add(k); else this.dirty.add(a); this.eng.changed.add(this); }
+  touch(i, on) { this.end = null; const a = Math.floor(i / this.size); if (on) for (let k = a; k <= Math.floor(this.rows.length / this.size); k++) this.dirty.add(k); else this.dirty.add(a); this.eng.changed.add(this); }
   row(i) { const l = this.rows; while (l.length <= i) { this.touch(l.length); l.push([]); } return l[i]; }
   save() {
-    const l = this.rows, n = Math.ceil(l.length / PIECE), sql = this.eng.sql;
-    for (const k of this.dirty) if (k < n) sql.exec('INSERT OR REPLACE INTO pieces (tab, i, v) VALUES (?, ?, ?)', this.name, k, JSON.stringify(l.slice(k * PIECE, (k + 1) * PIECE).map(r => r.map(pack))));
+    const l = this.rows, n = Math.ceil(l.length / this.size), z = this.size, sql = this.eng.sql;
+    for (const k of this.dirty) if (k < n) sql.exec('INSERT OR REPLACE INTO pieces (tab, i, v) VALUES (?, ?, ?)', this.name, k, JSON.stringify(l.slice(k * z, (k + 1) * z).map(packRow)));
     if (this.pieces > n) sql.exec('DELETE FROM pieces WHERE tab = ? AND i >= ?', this.name, n);
     this.pieces = n; this.dirty.clear();
   }
@@ -58,11 +62,14 @@ class Tab {
   appendRow(r) { const i = this.getLastRow(); this.row(i); this.rows[i] = r.map(clean); this.touch(i); return this; }
   deleteRow(n) { if (n < 1 || n > this.getMaxRows()) throw new Error('Those rows are out of bounds.'); if (n <= this.rows.length) { this.touch(n - 1, true); this.rows.splice(n - 1, 1); } return this; }
   deleteRows(n, k) { for (let i = 0; i < k; i++) this.deleteRow(n); return this; }
+  insertColumnAfter(c) { this.rows.forEach(r => { if (r.length > c) r.splice(c, 0, ''); if (r.notes) r.notes = Object.fromEntries(Object.entries(r.notes).map(([k, v]) => [Number(k) >= c ? Number(k) + 1 : k, v])); }); this.touch(0, true); return this; }
+  clearContents() { return this.getDataRange().clearContent() && this; } clearFormats() { return this; } setFrozenColumns() { return this; }
+  protect() { const p = { getEditors: () => [] }; for (const k of ['setDescription', 'removeEditors', 'addEditor', 'setWarningOnly', 'remove']) p[k] = () => p; return p; } getProtections() { return []; }
   setFrozenRows() { return this; } setColumnWidth() { return this; } hideSheet() { return this; } isSheetHidden() { return false; }
   getRange(r, c, h = 1, w = 1) {
     if (typeof r === 'string') {
       const m = /^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/.exec(r); if (!m) throw new Error('Range not found: ' + r);
-      c = col(m[1]); r = Number(m[2]) || 1; w = m[3] ? col(m[3]) - c + 1 : 1; h = !m[3] ? 1 : m[4] ? Number(m[4]) - r + 1 : this.getMaxRows() - r + 1;
+      c = col(m[1]); r = Number(m[2]) || 1; w = m[3] ? col(m[3]) - c + 1 : 1; h = !m[3] ? 1 : m[4] ? Number(m[4]) - r + 1 : this.getMaxRows() - r + 1; if (h < 1) { r += h - 1; h = 2 - h; } // "A2:A1" is A1:A2
     }
     if (!(r >= 1 && c >= 1)) throw new Error('The starting row of the range is too small.');
     if (!(h >= 1 && w >= 1)) throw new Error('The number of rows in the range must be at least 1.');
@@ -74,18 +81,25 @@ class Range {
   getSheet() { return this.t; } getRow() { return this.r + 1; } getColumn() { return this.c + 1; }
   getValues() {
     const l = this.t.rows, out = new Array(this.h);
-    for (let i = 0; i < this.h; i++) { const src = l[this.r + i], o = out[i] = new Array(this.w); for (let j = 0; j < this.w; j++) { const v = src ? src[this.c + j] : ''; o[j] = v === undefined ? '' : v instanceof Date ? new Date(v) : v; } }
+    for (let i = 0; i < this.h; i++) { const src = l[this.r + i], o = out[i] = new Array(this.w); for (let j = 0; j < this.w; j++) { const v = src ? src[this.c + j] : ''; o[j] = v === undefined ? '' : v instanceof Date ? new this.t.eng.Date(v.getTime()) : v; } }
     return out;
   }
   getValue() { return this.getValues()[0][0]; } getDisplayValues() { return this.getValues().map(r => r.map(shown)); } getDisplayValue() { return this.getDisplayValues()[0][0]; }
   setValues(v) {
     if (v.length !== this.h || v.some(x => x.length !== this.w)) throw new Error('The number of rows or columns in the data does not match the range.');
-    v.forEach((x, i) => { const row = this.t.row(this.r + i); while (row.length < this.c) row.push(''); x.forEach((y, j) => { row[this.c + j] = clean(y); }); this.t.touch(this.r + i); });
+    v.forEach((x, i) => { const row = this.t.row(this.r + i); let on = false; while (row.length < this.c) { row.push(''); on = true; } x.forEach((y, j) => { y = clean(y); if (!same(row[this.c + j], y)) { row[this.c + j] = y; on = true; } }); if (on) this.t.touch(this.r + i); }); // only what really changed is saved
     return this;
   }
   setValue(v) { return this.setValues(Array.from({ length: this.h }, () => Array(this.w).fill(v))); } clearContent() { return this.setValue(''); }
+  getNotes() { const l = this.t.rows; return Array.from({ length: this.h }, (_, i) => { const n = (l[this.r + i] || {}).notes || {}; return Array.from({ length: this.w }, (_, j) => n[this.c + j] || ''); }); } getNote() { return this.getNotes()[0][0]; }
+  setNotes(v) {
+    if (v.length !== this.h || v.some(x => x.length !== this.w)) throw new Error('The number of rows or columns in the data does not match the range.');
+    v.forEach((x, i) => { if (!this.t.rows[this.r + i] && x.every(y => !y)) return; const row = this.t.row(this.r + i), n = { ...row.notes }; let on = false; x.forEach((y, j) => { const k = this.c + j; y = y ? String(y) : ''; if ((n[k] || '') !== y) { on = true; if (y) n[k] = y; else delete n[k]; } }); if (on) { if (Object.keys(n).length) row.notes = n; else delete row.notes; this.t.touch(this.r + i); } });
+    return this;
+  }
+  setNote(y) { return this.setNotes(Array.from({ length: this.h }, () => Array(this.w).fill(y))); }
 }
-for (const n of ['setNumberFormat', 'setDataValidation', 'setFontWeight', 'setBackground', 'setFontColor', 'setWrap', 'setHorizontalAlignment', 'setNote']) Range.prototype[n] = function () { return this; };
+for (const n of ['setNumberFormat', 'setDataValidation', 'setFontWeight', 'setBackground', 'setFontColor', 'setWrap', 'setHorizontalAlignment', 'setBackgrounds', 'setFontColors', 'setFontWeights', 'setFontSize']) Range.prototype[n] = function () { return this; };
 
 const signed = b => Array.from(b, x => (x > 127 ? x - 256 : x)), buf = x => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map ? Array.from(x, y => y & 255) : x));
 class Blob_ { constructor(b, mime, name) { this.b = b; this.mime = mime; this.name = name; } getBytes() { return typeof this.b === 'string' ? Buffer.from(this.b, 'utf8') : this.b; } getContentType() { return this.mime; } getName() { return this.name; } }
@@ -95,29 +109,31 @@ class Need extends Error {}
 
 export class Engine {
   constructor(sql, env, opts) {
-    this.sql = sql; this.env = env; this.opts = opts; this.tabs = new Map(); this.changed = new Set(); this.got = new Map(); this.need = null; this.maint = { on: false, pic: '' };
+    this.sql = sql; this.env = env; this.opts = opts; this.tabs = new Map(); this.changed = new Set(); this.got = new Map(); this.need = null; this.Date = opts.india ? IstDate : Date; this.mails = []; this.maint = { on: false, pic: '' };
     sql.exec(`CREATE TABLE IF NOT EXISTS tabs (name TEXT PRIMARY KEY, pos INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS pieces (tab TEXT NOT NULL, i INTEGER NOT NULL, v TEXT NOT NULL, PRIMARY KEY (tab, i)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS props (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS waiting (id TEXT PRIMARY KEY, body BLOB) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, mail TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;`);
     this.load();
   }
   load() {
     this.tabs.clear(); this.changed.clear(); for (const r of this.sql.exec('SELECT name, pos FROM tabs ORDER BY pos')) this.tabs.set(r.name, new Tab(this, r.name, r.pos));
-    this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.cache = new Map([...this.sql.exec('SELECT k, v, until FROM cache WHERE until > ?', Date.now())].map(r => [r.k, r])); this.newProps = new Set(); this.newCache = new Set(); this.puts = []; this.drops = [];
+    this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.cache = new Map([...this.sql.exec('SELECT k, v, until FROM cache WHERE until > ?', Date.now())].map(r => [r.k, r])); this.newProps = new Set(); this.newCache = new Set(); this.puts = []; this.drops = []; this.mails = [];
   }
   get meta() { const s = this.sql; return { get: k => [...s.exec('SELECT v FROM meta WHERE k = ?', k)].map(r => r.v)[0], set: (k, v) => s.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, String(v)) }; }
   addTab(name) { const t = new Tab(this, name, this.tabs.size); this.tabs.set(name, t); this.sql.exec('INSERT OR REPLACE INTO tabs (name, pos) VALUES (?, ?)', name, t.pos); return t; }
-  dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length > 0; }
+  dirty() { return this.changed.size + this.newProps.size + this.puts.length + this.drops.length + this.mails.length > 0; }
   /** Saves everything the last request changed. Called inside one transaction. */
   save() {
     for (const t of this.changed) t.save(); this.changed.clear();
     for (const k of this.newProps) { if (this.props.has(k)) this.sql.exec('INSERT OR REPLACE INTO props (k, v) VALUES (?, ?)', k, this.props.get(k)); else this.sql.exec('DELETE FROM props WHERE k = ?', k); } this.newProps.clear();
     for (const k of this.newCache) { const c = this.cache.get(k); if (c) this.sql.exec('INSERT OR REPLACE INTO cache (k, v, until) VALUES (?, ?, ?)', k, c.v, c.until); else this.sql.exec('DELETE FROM cache WHERE k = ?', k); } this.newCache.clear();
     for (const f of this.puts) { this.sql.exec('INSERT INTO files (id, name, mime, at) VALUES (?, ?, ?, ?)', f.id, f.name, f.mime, f.at); this.sql.exec('INSERT INTO waiting (id, body) VALUES (?, ?)', f.id, f.body); } this.puts = [];
+    for (const m of this.mails) this.sql.exec('INSERT INTO outbox (mail) VALUES (?)', JSON.stringify(m)); this.mails = [];
     for (const id of this.drops) { this.sql.exec('DELETE FROM files WHERE id = ?', id); this.sql.exec('INSERT OR REPLACE INTO waiting (id, body) VALUES (?, NULL)', id); } this.drops = [];
   }
   /** A file's row: also one that was made a moment ago in this same request. */
@@ -146,8 +162,12 @@ export class Engine {
       getDateCreated: () => new Date(E.file(id).at), getBlob: () => { const f = E.file(id), w = E.puts.find(x => x.id === id) || [...E.sql.exec('SELECT body FROM waiting WHERE id = ? AND body IS NOT NULL', id)][0]; return new Blob_(w ? Buffer.from(w.body) : E.want('file ' + id, { file: id }), f.mime, f.name); } });
     const folder = id => ({ getId: () => id, createFile: b => { const f = { id: crypto.randomUUID().replace(/-/g, ''), name: b.getName() || 'file', mime: b.getContentType() || 'application/octet-stream', at: now(), body: new Uint8Array(b.getBytes()) }; E.puts.push(f); return link(f.id); },
       getFiles: () => { const l = [...E.sql.exec('SELECT id, at FROM files ORDER BY at')], k = l.values(); let n = k.next(); return { hasNext: () => !n.done, next: () => { const f = n.value; n = k.next(); return { ...link(f.id), getDateCreated: () => new Date(f.at) }; } }; } });
+    const chain = o => new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => chain(t)) });
     return {
-      SpreadsheetApp: { getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: () => maint, flush() {}, newDataValidation: rule },
+      Date: this.Date, SHARED_SECRET: String(E.env.SHARED_SECRET || '') || crypto.randomUUID(), // not set: nobody knows it
+      ScriptApp: { WeekDay: {}, getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => chain({ create() {} }) }, // the timers are app.js jobs
+      MailApp: { sendEmail: m => { E.mails.push({ to: String(m.to), subject: String(m.subject), html: String(m.htmlBody || ''), body: String(m.body || '') }); } },
+      SpreadsheetApp: { ProtectionType: { SHEET: 'SHEET' }, getUi() { throw new Error('No Sheet window here.'); }, getActive: () => E.book, getActiveSpreadsheet: () => E.book, openById: () => maint, flush() {}, newDataValidation: rule },
       CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
       Session: { getScriptTimeZone: () => 'Asia/Kolkata' }, Logger: { log: x => console.log(String(x)) },
       ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },

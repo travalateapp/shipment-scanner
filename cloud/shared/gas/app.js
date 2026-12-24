@@ -3,22 +3,35 @@
 //   code            the generated src/code.js (tools/build-gas.mjs)
 //   memoryOnly      cache keys that need not survive a restart
 //   hourly          function of Code.gs for the hourly timer
+//   jobs            [{ fn, at: 'HH:mm', day: 1 (of the month), weekday: 6 (Saturday) }] India time; what Google's timers did
+//   india           true: Date works in India time, as in Apps Script (ist-date.js)
+//   wide            tabs with long rows or many notes: saved in smaller pieces
+//   ping            true: Code.gs answers GET itself (doGet with ping / perf)
+//   gate            who may ask what before signing in (gate.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
 //   secretColumns   { Tab: ['Header'] } and privateTabs: never in the nightly copy
 import { sameSecret } from '../lib.js';
 import { Engine, shown } from './engine.js';
+import { Gate } from './gate.js';
 
-const HOUR = 3600000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
+const HOUR = 3600000, IST = 19800000, DAY = 86400000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
 async function allow(env, request, name) {
   const secret = String(env[name] || '');
   if (secret.length < 20 || !(await sameSecret(request.headers.get('X-Secret') || '', secret))) throw new Error('Not allowed.');
 }
+/** When was this job last due, at or before t? (ms) */
+export function lastDue(j, t) {
+  const [h, m] = j.at.split(':').map(Number);
+  for (let d = Math.floor((t + IST) / DAY); ; d--) { const x = d * DAY + (h * 60 + m) * 60000, day = new Date(d * DAY); if (x - IST <= t && (!j.day || day.getUTCDate() === j.day) && (j.weekday === undefined || day.getUTCDay() === j.weekday)) return x - IST; }
+}
+const nextTime = (jobs, t) => { let n = t + HOUR; for (const j of jobs) for (let d = 0; d < 2; d++) { const x = Math.floor((t + IST) / DAY + d) * DAY + j.at.split(':').reduce((a, y) => a * 60 + Number(y), 0) * 60000 - IST; if (x > t && x < n) n = x; } return n; };
 export function gasApp(app) {
+  const jobs = app.jobs || [];
   class Book {
     constructor(ctx, env) {
       this.ctx = ctx; this.env = env; this.maintAt = 0;
-      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google());
-      ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR); });
+      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null;
+      ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(nextTime(jobs, Date.now())); });
     }
     get live() { return this.eng.meta.get('live') === '1'; }
     /** The Maintenance switch and its picture are in TravalBook's database. Not reachable: as it last was. */
@@ -49,6 +62,7 @@ export function gasApp(app) {
       if (!E.dirty() && !E.newCache.size) return;
       try { this.ctx.storage.transactionSync(() => E.save()); } catch (e) { E.load(); throw e; } // memory and database never differ
       if ([...E.sql.exec('SELECT 1 FROM waiting LIMIT 1')].length) this.ctx.waitUntil(this.storeFiles());
+      if ([...E.sql.exec('SELECT 1 FROM outbox LIMIT 1')].length) this.ctx.waitUntil(this.sendMail());
     }
     /** Photos are first safe in the database, then move to the file storage. */
     async storeFiles() {
@@ -61,6 +75,26 @@ export function gasApp(app) {
         }
       } catch (e) { console.error('files: ' + e.message); /* the hourly timer tries again */ } finally { this.storing = false; }
     }
+    /** Emails wait in the database until Google (google/Bridge.gs) has sent them. */
+    async sendMail() {
+      if (this.mailing || !this.env.BRIDGE_URL || !this.env.BRIDGE_SECRET) return; this.mailing = true;
+      try {
+        for (const r of [...this.eng.sql.exec('SELECT id, mail FROM outbox ORDER BY id')]) {
+          const a = await fetch(this.env.BRIDGE_URL, { method: 'POST', body: JSON.stringify({ secret: this.env.BRIDGE_SECRET, do: 'report', ...JSON.parse(r.mail) }), signal: AbortSignal.timeout(35000) }).then(x => x.json());
+          if (!a || a.ok !== true) throw new Error('not sent');
+          this.eng.sql.exec('DELETE FROM outbox WHERE id = ?', r.id);
+        }
+      } catch (e) { console.error('mail: ' + e.message); } finally { this.mailing = false; }
+    }
+    /** Each job once for every time it was due. One that fails is tried again at the next alarm, at most for a day. */
+    async runJobs() {
+      const now = Date.now();
+      for (const j of jobs) {
+        const due = lastDue(j, now), key = 'job ' + j.fn; if (Number(this.eng.meta.get(key) || 0) >= due || now - due > DAY) continue;
+        await this.readMaint(false);
+        try { await this.run(c => c[j.fn]()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
+      }
+    }
     async fileBody(id) { const o = await this.env.FILES.get(id); if (!o) throw new Error('This photo could not be found.'); return blobOf(o); }
     async pdf(html) {
       if (!this.env.BRIDGE_URL || !this.env.BRIDGE_SECRET) throw new Error('The PDF cannot be made yet: the Google helper is not set up.');
@@ -68,20 +102,23 @@ export function gasApp(app) {
       if (!j || !j.ok || !j.pdf) throw new Error('The PDF could not be made. Please try again.');
       return new Uint8Array(Buffer.from(j.pdf, 'base64'));
     }
-    async exec(contents) {
-      let fn = ''; try { fn = JSON.parse(contents).fn; } catch { /* Code.gs answers */ }
-      await this.readMaint(fn === 'maintImage'); return (await this.run(c => c.doPost({ postData: { contents } }))).text;
+    async exec(contents, ip) {
+      let b = null; try { b = JSON.parse(contents); } catch { /* Code.gs answers */ }
+      const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
+      await this.readMaint(fn === 'maintImage'); const text = (await this.run(c => c.doPost({ postData: { contents } }))).text; return g ? this.gate.after(g, text) : text;
     }
     async alarm() {
-      await this.ctx.storage.setAlarm(Date.now() + HOUR);
+      await this.ctx.storage.setAlarm(nextTime(jobs, Date.now()));
+      if (this.live) await this.runJobs();
       if (this.live && app.hourly) { await this.readMaint(false); try { await this.run(c => c[app.hourly]()); } catch (e) { console.error('hourly: ' + e.message); } }
-      this.eng.sql.exec('DELETE FROM cache WHERE until < ?', Date.now()); await this.storeFiles();
+      this.eng.sql.exec('DELETE FROM cache WHERE until < ?', Date.now()); if (this.gate) this.gate.tidy(); await this.storeFiles(); await this.sendMail();
     }
     async fetch(request) {
       const url = new URL(request.url), path = url.pathname, q = k => url.searchParams.get(k) || '', json = x => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
       try {
         if (path === '/exec') {
-          if (request.method === 'POST') return new Response(await this.exec(await request.text()), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          if (!app.ping) return json({ ok: true, app: app.app });
           return new Response((await this.run(c => c.doGet({ parameter: q('perf') ? { perf: '1' } : { ping: '1' } }))).text, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
         }
         if (path.startsWith('/import/')) { await allow(this.env, request, 'IMPORT_SECRET'); return json({ ok: true, result: await this.import(path.slice(8), request, q) }); }
@@ -94,11 +131,11 @@ export function gasApp(app) {
     async import(step, request, q) {
       const E = this.eng, sql = E.sql;
       if (this.live) throw new Error('The app is live: copying is switched off so nothing can be overwritten.');
-      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache']) sql.exec('DELETE FROM ' + t); }); E.load(); return { raw: true }; }
+      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache', 'outbox']) sql.exec('DELETE FROM ' + t); }); E.load(); return { raw: true }; }
       if (step === 'rows') {
         const { sheet, from, rows } = await request.json(); let t = E.tabs.get(sheet) || E.addTab(sheet);
         if (t.rows.length !== from) throw new Error('rows out of order');
-        rows.forEach(r => { t.rows.push(r.map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - 19800000) : v ?? ''))); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
+        rows.forEach(r => { const n = r && r.n; t.rows.push((n ? r.r : r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? ''))); if (n) t.rows[t.rows.length - 1].notes = n; }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
       }
       if (step === 'wanted') return { files: app.wanted ? app.wanted(E).filter(id => !E.file(id)) : [] };
       if (step === 'file') { // the photo keeps its Drive id, so the tabs need no change
@@ -109,14 +146,14 @@ export function gasApp(app) {
       if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
       if (step === 'finish') {
         const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));
-        E.load(); if (live) E.meta.set('live', '1'); return { counts, live };
+        E.load(); if (live) { for (const j of jobs) E.meta.set('job ' + j.fn, lastDue(j, Date.now())); /* Google did those */ E.meta.set('live', '1'); } return { counts, live };
       }
       throw new Error('Unknown step.');
     }
     /** Reading everything back. PINs and fingerprints of faces only with full=1 (going back to Google). */
     backup(step, q) {
       const E = this.eng, full = q('full') === '1', tabs = [...E.tabs.values()].filter(t => t.getLastRow() && (full || !app.privateTabs.includes(t.name)));
-      const heads = t => t.rows[0].map((h, i) => [String(h).trim(), i]).filter(([h]) => h && (full || !((app.secretColumns || {})[t.name] || []).includes(h)));
+      const heads = t => t.rows[0].map((h, i) => [shown(h).trim(), i]).filter(([h]) => h && (full || !((app.secretColumns || {})[t.name] || []).includes(h)));
       if (step === 'tabs') return { info: {}, tabs: tabs.map(t => { const H = heads(t), d = t.rows.slice(1), all = (i, k) => { const v = d.map(r => r[i]).filter(x => x !== '' && x !== undefined); return v.length > 0 && v.every(x => typeof x === k); };
         return { name: t.name, headers: H.map(h => h[0]), numbers: H.filter(h => all(h[1], 'number')).map(h => h[0]), flags: H.filter(h => all(h[1], 'boolean')).map(h => h[0]), files: [] }; }) };
       if (step === 'rows') {

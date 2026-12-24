@@ -1,0 +1,31 @@
+name = "inventory"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+# All data: one Durable Object with its own database (free plan: must be SQLite). It can be put back to any moment of the last 30 days.
+[[durable_objects.bindings]]
+name = "BOOK"
+class_name = "Book"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Book"]
+
+# TravalBook's database, only to read the Maintenance switch and its picture.
+[[d1_databases]]
+binding = "MAINT_DB"
+database_name = "travalbook"
+database_id = "FILLED-IN-BY-THE-DEPLOY"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "inventory-files"
+
+[vars]
+ALLOWED_ORIGINS = "https://appassets.androidplatform.net"
+
+# Secrets, set by the workflows and never written here: IMPORT_SECRET (only while moving), BACKUP_SECRET, BRIDGE_URL, BRIDGE_SECRET (weekly report), SHARED_SECRET (the other apps)
