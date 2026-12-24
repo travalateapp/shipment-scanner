@@ -5,19 +5,23 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wrap } from './build-gas.mjs';
 const APPS = {
   cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', how: 'Please update the app on your phone. On a computer open __NEW__' },
+  // The real switch of the Inventory also has to point the Shipment Manager, Karigar and Planner to the new address: not built yet.
+  inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, testOnly: true },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
-// Private Sheets: an ID opens nothing by itself.
+// Private Sheets: an ID opens nothing by itself. findSheet: this Sheet can be opened by anyone who has its link, so its ID must never be
+// written here or in a log. Google is asked which Sheet the old app's script belongs to.
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
 if (!A || !['setup', 'test', 'live'].includes(mode)) stop('Unknown app or mode.');
+if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
 const dir = mkdtempSync(join(tmpdir(), 'move-')), tool = f => new URL(f, import.meta.url), secret = () => { const s = randomBytes(32).toString('hex'); console.log('::add-mask::' + s); return s; };
 function run(cwd, what, ...args) { // throws, so that a closed app can be opened again
   try { const out = execFileSync('clasp', ['--json', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), at = out.search(/[[{]/); return at < 0 ? null : JSON.parse(out.slice(at)); }
@@ -35,6 +39,17 @@ function curl(url, body) {
   return [f, ['-sS', '-L', '--max-time', '420', '-H', 'Content-Type: text/plain', '--data-binary', '@' + f, '-K', c]];
 }
 
+if (A.findSheet) {
+  if (!ID.test(env.OLD_APP_ID || '')) stop('The secret with the old app\'s script ID is missing.');
+  try {
+    const all = JSON.parse(readFileSync(join(homedir(), '.clasprc.json'), 'utf8')), c = (all.tokens && all.tokens.default) || { ...(all.token || {}), client_id: (all.oauth2ClientSettings || {}).clientId, client_secret: (all.oauth2ClientSettings || {}).clientSecret };
+    const t = await fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: c.refresh_token, grant_type: 'refresh_token' }) }).then(r => r.json());
+    if (!t.access_token) throw new Error('no sign-in'); console.log('::add-mask::' + t.access_token);
+    const p = await fetch((env.GOOGLE_SCRIPT_API || 'https://script.googleapis.com/v1/projects/') + env.OLD_APP_ID, { headers: { Authorization: 'Bearer ' + t.access_token } }).then(r => r.json());
+    if (!ID.test(p.parentId || '')) throw new Error('no Sheet came back'); A.sheet = p.parentId; console.log('::add-mask::' + A.sheet);
+  } catch (e) { stop('Google did not say which Sheet the old app belongs to: ' + e.message.slice(0, 80)); }
+}
+
 // 1. The mover
 const mine = run(dir, 'Looking for the mover', 'list-scripts').filter(s => s.name === NAME);
 if (mine.length > 1) stop(`There are ${mine.length} projects called "${NAME}". Delete the ones you do not use, then run this again.`);
@@ -44,7 +59,7 @@ if (!ID.test(id)) stop('No project ID came back.');
 const SECRET = secret(), src = join(dir, 'mover', 'src'); mkdirSync(src, { recursive: true });
 for (const f of ['Mover.gs', 'appsscript.json']) cpSync(tool('../google-mover/' + f), join(src, f));
 cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs'));
-if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, tool(`../../${A.folder}/Code.gs`).pathname, 'function app_'));
+if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, (A.files || ['Code.gs']).map(f => tool(`../../${A.folder}/${f}`).pathname).join(','), 'function app_'));
 writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet }) + ';\n');
 writeFileSync(join(dir, 'mover', '.clasp.json'), JSON.stringify({ scriptId: id, rootDir: 'src' }));
 const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--force'); const d = run(cwd, 'Deploying ' + what, 'create-deployment', '--description', what, ...(dep ? ['--deploymentId', dep] : [])); if (!d || !ID.test(d.deploymentId) || !d.versionNumber) throw new Error(what + ': no version came back.'); return d; };
@@ -88,7 +103,8 @@ async function compare() {
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
-  say(`✅ ${names.length - 2} questions to the old and the new server (payroll, summary, register and export of ${now.months} months, everybody's month and payslip): all answers the same.`); return '';
+  const what = now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
+  say(`✅ ${names.filter(n => !['tabs', 'people', 'months'].includes(n)).length} questions to the old and the new server (${what}): all answers the same.`); return '';
 }
 async function photos() {
   for (let round = 0; round < 6; round++) {

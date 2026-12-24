@@ -7,5 +7,7 @@ apps/travalbook/public/index.html
 apps/cashbook/public/index.html
 apps/attendance/public
 apps/attendance/src/code.js
+apps/inventory/public
+apps/inventory/src/code.js
 apps/*/public/screens.json
 apps/*/public/screens.txt

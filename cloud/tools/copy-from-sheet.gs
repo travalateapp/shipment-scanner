@@ -62,11 +62,13 @@ function rawCopy_(ss, tz) {
   var counts = {}, bad = [];
   ss.getSheets().forEach(function (sh) {
     if (!sh.getLastRow() || !sh.getLastColumn()) return;
-    var name = sh.getName(), v = sh.getDataRange().getValues(), part = [], size = 0, from = 0;
+    var name = sh.getName(), range = sh.getDataRange(), v = range.getValues(), notes = range.getNotes(), part = [], size = 0, from = 0;
     while (v.length && v[v.length - 1].every(function (x) { return x === ''; })) v.pop();
     var flush = function () { if (part.length) send_('rows', JSON.stringify({ sheet: name, from: from, rows: part })); from += part.length; part = []; size = 0; };
-    v.forEach(function (r) {
-      r = r.map(function (x) { return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss") } : x; });
+    v.forEach(function (r, i) {
+      r = r.map(function (x) { return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS").replace('.000', '') } : x; });
+      var n1 = {}, has = false; notes[i].forEach(function (t, c) { if (t) { n1[c] = t; has = true; } });
+      if (has) r = { r: r, n: n1 }; // cell notes go along
       var n = JSON.stringify(r).length; if (part.length >= 1000 || size + n > 2000000) flush();
       part.push(r); size += n;
     });
