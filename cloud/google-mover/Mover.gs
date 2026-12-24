@@ -9,13 +9,22 @@ function ready_() {
   UrlFetchApp.fetch('https://travalbook.travalate.workers.dev/health', { muteHttpExceptions: true });
 }
 /** The old app's own code (App.gs) answers the questions of check_(), reading the Sheet through a window that cannot change anything. */
-function check_only_(id) {
+function sandbox_(live, fresh) {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (id && !fresh) return false;
+  P.setProperty('SANDBOX_ID', SpreadsheetApp.openById(live).copy('TEST COPY of the Blinkit Sheet (Planner move) — can be deleted').getId()); P.setProperty('SANDBOX_OF', live); return true;
+}
+function sandboxBook_() {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (!id || id === P.getProperty('SANDBOX_OF') || id === MOVER.CHECK_SHEET || id === MOVER.SECOND) throw new Error('No test copy of the Sheet.');
+  var ss = SpreadsheetApp.openById(id); if (ss.getName().indexOf('TEST COPY') !== 0) throw new Error('Not a test copy.'); return ss;
+}
+function check_only_(id) { return app_(only_read_(SpreadsheetApp.openById(id))).check(); }
+function only_read_(ss) {
   var view = function (o) { return new Proxy(o, { get: function (t, k) { if (!/^(get|is)[A-Z]/.test(k)) return function () { return view(o); }; return function () { var x = t[k].apply(t, arguments); return k === 'getRange' || k === 'getDataRange' ? view(x) : x; }; } }); };
-  var ss = SpreadsheetApp.openById(id), tabs = {}, box = {}, nothing = { get: function (k) { return k in box ? box[k] : null; }, put: function (k, v) { box[k] = String(v); }, remove: function (k) { delete box[k]; }, getAll: function (a) { var o = {}; a.forEach(function (k) { if (k in box) o[k] = box[k]; }); return o; }, putAll: function (o) { for (var k in o) box[k] = o[k]; } };
+  var tabs = {}, box = {}, nothing = { get: function (k) { return k in box ? box[k] : null; }, put: function (k, v) { box[k] = String(v); }, remove: function (k) { delete box[k]; }, getAll: function (a) { var o = {}; a.forEach(function (k) { if (k in box) o[k] = box[k]; }); return o; }, putAll: function (o) { for (var k in o) box[k] = o[k]; } };
   var props = { getProperty: function () { return null; }, getProperties: function () { return {}; }, setProperty: function () {}, deleteProperty: function () {} };
   var book = { getSheets: function () { return ss.getSheets().map(function (s) { var n = s.getName(); return tabs[n] || (tabs[n] = view(s)); }); }, getSheetByName: function (n) { if (!(n in tabs)) { var s = ss.getSheetByName(n); tabs[n] = s && view(s); } return tabs[n]; }, getSpreadsheetTimeZone: function () { return ss.getSpreadsheetTimeZone(); }, insertSheet: function () { throw new Error('read only'); } };
-  return app_({ SpreadsheetApp: { getActive: function () { return book; }, getActiveSpreadsheet: function () { return book; }, openById: function () { throw new Error('read only'); }, flush: function () {} }, CacheService: { getScriptCache: function () { return nothing; } }, PropertiesService: { getScriptProperties: function () { return props; } },
-    LockService: { getScriptLock: function () { return { waitLock: function () {}, tryLock: function () { return true; }, releaseLock: function () {} }; } }, Session: Session, Logger: Logger, ContentService: ContentService, DriveApp: {}, Utilities: Utilities, Date: Date, ScriptApp: {}, MailApp: {}, SHARED_SECRET: '' }).check();
+  return { SpreadsheetApp: { getActive: function () { return book; }, getActiveSpreadsheet: function () { return book; }, openById: function () { throw new Error('read only'); }, flush: function () {} }, CacheService: { getScriptCache: function () { return nothing; } }, PropertiesService: { getScriptProperties: function () { return props; } },
+    LockService: { getScriptLock: function () { return { waitLock: function () {}, tryLock: function () { return true; }, releaseLock: function () {} }; } }, Session: Session, Logger: Logger, ContentService: ContentService, DriveApp: {}, Utilities: Utilities, Date: Date, ScriptApp: {}, MailApp: {}, SHARED_SECRET: '' };
 }
 function doPost(e) {
   var out = { ok: false }, lock = LockService.getScriptLock(), mine = false;
@@ -25,6 +34,11 @@ function doPost(e) {
     if (p.do === 'files') { JOB = p; out = { ok: true, files: rawFiles_(p.ids) }; }
     else if (!(mine = lock.tryLock(1000))) throw new Error('BUSY');
     if (p.do === 'ready') { ready_(); out = { ok: true }; }
+    // The rehearsal of an app whose Sheet follows it: only ever in a COPY of the Sheet, made here once.
+    if (p.do === 'sandbox') { out = { ok: true, made: sandbox_(p.SHEET_ID, p.fresh === true) }; }
+    if (p.do === 'check2') out = { ok: true, check: app_(only_read_(sandboxBook_())).check2() };
+    if (p.do === 'follow') out = follow_(p, { book: sandboxBook_(), second: p.SECOND_ID || MOVER.SECOND ? SpreadsheetApp.openById(MOVER.SECOND) : null, secondOnly: new RegExp(MOVER.SECOND_ONLY || '^$'), key: 'sandbox', app: function (g) { return app_(g); } });
+    if (p.sandbox) p.SHEET_ID = sandboxBook_().getId();
     if (p.do === 'check') out = { ok: true, check: check_only_(p.SHEET_ID) };
     if (p.do === 'copy') {
       if (!/^https:\/\/[a-z-]+\.travalate\.workers\.dev$/.test(p.WORKER_URL)) throw new Error('Unknown server.');

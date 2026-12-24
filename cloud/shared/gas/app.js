@@ -10,6 +10,7 @@
 //   formulas        true: a text that starts with = is a formula
 //   other           'SM/': tabs of a second Sheet, which Code.gs opens by its id, carry this in front of their name
 //   bind            { 'host': 'BINDING' }: other apps of ours that Code.gs asks
+//   follow          a Google Sheet that follows the app (follow.js)
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
@@ -17,6 +18,7 @@
 import { sameSecret } from '../lib.js';
 import { Engine, shown } from './engine.js';
 import { Gate } from './gate.js';
+import { Follow } from './follow.js';
 
 const HOUR = 3600000, IST = 19800000, DAY = 86400000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
 async function allow(env, request, name) {
@@ -34,7 +36,7 @@ export function gasApp(app) {
   class Book {
     constructor(ctx, env) {
       this.ctx = ctx; this.env = env; this.maintAt = 0;
-      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null;
+      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null; this.follow = app.follow ? new Follow(this, app.follow) : null; this.turn = Promise.resolve();
       ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(nextTime(jobs, Date.now())); });
     }
     get live() { return this.eng.meta.get('live') === '1'; }
@@ -67,6 +69,7 @@ export function gasApp(app) {
       try { this.ctx.storage.transactionSync(() => E.save()); } catch (e) { E.load(); throw e; } // memory and database never differ
       if ([...E.sql.exec('SELECT 1 FROM waiting LIMIT 1')].length) this.ctx.waitUntil(this.storeFiles());
       if ([...E.sql.exec('SELECT 1 FROM outbox LIMIT 1')].length) this.ctx.waitUntil(this.sendMail());
+      if (this.follow && this.follow.on && !this.follow.busy && this.follow.waiting().n) this.ctx.waitUntil(this.follow.drain());
     }
     /** Photos are first safe in the database, then move to the file storage. */
     async storeFiles() {
@@ -114,10 +117,20 @@ export function gasApp(app) {
     async exec(contents, ip) {
       let b = null; try { b = JSON.parse(contents); } catch { /* Code.gs answers */ }
       const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
-      await this.readMaint(fn === 'maintImage'); const text = (await this.run(c => c.doPost({ postData: { contents } }))).text; return g ? this.gate.after(g, text) : text;
+      await this.readMaint(fn === 'maintImage');
+      if (this.follow && this.follow.on) { await this.turn; if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
+      const text = (await this.run(c => c.doPost({ postData: { contents } }))).text; return g ? this.gate.after(g, text) : text;
+    }
+    /** A function that runs in the Sheet: everybody else waits until it is done and fetched. Tapped twice: done once. */
+    async inSheet(b) {
+      const E = this.eng, key = /^[\w-]{8,64}$/.test(String(b.rid || '')) ? 'rid_' + b.rid : '', hit = key && E.cache.get(key); if (hit) return hit.v;
+      let free; this.turn = new Promise(r => { free = r; }); let v;
+      try { v = JSON.stringify({ ok: true, result: await this.follow.google(b) }); } catch (e) { v = JSON.stringify({ ok: false, error: String((e && e.message) || e) }); } finally { free(); }
+      if (key && v.length < 95000) { E.cache.set(key, { v, until: Date.now() + 600000 }); E.newCache.add(key); this.save(); } return v;
     }
     async alarm() {
-      await this.ctx.storage.setAlarm(nextTime(jobs, Date.now()));
+      const follows = this.follow && this.follow.on; await this.ctx.storage.setAlarm(Math.min(nextTime(jobs, Date.now()), follows ? Date.now() + (this.follow.waiting().n ? 1 : app.follow.every || 10) * 60000 : Infinity));
+      if (follows) await this.follow.tick();
       if (this.live) await this.runJobs();
       if (this.live && app.hourly) { await this.readMaint(false); try { await this.run(c => c[app.hourly]()); } catch (e) { console.error('hourly: ' + e.message); } }
       this.eng.sql.exec('DELETE FROM cache WHERE until < ?', Date.now()); if (this.gate) this.gate.tidy(); await this.storeFiles(); await this.sendMail();
@@ -126,6 +139,7 @@ export function gasApp(app) {
       const url = new URL(request.url), path = url.pathname, q = k => url.searchParams.get(k) || '', json = x => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
       try {
         if (path === '/live') return json({ ok: true, app: app.name, live: this.live }); // the other apps ask when to change over
+        if (path === '/sync') return json({ ok: true, ...(this.follow ? this.follow.waiting() : { on: false }) });
         if (path === '/exec') {
           if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           if (!app.ping) return json({ ok: true, app: app.app });
@@ -147,6 +161,11 @@ export function gasApp(app) {
         if (t.rows.length !== from) throw new Error('rows out of order');
         rows.forEach(r => { const x = (Array.isArray(r) ? r : r.r).map(v => (v && v.$d ? new Date(Date.parse(v.$d + 'Z') - IST) : v ?? '')); if (r.n) x.notes = r.n; if (r.f) x.forms = r.f; t.rows.push(x); }); t.touch(from, true); this.ctx.storage.transactionSync(() => E.save()); return { rows: t.rows.length };
       }
+      if (step === 'follow') { const { on } = await request.json(); if (on) { const a = await this.follow.ask({ step: 'begin' }); if (!a.ok) throw new Error(a.error); sql.exec("DELETE FROM sqlite_sequence WHERE name = 'journal'"); } this.follow.turn(on === true); if (on) await this.ctx.storage.setAlarm(Date.now() + 60000); return this.follow.waiting(); }
+      if (step === 'check2') { const o = this.code.check2(); this.code.reset(); return o; }
+      if (step === 'drain') { await this.follow.drain(); return this.follow.waiting(); }
+      if (step === 'pull') return { done: await this.follow.pull() };
+      if (step === 'play') { const { seed, n } = await request.json(); return app.play(this, seed, n); }
       if (step === 'wanted') return { files: app.wanted ? app.wanted(E).filter(id => !E.file(id)) : [] };
       if (step === 'file') { // the photo keeps its Drive id, so the tabs need no change
         const id = q('id'), mime = q('mime') || 'application/octet-stream', body = await request.arrayBuffer(); if (!/^[\w-]{10,100}$/.test(id)) throw new Error('Bad file id.');
@@ -180,7 +199,7 @@ export function gasApp(app) {
       if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
       if (path === '/health') return Response.json({ ok: true, app: app.name }, { headers: h });
-      if (path !== '/exec' && path !== '/live' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
+      if (path !== '/exec' && path !== '/live' && path !== '/sync' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
       const r = await env.BOOK.get(env.BOOK.idFromName(app.app), { locationHint: 'apac' }).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;
     },
   };
