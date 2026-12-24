@@ -1,0 +1,21 @@
+// Makes apps/<app>/public/index.html from the app's own page: the same page, only its connection block is swapped.
+//   node tools/build-page.mjs travalbook ../daily-task-app/Index.html
+// A page that only knows Apps Script (no connection block) gets the block in front of its first script.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+const [app, src] = process.argv.slice(2), root = new URL('../', import.meta.url), html = readFileSync(src, 'utf8');
+const eol = html.includes('\r\n') ? '\r\n' : '\n', at = f => readFileSync(new URL(f, root), 'utf8');
+const block = at('tools/connector.js').replace('/*APP*/', () => at(`apps/${app}/page-app.js`).trim()).replace(/\r?\n/g, eol);
+const from = html.indexOf('/* ══ Android app: stand-in for google.script.run ══'), endMark = ['window.google = { script: { run: runner(null, null) } };', '})();', ''].join(eol);
+let out;
+if (from >= 0) {
+  const to = html.indexOf(endMark, from);
+  if (to < 0) throw new Error('The end of the connection block was not found in ' + src);
+  out = html.slice(0, from) + block + html.slice(to + endMark.length);
+} else {
+  const s = html.search(/<script(?![^>]*src=)/i);
+  if (s < 0) throw new Error('No script found in ' + src);
+  out = html.slice(0, s) + '<script>' + eol + block + '</script>' + eol + html.slice(s);
+}
+mkdirSync(new URL(`apps/${app}/public/`, root), { recursive: true });
+writeFileSync(new URL(`apps/${app}/public/index.html`, root), out);
+console.log(`apps/${app}/public/index.html written (${Math.round(out.length / 1024)} KB)`);

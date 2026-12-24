@@ -1,0 +1,6 @@
+node_modules
+.wrangler
+.dev.vars
+
+# made during each install from ../daily-task-app/Index.html
+apps/travalbook/public/index.html

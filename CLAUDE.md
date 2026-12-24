@@ -14,6 +14,7 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `production/` | Hosted copy of `production-app/Index.html` (GitHub Pages) | Keep identical to `production-app/Index.html` |
 | `android/` | Android wrapper app (APK built by `.github/workflows/android-apk.yml`) | |
 | `walkie-worker/` | Walkie-talkie relay for the Attendance app (Cloudflare Worker, not Apps Script) | Deployed by hand with `npx wrangler deploy`; see its `README.md` |
+| `cloud/` | Cloudflare version of the apps (Workers + D1 + R2), TravalBook first; a test copy until switch night | Auto-install: `.github/workflows/deploy-travalbook-cloud.yml`; its tests compare it with `daily-task-app/Code.gs` |
 | `inventory-app/` | Travalate Inventory App | `Code.gs`, `StockSnapshot.gs`, `InventoryForm.html`; auto-deploy: `.github/workflows/deploy-inventory.yml` |
 | `inventory-android/` | Android app for the Inventory (APK built by `.github/workflows/inventory-apk.yml`, release `inventory-apk`) | Bundles `inventory-app/InventoryForm.html` at build time |
 | `shipment-app/` | Travalate Shipment Manager (Apps Script side) | `Code.gs` + `Index.html` |

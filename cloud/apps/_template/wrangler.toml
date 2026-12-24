@@ -1,0 +1,29 @@
+name = "example"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "example"
+database_id = "PUT-YOUR-DATABASE-ID-HERE"   # shown by: npx wrangler d1 create example
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "example-files"
+
+[triggers]
+crons = []   # the free plan allows 5 timers for the whole account: use one per app at most
+
+[vars]
+TIMEZONE = "Asia/Kolkata"
+# Pages that may use this server: the iPhone page (GitHub Pages) and the Android app.
+ALLOWED_ORIGINS = "https://travalateapp.github.io,https://appassets.androidplatform.net"
+
+# Secrets are never written here. Set them with: npx wrangler secret put NAME
+#   SETTINGS_KEY   (long random text: encrypts the Firebase key and the Production secret in the database)
+#   IMPORT_SECRET  (long random text: only for copying the data; delete it afterwards)

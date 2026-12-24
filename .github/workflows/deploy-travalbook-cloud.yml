@@ -1,0 +1,67 @@
+name: Install TravalBook on Cloudflare (test copy)
+
+# Installs the Cloudflare version of TravalBook from cloud/. The TravalBook your team uses (daily-task-app/, on Google)
+# is not touched by this. It starts empty: nobody can log in until its data is copied, and it sends no notifications.
+# GitHub secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. Later, when needed: TRAVALBOOK_IMPORT_SECRET (copying the
+# data), TRAVALBOOK_BACKUP_SECRET (nightly copy), TRAVALBOOK_BRIDGE_URL and TRAVALBOOK_BRIDGE_SECRET (tools/google-bridge.gs).
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/**', '.github/workflows/deploy-travalbook-cloud.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: travalbook-cloud
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the page
+        run: npm run page:travalbook
+      - name: Compare with the live app's code (made-up people)
+        run: npm test
+      - name: Database and file storage
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs prepare travalbook
+      - name: Database tables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply travalbook --remote -c apps/travalbook/wrangler.toml
+      - name: Install the app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c apps/travalbook/wrangler.toml
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          IMPORT_SECRET: ${{ secrets.TRAVALBOOK_IMPORT_SECRET }}
+          BACKUP_SECRET: ${{ secrets.TRAVALBOOK_BACKUP_SECRET }}
+          BRIDGE_URL: ${{ secrets.TRAVALBOOK_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.TRAVALBOOK_BRIDGE_SECRET }}
+        run: node tools/install.mjs secrets travalbook
+      - name: Does it answer?
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs check travalbook

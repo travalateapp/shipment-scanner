@@ -1,0 +1,73 @@
+# Travalate on Cloudflare
+
+One folder for all apps. TravalBook is the first; the others follow with the same base.
+
+| Folder | What it is |
+|---|---|
+| `shared/` | Used by every app: safe saving (`lib`), requests (`server`), photos and files (`files`), Maintenance Mode (`maintenance`), notifications (`firebase`), Sheet copy and backup (`sheets`), app-to-app calls (`connect`) |
+| `apps/travalbook/` | TravalBook: its rules (`src`), tables (`migrations`), page (`public`), settings (`wrangler.toml`) |
+| `apps/_template/` | The starting point for the next app, with its own test |
+| `tools/` | `copy-from-sheet.gs` (move an app's data in), `copy-to-sheet.gs` (nightly copy, and going back), `google-bridge.gs` (reset emails, and the maintenance switch of the apps still on Google), `build-page.mjs` |
+| `test/` | Runs the old Apps Script code and the new server side by side. `npm test` |
+
+Every app has its **own** Worker, database and file storage. Change `shared/` → run `npm test` → deploy the apps one by one.
+
+## TravalBook: setup
+
+`.github/workflows/deploy-travalbook-cloud.yml` does the installing, on every merge that changes `cloud/` or by hand (Actions → Run
+workflow): it tests, makes the database and file storage if they are missing, updates the tables, installs the app and sets its secrets.
+
+1. GitHub secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts, D1 and Workers R2 Storage: write) and `CLOUDFLARE_ACCOUNT_ID`
+2. Run it. The summary shows the `workers.dev` address. `SETTINGS_KEY` is made once and stays in Cloudflare only.
+3. Three different long random texts as GitHub secrets, then run it again: `TRAVALBOOK_IMPORT_SECRET`, `TRAVALBOOK_BACKUP_SECRET`,
+   `TRAVALBOOK_BRIDGE_SECRET` (and `TRAVALBOOK_BRIDGE_URL` after step 4)
+4. `tools/google-bridge.gs`: the steps are in the file
+5. `tools/copy-from-sheet.gs`: run `copyAll`. The log must say "All rows match" and list no files as not copied.
+6. Open the `workers.dev` link and test. While `PUSH_ONLY = "nobody"` nobody gets notifications; put your own employee id there to test them.
+7. Admin → More: set the PIN, the Firebase files and the Production link again (they cannot be copied).
+8. `tools/copy-to-sheet.gs`: run `turnOnNightlyCopy`
+
+## Switch night
+
+1. Stop the old app **without archiving it** (an archived link can never be used again): Deploy → Manage deployments → ✏ Edit →
+   "Who has access": **Only myself** → Deploy. Delete its `cronTick` trigger. Leave the Sheet alone, and do not merge changes to
+   `daily-task-app/` (its auto-deploy could open it again).
+2. Run `copyAllAndGoLive`.
+3. Set `PUSH_ONLY = ""` in `wrangler.toml` and merge it.
+4. Put the `workers.dev` address in `apps/travalbook/page-app.js`, run `npm run page:travalbook`, deploy, and release that page to
+   GitHub Pages (`dailytask/`) and the Android app.
+5. Delete `TRAVALBOOK_IMPORT_SECRET` in GitHub, and IMPORT_SECRET in Cloudflare (Workers → travalbook → Settings)
+
+## Maintenance Mode
+
+Pramil's switch in Admin → Maintenance still closes all 8 apps. The "Travalate Maintenance" Sheet stays the master for the apps on
+Google: TravalBook first changes the Sheet through the bridge, then its own database. ON or OFF typed in the Sheet by hand reaches
+TravalBook within 5 minutes. Until the switch night the copy only *follows* the Sheet: its own switch is refused, so testing can never
+close the real apps. `MAINT_USER` in `wrangler.toml` is Pramil's employee id; it does not change in the move.
+
+## Going back to the old app
+
+1. In `tools/copy-to-sheet.gs` add the script properties `SHEET_ID` and `COPY_BACK = YES`.
+2. `npx wrangler delete -c apps/travalbook/wrangler.toml` stops the app. Do this **after** step 3 (the script needs it), with the team told not to use it.
+3. Run `copyBackToOldApp`. It first saves a full copy of the original spreadsheet, then the log shows a `chat_seq` number.
+4. In the old app's Apps Script set the script property `chat_seq` to that number, set "Who has access" back to **Anyone**, and add the
+   `cronTick` trigger again. Release the old page and Android app again.
+
+A single mistake in the data needs none of this: `npx wrangler d1 time-travel restore travalbook --timestamp=...` (last 7 days on the free plan).
+
+## The next app
+
+1. Copy `apps/_template`, rename it, set the names in `wrangler.toml`, and write the tables in `migrations/0001_init.sql`.
+2. Port the functions from its `Code.gs` into `src/`. List its Sheet tabs in `sheets`: copying, nightly copy and going back then work.
+3. Compare old and new like `apps/travalbook/test/compare.test.mjs`. Only switch when every answer is the same.
+4. When the other app it talks to is also here, add `[[services]]` to `wrangler.toml` and drop the link and secret.
+
+Rules that keep all apps inside the free plan (the limits are shared by the whole account):
+
+- Read only the rows you need, through an index. Never load a whole table and filter it in code.
+- Stock and other totals: keep a running total table, updated in the same `write()` as the entry.
+- One timer per app at most (5 for the account). Several jobs can share it, as in `apps/travalbook/src/timed.js`.
+- 10 ms of computing per request on the free plan. Measure an app's heaviest screens before moving it; if some stay over 10 ms, the $5 plan solves it.
+- Logins stay per app for now. A shared login can come later as its own database (8 apps + 1 = 9 of the 10 free databases).
+
+Order: TravalBook, Cash Book, PO app, Attendance, Inventory, Production, Blinkit Planner, Shipment Manager. One at a time, each with a few days of testing.
