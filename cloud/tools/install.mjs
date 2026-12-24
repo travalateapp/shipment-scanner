@@ -38,7 +38,7 @@ if (step === 'prepare') {
   const put = async (name, text) => { must(await api(path, 'PUT', { name, text, type: 'secret_text' }), 'Secret ' + name); say('Secret set: ' + name); };
   // Only ever made once: with another key the saved Firebase and Production keys could not be read any more.
   if (!have.includes('SETTINGS_KEY')) await put('SETTINGS_KEY', randomBytes(32).toString('hex'));
-  for (const name of ['IMPORT_SECRET', 'BACKUP_SECRET', 'BRIDGE_URL', 'BRIDGE_SECRET']) if (env[name]) await put(name, env[name]);
+  for (const name of ['IMPORT_SECRET', 'BACKUP_SECRET', 'BRIDGE_URL', 'BRIDGE_SECRET'] /* the last three: tools/google-helper.mjs */) if (env[name]) await put(name, env[name]);
 } else if (step === 'check') {
   const url = `https://${app}.${await address()}.workers.dev`;
   for (let i = 0; ; i++) {

@@ -24,7 +24,8 @@ Not an Apps Script app: `walkie-worker/` is the free Cloudflare Worker that carr
 (push-to-talk). Setup: `walkie-worker/README.md`.
 
 `cloud/` is the Cloudflare version of the apps, TravalBook first. It is a test copy: the team still uses `daily-task-app/`.
-Installed by `deploy-travalbook-cloud.yml`; details in `cloud/README.md`.
+Installed by `deploy-travalbook-cloud.yml`; its Google side (one extra Apps Script, "TravalBook helper") by
+`set-up-travalbook-helper.yml`; details in `cloud/README.md`.
 
 ## Maintenance Mode
 

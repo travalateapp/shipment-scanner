@@ -212,7 +212,7 @@ export async function requestPasswordReset(cx, email) {
     '\n\nIt works for 10 minutes. If you did not ask for this, ignore this email — your password stays the same.\n\nTravalate');
   return { sent: true };
 }
-/** Email goes through a very small Apps Script (tools/google-bridge.gs), because Workers cannot send Gmail. */
+/** Email goes through a very small Apps Script (google/Bridge.gs), because Workers cannot send Gmail. */
 async function sendMail(cx, to, subject, body) {
   if (!cx.env.BRIDGE_URL || !cx.env.BRIDGE_SECRET) throw new Error('Reset emails are not set up yet. Ask an admin to set a new password for you.');
   try { await bridge(cx, { do: 'mail', to, subject, body }); } catch { throw new Error('The email could not be sent. Try again in a few minutes.'); }

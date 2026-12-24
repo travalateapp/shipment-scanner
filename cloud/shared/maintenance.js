@@ -1,6 +1,6 @@
 // Maintenance Mode: one switch for all the apps, turned on and off by Pramil in TravalBook → Admin → Maintenance.
 // The apps still on Google read it from the "Travalate Maintenance" Sheet, so that Sheet stays the master: a change is
-// first written there (through tools/google-bridge.gs) and then kept in this database, where every request checks it.
+// first written there (through google/Bridge.gs) and then kept in this database, where every request checks it.
 import { metas, parseJson, setMeta, write } from './lib.js';
 
 export const MAINT_MSG = 'Maintenance Mode On – Mark 8 in Production'; // the pages look for this text
@@ -14,7 +14,7 @@ export async function maintStop(cx, employeeId) {
 }
 export const isPramil = (cx, employeeId) => !!cx.env.MAINT_USER && employeeId === cx.env.MAINT_USER;
 
-/** Calls tools/google-bridge.gs (reset emails and the maintenance Sheet: things only a Google account can do). */
+/** Calls google/Bridge.gs (reset emails and the maintenance Sheet: things only a Google account can do). */
 export async function bridge(cx, what) {
   if (!cx.env.BRIDGE_URL || !cx.env.BRIDGE_SECRET) throw new Error('The Google bridge is not set up yet (see README).');
   const r = await fetch(cx.env.BRIDGE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: cx.env.BRIDGE_SECRET, ...what }), signal: AbortSignal.timeout(25000) });

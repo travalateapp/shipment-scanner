@@ -2,8 +2,8 @@ name: Install TravalBook on Cloudflare (test copy)
 
 # Installs the Cloudflare version of TravalBook from cloud/. The TravalBook your team uses (daily-task-app/, on Google)
 # is not touched by this. It starts empty: nobody can log in until its data is copied, and it sends no notifications.
-# GitHub secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. Later, when needed: TRAVALBOOK_IMPORT_SECRET (copying the
-# data), TRAVALBOOK_BACKUP_SECRET (nightly copy), TRAVALBOOK_BRIDGE_URL and TRAVALBOOK_BRIDGE_SECRET (tools/google-bridge.gs).
+# GitHub secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and TRAVALBOOK_IMPORT_SECRET for copying the data.
+# The Google side (reset emails, maintenance switch, nightly copy): set-up-travalbook-helper.yml.
 
 on:
   push:
@@ -56,9 +56,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           IMPORT_SECRET: ${{ secrets.TRAVALBOOK_IMPORT_SECRET }}
-          BACKUP_SECRET: ${{ secrets.TRAVALBOOK_BACKUP_SECRET }}
-          BRIDGE_URL: ${{ secrets.TRAVALBOOK_BRIDGE_URL }}
-          BRIDGE_SECRET: ${{ secrets.TRAVALBOOK_BRIDGE_SECRET }}
         run: node tools/install.mjs secrets travalbook
       - name: Does it answer?
         env:

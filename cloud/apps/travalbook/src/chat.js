@@ -188,6 +188,8 @@ export async function chatSkus(cx, token) {
 const cutLines = list => (Array.isArray(list) ? list : []).map(l => ({ sku: String(l.sku || '').trim(), qty: Number(l.qty) })).filter(l => l.sku || l.qty).slice(0, 30);
 async function sendCuttings(cx, emp, lines, text) {
   if (!lines.length) return [];
+  // The test copy may be connected to the real Production app, but must never put cuttings in its Cutting Room.
+  if ((await metas(cx, 'live')).live !== '1') throw new Error('This is the test copy: cuttings are not sent to the real Production app.');
   const r = await productionCall(cx, { action: 'addCuttings', lines, by: emp.name, note: text.slice(0, 150) });
   return (r.added || []).map(a => ({ sku: a.item, qty: a.qty, id: a.id }));
 }
