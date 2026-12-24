@@ -9,7 +9,7 @@ http.createServer((q, s) => {
   if (u.pathname === '/offer') {
     const kind = u.searchParams.get('kind') || 'good', mark = u.searchParams.get('name');
     const add = { good: `localStorage.setItem('kept','yes')`, broken: `throw new Error('broken on purpose')`, damaged: '', 'needs-login': `if(localStorage.getItem('kept')!=='yes')throw new Error('storage was lost')` }[kind];
-    const text = base.replace('</head>', () => `<script>/* ${mark} */${add}</script></head>`); now = { text: kind === 'damaged' ? text.slice(0, 50000) : text, about: { v: ++v, sha256: createHash('sha256').update(text).digest('hex'), needsApp: 0 } };
+    const end = base.lastIndexOf('</body>'), text = base.slice(0, end) + `<script>/* ${mark} */${add}</script>` + base.slice(end); now = { text: kind === 'damaged' ? text.slice(0, 50000) : text, about: { v: ++v, sha256: createHash('sha256').update(text).digest('hex'), needsApp: 0 } };
     return s.end(now.about.sha256.slice(0, 8));
   }
   if (u.pathname === '/off' || u.pathname === '/on') { off = u.pathname === '/off'; return s.end('ok'); }
