@@ -178,7 +178,7 @@ async function rehearsal() {
       for (let k = 0; k < 12; k++) { w = await cf('drain'); if (!w.n) break; await sleep(WAIT); } if (w.n || w.error) return `Round ${i}: the Sheet did not follow (${w.error || 'still waiting'}).`;
       const a = await asked({ do: 'check2' }), b = await cf('check2'); if (!a || !a.ok) return 'The copy of the Sheet could not be asked: ' + String((a && a.error) || 'no answer').slice(0, 150);
       const bad = [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); if (bad.length) {
-        for (const only of bad.slice(0, 3)) { const x = (await asked({ do: 'check2', only }) || {}).check || {}, y = await cf('check2', { only }), l = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => x[k] !== y[k]); console.log(`${only}: ${l.length} cells differ (row column: Sheet / app = kind, length, note length, fingerprint): ` + l.slice(0, 12).map(k => `[${k}: ${x[k] || '-'} / ${y[k] || '-'}]`).join(' ')); }
+        for (const only of bad.slice(0, 3)) { const x = (await asked({ do: 'check2', only }) || {}).check || {}, y = await cf('check2', { only }), l = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => String(x[k]).replace(/^\w+ /, '') !== String(y[k]).replace(/^\w+ /, '')); console.log(`${only}: ${l.length} cells differ (row column: Sheet / app = kind, length, note length, fingerprint): ` + l.slice(0, 12).map(k => `[${k}: ${x[k] || '-'} / ${y[k] || '-'}]`).join(' ')); }
         return `Round ${i} (${seed}): not the same in ` + bad.join(', ');
       }
       console.log(`Round ${i}: ${Object.keys(b).length} tabs the same (${Math.round((Date.now() - t0) / 1000)} s).`);

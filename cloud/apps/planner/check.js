@@ -33,7 +33,7 @@ function repair_(st) {
 }
 /** After changes: what both sides must have the same, cell by cell: the app's own tabs, and names, RO columns and notes of the month tabs. */
 function check2_(only) { // only: one tab, cell by cell (positions, kinds and short fingerprints; never the contents)
-  const out = {}, text = v => (v instanceof Date ? Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') /* before 1907 India was not +5:30 for Google */ : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v).replace(/^'/, '').replace(/^0+(?=\d)/, ''));
+  const out = {}, text = v => (v instanceof Date ? Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') /* before 1907 India was not +5:30 for Google */ : typeof v === 'number' ? String(Number.isInteger(v) ? v : Math.round(v * 1e6) / 1e6) /* a 14-digit RO number gets decimals from the rounding */ : String(v).replace(/^'/, '').replace(/^0+(?=\d)/, ''));
   SpreadsheetApp.getActive().getSheets().forEach(sh => {
     const n = sh.getName(), month = /^[A-Z][a-z]+ 20\d\d$/.test(n), qc = /^(swiggy planning|zepto)\s*$/i.test(n); if (!sh.getLastRow() || !(month || qc || /^(Planner .+|RO Log)$/.test(n))) return;
     const w = month ? FIRST_RO_COL - 1 + roColCount_(sh) : sh.getLastColumn(), r = sh.getRange(1, 1, sh.getLastRow(), w), v = r.getValues(), nn = r.getNotes(), f = r.getFormulas(), cells = [];
