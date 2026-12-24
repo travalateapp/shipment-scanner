@@ -25,7 +25,7 @@ const APPS = {
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
+if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
 if (A.testOnly && mode === 'live') stop('The switch of this app is not ready yet: only a test copy is possible.');
 if (A.notAfter && mode === 'live') { // night jobs: not between 23:00 and 00:20, India time, and not on the 1st of a month
   const t = new Date((Number(env.NOW) || Date.now()) + 198e5), h = t.getUTCHours();
@@ -48,6 +48,12 @@ function curl(url, body) {
   return [f, ['-sS', '-L', '--max-time', '420', '-H', 'Content-Type: text/plain', '--data-binary', '@' + f, '-K', c]];
 }
 
+if (mode === 'look') { // only reads the old app's project: is it what this repo says, and what else uses the app's functions? Names only.
+  const g = join(dir, 'look'); mkdirSync(g); run(g, 'Opening the old app', 'clone', env.OLD_APP_ID, '--rootDir', '.'); const all = readdirSync(g).filter(f => /\.(js|gs|html|json)$/.test(f) && f !== '.clasp.json').sort(), read = f => readFileSync(join(g, f), 'utf8').replace(/\r\n/g, '\n');
+  const repo = readFileSync(tool(`../../${A.folder}/${A.files[0]}`), 'utf8').replace(/\r\n/g, '\n'), fns = [...repo.matchAll(/^(?:function|const|let|var) (\w+)/gm)].map(m => m[1]), m = JSON.parse(read('appsscript.json'));
+  for (const f of all) { const t = read(f), mine = f.replace(/\.\w+$/, '') === A.files[0].replace(/\.gs$/, ''); console.log(`${f}: ${mine ? (t.trim() === repo.trim() ? 'the same as in GitHub' : 'NOT the same as in GitHub') : 'uses: ' + ([...new Set(fns.filter(n => new RegExp('\\b' + n + '\\b').test(t.replace(/\/\*[^]*?\*\/|\/\/.*$/gm, ''))))].join(', ') || 'nothing')}${!mine && /\.(js|gs)$/.test(f) ? '; has: ' + [...t.matchAll(/^(?:function|const|let|var) (\w+)/gm)].map(x => x[1]).join(', ') : ''}`); }
+  console.log('Permissions written in the project: ' + ((m.oauthScopes || []).map(s => s.split('/').pop()).join(', ') || 'none (worked out by Google)') + '; time zone ' + m.timeZone + '; web app ' + JSON.stringify(m.webapp || null)); process.exit(0);
+}
 if (A.findSheet) {
   if (!ID.test(env.OLD_APP_ID || '')) stop('The secret with the old app\'s script ID is missing.');
   try {

@@ -2,6 +2,7 @@ name: Move an app (Google → Cloudflare)
 
 # Started by hand only. Copies an app's Sheet and bill photos to its Cloudflare database (cloud/tools/move.mjs).
 #   setup  makes the Apps Script project "Travalate mover (Cloudflare)"; Pramil runs "allow" there once, for all apps
+#   look   only reads the old app's project (Planner): is it the same as in GitHub?
 #   test   a test copy: nothing on Google is changed
 #   live   the real switch: test copy, old app closed, last copy, live. If anything is wrong the old app is opened again
 # Every run uses new secrets and removes them at the end.
@@ -15,7 +16,7 @@ on:
         required: true
       mode:
         type: choice
-        options: [setup, test, live, rehearse, rehearse-new-copy]
+        options: [setup, test, live, look, rehearse, rehearse-new-copy]
         default: setup
 
 permissions:
