@@ -1058,7 +1058,7 @@ function avatarColor(id) {
 function initials(name) {
   if (!name) return '?';
   const parts = name.trim().split(/\s+/);
-  return ((parts[0]||'')[0] + (parts[1]||'')[0]).toUpperCase();
+  return parts.slice(0, 2).map(p => p.charAt(0)).join('').toUpperCase() || '?'; // one word: one letter
 }
 function shiftDate(dateStr, days) {
   const [y,m,d] = dateStr.split('-').map(Number);

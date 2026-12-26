@@ -26,6 +26,9 @@ for (const [text, want] of [
 assert.equal(q('rent 31st', '2027-02-10')[2], '2027-03-31');
 ok('quick add: people, days, times, amounts and repeats');
 
+const ini = new Function(page.slice(page.indexOf('function initials('), page.indexOf('function shiftDate(')) + 'return initials;')();
+assert.deepEqual(['Romi', ' Romi ', 'Nirav Prajapati', 'a b c', '', ' '].map(ini), ['R', 'R', 'NP', 'AB', '?', '?']); ok('initials: one-word names too');
+
 // ── The server ──
 const w = await worker('travalbook', { ALLOW_BOOTSTRAP: '1' });
 const N = async (fn, ...args) => { const r = await w.call({ fn, args }); if (!r.ok) throw new Error(r.error); return r.result; };
