@@ -29,8 +29,8 @@ const APPS = {
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
-if (A.testOnly && !['setup', 'test'].includes(mode)) stop('Only a test copy so far: the switch of this app is not built yet.');
+if (!A || !['setup', 'test', 'live', ...(A && A.testOnly ? ['look'] : []), ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
+if (A.testOnly && !['setup', 'test', 'look'].includes(mode)) stop('Only a test copy so far: the switch of this app is not built yet.');
 if (A.follows && mode !== 'look' && mode !== 'setup') { // the keys of a live app must never be replaced
   const l = await fetch((env.WORKER_TEST_URL || `https://${app}.travalate.workers.dev`) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.ok) stop('The new server does not answer.');
   if (l.live && mode !== 'back') stop('The app is live already: nothing was changed.'); if (!l.live && mode === 'back') stop('The app is not live on Cloudflare: nothing to bring back.');
