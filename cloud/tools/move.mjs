@@ -91,7 +91,7 @@ const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--fo
 const had = run(join(dir, 'mover'), 'Reading the deployments', 'list-deployments').filter(d => d.versionNumber)[0];
 const mover = `https://script.google.com/macros/s/${deploy(join(dir, 'mover'), 'the mover', had && had.deploymentId).deploymentId}/exec`; console.log('::add-mask::' + mover);
 const MOVER = env.MOVER_TEST_URL || mover;
-let ready = false; for (let i = 0; i < 3 && !ready; i++) { if (i) await sleep(WAIT); ready = (post(MOVER, { secret: SECRET, do: 'ready' }) || {}).ok === true; }
+let ready = false; for (let i = 0, k = 0; k < 3 && i < 50 && !ready; i++) { if (i) await sleep(WAIT); const r = post(MOVER, { secret: SECRET, do: 'ready' }) || {}; ready = r.ok === true; if (r.error !== 'BUSY') k++; } // BUSY: a stopped run is still finishing in Google, at most 6 minutes
 if (!ready) { say(`One step left for Pramil: open https://script.google.com/d/${id}/edit , choose "allow", press Run and allow the permissions.`); process.exit(mode === 'setup' ? 0 : 1); }
 say('✅ The mover is ready.'); if (mode === 'setup') process.exit(0);
 
