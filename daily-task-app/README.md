@@ -64,7 +64,8 @@ editor when you need to run it, then remove it again.
   A button per person, plus Assigned by me and Everyone, picks whose tasks show. The top shows what is due and the money
   to pay and to collect of the tasks shown.
 - **Clicking a card opens it**: Mark Doing (a card under To do) or Mark Complete (a card you are doing), Edit, Delete, history, and the list it is in. On a computer cards can be
-  dragged to another list or date, with Undo. Dragging follows the same rules as the buttons.
+  dragged to another list or date, with Undo. Mark Doing, Mark Complete and Delete ask first. Only the person who made a
+  task can delete it, not even an admin. Dragging follows the same rules as the buttons.
 - **Your own lists** ("+ Add a list") are only yours: nobody else sees them and they change nothing for others. Table `board_lists`.
 - **Own tasks** (made by you, for you alone) are completed without a note. All others still need one.
 - **Start later** in the Acknowledge window: seen, but it stays under To do and is not asked for again.

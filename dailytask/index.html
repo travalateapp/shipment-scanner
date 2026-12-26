@@ -2025,6 +2025,7 @@ function reopenTask(t) { return runTaskAction(t.id, 'reopen', {}); }
 async function finishTask(t, btn) {
   if (!canFinish(t)) return showToast(canActOn(t) ? 'It has to be acknowledged first.' : 'Only the people on this task can complete it.', 'error');
   if (!onlyOwnTask(t) || t.createdBy !== me.id) return openCompleteDialog(t, btn);
+  if (!(await showDialog({ title: 'Mark as complete?', message: '“' + shortName(t) + '”' + (t.repeat ? '\nThe next one is added by itself.' : ''), confirmLabel: 'Mark Complete' }))) return;
   const was = t.status, repeats = t.repeat;
   if (!(await runTaskAction(t.id, 'complete', {}))) return;
   const open = document.getElementById('taskDetail'); if (open) open.remove();
@@ -2219,8 +2220,9 @@ function isCreatorOrAdmin(task) {
  *    - employee-created task → that employee OR any admin may delete it. */
 /** Only the task's creator and admins may change or delete a task. Everyone else who can see it may only
  *  move its status and tick its subtasks (Code.gs enforces the same in saveTask / deleteTask). */
+/** Only the person who made a task, not even an admin (checked again on the server). */
 function canDeleteTask(task) {
-  return isCreatorOrAdmin(task);
+  return String(task.createdBy) === me.id;
 }
 
 /** Under a task: for a completed one, what was done (its closing note); otherwise its latest comment or update. */
@@ -2239,8 +2241,10 @@ function lastNoteHtml(t) {
 }
 /* ── Task mutations ── */
 
+function shortName(t) { const n = (t && t.name) || 'This task'; return n.length > 120 ? n.slice(0, 117) + '…' : n; }
 async function deleteTaskLocal(id) {
-  const ok = await showDialog({ title: 'Delete task?', message: 'This cannot be undone.', confirmLabel: 'Delete', danger: true });
+  const t = findTask(id);
+  const ok = await showDialog({ title: 'Delete task?', message: '“' + shortName(t) + '”\nThis cannot be undone.' + (t && t.repeat ? ' It also stops repeating.' : ''), confirmLabel: 'Delete', danger: true });
   if (!ok) return;
   tasks = tasks.filter(t => t.id !== id);
   renderCurrent();
@@ -2410,7 +2414,10 @@ async function wfClick(t, act, btn) {
   if (act === 'history' || act === 'note') return openTaskDetail(t.id, act === 'note');
   if (act === 'ack') return openAckDialog(t, false);
   if (act === 'schedule') return openAckDialog(t, true);
-  if (act === 'doing') return runTaskAction(t.id, t.status === 'todo' && canAck(t) ? 'ack' : 'start', { next: 'progress' }, btn);
+  if (act === 'doing') {
+    if (!(await showDialog({ title: 'Mark as doing?', message: '“' + shortName(t) + '”', confirmLabel: 'Mark Doing' }))) return;
+    return runTaskAction(t.id, t.status === 'todo' && canAck(t) ? 'ack' : 'start', { next: 'progress' }, btn);
+  }
   if (act === 'complete') return finishTask(t, btn);
   if (act === 'reopen') {
     const ok = await showDialog({ title: 'Reopen task?', message: 'It goes back to In Progress.', confirmLabel: 'Reopen' });
@@ -2502,7 +2509,7 @@ function renderTaskDetail(t) {
         ${t.private ? '<span class="k">Private</span><span>Only you can see this task</span>' : ''}
         <span class="k" style="align-self:center">List</span><span><select id="tdList" aria-label="Move to list" style="padding:7px 9px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;max-width:100%">${boardLists().map(id => `<option value="${id}" ${colOf(t) === id ? 'selected' : ''}>${escapeHtml(listName(id))}</option>`).join('')}</select></span>
       </div>
-      ${isCreatorOrAdmin(t) ? '<div style="display:flex;gap:8px;margin:0 0 12px"><button class="mini-btn" data-td-edit style="padding:8px 14px;font-size:13px">✎ Edit task</button><button class="mini-btn danger" data-td-del style="padding:8px 14px;font-size:13px">Delete</button></div>' : ''}
+      ${isCreatorOrAdmin(t) ? '<div style="display:flex;gap:8px;margin:0 0 12px"><button class="mini-btn" data-td-edit style="padding:8px 14px;font-size:13px">✎ Edit task</button>' + (canDeleteTask(t) ? '<button class="mini-btn danger" data-td-del style="padding:8px 14px;font-size:13px">Delete</button>' : '') + '</div>' : ''}
       ${wfHtml(t).replace('class="wf"', 'class="wf" style="margin:0 0 14px;justify-content:flex-start"').replace(/<button class="qs-btn qs-hist"[^]*?<\/button>/, '').replace(/<button class="qs-btn qs-plain" data-wf="note"[^]*?<\/button>/, '')}
       ${canNote ? `<div class="td-note"><textarea id="tdNote" placeholder="What was done? One step per line — each line is saved as its own pointer with the time."></textarea>
         <button class="mini-btn primary" id="tdAdd" style="align-self:flex-start">+ Add progress</button></div>` : ''}

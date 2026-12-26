@@ -90,4 +90,7 @@ assert.deepEqual(await N('myLists', R), { lists: [], names: {}, places: {} }); a
 await N('deleteTask', A, nx.id); d = await N('saveMyLists', A, { rename: l, name: 'Bills' }); assert.equal(d.places[nx.id], undefined);
 d = await N('saveMyLists', A, { remove: l }); assert.deepEqual([d.lists, d.places], [[], {}]);
 ok('own lists: only for this person, kept by repeating tasks, cleaned up');
+id = await make(A, { name: 'Delete me', people: [rId] });
+await no(/Only the person who created/, 'deleteTask', B, id); await no(/Only the person who created/, 'deleteTask', R, id); assert.ok(await get(A, id)); await N('deleteTask', A, id); assert.equal(await get(A, id), undefined);
+ok('delete: only by the person who made the task, not by admins or the people on it');
 await w.mf.dispose();
