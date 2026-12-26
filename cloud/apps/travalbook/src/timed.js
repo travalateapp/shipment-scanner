@@ -4,7 +4,7 @@ import { change, localTime, metas, nowIso, parseJson, row, rows, setMeta, today,
 import { directory, requireSession } from './people.js';
 import { assignees } from './push.js';
 import { flushPush } from '../../../shared/firebase.js';
-import { canAck, loadTasks } from './tasks.js';
+import { loadTasks, mustAck } from './tasks.js';
 import { syncMaintenance } from '../../../shared/maintenance.js';
 import { cleanFiles } from '../../../shared/files.js';
 
@@ -59,7 +59,7 @@ async function digest(cx) {
       const mine = open.filter(t => { const a = assignees(t); return a.length ? a.includes(p.id) : p.departments.includes(t.departmentId); });
       if (!mine.length) return;
       const n = f => mine.filter(f).length, parts = [mine.length + ' open'];
-      const ack = n(t => t.status === 'todo' && (assignees(t).includes(p.id) || p.role !== 'admin')), sched = n(t => t.status === 'scheduled' && t.scheduledFor.slice(0, 10) === day), late = n(t => t.deadline && t.deadline < day);
+      const ack = n(t => mustAck(p, t)), sched = n(t => t.status === 'scheduled' && t.scheduledFor.slice(0, 10) === day), late = n(t => t.deadline && t.deadline < day);
       if (ack) parts.push(ack + ' to acknowledge');
       if (sched) parts.push(sched + ' scheduled today');
       if (late) parts.push(late + ' overdue');
@@ -79,7 +79,7 @@ async function ackNags(cx) {
     setMeta(cx, 'acknag_sent', JSON.stringify(keep));
     if (!due.length) return;
     (await peopleWithPhones(cx)).forEach(p => {
-      const list = due.filter(t => canAck(p, t));
+      const list = due.filter(t => mustAck(p, t));
       if (list.length) cx.push.push({ to: [p.id], title: '⏳ ' + (list.length === 1 ? 'A task is' : list.length + ' tasks are') + ' waiting for your acknowledgement',
         body: list.slice(0, 5).map(t => '• ' + t.name).join('\n').slice(0, 300), data: { kind: 'acknag', taskId: list.length === 1 ? list[0].id : '' } });
     });

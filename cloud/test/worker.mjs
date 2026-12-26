@@ -1,11 +1,12 @@
 // Any app's Worker in Cloudflare's own local runtime (workerd), with a local D1 and R2.
 import { Miniflare, Response as MfResponse } from 'miniflare';
 import { buildSync } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { googleBridge } from './google-bridge.mjs';
 import { production } from './apps-script.mjs';
 export async function worker(app, bindings = {}) {
-  const js = buildSync({ entryPoints: [new URL(`../apps/${app}/src/index.js`, import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['node:*'] }).outputFiles[0].text;
+  const js = buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/${app}/src/index.js`, import.meta.url))], bundle: true, format: 'esm', write: false, external: ['node:*'] }).outputFiles[0].text;
   const toml = readFileSync(new URL(`../apps/${app}/wrangler.toml`, import.meta.url), 'utf8');
   const out = [], bridge = googleBridge('m'.repeat(32));
   const mf = new Miniflare({
@@ -20,7 +21,8 @@ export async function worker(app, bindings = {}) {
     },
   });
   const db = await mf.getD1Database('DB');
-  const sql = readFileSync(new URL(`../apps/${app}/migrations/0001_init.sql`, import.meta.url), 'utf8').replace(/--.*$/gm, '');
+  const from = new URL(`../apps/${app}/migrations/`, import.meta.url);
+  const sql = readdirSync(from).filter(f => f.endsWith('.sql')).sort().map(f => readFileSync(new URL(f, from), 'utf8')).join('\n').replace(/--.*$/gm, '');
   await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
   const maintDb = /MAINT_DB/.test(toml) ? await mf.getD1Database('MAINT_DB') : null;
   if (maintDb) await maintDb.prepare('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();

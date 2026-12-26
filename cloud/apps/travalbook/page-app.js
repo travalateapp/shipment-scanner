@@ -11,14 +11,14 @@ const APP = {
     store: { dailySummary: 'tasks' }, // only remembered, see page-extra.js
     onPhone: ['tasks', 'start'],
     changes: { addEmployee: 'people', updateEmployee: 'people', createDepartment: 'people', renameDepartment: 'people', logout: 'people',
-      taskAction: 'tasks', saveTask: 'tasks', deleteTask: 'tasks', reorderTasks: 'tasks', createTask: 'tasks', chatSend: 'tasks', chatEdit: 'tasks', chatMakeTask: 'tasks' },
+      taskAction: 'tasks', saveTask: 'tasks', deleteTask: 'tasks', reorderTasks: 'tasks', createTask: 'tasks', saveMyLists: 'lists', chatSend: 'tasks', chatEdit: 'tasks', chatMakeTask: 'tasks' },
     edited: ['people'], editing: '#adminBody',
     /** The same change in the kept lists as on the screen (saved = the server's answer, when it is there). */
     patch: (fn, args, saved) => {
       if (fn === 'deleteTask') return list => list.filter(t => t.id !== args[1]);
       if (fn === 'reorderTasks') return list => list.map(t => (args[1].includes(t.id) ? Object.assign(t, { sortOrder: args[1].indexOf(t.id) + 1 }) : t));
       const now = fn === 'saveTask' ? saved || args[1] : null; // taskAction: page-extra.js does it
-      return now && now.id ? list => list.map(t => (t.id === now.id ? Object.assign(t, copy(now)) : t)) : null;
+      return now && now.id ? list => list.map(t => (t.id === now.id ? (saved ? copy(saved) : Object.assign(t, copy(now))) : t)) : null;
     },
     prefetch: (fn, args, r) => {
       const ym = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth() + n, 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); };
