@@ -68,7 +68,7 @@ editor when you need to run it, then remove it again.
   task can delete it, not even an admin. Dragging follows the same rules as the buttons.
 - **Your own lists** ("+ Add a list") are only yours: nobody else sees them and they change nothing for others. Table `board_lists`.
 - **Own tasks** (made by you, for you alone) are completed without a note. All others still need one.
-- **Start later** in the Acknowledge window: seen, but it stays under To do and is not asked for again.
+- **Acknowledge**, on the card or in the opened card, asks: start now (goes to Doing), start later, or schedule. Start later: seen, but it stays under To do and is not asked for again.
 - **Repeating** (every week or month): completing it makes the next one, always after today. The 31st becomes the last
   day of a short month and comes back after it. Reopening takes the next one back if nobody touched it.
 - **Private** (own tasks only): nobody else sees it in the app, not even admins. It stops being private when somebody is

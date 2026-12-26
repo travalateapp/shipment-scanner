@@ -2173,7 +2173,7 @@ function bindBoard(box) {
     BOARD.addText = r === true ? '' : r || text;
     if (now) { now.readOnly = false; now.value = BOARD.addText; now.focus(); }
   });
-  on('[data-ack-task]', 'click', (el, e) => { e.stopPropagation(); runTaskAction(at(el, 'data-ack-task'), 'ack', { next: 'later' }); });
+  on('[data-ack-task]', 'click', (el, e) => { e.stopPropagation(); const t = findTask(at(el, 'data-ack-task')); if (t) openAckDialog(t, false); });
   on('.bcard', 'click', (el, e) => { if (!e.target.closest('a,.mention,[data-ack-task]')) openTaskDetail(at(el, 'data-open-task')); });
   on('[data-month]', 'click', el => { const m = BOARD.month || firstOfMonth(new Date()); BOARD.month = new Date(m.getFullYear(), m.getMonth() + Number(at(el, 'data-month')), 1); renderBoard(); });
   on('[data-day]', 'click', el => { BOARD.pick = at(el, 'data-day'); renderBoard(); });
@@ -2458,7 +2458,7 @@ function openAckDialog(t, rescheduleOnly) {
     <div class="modal-body">
       <div style="font-weight:700;margin-bottom:4px">${escapeHtml(t.name)}</div>
       ${givenByOther(t) ? `<div class="c-hint" style="margin-bottom:12px">Given by ${escapeHtml(personLabel(t.createdBy))}</div>` : '<div style="height:8px"></div>'}
-      ${dateOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to In Progress.</div></div></label>
+      ${dateOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to Doing.</div></div></label>
       <label class="ack-opt"><input type="radio" name="ackNext" value="later"><div><b>Start later</b><div class="c-hint">You have seen it. It stays under To do.</div></div></label>`}
       <label class="ack-opt"><input type="radio" name="ackNext" value="scheduled" ${dateOnly ? 'checked' : ''}><div><b>${rescheduleOnly ? 'New date and time' : 'Schedule for a date and time'}</b><br>
         <input type="datetime-local" id="ackWhen" value="${escapeHtml(t.scheduledFor && t.scheduledFor.length > 10 ? t.scheduledFor : nextWorkSlot())}"></div></label>
