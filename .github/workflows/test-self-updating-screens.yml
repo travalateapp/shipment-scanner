@@ -45,7 +45,7 @@ jobs:
           sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' ${{ matrix.dir }}/app/src/main/AndroidManifest.xml # only here: the test server has no https
           cp cloud/apps/${{ matrix.app }}/public/index.html cloud/apps/${{ matrix.app }}/public/screens.json ${{ matrix.dir }}/app/src/main/assets/
           keytool -genkeypair -keystore ${{ matrix.dir }}/app/secret.keystore -storetype PKCS12 -alias attendance -keyalg RSA -keysize 2048 -validity 2 -storepass test-build-only -keypass test-build-only -dname "CN=Test build only" >/dev/null 2>&1
-          cd ${{ matrix.dir }} && gradle --no-daemon -q assembleRelease -PstoreFile=secret.keystore -PstorePassword=test-build-only -PkeyPassword=test-build-only -PscreensUrl=http://10.0.2.2:8099 -Pcleartext=true
+          cd ${{ matrix.dir }} && gradle --no-daemon -q assembleRelease -PstoreFile=secret.keystore -PstorePassword=test-build-only -PkeyPassword=test-build-only -PscreensUrl=http://10.0.2.2:8099 -Pcleartext=true ${{ matrix.app == 'shipment' && '-PdeploymentId=TESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTEST' || '' }}
           cp app/build/outputs/apk/release/app-release.apk ../test.apk
       - name: Allow the emulator to use the processor directly
         run: |
