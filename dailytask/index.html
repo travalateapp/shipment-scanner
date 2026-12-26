@@ -2082,7 +2082,7 @@ function boardCols(list) {
   return boardLists().map(id => {
     const mine = list.filter(t => colOf(t) === id && (id !== 'complete' || all || doneDay(t) === today));
     return { id, label: listName(id), list: id === 'complete' ? mine.sort((a, b) => String(taskActivityAt(b)).localeCompare(String(taskActivityAt(a)))) : boardSort(mine), drop: true, edit: id !== 'complete' && !all, add: id !== 'complete' && !all,
-      empty: id === 'complete' ? 'Drag a card here, or open it and press Mark Complete.' : 'No cards here.' };
+      empty: id === 'complete' ? 'Completed cards show here.' : 'No cards here.' };
   });
 }
 function boardColsHtml(list, narrow) {
@@ -2323,14 +2323,14 @@ function wfHtml(t) {
   const b = (cls, act, label) => `<button class="qs-btn ${cls}" data-wf="${act}" data-id="${id}">${label}</button>`;
   let h = '';
   if (t.status === 'todo') {
-    if (canAck(t)) h += b('qs-ack', 'ack', mustAckMe(t) ? '✓ Acknowledge' : '▶ Start / schedule');
-    else if (t.acked) h += a ? b('qs-progress', 'start', '▶ Start') : `<span class="wf-chip">To do</span>`;
+    if (mustAckMe(t)) h += b('qs-ack', 'ack', '✓ Acknowledge');
+    else if (canAck(t)) h += b('qs-progress', 'doing', 'Mark Doing') + b('qs-sched', 'ack', 'Schedule');
+    else if (t.acked) h += a ? b('qs-progress', 'doing', 'Mark Doing') : `<span class="wf-chip">To do</span>`;
     else h += `<span class="wf-chip wait">Waiting for acknowledgement</span>`;
-    if (canFinish(t) && !mustAckMe(t)) h += b('qs-complete', 'complete', 'Mark Complete');
   } else if (t.status === 'scheduled') {
     const due = t.scheduledFor && new Date(t.scheduledFor.length === 10 ? t.scheduledFor + 'T00:00' : t.scheduledFor) <= new Date();
     h += `<span class="wf-chip sched ${due ? 'due' : ''}">🕒 ${escapeHtml(fmtWhen(t.scheduledFor))}</span>`;
-    if (a) h += b('qs-progress', 'start', '▶ Start') + b('qs-sched', 'schedule', 'Reschedule') + b('qs-complete', 'complete', 'Mark Complete');
+    if (a) h += b('qs-progress', 'doing', 'Mark Doing') + b('qs-sched', 'schedule', 'Reschedule');
   } else if (t.status === 'progress') {
     if (a) h += b('qs-plain', 'note', '+ Update') + b('qs-complete', 'complete', 'Mark Complete');
   } else if (t.status === 'complete') {
@@ -2410,7 +2410,7 @@ async function wfClick(t, act, btn) {
   if (act === 'history' || act === 'note') return openTaskDetail(t.id, act === 'note');
   if (act === 'ack') return openAckDialog(t, false);
   if (act === 'schedule') return openAckDialog(t, true);
-  if (act === 'start') return runTaskAction(t.id, 'start', {}, btn);
+  if (act === 'doing') return runTaskAction(t.id, t.status === 'todo' && canAck(t) ? 'ack' : 'start', { next: 'progress' }, btn);
   if (act === 'complete') return finishTask(t, btn);
   if (act === 'reopen') {
     const ok = await showDialog({ title: 'Reopen task?', message: 'It goes back to In Progress.', confirmLabel: 'Reopen' });
@@ -2446,14 +2446,14 @@ function nextWorkSlot() {
 function openAckDialog(t, rescheduleOnly) {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
-  const ack = mustAckMe(t), title = rescheduleOnly ? 'Reschedule' : ack ? 'Acknowledge task' : 'Start or schedule';
+  const ack = mustAckMe(t), dateOnly = rescheduleOnly || !ack, title = rescheduleOnly ? 'Reschedule' : ack ? 'Acknowledge task' : 'Schedule';
   overlay.innerHTML = `<div class="modal" style="width:440px"><div class="modal-header"><h2>${title}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body">
       <div style="font-weight:700;margin-bottom:4px">${escapeHtml(t.name)}</div>
       ${givenByOther(t) ? `<div class="c-hint" style="margin-bottom:12px">Given by ${escapeHtml(personLabel(t.createdBy))}</div>` : '<div style="height:8px"></div>'}
-      ${rescheduleOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to In Progress.</div></div></label>
-      ${ack ? '<label class="ack-opt"><input type="radio" name="ackNext" value="later"><div><b>Start later</b><div class="c-hint">You have seen it. It stays under To do.</div></div></label>' : ''}`}
-      <label class="ack-opt"><input type="radio" name="ackNext" value="scheduled" ${rescheduleOnly ? 'checked' : ''}><div><b>${rescheduleOnly ? 'New date and time' : 'Schedule for a date and time'}</b><br>
+      ${dateOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to In Progress.</div></div></label>
+      <label class="ack-opt"><input type="radio" name="ackNext" value="later"><div><b>Start later</b><div class="c-hint">You have seen it. It stays under To do.</div></div></label>`}
+      <label class="ack-opt"><input type="radio" name="ackNext" value="scheduled" ${dateOnly ? 'checked' : ''}><div><b>${rescheduleOnly ? 'New date and time' : 'Schedule for a date and time'}</b><br>
         <input type="datetime-local" id="ackWhen" value="${escapeHtml(t.scheduledFor && t.scheduledFor.length > 10 ? t.scheduledFor : nextWorkSlot())}"></div></label>
       <button class="btn-full" id="ackOk" style="margin-top:6px">${rescheduleOnly ? 'Save' : ack ? 'Acknowledge' : 'Save'}</button>
     </div></div>`;
