@@ -177,13 +177,13 @@ export class Engine {
   file(id) { const f = this.puts.find(x => x.id === id) || (this.drops.includes(id) ? null : [...this.sql.exec('SELECT id, name, mime, at FROM files WHERE id = ?', id)][0]); return f || null; }
   want(key, what) { if (this.got.has(key)) return this.got.get(key); if (!this.need || !this.opts.replay) this.need = { key, ...what }; throw new Need('WAIT'); }
   /** replay: true. A request that waits for the outside is undone completely and starts again with the same clock, ids and chances, so that nothing is saved or sent twice. */
-  begin(tape) { this.tape = tape; this.at = { u: 0, r: 0, f: 0 }; }
+  begin(tape) { this.tape = tape; this.cached = new Map(); this.at = { u: 0, r: 0, f: 0 }; }
   chance(k, make) { const t = this.tape; if (!t) return make(); const i = this.at[k]++; if (t[k].length <= i) t[k].push(make()); return t[k][i]; }
   undo() { // the database itself was put back by the transaction around it
     for (const t of this.changed) { t.list = null; t.end = null; t.dirty.clear(); } this.changed.clear();
     const names = new Set([...this.sql.exec('SELECT name FROM tabs')].map(r => r.name)); if (names.size !== this.tabs.size || [...this.tabs.keys()].some(n => !names.has(n))) { const old = this.tabs; this.tabs = new Map([...this.sql.exec('SELECT name, pos FROM tabs ORDER BY pos')].map(r => [r.name, old.get(r.name) || new Tab(this, r.name, r.pos)])); }
     if (this.newProps.size) { this.props = new Map([...this.sql.exec('SELECT k, v FROM props')].map(r => [r.k, r.v])); this.newProps.clear(); }
-    for (const k of this.newCache) { const r = [...this.sql.exec('SELECT k, v, until FROM cache WHERE k = ?', k)][0]; if (r) this.cache.set(k, r); else this.cache.delete(k); } this.newCache.clear();
+    for (const [k, was] of this.cached) if (was) this.cache.set(k, was); else this.cache.delete(k); this.cached.clear(); this.newCache.clear(); // also what is only kept in memory: "wait" must never become an answer
     this.puts = []; this.drops = []; this.mails = []; this.ops = []; this.expect = {};
   }
 
@@ -196,10 +196,11 @@ export class Engine {
     const rule = () => { const o = {}; for (const k of ['requireValueInList', 'setAllowInvalid', 'setHelpText']) o[k] = () => o; o.build = () => null; return o; };
     // Kept only in memory (they can always be made again): copies of tabs, rankings, speed notes, sessions (also in the properties).
     const memoryOnly = k => E.opts.memoryOnly.test(k) || (k.startsWith('rid_') && !E.dirty() && !E.newCache.size);
+    const note = k => { if (E.tape && !E.cached.has(k)) E.cached.set(k, E.cache.get(k) || null); };
     const C = {
       get: k => { const c = E.cache.get(k); return c && c.until > now() ? c.v : null; },
-      put: (k, v, sec = 600) => { E.cache.set(k, { v: String(v), until: now() + sec * 1000 }); if (!memoryOnly(k)) E.newCache.add(k); },
-      remove: k => { if (E.cache.delete(k) && !E.opts.memoryOnly.test(k)) E.newCache.add(k); }, removeAll: a => a.forEach(C.remove),
+      put: (k, v, sec = 600) => { note(k); E.cache.set(k, { v: String(v), until: now() + sec * 1000 }); if (!memoryOnly(k)) E.newCache.add(k); },
+      remove: k => { note(k); if (E.cache.delete(k) && !E.opts.memoryOnly.test(k)) E.newCache.add(k); }, removeAll: a => a.forEach(C.remove),
       getAll: a => Object.fromEntries(a.map(k => [k, C.get(k)]).filter(x => x[1] !== null)), putAll: (o, s) => Object.entries(o).forEach(([k, v]) => C.put(k, v, s)),
     };
     const P = {
