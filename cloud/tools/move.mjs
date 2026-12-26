@@ -20,7 +20,7 @@ const APPS = {
   planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, follows: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
   // testOnly: the switch is not built yet. second.id: the QC Issues Tracker, as named in its own Code.gs. props: settings of the test copy; keys are never copied.
-  shipment: { name: 'Shipment Manager', folder: 'shipment-app', findSheet: true, raw: true, testOnly: true, props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
+  shipment: { name: 'Shipment Manager', folder: 'shipment-app', files: ['Code.gs'], findSheet: true, raw: true, testOnly: true, props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
