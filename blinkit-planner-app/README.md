@@ -165,6 +165,8 @@ The `/exec` link from step 6 works too. On a phone, open the link in Chrome or S
 
 ### Automatic deploy
 
+**After the move to Cloudflare** (see `cloud/apps/planner/README.md`) this project only follows the app; the same workflow then renews just that part and never opens the old Planner again.
+
 The workflow `.github/workflows/deploy-blinkit-planner.yml` pushes `Planner.gs` and `Index.html` to Apps Script after every merge to `main`, keeping the same link. It never touches `Code.gs` or `UploadDialog.html`, and stops if the file it would replace turns out to be the inventory updater. It needs these repository secrets:
 
 | Secret | Value |

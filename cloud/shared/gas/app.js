@@ -3,7 +3,7 @@
 //   code            the generated src/code.js (tools/build-gas.mjs)
 //   memoryOnly      cache keys that need not survive a restart
 //   hourly          function of Code.gs for the hourly timer
-//   jobs            [{ fn, at: 'HH:mm', day: 1 (of the month), weekday: 6 (Saturday) }] India time; what Google's timers did
+//   jobs            [{ fn, at: 'HH:mm' (or several: ['09:00', '12:00']), day: 1 (of the month), weekday: 6 (Saturday) }] India time; what Google's timers did
 //   onLive          jobs to run once more at the moment of going live: Google's own time for them is not exact
 //   india           true: Date works in India time, as in Apps Script (ist-date.js)
 //   wide            tabs with long rows or many notes: saved in smaller pieces
@@ -27,10 +27,11 @@ async function allow(env, request, name) {
 }
 /** When was this job last due, at or before t? (ms) */
 export function lastDue(j, t) {
+  if (Array.isArray(j.at)) return Math.max(...j.at.map(at => lastDue({ ...j, at }, t)));
   const [h, m] = j.at.split(':').map(Number);
   for (let d = Math.floor((t + IST) / DAY); ; d--) { const x = d * DAY + (h * 60 + m) * 60000, day = new Date(d * DAY); if (x - IST <= t && (!j.day || day.getUTCDate() === j.day) && (j.weekday === undefined || day.getUTCDay() === j.weekday)) return x - IST; }
 }
-const nextTime = (jobs, t) => { let n = t + HOUR; for (const j of jobs) for (let d = 0; d < 2; d++) { const x = Math.floor((t + IST) / DAY + d) * DAY + j.at.split(':').reduce((a, y) => a * 60 + Number(y), 0) * 60000 - IST; if (x > t && x < n) n = x; } return n; };
+const nextTime = (all, t) => { let n = t + HOUR; const jobs = all.flatMap(j => [j.at].flat().map(at => ({ at }))); for (const j of jobs) for (let d = 0; d < 2; d++) { const x = Math.floor((t + IST) / DAY + d) * DAY + j.at.split(':').reduce((a, y) => a * 60 + Number(y), 0) * 60000 - IST; if (x > t && x < n) n = x; } return n; };
 export function gasApp(app) {
   const jobs = app.jobs || [];
   class Book {
@@ -66,10 +67,12 @@ export function gasApp(app) {
     save() {
       const E = this.eng;
       if (!E.dirty() && !E.newCache.size) return;
+      const told = this.follow && this.follow.on && (app.follow.settings || []).some(k => E.newProps.has(k));
       try { this.ctx.storage.transactionSync(() => E.save()); } catch (e) { E.load(); throw e; } // memory and database never differ
       if ([...E.sql.exec('SELECT 1 FROM waiting LIMIT 1')].length) this.ctx.waitUntil(this.storeFiles());
       if ([...E.sql.exec('SELECT 1 FROM outbox LIMIT 1')].length) this.ctx.waitUntil(this.sendMail());
-      if (this.follow && this.follow.on && !this.follow.busy && this.follow.waiting().n) this.ctx.waitUntil(this.follow.drain());
+      if (this.follow && this.follow.on && this.follow.waiting().n) this.ctx.waitUntil(this.follow.drain().then(async ok => { const a = ok ? 0 : await this.ctx.storage.getAlarm(); if (a > Date.now() + 60000) await this.ctx.storage.setAlarm(Date.now() + 60000); })); // Google away: again in a minute
+      if (told) this.ctx.waitUntil(this.follow.ask({ step: 'settings', settings: this.follow.settings() }).catch(e => console.error('settings: ' + e.message))); // otherwise with the next fetch
     }
     /** Photos are first safe in the database, then move to the file storage. */
     async storeFiles() {
@@ -116,9 +119,10 @@ export function gasApp(app) {
     }
     async exec(contents, ip) {
       let b = null; try { b = JSON.parse(contents); } catch { /* Code.gs answers */ }
+      if (this.eng.meta.get('back') === '1') return JSON.stringify({ ok: false, success: false, error: app.name + ' has moved back. Please open the app again.' });
       const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
       await this.readMaint(fn === 'maintImage');
-      if (this.follow && this.follow.on) { await this.turn; if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
+      if (this.follow && this.follow.on) { this.follow.usedAt = Date.now(); await this.turn; if (app.follow.fresh && app.follow.fresh.fn === fn) await this.follow.newest(); else this.ctx.waitUntil(this.follow.tick()); if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
       const text = (await this.run(c => c.doPost({ postData: { contents } }))).text; return g ? this.gate.after(g, text) : text;
     }
     /** A function that runs in the Sheet: everybody else waits until it is done and fetched. Tapped twice: done once. */
@@ -132,6 +136,7 @@ export function gasApp(app) {
       const follows = this.follow && this.follow.on; await this.ctx.storage.setAlarm(Math.min(nextTime(jobs, Date.now()), follows ? Date.now() + (this.follow.waiting().n ? 1 : app.follow.every || 10) * 60000 : Infinity));
       if (follows) await this.follow.tick();
       if (this.live) await this.runJobs();
+      if (follows && this.live) await this.follow.night();
       if (this.live && app.hourly) { await this.readMaint(false); try { await this.run(c => c[app.hourly]()); } catch (e) { console.error('hourly: ' + e.message); } }
       this.eng.sql.exec('DELETE FROM cache WHERE until < ?', Date.now()); if (this.gate) this.gate.tidy(); await this.storeFiles(); await this.sendMail();
     }
@@ -154,8 +159,9 @@ export function gasApp(app) {
     /** Moving in: whole tabs, exactly as they are. Switched off for good once the app is live. */
     async import(step, request, q) {
       const E = this.eng, sql = E.sql;
+      if (step === 'back' && this.follow) return this.back(await request.json());
       if (this.live) throw new Error('The app is live: copying is switched off so nothing can be overwritten.');
-      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache', 'outbox']) sql.exec('DELETE FROM ' + t); }); E.load(); return { raw: true }; }
+      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache', 'outbox']) sql.exec('DELETE FROM ' + t); }); E.meta.set('back', '0'); E.load(); return { raw: true }; }
       if (step === 'rows') {
         const { sheet, from, rows } = await request.json(); let t = E.tabs.get(sheet) || E.addTab(sheet);
         if (t.rows.length !== from) throw new Error('rows out of order');
@@ -175,9 +181,19 @@ export function gasApp(app) {
       if (step === 'props') { for (const [k, v] of Object.entries(await request.json())) { E.props.set(k, String(v)); E.newProps.add(k); } this.ctx.storage.transactionSync(() => E.save()); return {}; }
       if (step === 'finish') {
         const live = JSON.parse(await request.text() || '{}').live === true, counts = Object.fromEntries([...E.tabs.values()].map(t => [t.name, t.getLastRow()]));
-        E.load(); if (live) { for (const j of jobs) E.meta.set('job ' + j.fn, lastDue(j, Date.now())); /* Google did those */ E.meta.set('live', '1'); } for (const f of live ? app.onLive || [] : []) await this.run(c => c[f]()); return { counts, live };
+        E.load(); if (live) { for (const j of jobs) E.meta.set('job ' + j.fn, lastDue(j, Date.now())); /* Google did those */ E.meta.set('live', '1'); E.meta.set('back', '0'); } for (const f of live ? app.onLive || [] : []) await this.run(c => c[f]()); return { counts, live };
       }
       throw new Error('Unknown step.');
+    }
+    /** Back to Google, for an app whose Sheet followed: closed here, the last changes and the settings go to the Sheet, both are compared. undo: open here again. done: Google has taken over. */
+    async back({ undo, done }) {
+      const E = this.eng, open = on => { E.meta.set('back', on ? '0' : '1'); E.meta.set('live', on ? '1' : '0'); };
+      if (done) { if (E.meta.get('back') === '1') this.follow.turn(false); return {}; } if (undo) { if (E.meta.get('back') === '1') open(true); return { live: this.live }; }
+      if (!this.live && E.meta.get('back') !== '1') throw new Error('The app is not live here.'); open(false);
+      try {
+        await this.turn; if (!(await this.follow.pull())) throw new Error('The Sheet has not caught up: ' + this.follow.waiting().error); const bad = await this.follow.differs(true); if (!bad || bad.length) throw new Error('Not the same: ' + (bad || ['somebody is still working']).join(', '));
+        const a = await this.follow.ask({ step: 'settings', all: true, settings: Object.fromEntries([...E.props].filter(([k]) => !k.startsWith('doc '))) }); if (!a.ok) throw new Error(a.error); return { tabs: true };
+      } catch (e) { open(true); throw e; }
     }
     /** Reading everything back. PINs and fingerprints of faces only with full=1 (going back to Google). */
     backup(step, q) {

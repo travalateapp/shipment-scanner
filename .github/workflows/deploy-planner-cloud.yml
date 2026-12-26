@@ -2,7 +2,7 @@ name: Deploy the Planner's test copy (Cloudflare)
 
 # Puts the Blinkit Planner (cloud/apps/planner) on Cloudflare: https://planner.travalate.workers.dev . Its server is
 # blinkit-planner-app/Planner.gs itself, unchanged.
-# A TEST COPY: the team uses the Planner on Google. The copy never writes to the Blinkit Sheet or the Shipment Manager's Sheet.
+# Until the switch ("Move an app") a test copy; the page itself says which it is.
 
 on:
   push:

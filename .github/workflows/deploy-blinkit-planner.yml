@@ -14,6 +14,9 @@ on:
     paths:
       - blinkit-planner-app/Planner.gs
       - blinkit-planner-app/Index.html
+      - 'cloud/google-follow/**'
+      - cloud/apps/planner/check.js
+      - cloud/tools/planner-google.mjs
   workflow_dispatch:
     inputs:
       dry_run:
@@ -81,6 +84,9 @@ jobs:
         run: |
           # The Blinkit sheet's script also holds the daily inventory updater (Code.gs + UploadDialog.html).
           # Only the planner's own files are replaced; clasp names .gs files .js.
+          # After the move to Cloudflare this project only follows the app: then just that part is made again.
+          code=0; node ../cloud/tools/planner-google.mjs . || code=$?
+          if [ "$code" = 0 ]; then exit 0; elif [ "$code" != 3 ]; then exit 1; fi
           server="Planner.js"
           [ -f Planner.gs ] && server="Planner.gs"
           if grep -l "function processInventoryUpload" "$server" >/dev/null 2>&1; then

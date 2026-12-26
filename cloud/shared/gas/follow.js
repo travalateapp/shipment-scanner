@@ -2,7 +2,8 @@
    made in the Sheet too, one after the other, by google-follow/Follow.gs. Colours, bold and copied looks go along, although they are not kept here.
    What people or other scripts change in the Sheet (tabs of `from`) is fetched back when it is different.
      follow: { from: /tabs that also change in the Sheet/, own: /tabs that belong to the app/, layout: /tabs with rows and columns that move/,
-               google: [functions that run in the Sheet itself, because they need its looks or formulas], every: minutes } */
+               google: [functions that run in the Sheet itself, because they need its looks or formulas], every: minutes (when nobody uses the app: an hour),
+               fresh: { fn: 'function that must have the newest', tab: /tab of the Sheet/ }, settings: [settings that the Sheet's own part needs too] } */
 import { Tab, Range, packRow, unpackRow, pack } from './engine.js';
 const RANGE = ['setValues', 'setValue', 'clearContent', 'setNotes', 'setNote', 'clearNote', 'clearFormat', 'copyTo', 'setFontColor', 'setFontWeight', 'setBackground', 'setHorizontalAlignment', 'setVerticalAlignment', 'setNumberFormat', 'setRichTextValue', 'setFontSize'];
 const TAB = ['appendRow', 'deleteRow', 'deleteRows', 'insertColumnBefore', 'insertColumnAfter', 'insertColumnsAfter', 'deleteColumn', 'insertRowsAfter', 'insertRowAfter', 'insertRowBefore', 'moveRows', 'clear', 'setColumnWidth', 'setFrozenRows', 'hideSheet'];
@@ -30,10 +31,11 @@ NOT_HERE.forEach(([n, C]) => { const orig = C.prototype[n]; C.prototype[n] = fun
 
 const MIN = 60000;
 export class Follow {
-  constructor(book, opts) { this.b = book; this.o = opts; this.eng = book.eng; this.eng.sql.exec('CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, v TEXT NOT NULL)'); this.eng.recording = this.on; this.busy = null; }
+  constructor(book, opts) { this.b = book; this.o = opts; this.eng = book.eng; this.eng.sql.exec('CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, v TEXT NOT NULL)'); this.eng.recording = this.on; this.busy = null; this.usedAt = 0; this.freshAt = 0; }
+  settings() { return Object.fromEntries((this.o.settings || []).map(k => [k, this.eng.props.get(k) ?? null])); }
   get on() { return this.eng.meta.get('follow') === '1'; }
   turn(on) { this.eng.sql.exec('DELETE FROM journal'); this.eng.sql.exec("DELETE FROM meta WHERE k LIKE 'h %' OR k = 'follow_err'"); this.eng.meta.set('follow', on ? 1 : 0); this.eng.recording = on; }
-  waiting() { const r = [...this.eng.sql.exec('SELECT COUNT(*) AS n, MIN(at) AS at FROM journal')][0]; return { on: this.on, n: r.n, since: r.at || 0, error: this.eng.meta.get('follow_err') || '' }; }
+  waiting() { const r = [...this.eng.sql.exec('SELECT COUNT(*) AS n, MIN(at) AS at FROM journal')][0]; return { on: this.on, n: r.n, since: r.at || 0, error: this.eng.meta.get('follow_err') || '', differs: this.eng.meta.get('differs') || '' }; }
   async ask(what) {
     const env = this.b.env; if (!env.FOLLOW_URL || !env.FOLLOW_SECRET) throw new Error('The Sheet is not connected.');
     for (let i = 0; ; i++) {
@@ -42,7 +44,10 @@ export class Follow {
     }
   }
   /** Everything that waits goes to the Sheet. Only one at a time; true = nothing waits any more. */
-  drain() { return this.busy || (this.busy = this.drain_().catch(e => { this.eng.meta.set('follow_err', e.message); console.error('follow: ' + e.message); return false; }).finally(() => { this.busy = null; })); }
+  drain() {
+    if (this.busy) { this.more = true; return this.busy; } // what came in at the very end of a round starts the next one
+    return (this.busy = this.drain_().catch(e => { this.eng.meta.set('follow_err', e.message); console.error('follow: ' + e.message); return false; }).then(ok => { this.busy = null; const more = this.more; this.more = false; return ok && more && this.waiting().n ? this.drain() : ok; }));
+  }
   async drain_() {
     if (!this.on) return true; const sql = this.eng.sql;
     for (let turn = 0; ; turn++) {
@@ -60,14 +65,14 @@ export class Follow {
     console.log('follow: starting again from the Sheet: ' + why); const n = Number(this.eng.meta.get('follow_again') || 0) + 1; if (n > 3) throw new Error('The Sheet does not fit: ' + why); this.eng.meta.set('follow_again', n);
     const state = await this.b.run(c => c.roState()), a = await this.ask({ step: 'pull', from: this.o.from.source, have: {} }); if (!a.ok) throw new Error(a.error);
     this.eng.sql.exec('DELETE FROM journal'); this.take(a, '');
-    for (const t of [...this.eng.tabs.values()]) if (this.o.own.test(t.name)) for (let i = 0; i === 0 || i < t.getLastRow(); i += 2000) { const x = await this.ask({ step: 'put', tab: t.name, at: i, rows: t.rows.slice(i, i + 2000).map(packRow) }); if (!x.ok) throw new Error(x.error); }
+    for (const t of [...this.eng.tabs.values()]) if (this.o.own.test(t.name)) await this.put(t);
     await this.b.run(c => c.repair(state)); this.eng.meta.set('follow_again', 0);
   }
   /** Tabs that are different in the Sheet now. Nothing is taken while changes of our own still wait. */
   async pull(all) {
     if (!this.on || !(await this.drain())) return false;
     const names = all ? `(?:${this.o.from.source})|(?:${this.o.own.source})` : this.o.from.source, seq = this.eng.seq, have = p => Object.fromEntries([...this.eng.sql.exec("SELECT k, v FROM meta WHERE k LIKE 'h %'")].map(r => [r.k.slice(2), r.v]).filter(([k]) => k.startsWith(this.eng.opts.other) === p).map(([k, v]) => [p ? k.slice(this.eng.opts.other.length) : k, v]));
-    const a = await this.ask({ step: 'pull', from: names, have: all ? {} : have(false) }); if (!a.ok) throw new Error(a.error); if (this.eng.seq !== seq) return false; this.take(a, '');
+    const a = await this.ask({ step: 'pull', from: names, have: all ? {} : have(false), settings: this.settings() }); if (!a.ok) throw new Error(a.error); if (this.eng.seq !== seq) return false; this.take(a, '');
     if (this.eng.opts.other && !all) { const s = await this.ask({ step: 'pull', second: true, have: have(true) }); if (!s.ok) throw new Error(s.error); this.take(s, this.eng.opts.other); }
     return true;
   }
@@ -89,5 +94,25 @@ export class Follow {
     if (!(await this.pull(true))) throw new Error('Done in the Blinkit Sheet, but it could not be read back yet. Please open the app again in a minute.');
     return a.result;
   }
-  async tick() { if (!this.on) return; await this.drain(); const last = Number(this.eng.meta.get('pulled') || 0); if (Date.now() - last < (this.o.every || 10) * MIN - 5000) return; try { if (await this.pull()) this.eng.meta.set('pulled', Date.now()); } catch (e) { this.eng.meta.set('follow_err', e.message); } }
+  async tick() { if (!this.on) return; await this.drain(); const last = Number(this.eng.meta.get('pulled') || 0); if (Date.now() - last < (Date.now() - this.usedAt < 30 * MIN ? this.o.every || 10 : 60) * MIN - 5000 || this.pulling) return; this.pulling = true; try { if (await this.pull()) this.eng.meta.set('pulled', Date.now()); } catch (e) { this.eng.meta.set('follow_err', e.message); } finally { this.pulling = false; } }
+  /** Before the app answers `fresh.fn`: was that tab filled again in the Sheet (the daily upload)? Asked at most once a minute; Google away: what is here. */
+  async newest() {
+    if (Date.now() - this.freshAt < MIN) return; const f = this.o.fresh, E = this.eng, was = this.freshAt; this.freshAt = Date.now();
+    try {
+      const a = await this.ask({ step: 'pull', from: f.tab.source, have: Object.fromEntries([...E.sql.exec("SELECT k, v FROM meta WHERE k LIKE 'h %'")].map(r => [r.k.slice(2), r.v]).filter(([k]) => f.tab.test(k))) }); if (!a.ok) throw new Error(a.error);
+      if (a.tabs.length && !(await this.pull())) this.freshAt = was; else if (a.tabs.length) E.meta.set('pulled', Date.now());
+    } catch (e) { console.error('follow, newest: ' + e.message); }
+  }
+  /** Once a night: is every cell in the Sheet as it is here? The app's own tabs are written again where they differ. */
+  async night() {
+    const day = new Date(Date.now() + 19800000).toISOString(), E = this.eng; if (!this.on || Number(day.slice(11, 13)) < 4 || E.meta.get('night') === day.slice(0, 10)) return; if (!(await this.pull())) return;
+    try { const bad = await this.differs(true); if (bad === null) return; E.meta.set('night', day.slice(0, 10)); E.meta.set('differs', bad.join(', ')); console.log('night: ' + (bad.length ? 'differs in ' + bad.join(', ') : 'the Sheet is the same')); } catch (e) { console.error('night: ' + e.message); }
+  }
+  /** Names of the tabs that are not the same; null = somebody worked meanwhile. */
+  async differs(repair) {
+    const E = this.eng, seq = E.seq, ask = async () => { const a = await this.ask({ step: 'check2' }), b = this.b.code.check2(); this.b.code.reset(); if (!a.ok) throw new Error(a.error); return E.seq !== seq ? null : [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); };
+    let bad = await ask(); if (!repair || !bad || !bad.length) return bad;
+    for (const n of bad.filter(n => this.o.own.test(n) && E.tabs.has(n))) await this.put(E.tabs.get(n)); return ask();
+  }
+  async put(t) { for (let i = 0; i === 0 || i < t.getLastRow(); i += 2000) { const x = await this.ask({ step: 'put', tab: t.name, at: i, rows: t.rows.slice(i, i + 2000).map(packRow) }); if (!x.ok) throw new Error(x.error); } }
 }

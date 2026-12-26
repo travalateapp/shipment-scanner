@@ -193,6 +193,7 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 </style>
 </head>
 <body>
+<div id="testBar" class="hidden" style="background:#b91c1c;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;padding:7px 10px">TEST COPY: for trying out only. ROs made here do not reach the Blinkit Sheet.</div>
 <div class="maintBar hidden" id="maintBar"></div>
 <div class="top"><div class="t">📦 Blinkit <span>Shipment Planner</span></div><div class="who" id="who"></div><button class="bell hidden" id="bell" title="What to ship today and tomorrow">🔔<b class="hidden" id="bellN"></b></button></div>
 <div class="nav hidden" id="nav"></div>
@@ -200,6 +201,7 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 <div id="bar" class="bar hidden"></div>
 <div id="modal" class="modal hidden"><div class="box" id="modalBox"></div></div>
 <div id="savePill" class="hidden" role="status" aria-live="polite"></div>
+<div id="syncBar" class="hidden" style="position:fixed;left:0;right:0;bottom:0;z-index:9000;background:#92400e;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;padding:8px 12px"></div>
 <div id="busy" class="hidden" role="status" aria-live="polite"><div class="bx"><span class="spin"></span><span id="busyT">Saving…</span></div></div>
 
 <script>
@@ -1037,7 +1039,20 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function msgs(list, cls) { return (list || []).map(function (w) { return '<div class="msg ' + (cls || 'warn') + '">' + esc(w) + '</div>'; }).join(''); }
 
   /* ---------------- server ---------------- */
+  /* The Planner moves to Cloudflare. Until it says there that it is live, this page asks the old link; from that moment on the new one, by itself (and back, should it ever move back). */
+  var NEW = 'https://planner.travalate.workers.dev', AT_NEW = location.origin === NEW;
+  function useNew(on) { if ((load('bp_new') === '1') !== on) store('bp_new', on ? '1' : null); if (on) $('testBar').classList.add('hidden'); }
+  function askNew() { return fetch(NEW + '/live', { credentials: 'omit' }).then(function (r) { return r.json(); }).then(function (a) { var on = a.app === 'Planner' && a.live === true; useNew(on); return on; }); }
+  /** The month tab in the Blinkit Sheet follows the app within minutes: a strip at the bottom when it is behind for more than 10. */
+  function askSync() {
+    if (document.hidden || !(AT_NEW || load('bp_new') === '1')) return;
+    fetch(NEW + '/sync', { credentials: 'omit' }).then(function (r) { return r.json(); }).then(function (s) {
+      var late = s.on && s.n && Date.now() - s.since > 600000, b = $('syncBar'); b.classList.toggle('hidden', !late && !s.differs);
+      b.textContent = late ? 'The Blinkit Sheet is ' + s.n + ' change(s) behind since ' + new Date(s.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '. Your ROs are safe here. Please tell Pramil.' : s.differs ? 'The Blinkit Sheet is not the same as this app in: ' + s.differs + '. Your ROs are safe here. Please tell Pramil.' : '';
+    }, function () { /* next time */ });
+  }
   function serverUrl() {
+    if (AT_NEW || load('bp_new') === '1') return NEW + '/exec';
     var id = null;
     try { id = new URLSearchParams(location.search).get('id'); } catch (e) { /* old browser */ }
     if (id) store('bp_api', id); else {
@@ -1099,7 +1114,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (IN_APPS_SCRIPT) {
       return new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn].apply(null, args); }).catch(fail);
     }
-    var url = serverUrl();
+    var url = serverUrl(), moved = false;
     if (!url) return fail(new Error('The app link is incomplete: it needs ?id=<Apps Script deployment ID>.'));
     var body = JSON.stringify({ fn: fn, args: args, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
     var attempt = function (n) {
@@ -1111,6 +1126,10 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         .catch(function (e) { if (!e.retry || n >= 3) throw e; return new Promise(function (r) { setTimeout(r, [700, 1500, 3000][n]); }).then(function () { return attempt(n + 1); }); });
     };
     return attempt(0).then(function (res) {
+      // The closed old app changed nothing, so asking the other one again is safe.
+      if (moved || AT_NEW || !res || res.ok || !/^Planner has moved/.test(res.error)) return res;
+      moved = true; return askNew().then(function (on) { url = serverUrl(); return url ? attempt(0) : res; }, function () { return res; });
+    }).then(function (res) {
       if (!res || !res.ok) throw new Error((res && res.error) || 'Something went wrong.');
       return res.result;
     }).catch(fail);
@@ -6575,6 +6594,11 @@ function getRoInvoiceStyles_() {
   }
 
   /* ---------------- start ---------------- */
+  if (!IN_APPS_SCRIPT) {
+    if (AT_NEW && load('bp_new') !== '1') $('testBar').classList.remove('hidden');
+    var linked = !!serverUrl(); askNew().then(function (on) { if (on && !linked) location.reload(); }, function () { /* not reachable: as before */ });
+    setInterval(askSync, 120000); setTimeout(askSync, 5000);
+  }
   if (!IN_APPS_SCRIPT && !serverUrl()) {
     showSetup();
   } else if (S.token && cacheGet(CACHE_BOOT)) {
