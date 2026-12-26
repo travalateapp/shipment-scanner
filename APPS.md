@@ -3,7 +3,7 @@
 | # | App | Folder | Auto-deploy |
 |---|---|---|---|
 | 1 | Travalate Inventory App, on Cloudflare: https://inventory.travalate.workers.dev (`cloud/apps/inventory/`) | `inventory-app/` (+ Android app `inventory-android/`) | Yes, once set up (`deploy-inventory.yml`); Android APK: `inventory-apk.yml` |
-| 2 | Travalate Shipment Manager App | `shipment-app/` (+ Box Scanner page `index.html` at the top, + Android app `shipment-android/`) | Yes, once set up (`deploy-shipment.yml`); Box Scanner: GitHub Pages; Android APK: `shipment-apk.yml` |
+| 2 | Travalate Shipment Manager App (on Google; test copy on Cloudflare: `cloud/apps/shipment/`) | `shipment-app/` (+ hosted copy `shipment/`, Box Scanner page `index.html` at the top, + Android app `shipment-android/`) | Yes, once set up (`deploy-shipment.yml`); Box Scanner: GitHub Pages; Android APK: `shipment-apk.yml` |
 | 3 | Travalate Attendance App, on Cloudflare: https://attendance.travalate.workers.dev | `attendance-app/` (+ hosted page `attendance/`), `cloud/apps/attendance/` | Yes (`deploy-attendance-cloud.yml`) |
 | 4 | TravalBook (on Cloudflare: https://travalbook.travalate.workers.dev) | `cloud/apps/travalbook/`, page in `daily-task-app/Index.html` (+ Android app `dailytask-android/`, iPhone Home Screen copy `dailytask/`) | Yes (`deploy-travalbook-cloud.yml`); Android APK: `dailytask-apk.yml` |
 | 5 | PO Web App with Vendor Autofill | `po-app/` | Yes, once set up (`deploy-po.yml`) |

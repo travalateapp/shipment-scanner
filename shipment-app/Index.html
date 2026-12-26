@@ -15,13 +15,32 @@
    to Android's print screen). The app bar and bottom navigation are at
    the end of this file. */
 (function () {
-  if (location.hostname !== 'appassets.androidplatform.net') return;
-  document.documentElement.classList.add('in-app');
+  const CHECK = location.hostname === '127.0.0.1' /* opened once before each install, as in the app */, IN_APP = CHECK || location.hostname === 'appassets.androidplatform.net';
+  // The same page is also on its own address (Cloudflare, and a copy on GitHub Pages): there it talks to the server the same way as in the app.
+  const NEW = 'https://shipment.travalate.workers.dev', AT_NEW = location.origin === NEW || CHECK, HOSTED = AT_NEW || location.hostname === 'travalateapp.github.io';
+  if (!IN_APP && !HOSTED) return;
+  if (IN_APP) document.documentElement.classList.add('in-app');
+  const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* no storage */ } };
+  // Until the new server says that it is live, everybody works on the old one. The page asks by itself: no app update at the switch, nor on the way back.
+  let onNew = read('sm_new') === '1', pass = read('sm_pass') || '';
+  const askNew = () => fetch(NEW + '/live', { credentials: 'omit' }).then(r => r.json()).then(a => {
+    const on = a.app === 'Shipment Manager' && a.live === true;
+    if (on !== onNew) { onNew = on; keep('sm_new', on ? '1' : null); }
+    const bar = document.getElementById('smTestBar'); if (bar) bar.style.display = AT_NEW && !on ? 'block' : 'none';
+    return on;
+  });
+  // Only somebody who does not know the new server yet waits for the answer, at most 3 seconds.
+  const first = askNew().catch(() => onNew), asked = AT_NEW || onNew ? Promise.resolve() : Promise.race([first, new Promise(r => setTimeout(r, 3000))]);
+  setInterval(() => { if (!document.hidden) askNew().catch(() => {}); }, 600000);
+  /** Logged out: the next person signs in with an own PIN. */
+  window.smForget_ = () => { pass = ''; keep('sm_pass', null); };
 
   // google.script.run → fetch. Reads are retried on a bad connection; saves are not (a clear error is better
   // than a long wait, and the same rid would still stop a double save).
   const RETRY_OK = /^(get|parse)/;
   const apiUrl = () => {
+    if (AT_NEW || onNew) return NEW + '/exec';
     let id = null;
     try { id = new URLSearchParams(location.search).get('id'); } catch (e) { /* old WebView */ }
     try { if (id) localStorage.setItem('shipment_api', id); else id = localStorage.getItem('shipment_api'); } catch (e) { /* no storage */ }
@@ -34,10 +53,11 @@
     }
     return 'https://script.google.com/macros/s/' + id + '/exec';
   };
-  const callServer = (fn, args) => {
-    const url = apiUrl();
+  const callServer = (fn, args) => asked.then(() => callServer_(fn, args));
+  const callServer_ = (fn, args, again) => {
+    const url = apiUrl(), atNew = url === NEW + '/exec';
     if (!url) return Promise.reject(new Error('The app is not connected to the Shipment Manager yet.'));
-    const body = JSON.stringify({ fn, args, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
+    const body = JSON.stringify({ fn, args, pass: (atNew && pass) || undefined, rid: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) });
     const tries = RETRY_OK.test(fn) ? 3 : 0;
     const attempt = n => fetch(url, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
       .then(r => {
@@ -46,6 +66,10 @@
       }, () => { throw Object.assign(new Error('No internet connection, or the server could not be reached.'), { retry: true }); })
       .catch(e => { if (!e.retry || n >= tries) throw e; return new Promise(r => setTimeout(r, [700, 1500, 3000][n])).then(() => attempt(n + 1)); });
     return attempt(0).then(res => {
+      if (atNew && res && res.pass) { pass = res.pass; keep('sm_pass', pass); }
+      if (atNew && res && !res.ok && /^Please sign in with your PIN first/.test(res.error || '')) { window.smForget_(); if (typeof currentUser !== 'undefined' && currentUser) doLogout(); }
+      // The app has just moved, one way or the other: nothing was saved there, so the same request goes to the right server once.
+      if (res && !res.ok && !again && /^Shipment Manager has moved/.test(res.error || '')) return askNew().then(on => { if (on === atNew) throw new Error(res.error); return callServer_(fn, args, true); });
       if (!res || !res.ok) throw new Error((res && res.error) || 'Something went wrong.');
       return res.result;
     });
@@ -63,6 +87,8 @@
     }
   });
   window.google = { script: { run: runner(null, null, undefined) } };
+
+  if (!IN_APP) return; // a browser saves files and prints by itself
 
   // Downloads (jsPDF .save, XLSX.writeFile, JPG links): a link with download="…" pointing at a blob: / data: URL is
   // read here and handed to the app, which saves it to Downloads.
@@ -723,6 +749,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 </style>
 </head>
 <body>
+<div id="smTestBar" style="display:none;position:sticky;top:0;z-index:99999;background:#b91c1c;color:#fff;text-align:center;font-weight:700;padding:7px 10px;font-size:13px">TEST COPY: nothing here is real, and no stock is changed</div>
 
 <!-- ====== SESSION-CHECK LOADER ====== -->
 <!-- Shown instead of #loginPage only when a saved session exists (see
@@ -2316,7 +2343,7 @@ function showLoginError(msg) {
   const el = document.getElementById('loginError');
   el.textContent = msg; el.classList.remove('hidden');
 }
-function doLogout() {
+function doLogout() { if (window.smForget_) window.smForget_();
   clearTimeout(idleWarnTimer);
   clearTimeout(idleLogoutTimer);
   closeIdleWarning();

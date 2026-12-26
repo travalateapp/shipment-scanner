@@ -33,6 +33,11 @@ export class Gate {
     if (this.count(from) >= 10 || (!id && this.count('all') >= 60)) return { no: 'Too many wrong PINs. Try again in 15 minutes.' };
     return { fn, from, stranger: !id };
   }
+  /** What this person must not see is taken out of the answer (gate.answer). */
+  seen(b, text) {
+    if (!this.o.answer) return text; const inner = b.fn === 'maintCall' && Array.isArray(b.args) ? String(b.args[1]) : b.fn, id = this.known(b.pass), a = JSON.parse(text); if (a.ok !== true) return text;
+    const who = id ? this.one('SELECT who FROM passes WHERE id = ?', id).who : '', r = this.o.answer(this.eng, who, inner, a.result); return r === a.result ? text : JSON.stringify({ ...a, result: r });
+  }
   after(g, text) {
     if (!g.from) return text;
     const a = JSON.parse(text), r = a.result;

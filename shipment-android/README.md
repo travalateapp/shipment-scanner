@@ -23,12 +23,10 @@ Check for update and Logout. Each login only sees the tabs it is allowed (same a
 
 ## Updates
 
-The app carries the Shipment Manager page inside it, so it opens instantly; only the data comes from Apps Script.
-Whenever `shipment-app/Index.html` (or this app) changes on `main`, the **Build Shipment Manager APK** workflow builds a
-new APK and puts it on the `shipment-apk` release (about a minute after the merge). Installed apps check when they are
-opened or come back to the screen (at most once per 3 minutes) and every 10 minutes while open, then offer
-**Update**; More → **Check for update** looks right away. Server changes (`Code.gs`) need no new APK — they go live
-through the auto-deploy.
+The screens update themselves: the app opens its own copy at once, looks for newer screens on GitHub Pages (`shipment/screens.json`) in the
+background and uses them the next time it is opened, never while something is being typed. Screens that do not open properly are thrown away.
+Only a change to the app itself needs a new APK (**Build Shipment Manager APK**, release `shipment-apk`): installed apps then offer **Update**.
+Server changes (`Code.gs`) need nothing.
 
 ## How it's built
 
@@ -41,7 +39,7 @@ through the auto-deploy.
   app none of this runs.
 - `MainActivity` adds the file / photo picker, saving to Downloads, printing and Back. `Updater` reads only the
   `shipment-apk` release, never the repository's "latest" release (that one is the Attendance app's).
-- `.github/workflows/shipment-apk.yml` — copies `shipment-app/Index.html` into `app/src/main/assets/index.html`,
+- `.github/workflows/shipment-apk.yml` — copies `shipment/index.html` and `shipment/screens.json` into `app/src/main/assets/`,
   builds, signs with the same private key as the other apps (repository secrets `ANDROID_KEYSTORE_BASE64`,
   `ANDROID_KEYSTORE_PASSWORD`) and publishes. Pushes to other branches make a test APK only (Actions → the run →
   Artifacts), signed with a throwaway key.

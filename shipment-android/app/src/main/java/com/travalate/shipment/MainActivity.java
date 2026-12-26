@@ -30,6 +30,8 @@ import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import com.travalate.screens.Screens;
+
 import org.json.JSONArray;
 
 import java.io.File;
@@ -55,6 +57,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private WebView printView; // kept until the print job has read it
     private WebViewAssetLoader assets;
+    private Screens screens; // newer screens from GitHub Pages (shipment/), without a new APK
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri; // where the camera writes a new POD photo (null = no camera offered)
     private PendingFile pendingFile;
@@ -78,9 +81,14 @@ public class MainActivity extends Activity {
         updater = new Updater(this);
         // Newer APK on GitHub? Checked in onResume (every open / return to the screen, and every 10 min while open).
 
+        screens = new Screens(this, web, BuildConfig.SCREENS_URL, BuildConfig.VERSION_CODE, () -> web.loadUrl(startUrl()));
+        final WebViewAssetLoader.AssetsPathHandler builtIn = new WebViewAssetLoader.AssetsPathHandler(this);
         assets = new WebViewAssetLoader.Builder()
                 .setDomain(HOST)
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/assets/", path -> {
+                    WebResourceResponse newer = "index.html".equals(path) ? screens.page() : null;
+                    return newer != null ? newer : builtIn.handle(path);
+                })
                 .build();
 
         WebSettings ws = web.getSettings();
@@ -109,6 +117,11 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showOffline();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith(START)) screens.onPageFinished();
             }
         });
 
@@ -277,12 +290,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        screens.onResume();
         updater.onResume();
     }
 
     @Override
     protected void onPause() {
         updater.onPause();
+        screens.onPause();
         web.onPause();
         super.onPause();
     }
@@ -420,7 +435,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void checkUpdate() {
-            runOnUiThread(() -> updater.check(true));
+            runOnUiThread(() -> { updater.check(true); screens.check(true); });
         }
     }
 }
