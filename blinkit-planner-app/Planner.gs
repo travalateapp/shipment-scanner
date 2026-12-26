@@ -836,7 +836,9 @@ function compactTab_(sh) {
     });
   }
   // Added RO columns (beyond D–H) empty in every block: deleted from the right end of the RO columns.
-  const keep = Math.max(BASE_RO_COLS, blocks.reduce((mx, b) => Math.max(mx, b.used.lastIndexOf(true) + 1), 0));
+  const isMark = x => String(x || '').indexOf(RO_COL_NOTE) === 0;
+  const base = n - sh.getRange(1, FIRST_RO_COL, 1, n).getNotes()[0].filter(isMark).length; // the tab's own RO columns (D–H, or fewer)
+  const keep = Math.max(base, blocks.reduce((mx, b) => Math.max(mx, b.used.lastIndexOf(true) + 1), 0));
   let deleted = 0;
   for (let k = n - 1; k >= keep; k--) {
     const col = FIRST_RO_COL + k;
@@ -845,13 +847,13 @@ function compactTab_(sh) {
     shiftUndoMeta_(name, col);
   }
   if (deleted) {
-    // Row 1 marks the added columns: keep exactly (RO columns − 5) marks.
+    // Row 1 marks the added columns: keep exactly (RO columns − the tab's own) marks.
     const notes = sh.getRange(1, FIRST_RO_COL, 1, keep).getNotes()[0];
     let marks = notes.filter(x => String(x || '').indexOf(RO_COL_NOTE) === 0).length;
-    for (let k = keep - 1; k >= 0 && marks > keep - BASE_RO_COLS; k--) {
+    for (let k = keep - 1; k >= 0 && marks > keep - base; k--) {
       if (String(notes[k] || '').indexOf(RO_COL_NOTE) === 0) { sh.getRange(1, FIRST_RO_COL + k).clearNote(); marks--; }
     }
-    for (let k = keep - 1; k >= BASE_RO_COLS && marks < keep - BASE_RO_COLS; k--) { // (a mark removed by hand: put one back)
+    for (let k = keep - 1; k >= base && marks < keep - base; k--) { // (a mark removed by hand: put one back)
       if (String(notes[k] || '').indexOf(RO_COL_NOTE) !== 0) { sh.getRange(1, FIRST_RO_COL + k).setNote(RO_COL_NOTE); marks++; }
     }
   }
@@ -2198,7 +2200,21 @@ function roColCount_(sh) {
   if (RO_N_[k]) return RO_N_[k];
   const width = Math.max(0, Math.min(80, sh.getMaxColumns() - FIRST_RO_COL + 1));
   const notes = width ? sh.getRange(1, FIRST_RO_COL, 1, width).getNotes()[0] : [];
-  return (RO_N_[k] = BASE_RO_COLS + notes.filter(n => String(n || '').indexOf(RO_COL_NOTE) === 0).length);
+  const marked = BASE_RO_COLS + notes.filter(n => String(n || '').indexOf(RO_COL_NOTE) === 0).length;
+  return (RO_N_[k] = Math.min(marked, colsBeforeFormulas_(sh, marked)));
+}
+/**
+ * How many of the first n columns from D on come before the sheet's own formula columns (days with ROs, D A, stock out
+ * days). RO cells hold typed quantities, so a column where most item rows have a formula is never an RO column: it must
+ * not be moved, emptied or written into, even when the tab has fewer RO columns than D–H.
+ */
+function colsBeforeFormulas_(sh, n) {
+  const rows = sh.getLastRow(), w = Math.min(n, sh.getMaxColumns() - FIRST_RO_COL + 1);
+  if (rows < 1 || w < 1) return n;
+  const ids = sh.getRange(1, 1, rows, 1).getValues(), forms = sh.getRange(1, FIRST_RO_COL, rows, w).getFormulas();
+  const items = forms.filter((f, i) => typeof ids[i][0] === 'number' && ids[i][0] > 1000);
+  for (let c = 0; c < w; c++) if (items.filter(f => f[c]).length > items.length / 2) return Math.max(1, c);
+  return n;
 }
 /** The tab's RO column letters: D, E, F, G, H (+ added ones). */
 function roCols_(sh) {
