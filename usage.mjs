@@ -1,0 +1,14 @@
+const A = process.env.CLOUDFLARE_ACCOUNT_ID, T = process.env.CLOUDFLARE_API_TOKEN, day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), out = {};
+const q = async (name, body) => { try { const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', headers: { Authorization: 'Bearer ' + T }, body: JSON.stringify({ query: body.startsWith('{__') ? body : `{viewer{accounts(filter:{accountTag:"${A}"}){x:${body}}}}` }) }); const j = await r.json(); out[name] = j.errors && j.errors.length ? { error: j.errors.map(e => e.message).join('; ').replaceAll(A, '') } : j.data.viewer ? j.data.viewer.accounts[0].x : j.data; } catch (e) { out[name] = { error: String(e.message) }; } };
+const F = `filter:{date_geq:"${day(6)}"}`, M = `filter:{date_geq:"${day(0).slice(0, 8)}01"}`;
+await q('workers', `workersInvocationsAdaptive(limit:500,${F}){sum{requests errors subrequests} dimensions{date scriptName status}}`);
+await q('d1', `d1AnalyticsAdaptiveGroups(limit:200,${F}){sum{rowsRead rowsWritten} dimensions{date}}`);
+await q('d1size', `d1StorageAdaptiveGroups(limit:200,${F}){max{databaseSizeBytes} dimensions{date databaseId}}`);
+await q('do', `durableObjectsInvocationsAdaptiveGroups(limit:200,${F}){sum{requests errors} dimensions{date scriptName}}`);
+await q('doTime', `durableObjectsPeriodicGroups(limit:200,${F}){sum{duration rowsRead rowsWritten} dimensions{date}}`);
+await q('doTime2', `durableObjectsPeriodicGroups(limit:200,${F}){sum{duration} dimensions{date}}`);
+await q('doSize', `durableObjectsSqlStorageGroups(limit:200,${F}){max{storedBytes} dimensions{date}}`);
+await q('r2size', `r2StorageAdaptiveGroups(limit:200,${F}){max{payloadSize metadataSize objectCount} dimensions{date bucketName}}`);
+await q('r2ops', `r2OperationsAdaptiveGroups(limit:300,${M}){sum{requests} dimensions{actionType}}`);
+await q('fields', '{__type(name:"AccountDurableObjectsPeriodicGroupsSum"){fields{name}}}');
+console.log(JSON.stringify({ at: new Date().toISOString(), ...out }));

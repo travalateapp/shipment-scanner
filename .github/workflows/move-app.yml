@@ -25,33 +25,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  move:
+  usage:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Sign in (clasp)
-        env:
-          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-        run: |
-          [ -n "$CLASPRC_JSON" ] || { echo "::error::The secret CLASPRC_JSON is missing."; exit 1; }
-          npm install -g @google/clasp@3.4.1 --no-audit --no-fund
-          umask 077
-          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
-      - name: Move
+      - name: Usage (written so that only the owner can read it)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          OLD_APP_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_SCRIPT_ID || inputs.app == 'attendance' && secrets.APPS_SCRIPT_ID || inputs.app == 'inventory' && secrets.INVENTORY_SCRIPT_ID || inputs.app == 'planner' && secrets.PLANNER_SCRIPT_ID || '' }}
-          OLD_DEPLOYMENT_ID: ${{ inputs.app == 'cashbook' && secrets.CASHBOOK_DEPLOYMENT_ID || inputs.app == 'attendance' && secrets.APPS_DEPLOYMENT_ID || inputs.app == 'inventory' && secrets.INVENTORY_DEPLOYMENT_ID || inputs.app == 'planner' && secrets.PLANNER_DEPLOYMENT_ID || '' }}
-          SECOND_APP_ID: ${{ inputs.app == 'planner' && secrets.SHIPMENT_SCRIPT_ID || '' }}
-          SHARED_SECRET: ${{ inputs.app == 'planner' && secrets.TRAVALATE_SHARED_SECRET || '' }}
-          APP: ${{ inputs.app }}
-          MODE: ${{ inputs.mode }}
-        run: node cloud/tools/move.mjs "$APP" "$MODE"
-      - name: Remove the sign-in file
-        if: always()
-        run: rm -f ~/.clasprc.json
+        run: |
+          node usage.mjs > "$RUNNER_TEMP/u.json" 2>/dev/null
+          echo BEGINX; openssl cms -encrypt -aes256 -binary -outform DER -in "$RUNNER_TEMP/u.json" usage-cert.pem | base64 -w 0; echo; echo ENDX
