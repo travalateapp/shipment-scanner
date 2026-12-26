@@ -6534,12 +6534,10 @@ function geminiApiKey_() {
 //  MFG_DATE/PRODUCT_TYPE/COLOR/COUNTRY/PACK_QTY are the only genuinely
 //  new columns, since those don't vary by platform.
 //
-//  QZ TRAY SIGNING SETUP (one-time, same as the standalone app): run
-//  setQzPrivateKey() once from this Apps Script project's editor —
-//  the private key below is the SAME key/cert pair already in use for
-//  the standalone label app, just needs to be persisted into THIS
-//  project's own Script Properties store (a separate project = a
-//  separate PropertiesService, even with the identical key value).
+//  QZ TRAY SIGNING SETUP (one-time): paste the private key into this
+//  project's Script Properties as QZ_PRIVATE_KEY_2 (Project Settings).
+//  Same key/cert pair as the standalone label app, but each Apps Script
+//  project has its own properties store. Never commit the key here.
 // ════════════════════════════════════════════════════════════════
 
 const LABEL_CONFIG_ = {
@@ -6565,30 +6563,30 @@ const LABEL_CONFIG_ = {
 
   // Public half of the QZ Tray signing cert — safe to send to the
   // browser. Paired with the private key stored in Script Properties
-  // via setQzPrivateKey() below.
+  // as QZ_PRIVATE_KEY_2 (see qzPrivateKey_ below).
   QZ_CERTIFICATE: `-----BEGIN CERTIFICATE-----
-MIIECzCCAvOgAwIBAgIGAZ9ge7GEMA0GCSqGSIb3DQEBCwUAMIGiMQswCQYDVQQG
+MIIECzCCAvOgAwIBAgIGAaKxJyvMMA0GCSqGSIb3DQEBCwUAMIGiMQswCQYDVQQG
 EwJVUzELMAkGA1UECAwCTlkxEjAQBgNVBAcMCUNhbmFzdG90YTEbMBkGA1UECgwS
 UVogSW5kdXN0cmllcywgTExDMRswGQYDVQQLDBJRWiBJbmR1c3RyaWVzLCBMTEMx
 HDAaBgkqhkiG9w0BCQEWDXN1cHBvcnRAcXouaW8xGjAYBgNVBAMMEVFaIFRyYXkg
-RGVtbyBDZXJ0MB4XDTI2MDcxMzExNTU0NloXDTQ2MDcxMzExNTU0NlowgaIxCzAJ
+RGVtbyBDZXJ0MB4XDTI2MTIyNTA3MDEwNFoXDTQ2MTIyNTA3MDEwNFowgaIxCzAJ
 BgNVBAYTAlVTMQswCQYDVQQIDAJOWTESMBAGA1UEBwwJQ2FuYXN0b3RhMRswGQYD
 VQQKDBJRWiBJbmR1c3RyaWVzLCBMTEMxGzAZBgNVBAsMElFaIEluZHVzdHJpZXMs
 IExMQzEcMBoGCSqGSIb3DQEJARYNc3VwcG9ydEBxei5pbzEaMBgGA1UEAwwRUVog
-VHJheSBEZW1vIENlcnQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDB
-Mmt0ZxfcikV5cWtSl6Ogd5vE6vT1epJJIE25UAFYYsYbLwki/4BrOZw9GR4o+c50
-a0lR9GM2pcpkZNT6h6noveebe7pWQyhJ8e4OngxdfodLhPxCdn+ribsUMgo7ZWs0
-0kRX2Z2el9hyKo2AqYinta3BjYvf1qAuY7oCusPzp5FQglKlFF9/DpGn3U3L/N7K
-ceT0ex54KBpPWwjriq7tVsZgiFZZOWCVaXXG1eB/Y/Zu55UBLmEfYEGR7Un5oHKi
-7mF7Y6M7dLK8XT37vv5ZhkKkpppV2e98FcXL4GFMGKUevBQ4EVSNPECLDRe8pNIg
-+EgHTMZqMIoQEv7+YJ0jAgMBAAGjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYD
-VR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSQY/Ml3ICCM/PSbcSruvBj2jNlJTANBgkq
-hkiG9w0BAQsFAAOCAQEAs01cpdFUS2CoKnwx+OCMSPj2QKfA507ZESgT6W9tifDR
-80WpOS48zTkNcCO2MZI5WLh9NPiNfODymNEQku86XpwVVix3DAnoIKRVmahz3BGq
-6jx91zqSOILcI9N4GN9HbqZtzW4YixK45OSsyw9ONV42U9FgWvxcvAm5Hwz6pKBk
-bRbyYLCFByc+ErKqH742Xn+fglW2kMe3sevcgvO+W7IIxCD2+8dnlKBmrzhOQP0c
-vn4n9ri3V04nIejL7spWjmd30HdsdK1r8h+81Dc2LyviPRnv7a+Er/IpS63iATr+
-w0NWx2YtzhOMCVH5ui1Pl3OGDiqJcX9A/PG7XF2iRg==
+VHJheSBEZW1vIENlcnQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDm
+JVtFMarKYEURaEcbZaHg4neWjCINu0g0/Nr8/FHmGLFoN37KT8Bv4pfGoa6P0gK6
+bR1JXWA1Tnbt3NpRuEiHa3II5NGAouK47pSLc6eqyuFcDn/bJgpfpX7e4JqoUVxB
+y/+VgUztser5iWogFBjiwv1xrr8L8e1x5O7HATJWpqUfwYIm2D4EU9UmCDc+RAfb
+z74cOXX71u+L4NzmW63rnwFhvw1QWSguAFT+VsY79DnArtOe0eklz3hmAo3ODY2/
+fleLXOQjzKaHXG01uoU+0+m2GE4Uy1bJcx0W4AcpBD9Xto2mLo9CUKIJBgugXCCx
+6fh8VT1Epm/25Lz/XhXPAgMBAAGjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYD
+VR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSVjdZfMa1hRyiR1MK+ifgLZPVhSjANBgkq
+hkiG9w0BAQsFAAOCAQEAFi6Zykg5PWDBqpRXXPtn/DbOLPxWKAE1nGgKNG4DXhHs
+jxGtAKeI4CzT6WrctOzxxdLQd6NqhmKo8/UeCJQ6ZhCAzT/WdYhCG4KNo8F48YlI
+1KCIxI0NM93YcULOvWHe9CmMqfG5UKQuT/mc0W5voq7G/RgvjulzdtKfu0fZvuic
+zo7l1qJDIyNno8sSTmNi0MagmBLR2/pwvAHC5Wz15DX8pRc8bkaJjZmSZiTUrPKQ
+t4s+jIEU+bn9rnrj9+0uye+RWUfy6BkL4ZkJrKGHCiH/wbHeWJ3ezc2mZJ5mFzck
+UB/sk9hvyxgAoVpDPsRLteqUgEO6W4CrhZCTCUGAmg==
 -----END CERTIFICATE-----
 `,
 };
@@ -6926,49 +6924,22 @@ function generateSkuLabelTspl(sku, platform, qty, employeeName) {
 // signQzRequest(), which the page calls instead of signing locally.
 // ---------------------------------------------------------------
 
-/** Run this ONCE from the Apps Script editor (select setQzPrivateKey in
- *  the function dropdown, click Run) to store the private key in this
- *  project's own Script Properties. Never expose this value in
- *  ShipmentManagerIndex.html or any client-side code. */
-function setQzPrivateKey() {
-  const PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
-MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDBMmt0ZxfcikV5
-cWtSl6Ogd5vE6vT1epJJIE25UAFYYsYbLwki/4BrOZw9GR4o+c50a0lR9GM2pcpk
-ZNT6h6noveebe7pWQyhJ8e4OngxdfodLhPxCdn+ribsUMgo7ZWs00kRX2Z2el9hy
-Ko2AqYinta3BjYvf1qAuY7oCusPzp5FQglKlFF9/DpGn3U3L/N7KceT0ex54KBpP
-Wwjriq7tVsZgiFZZOWCVaXXG1eB/Y/Zu55UBLmEfYEGR7Un5oHKi7mF7Y6M7dLK8
-XT37vv5ZhkKkpppV2e98FcXL4GFMGKUevBQ4EVSNPECLDRe8pNIg+EgHTMZqMIoQ
-Ev7+YJ0jAgMBAAECggEAI/RCrCiNd8Uh1c6GRxoiYPgxfI2vZcnYVJSW8mBRx8Wm
-EaQIwsMi/pF7oqE8jCqlQeQ/gmmFV0O2bUWYn0FFHSPOaRC3JlucMVq9T2oZagLk
-oejPW30bGGzq7IC9h71BnNRu1JySqVOf++swZ1vlqzRz8Dvr5o3WRJvZn61rTzoy
-zkd+kserH2nLTk0rZm4GuQNAywnlB7o4yhHgXSwB/l7UwxVVR0J+tWoFuLT7otqy
-cLx2mkBgPCKhnn4bsJH2Vocc4DHbGUKAIxSNVpA3fCxWJmZBescdJQFxVkxHE+3H
-Mha+j6l+Em+LwPhBnrTuYppdM2UYFGVkDRT8Y0iM5QKBgQDl1T+/8uMZFTBRU7fR
-IWAKBgxKXslUbLeJYwfT+xQcCJP0IbAdpaZfmyqanq7naD16e5oyoy0U1l3S/jIy
-4Cil4ErOswWg0wbaO4lL2ixcL4JApPtLXO4p33PWevugN4OIsjnAY7EvGaGWd0bQ
-ULm8qVLffJzHI7kFJsjP0KY0/QKBgQDXMV7JQ2omA6vhz3YFG4HDBQZDNZQ8AVwB
-pE5evTg9208SOUJmgmZ5mKjvUASK9hWtASr/Ah+YyBrA6rJSv45Cu5O1DWMCX79v
-P8GPhPp/5p8oBubum7buojFm+QoAv4O38FXxFfo/SpPUCQGy4PSUaXOwJHY5R8Ij
-b59kbyTEnwKBgATimH1K+1rAIYvI/MI8NF9iK4a1JxBdUzVfXn45+v5xjDuHL8gh
-ijzD/o7UyqDujUf6Mpfa8g1cVRg0APsl2pdUAiMMmRUHB0FCPLPZClJXTCx1lUXP
-ztwi/MJVUN3h8DDKoQGe3NhEcjPRizbIUHpbGwDXFDoDX15lqaUJKU89AoGABBCk
-r7ycRrePCab3ncUVQG/Z3G8oq7GC4W0PJe8BHvoDll6KiJEyCl394vdp/o4Dfs8k
-1shdfG9bQgWs9K81qsEMW0Eze5n/bcSQjXt/l+btXr4yopNCc2OQ91cA/16eyFy7
-4t/9aDCqdjjtVUm2lQ8g5lTp/s8CNdUn96e51BUCgYEAnR1+ngqdWPqQ3RtB3TiX
-87UXYOxWe9b54hR+dpgewIO/VK+6uIVKKLrWyhl1unaVWO+rv7/iyWCcVUV5/ZOI
-ShRBbClANV4oHDTJNm4tjFpztkQUxIIy0y0h+U3f33VUF0MDfkBIAKN5xM6T8lCQ
-2XnWUxRxz71RhUuG7HVu6rU=
------END PRIVATE KEY-----
-`;
-  PropertiesService.getScriptProperties().setProperty("QZ_PRIVATE_KEY", PRIVATE_KEY_PEM);
-  Logger.log("QZ Tray private key saved to Script Properties.");
+/** Reads the QZ private key from Script Properties. It is pasted by hand
+ *  into Project Settings > Script Properties as QZ_PRIVATE_KEY_2 and must
+ *  never be written in this file. Re-wraps the text, because the
+ *  settings box can lose the line breaks. Returns "" if not set. */
+function qzPrivateKey_() {
+  const raw = PropertiesService.getScriptProperties().getProperty("QZ_PRIVATE_KEY_2") || "";
+  const body = raw.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  if (!body) return "";
+  return "-----BEGIN PRIVATE KEY-----\n" + body.match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----\n";
 }
 
 /** Returns the QZ Tray digital certificate text (the PUBLIC half) so
  *  the page can supply it via qz.security.setCertificatePromise(). */
 function getQzCertificate() {
   maint_();
-  return LABEL_CONFIG_.QZ_CERTIFICATE || "";
+  return qzPrivateKey_() ? LABEL_CONFIG_.QZ_CERTIFICATE : ""; // no key yet = unsigned mode
 }
 
 /** Signs a value on the server using the private key stored in Script
@@ -6977,9 +6948,9 @@ function getQzCertificate() {
  *  so the private key never leaves the server. */
 function signQzRequest(valueToSign) {
   maint_();
-  const privateKey = PropertiesService.getScriptProperties().getProperty("QZ_PRIVATE_KEY");
+  const privateKey = qzPrivateKey_();
   if (!privateKey) {
-    throw new Error("QZ Tray private key not configured — run setQzPrivateKey() once from the Apps Script editor first.");
+    throw new Error("QZ Tray private key not configured — add QZ_PRIVATE_KEY_2 in Project Settings > Script Properties.");
   }
   const signatureBytes = Utilities.computeRsaSha256Signature(valueToSign, privateKey);
   return Utilities.base64Encode(signatureBytes);
