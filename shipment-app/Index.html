@@ -493,6 +493,18 @@ html.in-app .sticky-form-header{top:56px}
    viewport). */
 #mainContent{margin:24px 0;padding:0 24px 40px}
 @media (max-width:880px){#mainContent{padding:0 14px 40px}}
+/* Phone browser: the top bar must fit, or the whole page slides sideways and ☰ Menu is off the screen. */
+@media (max-width:640px){
+  .topbar{padding:0 10px;gap:8px}
+  .topbar-left{min-width:0;flex:1}
+  .topbar .logo{font-size:14px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
+  .topbar-right{gap:6px;flex-shrink:0}
+  .topbar .user-info{display:none}
+  .topbar .btn-topbar{padding:7px 9px;font-size:12px;white-space:nowrap}
+  #adjustmentModalBody th,#adjustmentModalBody td{padding:6px 3px!important;font-size:11.5px}
+  #adjustmentModalBody td:first-child{overflow-wrap:anywhere}
+  #adjustmentModalBody input{width:56px!important;padding:8px 2px}
+}
 
 /* -- OUTPUT -- */
 .output-section{margin-top:24px}
@@ -749,7 +761,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 </style>
 </head>
 <body>
-<div id="smTestBar" style="display:none;position:sticky;top:0;z-index:99999;background:#b91c1c;color:#fff;text-align:center;font-weight:700;padding:7px 10px;font-size:13px">TEST COPY: nothing here is real, and no stock is changed</div>
+<div id="smTestBar" style="display:none;background:#b91c1c;color:#fff;text-align:center;font-weight:700;padding:7px 10px;font-size:13px">TEST COPY: nothing here is real, and no stock is changed</div>
 
 <!-- ====== SESSION-CHECK LOADER ====== -->
 <!-- Shown instead of #loginPage only when a saved session exists (see
@@ -12115,7 +12127,7 @@ html.in-app #appPull{display:flex;position:fixed;left:50%;top:60px;width:40px;he
   if (!document.documentElement.classList.contains('in-app')) return;
   const NAV = [['dashboard', '🏠', 'Home', 'Dashboard'], ['entry', '➕', 'New', 'New Shipment'],
     ['shipments', '📂', 'Shipments', 'Shipments'], ['invsnapshot', '📦', 'Stock', 'Inventory Snapshot']];
-  const MORE = [['warehouses', '🏬', 'Warehouses'], ['sku', '🗂️', 'SKU Master'], ['skulabels', '🏷️', 'SKU Labels'], ['admin', '⚙️', 'Admin']];
+  const MORE = [['grndn', '🧾', 'GRN & DN'], ['warehouses', '🏬', 'Warehouses'], ['sku', '🗂️', 'SKU Master'], ['skulabels', '🏷️', 'SKU Labels'], ['admin', '⚙️', 'Admin']];
   const $ = id => document.getElementById(id);
   const tabVisible = t => { const b = $('side-tab-' + t); return !!b && !b.classList.contains('hidden'); };
   const curTab = () => (typeof currentTabName_ !== 'undefined' ? currentTabName_ : 'dashboard');
