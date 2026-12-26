@@ -1,0 +1,28 @@
+var FOLLOW_KEY = '__KEY__', FOLLOW_CLOSED = __CLOSED__;
+function answer_(o) { return ContentService.createTextOutput(typeof o === 'string' ? o : JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function rightKey_(s) {
+  if (typeof s !== 'string' || s.length < 40) return false;
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('') === FOLLOW_KEY;
+}
+function services_() { return { SpreadsheetApp: SpreadsheetApp, CacheService: CacheService, PropertiesService: PropertiesService, LockService: LockService, Session: Session, Logger: Logger, ContentService: ContentService, Utilities: Utilities, UrlFetchApp: UrlFetchApp, Date: Date, SHARED_SECRET: '' }; }
+function doPost(e) {
+  var body = (e && e.postData && e.postData.contents) || '', p = {}; try { p = JSON.parse(body) || {}; } catch (err) { /* moved_() */ }
+  if (p.do && rightKey_(p.secret)) {
+    var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return answer_({ ok: false, error: 'BUSY' });
+    try {
+      if (p.do === 'props' && FOLLOW_CLOSED) return answer_({ ok: true, props: PropertiesService.getScriptProperties().getProperties() });
+      if (p.do !== 'follow') throw new Error('Unknown step.');
+      var ship = PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID');
+      return answer_(FOLLOWER_(p, { book: SpreadsheetApp.getActive(), second: ship ? SpreadsheetApp.openById(ship) : null, secondOnly: /^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$/, key: 'planner', real: true,
+        app: function (g) { return plannerRules_(g); }, check2: function (only) { return plannerRules_(services_()).check2(only); } }));
+    } catch (err) { return answer_({ ok: false, error: String((err && err.message) || err) }); } finally { lock.releaseLock(); }
+  }
+  // The Production App still asks here: its question goes on to the new server, with the apps' shared secret that it carries.
+  if (/^(productionSales|productionProjection|productionPipeline)$/.test(String(p.action || ''))) {
+    if (FOLLOW_CLOSED) return answer_({ success: false, error: 'The Planner is just being moved. Please try again in 15 minutes.' });
+    return answer_(UrlFetchApp.fetch('__NEW__/exec', { method: 'post', contentType: 'text/plain', payload: body, muteHttpExceptions: true }).getContentText());
+  }
+  return moved_(p);
+}
+/** Trigger "On edit": RO cells of the month tabs stay locked, by the Planner's own rules. */
+function guardRoEdits(e) { if (e && e.range && / *\d{4} *$/.test(e.range.getSheet().getName())) return plannerRules_(services_()).guardRoEdits(e); }

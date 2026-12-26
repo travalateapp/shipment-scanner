@@ -1,5 +1,6 @@
 /* The Google side of an app whose Sheet follows it (cloud/shared/gas/follow.js): makes the app's changes in the Sheet in the same order,
    gives back tabs that changed here, and runs the few functions that need the Sheet itself with the app's own old code.
+   real: true in the app's own Sheet (not a rehearsal): settings may be written; check2: the questions of check.js.
    follow_(p, S): S = { book, second (another Spreadsheet or null), secondOnly: /tabs/, key: 'a name for the notes', app: function (services) → the app's code } */
 var RANGE_OPS_ = ['setValues', 'setValue', 'clearContent', 'setNotes', 'setNote', 'clearNote', 'clearFormat', 'copyTo', 'setFontColor', 'setFontWeight', 'setBackground', 'setHorizontalAlignment', 'setVerticalAlignment', 'setNumberFormat', 'setRichTextValue', 'setFontSize'];
 var TAB_OPS_ = ['appendRow', 'deleteRow', 'deleteRows', 'insertColumnBefore', 'insertColumnAfter', 'insertColumnsAfter', 'deleteColumn', 'insertRowsAfter', 'insertRowAfter', 'insertRowBefore', 'moveRows', 'clear', 'setColumnWidth', 'setFrozenRows', 'hideSheet'];
@@ -12,6 +13,9 @@ function layout_(sh) {
 function toDate_(t) { return new Date(new Date(t.slice(0, 19) + 'Z').getTime() - 19800000 + Number((t.split('.')[1] || '0'))); }
 function follow_(p, S) {
   var P = PropertiesService.getScriptProperties(), LAST = 'FOLLOW_LAST_' + S.key, BUSY = 'FOLLOW_BUSY_' + S.key, book = S.book;
+  if (S.real && p.settings) for (var s0 in p.settings) { if (/^FOLLOW_/.test(s0)) continue; if (p.settings[s0] === null) P.deleteProperty(s0); else if (P.getProperty(s0) !== p.settings[s0]) P.setProperty(s0, p.settings[s0]); }
+  if (p.step === 'settings') { if (S.real && p.all) for (var s1 in P.getProperties()) if (/^tok_/.test(s1) && !(s1 in p.settings)) P.deleteProperty(s1); return { ok: true }; } // logged out meanwhile
+  if (p.step === 'check2') return { ok: true, check: S.check2(p.only) };
   if (p.step === 'begin') { P.setProperty(LAST, '0'); P.deleteProperty(BUSY); return { ok: true }; }
   if (p.step === 'apply') {
     var last = Number(P.getProperty(LAST) || 0);
@@ -68,13 +72,15 @@ function op_(book, op) {
     rg[name].apply(rg, args); return;
   }
   if (TAB_OPS_.indexOf(name) < 0) throw new Error('Not allowed: ' + name);
-  if (name === 'moveRows') { sh.moveRows(area_(sh, args[0].g.slice(1)), args[1]); return; }
+  if (name === 'moveRows') { sh.moveRows(area_(sh, args[0].g.slice(1)), args[1]); noUndo_(op[0]); return; }
   if (/^insertRow/.test(name)) args[0] = Math.min(args[0], sh.getMaxRows()); if (/^insertColumn/.test(name)) args[0] = Math.min(args[0], sh.getMaxColumns());
   if (/^delete/.test(name) && args[0] > (name === 'deleteColumn' ? sh.getMaxColumns() : sh.getMaxRows())) return;
   sh[name].apply(sh, args.map(val_)); if (name === 'insertColumnBefore' || name === 'deleteColumn') undo_(op[0], args[0], name === 'deleteColumn' ? -1 : 1);
 }
 /** The range, cut to the size that the tab really has. */
 function area_(sh, g) { var h = Math.min(g[2], sh.getMaxRows() - g[0] + 1), w = Math.min(g[3], sh.getMaxColumns() - g[1] + 1); return h < 1 || w < 1 ? null : sh.getRange(g[0], g[1], h, w); }
+/** Whole rows moved: "Undo Last Upload" would put formulas into another warehouse's rows, so it is off until the next upload (as orderWarehouseBlocks does). */
+function noUndo_(tab) { try { var dp = PropertiesService.getDocumentProperties(), um = JSON.parse(dp.getProperty('BLINKIT_UNDO_META') || 'null'); if (um && um.mainSheetName === tab) dp.deleteProperty('BLINKIT_UNDO_META'); } catch (e) { /* the order is saved either way */ } }
 /** The daily upload remembers its columns by letter for "Undo Last Upload": they move along (as addRoColumn_ and shiftUndoMeta_ do). */
 function undo_(tab, col, by) {
   try {
