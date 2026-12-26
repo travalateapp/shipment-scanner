@@ -14,6 +14,8 @@
 //   replay          true: Code.gs saves first and then asks another app (runReplay)
 //   reads           functions that only look something up; with it everything else is done one after the other
 //   testCopy        (url, o) => the answer that a test copy gets instead of really asking another app to change something
+//   gets            { name: { every: minutes } }: links ?name=1 that another program opens; the second Sheet is fetched first
+//   most            with replay: so many questions to the outside in one request; the rest gets an error and comes later
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
@@ -75,7 +77,7 @@ export function gasApp(app) {
         E.got = got; E.need = null; this.code.reset(); E.begin(tape); let out, err = null; Date.now = () => tape.now;
         try { this.ctx.storage.transactionSync(() => { try { out = fn(this.code); } catch (e) { err = e; } if (E.need) throw WAIT; E.save(); }); } catch (e) { if (e !== WAIT) { E.load(); throw e; } } finally { Date.now = clock; E.tape = null; E.at = null; }
         const need = E.need; if (!need) { this.after(); if (err) throw err; return out; }
-        E.undo(); got.set(need.key, need.file ? await this.fileBody(need.file) : need.fetch ? await this.outside(need.fetch) : await this.pdf(need.pdf));
+        E.undo(); got.set(need.key, need.file ? await this.fileBody(need.file) : need.fetch ? (app.most && got.size >= app.most ? { error: 'Address unavailable: the next ones come later' } : await this.outside(need.fetch)) : await this.pdf(need.pdf));
       }
       throw new Error('This took too many steps. Please try again.');
     }
@@ -173,6 +175,10 @@ export function gasApp(app) {
         if (path === '/sync') return json({ ok: true, ...(this.follow ? this.follow.waiting() : { on: false }) });
         if (path === '/exec') {
           if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          for (const [n, o] of Object.entries(app.gets || {})) if (q(n) === '1') { // at most once in so many minutes, whoever opens it
+            if (!this.live) return json({ ok: false, error: 'Only a test copy.' }); this.lastGet = this.lastGet || {}; if (Date.now() - (this.lastGet[n] || 0) < (o.every || 5) * 60000) return json({ success: true, message: 'Just done.' }); this.lastGet[n] = Date.now();
+            if (this.follow && this.follow.on) await this.follow.pull().catch(e => console.error('pull: ' + e.message)); const go = () => this.run(c => c.doGet({ parameter: { [n]: '1' } })); return new Response((await (app.reads ? this.alone(go) : go())).text, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          }
           if (!app.ping) return json({ ok: true, app: app.app });
           return new Response((await this.run(c => c.doGet({ parameter: q('perf') ? { perf: '1' } : { ping: '1' } }))).text, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
         }

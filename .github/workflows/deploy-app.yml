@@ -22,6 +22,10 @@ on:
       dry_run:
         type: boolean
         default: false
+      moved_tool:
+        description: 'Script that knows whether this app has moved to Cloudflare (exit 3: not yet); after the move only its following part is updated'
+        type: string
+        default: ''
       post_hook:
         description: 'Function name; doPost(e) is made to start with: const __p = <name>(e); if (__p) return __p;'
         type: string
@@ -91,8 +95,18 @@ jobs:
           clasp clone "$SCRIPT_ID" --rootDir .
           echo "Files in the Apps Script project:"; ls -la
 
+      - name: Has this app moved to Cloudflare?
+        id: moved
+        if: steps.setup.outputs.ready == 'true' && inputs.moved_tool != ''
+        env:
+          TOOL: ${{ inputs.moved_tool }}
+        run: |
+          mkdir -p orig && cp gas/*.js orig/ 2>/dev/null || true
+          code=0; node "$TOOL" gas || code=$?
+          if [ "$code" = 0 ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; elif [ "$code" != 3 ]; then exit "$code"; fi
+
       - name: Put in the files from GitHub
-        if: steps.setup.outputs.ready == 'true'
+        if: steps.setup.outputs.ready == 'true' && steps.moved.outputs.yes != 'true'
         run: |
           node - <<'JS'
           const fs = require('fs'), path = require('path');

@@ -61,6 +61,7 @@ function val_(v) {
 }
 function op_(book, op) {
   var sh = book.getSheetByName(op[0]), name = op[1], g = op[2], args = op[3];
+  if (name === 'setRow') { if (!sh) throw new Error('The tab "' + op[0] + '" is missing.'); var row = args[1], cells = (Array.isArray(row) ? row : row.r).map(val_); room_(sh, args[0], Math.max(1, cells.length)); sh.getRange(args[0], 1, 1, Math.max(1, sh.getLastColumn(), cells.length)).clearContent(); if (cells.length) sh.getRange(args[0], 1, 1, cells.length).setValues([cells]); return; }
   if (name === 'insertSheet') { if (!sh) book.insertSheet(op[0], book.getSheets().length); return; }
   if (!sh) throw new Error('The tab "' + op[0] + '" is missing.');
   if (g) {

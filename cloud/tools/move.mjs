@@ -1,7 +1,7 @@
 // Used by .github/workflows/move-app.yml. Moves an app's data from Google to Cloudflare. Never prints a secret or how many rows there are.
 //   node tools/move.mjs cashbook setup     makes or updates the mover (google-mover/) and says if it still needs the one Allow
 //   node tools/move.mjs cashbook test      a test copy. The old app is not touched
-//   node tools/move.mjs planner rehearse   on a COPY of the Sheet: the app and the Sheet that follows it, with many random changes. The live app is not touched
+//   node tools/move.mjs planner rehearse   (also shipment) on a COPY of the Sheet: the app and the Sheet that follows it, with many random changes. The live app is not touched
 //   node tools/move.mjs planner back       back to Google: the new server closes, the Sheet has everything already, the old app opens again
 //   node tools/move.mjs cashbook live      test copy → old app closed → last copy → live. Anything wrong: the old app is opened again
 import { execFile, execFileSync } from 'node:child_process';
@@ -10,17 +10,19 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wrap } from './build-gas.mjs';
-import { files as followFiles, keyIn, nameIn, print, put, takeOut } from './planner-google.mjs';
+import * as plannerGoogle from './planner-google.mjs';
+import * as shipmentGoogle from './shipment-google.mjs';
+const { print } = plannerGoogle;
 const APPS = {
   cashbook: { name: 'Cash Book', folder: 'cashbook-app', sheet: '105L7SMkPJSoIxJh8gPxSiLFvIMT0JYGT3TC1p92GJ4Y', how: 'Please update the app on your phone. On a computer open __NEW__' },
   inventory: { name: 'Inventory', folder: 'inventory-app', files: ['Code.gs', 'StockSnapshot.gs'], findSheet: true, raw: true, api: 'PAGE_API_',
     stub: ['carryForwardStock', 'monthlyRollover', 'sendWeeklyFavoriteReport', 'dailyStockSnapshot'], notAfter: 23, how: 'Please update the app on your phone. On a computer open __NEW__' },
   // The Shipment Manager, Karigar and Planner find the new Inventory by themselves (invUrl_).,
   // follows: after the switch the Blinkit Sheet follows the app (planner-google.mjs). second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
-  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, follows: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
+  planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, follows: true, play: true, google: plannerGoogle, book: 'Blinkit Sheet', need: 'TI_SECRET', settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
-  // testOnly: the switch is not built yet. second.id: the QC Issues Tracker, as named in its own Code.gs. props: settings of the test copy; keys are never copied.
-  shipment: { name: 'Shipment Manager', folder: 'shipment-app', files: ['Code.gs'], findSheet: true, raw: true, testOnly: true, props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
+  // follows: its Sheet follows the app, because the Planner reads there. second.id: the QC Issues Tracker, as named in its own Code.gs. props: settings of the test copy; keys are never copied.
+  shipment: { name: 'Shipment Manager', folder: 'shipment-app', files: ['Code.gs'], findSheet: true, raw: true, follows: true, play: true, google: shipmentGoogle, book: 'Shipment Manager Sheet', props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
@@ -29,8 +31,8 @@ const APPS = {
 const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAME = 'Travalate mover (Cloudflare)', ID = /^[\w-]{20,}$/, WAIT = Number(env.WAIT) || 8000;
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-if (!A || !['setup', 'test', 'live', ...(A && A.testOnly ? ['look'] : []), ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
-if (A.testOnly && !['setup', 'test', 'look'].includes(mode)) stop('Only a test copy so far: the switch of this app is not built yet.');
+if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
+const { files: followFiles, keyIn, nameIn, put, takeOut, MAIN, original } = A.google || {}, code0 = () => { if (A.google === shipmentGoogle && !(String(env.SHARED_SECRET || '').length >= 16)) throw new Error('The secret TRAVALATE_SHARED_SECRET is missing.'); return original(env.SHARED_SECRET); }; // what lies in Google before the switch
 if (A.follows && mode !== 'look' && mode !== 'setup') { // the keys of a live app must never be replaced
   const l = await fetch((env.WORKER_TEST_URL || `https://${app}.travalate.workers.dev`) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.ok) stop('The new server does not answer.');
   if (l.live && mode !== 'back') stop('The app is live already: nothing was changed.'); if (!l.live && mode === 'back') stop('The app is not live on Cloudflare: nothing to bring back.');
@@ -58,7 +60,7 @@ function curl(url, body) {
 
 if (mode === 'look') { // only reads the old app's project: is it what this repo says, and what else uses the app's functions? Names only.
   const g = join(dir, 'look'); mkdirSync(g); run(g, 'Opening the old app', 'clone', env.OLD_APP_ID, '--rootDir', '.'); const all = readdirSync(g).filter(f => /\.(js|gs|html|json)$/.test(f) && f !== '.clasp.json').sort(), read = f => readFileSync(join(g, f), 'utf8').replace(/\r\n/g, '\n');
-  const repo = readFileSync(tool(`../../${A.folder}/${A.files[0]}`), 'utf8').replace(/\r\n/g, '\n'), fns = [...repo.matchAll(/^(?:function|const|let|var) (\w+)/gm)].map(m => m[1]), m = JSON.parse(read('appsscript.json'));
+  const repo = code0(), fns = [...repo.matchAll(/^(?:function|const|let|var) (\w+)/gm)].map(m => m[1]), m = JSON.parse(read('appsscript.json'));
   for (const f of all) { const t = read(f), mine = f.replace(/\.\w+$/, '') === A.files[0].replace(/\.gs$/, ''); console.log(`${f}: ${mine ? (t.trim() === repo.trim() ? 'the same as in GitHub' : 'NOT the same as in GitHub') : 'uses: ' + ([...new Set(fns.filter(n => new RegExp('\\b' + n + '\\b').test(t.replace(/\/\*[^]*?\*\/|\/\/.*$/gm, ''))))].join(', ') || 'nothing')}${!mine && /\.(js|gs)$/.test(f) ? '; has: ' + [...t.matchAll(/^(?:function|const|let|var) (\w+)/gm)].map(x => x[1]).join(', ') : ''}`); }
   console.log('Permissions written in the project: ' + ((m.oauthScopes || []).map(s => s.split('/').pop()).join(', ') || 'none (worked out by Google)') + '; time zone ' + m.timeZone + '; web app ' + JSON.stringify(m.webapp || null)); process.exit(0);
 }
@@ -83,7 +85,7 @@ const SECRET = secret(), FOLLOW_KEY = mode === 'live' && A.follows ? secret() : 
 for (const f of ['Mover.gs', 'appsscript.json']) cpSync(tool('../google-mover/' + f), join(src, f));
 cpSync(tool('copy-from-sheet.gs'), join(src, 'Copy.gs')); if (A.play) cpSync(tool('../google-follow/Follow.gs'), join(src, 'Follow.gs'));
 if (A.raw) writeFileSync(join(src, 'App.gs'), wrap(app, (A.files || ['Code.gs']).map(f => tool(`../../${A.folder}/${f}`).pathname).join(','), 'function app_'));
-writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet, ...(A.second ? { SECOND: A.second.sheet, SECOND_ONLY: A.second.only } : {}) }) + ';\n');
+writeFileSync(join(src, 'Config.gs'), '// Written by GitHub, new with every run.\nvar MOVER = ' + JSON.stringify({ SECRET, CHECK_SHEET: A.sheet, ...(A.book && app !== 'planner' ? { NAME: A.book } : {}), ...(A.second ? { SECOND: A.second.sheet, SECOND_ONLY: A.second.only } : {}) }) + ';\n');
 writeFileSync(join(dir, 'mover', '.clasp.json'), JSON.stringify({ scriptId: id, rootDir: 'src' }));
 const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--force'); const d = run(cwd, 'Deploying ' + what, 'create-deployment', '--description', what, ...(dep ? ['--deploymentId', dep] : [])); if (!d || !ID.test(d.deploymentId) || !d.versionNumber) throw new Error(what + ': no version came back.'); return d; };
 const had = run(join(dir, 'mover'), 'Reading the deployments', 'list-deployments').filter(d => d.versionNumber)[0];
@@ -197,31 +199,31 @@ async function rehearsal() {
       }
       console.log(`Round ${i}: ${Object.keys(b).length} tabs the same (${Math.round((Date.now() - t0) / 1000)} s).`);
     }
-    const p = await cf('pull'); if (!p.done) return 'The daily upload could not be fetched.'; const c = await compare(true); if (c) return 'After fetching: ' + c;
+    const p = await cf('pull'); if (!p.done) return 'What changed in the Sheet could not be fetched.'; const c = await compare(true); if (c) return 'After fetching: ' + c;
   } finally { await cf('follow', { on: false }).catch(() => {}); }
-  say(`✅ Rehearsal: ${rounds} rounds, ${Object.entries(total).filter(([k]) => !/^(getBoot|listROs)/.test(k)).reduce((s, [, v]) => s + v, 0)} changes on the new server; the copy of the Blinkit Sheet followed every one. ${Object.entries(total).map(x => x.join(' ')).join(', ')}`); return '';
+  say(`✅ Rehearsal: ${rounds} rounds, ${Object.entries(total).filter(([k]) => !/^(getBoot|listROs)/.test(k)).reduce((s, [, v]) => s + v, 0)} changes on the new server; the copy of the ${A.book} followed every one. ${Object.entries(total).map(x => x.join(' ')).join(', ')}`); return '';
 }
-/** The switch of an app whose Sheet follows it. The old project keeps its other files; Planner.gs is replaced by planner-google.mjs's three. */
-const page = () => { mkdirSync(gas); run(gas, 'Opening the old app', 'clone', NEW, '--rootDir', '.'); }, putDeploy = (what, name) => { if (what) put(gas, what); else { takeOut(gas); writeFileSync(nameIn(gas, 'Planner'), own('Planner.gs')); } deploy(gas, name, env.OLD_DEPLOYMENT_ID); };
+/** The switch of an app whose Sheet follows it. The old project keeps its other files; the app's own code is replaced by what planner-google.mjs or shipment-google.mjs makes. */
+const page = () => { mkdirSync(gas); run(gas, 'Opening the old app', 'clone', NEW, '--rootDir', '.'); }, putDeploy = (what, name) => { if (what) put(gas, what); else { takeOut(gas); writeFileSync(nameIn(gas, MAIN), code0()); } deploy(gas, name, env.OLD_DEPLOYMENT_ID); };
 async function followLive() {
-  page(); if (keyIn(gas) || readFileSync(nameIn(gas, 'Planner'), 'utf8').replace(/\r\n/g, '\n').trim() !== own('Planner.gs').replace(/\r\n/g, '\n').trim()) throw new Error('The Planner in Google is not the one in GitHub. Nothing was changed.');
+  page(); if (keyIn(gas) || readFileSync(nameIn(gas, MAIN), 'utf8').replace(/\r\n/g, '\n').trim() !== code0().trim()) throw new Error(`The ${A.name} in Google is not the one in GitHub. Nothing was changed.`);
   const what = shut => followFiles({ fingerprint: print(FOLLOW_KEY), closed: shut }), follow = (step, more) => ({ secret: FOLLOW_KEY, do: 'follow', step, ...more });
-  closed = true; putDeploy(what(true), 'The Planner is being moved'); if (!(await state(true))) throw new Error('The old app could not be closed.'); say('✅ The old app is closed and shows the new address.');
+  closed = true; putDeploy(what(true), `The ${A.name} is being moved`); if (!(await state(true))) throw new Error('The old app could not be closed.'); say('✅ The old app is closed and shows the new address.');
   const bad = await copyRaw(true); if (bad) return bad;
-  let got = null; for (let i = 0; i < 20 && !(got && got.ok); i++) { if (i) await sleep(WAIT); got = post(OLD_URL, { secret: FOLLOW_KEY, do: 'props' }); } if (!got || !got.ok || !got.props || !got.props.TI_SECRET) return 'The settings could not be read from the old app.';
-  for (const k of Object.keys(got.props)) if (/^(MAINT_LAST$|FOLLOW_)/.test(k)) delete got.props[k]; await server('props', { ...got.props, INV_MOVED: '1' });
+  let got = null; for (let i = 0; i < 20 && !(got && got.ok); i++) { if (i) await sleep(WAIT); got = post(OLD_URL, { secret: FOLLOW_KEY, do: 'props' }); } if (!got || !got.ok || !got.props || (A.need && !got.props[A.need])) return 'The settings could not be read from the old app.';
+  for (const k of Object.keys(got.props)) if (/^(MAINT_LAST$|FOLLOW_)/.test(k)) delete got.props[k]; await server('props', { ...got.props, INV_MOVED: '1' }); if (A.google === shipmentGoogle) { const no = ['GEMINI_API_KEY', 'QZ_PRIVATE_KEY_2', 'PLANNER_API_SECRET'].filter(k => !got.props[k]); say(no.length ? 'Not set in the old app either: ' + no.join(', ') : '✅ The keys for the photo check, the label printer and the Planner came along.'); }
   await server('follow', { on: true }); let a = null; for (let i = 0; i < 20; i++) { a = post(OLD_URL, follow('check2')); if (a && a.error !== 'BUSY') break; await sleep(WAIT); } if (!a || !a.ok) return 'The Sheet does not follow: ' + String((a && a.error) || 'no answer').slice(0, 150);
   const b = await server('check2'), diff = [...new Set([...Object.keys(a.check), ...Object.keys(b)])].filter(n => a.check[n] !== b[n]); if (diff.length) return 'The Sheet and the app are not the same in: ' + diff.join(', ');
-  say(`✅ The Blinkit Sheet is connected and follows the app (${Object.keys(b).length} tabs, every cell the same).`);
-  putDeploy(what(false), 'The Planner has moved'); if (!(await state(true))) return 'The old app does not answer as it should.';
+  say(`✅ The ${A.book} is connected and follows the app (${Object.keys(b).length} tabs, every cell the same).`);
+  putDeploy(what(false), `The ${A.name} has moved`); if (!(await state(true))) return 'The old app does not answer as it should.';
   try { if (!(await server('finish', { live: true })).live) return 'The new server did not go live.'; } catch (e) { const l = await fetch((env.WORKER_TEST_URL || WORKER_URL) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.live) throw e; } // its last answer was lost on the way
   return '';
 }
 /** Back to Google. The Sheet already has every change; the new server closes, hands over its settings, and the old code goes back in. */
 async function followBack() {
-  page(); if (!keyIn(gas)) throw new Error('The Planner in Google has not moved.'); BACK_KEY = keyIn(gas); await server('back', {}, 1); say('✅ The new server is closed; the Blinkit Sheet has every change and all settings.');
-  try { putDeploy(null, 'The Planner is back'); if (!(await state(false))) throw new Error('The old app does not open.'); } catch (e) { const l = await server('back', { undo: true }); put(gas, followFiles({ fingerprint: BACK_KEY, closed: false })); try { deploy(gas, 'The Planner has moved', env.OLD_DEPLOYMENT_ID); } catch { /* it was not changed */ } return e.message + (l.live ? ' The new server is open again.' : ' The new server is NOT open.'); }
-  await server('back', { done: true }); say('✅ The Planner is back on Google, with everything that was done on Cloudflare.'); return '';
+  page(); if (!keyIn(gas)) throw new Error(`The ${A.name} in Google has not moved.`); BACK_KEY = keyIn(gas); await server('back', {}, 1); say(`✅ The new server is closed; the ${A.book} has every change and all settings.`);
+  try { putDeploy(null, `The ${A.name} is back`); if (!(await state(false))) throw new Error('The old app does not open.'); } catch (e) { const l = await server('back', { undo: true }); put(gas, followFiles({ fingerprint: BACK_KEY, closed: false })); try { deploy(gas, `The ${A.name} has moved`, env.OLD_DEPLOYMENT_ID); } catch { /* it was not changed */ } return e.message + (l.live ? ' The new server is open again.' : ' The new server is NOT open.'); }
+  await server('back', { done: true }); say(`✅ The ${A.name} is back on Google, with everything that was done on Cloudflare.`); return '';
 }
 let before = '', others = [], closed = false, code = '', wrong = '', BACK_KEY = '';
 const reopen = async () => { if (A.follows) { await server('follow', { on: false }).catch(() => {}); putDeploy(null, 'the old app'); return state(false); } writeFileSync(join(gas, code), before); others.forEach(([f, t]) => writeFileSync(join(gas, f), t)); deploy(gas, 'the old app', env.OLD_DEPLOYMENT_ID); return state(false); };

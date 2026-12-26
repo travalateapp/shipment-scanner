@@ -17,6 +17,7 @@ export async function shipment(bindings = {}) {
     export class Book extends B { async fetch(q) { const p = new URL(q.url).pathname; if (!p.startsWith('/test/')) return super.fetch(q); const b = await q.json(); if ('now' in b) NOW = b.now; if ('u' in b) U = b.u;
       if (p === '/test/live') { this.eng.meta.set('live', b.on ? '1' : '0'); return new Response('ok'); }
       if (p === '/test/post') return new Response(await this.run(c => c.doPost({ postData: { contents: b.body } })).then(x => x.text));
+      if (p === '/test/step') { const was = this.live; this.eng.meta.set('live', '0'); try { return Response.json({ ok: true, result: await this.import(b.step, { json: async () => b.body || {} }, () => '') }); } catch (e) { return Response.json({ ok: false, error: e.message }); } finally { this.eng.meta.set('live', was ? '1' : '0'); } } // also while the app is live
       if (p === '/test/job') { let o = 'ok'; try { await this.run(c => c[b.fn]()); } catch (e) { o = 'ERR ' + e.message; } return new Response(o); }
       if (p === '/test/alarm') { await this.alarm(); return new Response(String(await this.ctx.storage.getAlarm())); } if (p === '/test/sql') return Response.json([...this.eng.sql.exec(b.sql)]);
       if (p === '/test/tabs') { if (b.reload) this.eng.load(); return Response.json(Object.fromEntries([...this.eng.tabs.values()].map(t => [t.name, t.rows.map(r => ({ r: r.map(v => (v instanceof Date ? { $d: new Date(v.getTime() + 198e5).toISOString().slice(0, 19) } : v)), n: r.notes || {}, f: r.forms || {} }))]))); } } }
