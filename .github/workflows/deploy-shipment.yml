@@ -9,6 +9,9 @@ on:
     paths:
       - 'shipment-app/*.gs'
       - 'shipment-app/*.html'
+      - 'cloud/google-follow/Follow.gs'
+      - 'cloud/google-follow/ShipmentPost.gs.txt'
+      - 'cloud/tools/shipment-google.mjs'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -28,6 +31,8 @@ jobs:
       fill_shared_secret: true
       # doPost lives in a file that is only in Apps Script; the deploy makes it call the Blinkit Planner hook first.
       post_hook: plannerDummyRoFromPost_
+      # After the move to Cloudflare the old project only follows the app: a deploy must not open the old app again.
+      moved_tool: cloud/tools/shipment-google.mjs
       dry_run: ${{ inputs.dry_run || false }}
     secrets:
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}

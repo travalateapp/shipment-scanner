@@ -8,7 +8,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wrap } from './build-gas.mjs';
 const at = f => new URL(f, import.meta.url), text = f => readFileSync(at(f), 'utf8').replace(/\r\n/g, '\n'), PLANNER = '../../blinkit-planner-app/Planner.gs';
-export const NEW = 'https://planner.travalate.workers.dev', EXTRA = ['PlannerFollower', 'PlannerRules'], print = key => createHash('sha256').update(key).digest('hex');
+export const NEW = 'https://planner.travalate.workers.dev', EXTRA = ['PlannerFollower', 'PlannerRules'], MAIN = 'Planner', original = () => text(PLANNER), print = key => createHash('sha256').update(key).digest('hex');
 /** { file name without ending: content }. closed: during the switch, when the new server does not answer yet. */
 export function files({ fingerprint, closed }) {
   if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error('No fingerprint of the key.');

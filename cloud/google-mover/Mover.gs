@@ -10,8 +10,8 @@ function ready_() {
 }
 /** The old app's own code (App.gs) answers the questions of check_(), reading the Sheet through a window that cannot change anything. */
 function sandbox_(live, fresh) {
-  var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (id && !fresh) return false;
-  P.setProperty('SANDBOX_ID', SpreadsheetApp.openById(live).copy('TEST COPY of the Blinkit Sheet (Planner move) — can be deleted').getId()); P.setProperty('SANDBOX_OF', live); return true;
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (id && !fresh && P.getProperty('SANDBOX_OF') === live) return false;
+  P.setProperty('SANDBOX_ID', SpreadsheetApp.openById(live).copy('TEST COPY of the ' + (MOVER.NAME || 'Blinkit Sheet (Planner move)') + ' — can be deleted').getId()); P.setProperty('SANDBOX_OF', live); return true;
 }
 function sandboxBook_() {
   var P = PropertiesService.getScriptProperties(), id = P.getProperty('SANDBOX_ID'); if (!id || id === P.getProperty('SANDBOX_OF') || id === MOVER.CHECK_SHEET || id === MOVER.SECOND) throw new Error('No test copy of the Sheet.');

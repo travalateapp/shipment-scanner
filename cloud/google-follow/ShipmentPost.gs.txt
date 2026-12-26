@@ -1,0 +1,28 @@
+var FOLLOW_KEY = '__KEY__', FOLLOW_CLOSED = __CLOSED__;
+function answer_(o) { return ContentService.createTextOutput(typeof o === 'string' ? o : JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function rightKey_(s) {
+  if (typeof s !== 'string' || s.length < 40) return false;
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('') === FOLLOW_KEY;
+}
+function doPost(e) {
+  var body = (e && e.postData && e.postData.contents) || '', p = {}; try { p = JSON.parse(body) || {}; } catch (err) { /* moved_() */ }
+  if (p.do && rightKey_(p.secret)) {
+    var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return answer_({ ok: false, error: 'BUSY' });
+    try {
+      if (p.do === 'props' && FOLLOW_CLOSED) return answer_({ ok: true, props: PropertiesService.getScriptProperties().getProperties() });
+      if (p.do !== 'follow') throw new Error('Unknown step.');
+      return answer_(FOLLOWER_(p, { book: SpreadsheetApp.getActiveSpreadsheet(), second: p.second ? SpreadsheetApp.openById('__SECOND__') : null, secondOnly: /^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$/, key: 'shipment', real: true, app: null, check2: check2_ }));
+    } catch (err) { return answer_({ ok: false, error: String((err && err.message) || err) }); } finally { lock.releaseLock(); }
+  }
+  // The Planner's Dummy RO Invoice still comes here: it goes on to the new server, with the key that it carries.
+  if (p.action === 'plannerDummyRoInvoice') {
+    if (FOLLOW_CLOSED) return answer_({ success: false, from: 'plannerDummyRo', message: 'The Shipment Manager is just being moved. Please try again in 15 minutes.' });
+    return answer_(UrlFetchApp.fetch('__NEW__/exec', { method: 'post', contentType: 'text/plain', payload: body, muteHttpExceptions: true }).getContentText());
+  }
+  return moved_(p);
+}
+/** The daily portal scrape opens ?archiveDnPdfs=1 here. */
+function doGet(e) {
+  if (e && e.parameter && e.parameter.archiveDnPdfs === '1') return answer_(FOLLOW_CLOSED ? { success: false } : UrlFetchApp.fetch('__NEW__/exec?archiveDnPdfs=1', { muteHttpExceptions: true }).getContentText());
+  return movedPage_();
+}

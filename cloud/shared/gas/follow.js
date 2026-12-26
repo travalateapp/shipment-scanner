@@ -1,7 +1,8 @@
 /* A Google Sheet that follows the app: every change that Code.gs makes to a tab here is written down in the same moment (journal) and then
    made in the Sheet too, one after the other, by google-follow/Follow.gs. Colours, bold and copied looks go along, although they are not kept here.
    What people or other scripts change in the Sheet (tabs of `from`) is fetched back when it is different.
-     follow: { from: /tabs that also change in the Sheet/, own: /tabs that belong to the app/, layout: /tabs with rows and columns that move/,
+     follow: { from: /tabs that also change in the Sheet/, own: /tabs that belong to the app/, layout: /tabs with rows and columns that move/ (left out: none),
+               rows: /tabs with very long rows (PDFs)/: only "this row" is written down, and what it holds is taken when it is sent,
                google: [functions that run in the Sheet itself, because they need its looks or formulas], every: minutes (when nobody uses the app: an hour),
                fresh: { fn: 'function that must have the newest', tab: /tab of the Sheet/ }, settings: [settings that the Sheet's own part needs too] } */
 import { Tab, Range, packRow, unpackRow, pack } from './engine.js';
@@ -20,7 +21,11 @@ function wrap(C, name, tabOf, rangeOf) {
   const orig = C.prototype[name]; if (!orig) throw new Error('Unknown here: ' + name);
   C.prototype[name] = function (...a) {
     const t = tabOf(this), E = on(t); if (!E || E.deep) return orig.apply(this, a);
-    if (E.opts.follow.layout.test(t.name) && !(t.name in E.expect)) E.expect[t.name] = layout(t);
+    if (E.opts.follow.rows && E.opts.follow.rows.test(t.name)) {
+      const g = rangeOf(this), at = name === 'appendRow' ? [t.getLastRow() + 1] : g && /^(set|clear)(Value|Values|Content)$/.test(name) ? Array.from({ length: Math.min(g[2], 500) }, (_, i) => g[0] + i) : g || /^set/.test(name) ? [] : null; if (!at) throw new Error('This has to run in the Sheet: ' + name);
+      at.forEach(i => { if (!E.ops.some(o => o[0] === t.name && o[1] === 'setRow' && o[3][0] === i)) E.ops.push([t.name, 'setRow', null, [i]]); }); E.deep = true; try { return orig.apply(this, a); } finally { E.deep = false; }
+    }
+    if (E.opts.follow.layout && E.opts.follow.layout.test(t.name) && !(t.name in E.expect)) E.expect[t.name] = layout(t);
     // A formula that is written back unchanged stays the one in the Sheet: there it has followed the rows that moved.
     const args = name === 'setValues' ? [a[0].map((row, i) => row.map((y, j) => { const r = t.rows[this.r + i]; return typeof y === 'string' && y[0] === '=' && r && r.forms && r.forms[this.c + j] === y ? { k: 1 } : enc(y); }))] : a.map(enc);
     E.ops.push([t.name, name, rangeOf(this), args]); E.deep = true; try { return orig.apply(this, a); } finally { E.deep = false; }
@@ -51,7 +56,7 @@ export class Follow {
   async drain_() {
     if (!this.on) return true; const sql = this.eng.sql;
     for (let turn = 0; ; turn++) {
-      const list = []; let size = 0; for (const r of sql.exec('SELECT id, v FROM journal ORDER BY id LIMIT 60')) { if (list.length && size + r.v.length > 900000) break; size += r.v.length; list.push({ id: r.id, ...JSON.parse(r.v) }); }
+      const list = []; let size = 0; for (const r of sql.exec('SELECT id, v FROM journal ORDER BY id LIMIT 60')) { if (list.length && size + r.v.length > 900000) break; const b = JSON.parse(r.v); b.ops = b.ops.map(o => (o[1] === 'setRow' ? [o[0], 'setRow', null, [o[3][0], packRow(this.eng.tabs.get(o[0]).rows[o[3][0] - 1] || [])]] : o)); size += r.v.length + b.ops.reduce((n, o) => n + (o[1] === 'setRow' ? JSON.stringify(o[3][1]).length : 0), 0); list.push({ id: r.id, ...b }); if (size > 6000000) break; }
       if (!list.length) { this.eng.meta.set('follow_err', ''); return true; }
       const a = await this.ask({ step: 'apply', batches: list });
       if (a.last) sql.exec('DELETE FROM journal WHERE id <= ?', a.last);
@@ -63,6 +68,7 @@ export class Follow {
   /** The Sheet was changed by hand in a way that does not fit (rows moved …), or stopped half-way: fetch its month tabs, write the app's own tabs again, put the RO columns right. */
   async recover(why) {
     console.log('follow: starting again from the Sheet: ' + why); const n = Number(this.eng.meta.get('follow_again') || 0) + 1; if (n > 3) throw new Error('The Sheet does not fit: ' + why); this.eng.meta.set('follow_again', n);
+    if (!this.o.layout) { this.eng.sql.exec('DELETE FROM journal'); for (const t of [...this.eng.tabs.values()]) if (this.o.own.test(t.name)) await this.put(t); this.eng.meta.set('follow_again', 0); return; } // every tab is the app's own
     const state = await this.b.run(c => c.roState()), a = await this.ask({ step: 'pull', from: this.o.from.source, have: {} }); if (!a.ok) throw new Error(a.error);
     this.eng.sql.exec('DELETE FROM journal'); this.take(a, '');
     for (const t of [...this.eng.tabs.values()]) if (this.o.own.test(t.name)) await this.put(t);
@@ -114,5 +120,7 @@ export class Follow {
     let bad = await ask(); if (!repair || !bad || !bad.length) return bad;
     for (const n of bad.filter(n => this.o.own.test(n) && E.tabs.has(n))) await this.put(E.tabs.get(n)); return ask();
   }
-  async put(t) { for (let i = 0; i === 0 || i < t.getLastRow(); i += 2000) { const x = await this.ask({ step: 'put', tab: t.name, at: i, rows: t.rows.slice(i, i + 2000).map(packRow) }); if (!x.ok) throw new Error(x.error); } }
+  async put(t) {
+    for (let i = 0; i === 0 || i < t.getLastRow();) { const rows = []; let size = 0; while (rows.length < 2000 && i + rows.length < t.getLastRow() && size < 4000000) { const r = packRow(t.rows[i + rows.length]); size += JSON.stringify(r).length; rows.push(r); } const x = await this.ask({ step: 'put', tab: t.name, at: i, rows }); if (!x.ok) throw new Error(x.error); if (!rows.length) break; i += rows.length; }
+  }
 }
