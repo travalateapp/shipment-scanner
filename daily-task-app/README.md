@@ -63,7 +63,7 @@ editor when you need to run it, then remove it again.
 - **Views:** Board (To do, Doing, your own lists, Done today), By date, Calendar (both by deadline) and Done (last 45 days).
   A button per person, plus Assigned by me and Everyone, picks whose tasks show. The top shows what is due and the money
   to pay and to collect of the tasks shown.
-- **Clicking a card opens it**: Mark Complete, Edit, Delete, history, and the list it is in. On a computer cards can be
+- **Clicking a card opens it**: Mark Doing (a card under To do) or Mark Complete (a card you are doing), Edit, Delete, history, and the list it is in. On a computer cards can be
   dragged to another list or date, with Undo. Dragging follows the same rules as the buttons.
 - **Your own lists** ("+ Add a list") are only yours: nobody else sees them and they change nothing for others. Table `board_lists`.
 - **Own tasks** (made by you, for you alone) are completed without a note. All others still need one.
