@@ -24,13 +24,17 @@ function guessTask(t, act, data) {
   t = JSON.parse(JSON.stringify(t)); t.log = t.log || []; data = data || {};
   const text = String(data.text || '').trim().slice(0, 1000), when = String(data.when || '');
   const line = (type, txt, extra) => { STEPS.at = Math.max(Date.now(), STEPS.at + 1); t.log.push(Object.assign({ at: new Date(STEPS.at).toISOString(), by: me.id, type, text: txt }, extra)); };
+  const people = String(t.assignedTo || '').split(',').filter(String), mine = String(t.createdBy) === me.id, own = mine && people.length === 1 && people[0] === me.id;
+  const canAck = people.length ? people.includes(me.id) : me.role !== 'admin' && (me.departments || []).includes(t.departmentId);
   const okWhen = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(when), is = (...s) => s.includes(t.status);
-  if (act === 'ack' && is('todo')) {
+  if (act === 'ack' && is('todo') && !(data.next === 'later' && t.acked)) {
     if (data.next === 'scheduled' && !okWhen) return null;
-    if (String(t.createdBy) !== me.id) line('ack', 'Acknowledged');
-    if (data.next === 'scheduled') { t.scheduledFor = when; t.status = 'scheduled'; line('schedule', 'Scheduled for ' + when.replace('T', ' ')); } else { t.status = 'progress'; line('start', 'Started — in progress'); }
+    if (!mine && !t.acked) line('ack', 'Acknowledged');
+    if (data.next === 'later') t.acked = 1;
+    else if (data.next === 'scheduled') { t.scheduledFor = when; t.status = 'scheduled'; line('schedule', 'Scheduled for ' + when.replace('T', ' ')); } else { t.status = 'progress'; line('start', 'Started — in progress'); }
   } else if (act === 'schedule' && is('scheduled') && okWhen) { t.scheduledFor = when; line('schedule', 'Rescheduled for ' + when.replace('T', ' ')); }
-  else if (act === 'start' && is('scheduled')) { t.status = 'progress'; line('start', 'Started — in progress'); }
+  else if (act === 'todo' && is('scheduled', 'progress')) { t.status = 'todo'; t.acked = 1; t.scheduledFor = ''; line('back', 'Moved back to To do'); }
+  else if (act === 'start' && (is('scheduled') || (is('todo') && t.acked))) { t.status = 'progress'; line('start', 'Started — in progress'); }
   else if (act === 'note' && is('progress', 'complete') && text) line('note', text);
   else if (act === 'editnote' || act === 'delnote') {
     const e = t.log.find(x => x.type === 'note' && x.at === data.at && x.by === me.id && !x.deleted);
@@ -39,14 +43,17 @@ function guessTask(t, act, data) {
   } else if (act === 'comment' && text) {
     const prev = t.log.filter(e => e.type === 'comment' && e.by === me.id).slice(-1)[0], m = data.mentions || {};
     if (prev && prev.text === text.slice(0, 500) && Date.now() - new Date(prev.at) < 30000) return t;
-    line('comment', text.slice(0, 500), (m.people || []).length || (m.depts || []).length ? { tags: m.people || [], tagDepts: m.depts || [] } : {});
-  } else if (act === 'complete' && is('progress') && text && !(data.photos || []).length) { t.status = 'complete'; line('complete', 'Completed — ' + text); }
+    line('comment', text.slice(0, 500), !t.private && ((m.people || []).length || (m.depts || []).length) ? { tags: m.people || [], tagDepts: m.depts || [] } : {});
+  } else if (act === 'complete' && (is('scheduled', 'progress') || (is('todo') && (t.acked || canAck))) && (text || own) && !(data.photos || []).length) {
+    if (is('todo') && !t.acked && !mine) line('ack', 'Acknowledged');
+    t.status = 'complete'; delete t.repeat; line('complete', text ? 'Completed — ' + text : 'Completed');
+  }
   else if (act === 'reopen' && is('complete')) { t.status = 'progress'; line('reopen', text ? 'Reopened — ' + text : 'Reopened'); }
   else return null;
   return t;
 }
 const STEPS = { at: 0, line: {}, real: {} }; // line: steps on their way, per task; real: the server's time of a step shown with ours
-const sameTask = (a, b) => { const f = t => JSON.stringify([t.status, t.scheduledFor || '', t.name, t.assignedTo, t.deadline, t.priority, (t.log || []).map(e => [e.type, e.text, e.by, !!e.deleted, e.tags || [], e.tagDepts || [], (e.photos || []).length])]); return f(a) === f(b); };
+const sameTask = (a, b) => { const f = t => JSON.stringify([t.status, !!t.acked, t.repeat || '', t.scheduledFor || '', t.name, t.assignedTo, t.deadline, t.priority, (t.log || []).map(e => [e.type, e.text, e.by, !!e.deleted, e.tags || [], e.tagDepts || [], (e.photos || []).length])]); return f(a) === f(b); };
 /** Puts a task in every list; draws only when something to see changed. */
 function placeTask(t, quiet) {
   const i = tasks.findIndex(x => x.id === t.id), w = wbTasks.findIndex(x => x.id === t.id);
@@ -72,6 +79,8 @@ function runTaskAction(id, act, data, btn) {
     return srv('taskAction', user, id, act, data && data.at ? Object.assign({}, data, { at: STEPS.real[data.at] || data.at }) : data);
   }).then(saved => {
     if (token !== user) return saved;
+    // A repeating task made its next one, or took it back.
+    if ((act === 'complete' && t && t.repeat) || (act === 'reopen' && saved.repeat)) setTimeout(() => { if (tasksOnScreen()) loadTasksForDate(currentDate); }, 0);
     const shown = findTask(id); // the same steps, now with the server's times
     if (shown && sameTask(shown, saved)) shown.log.forEach((e, i) => { if (e.at !== saved.log[i].at) { STEPS.real[e.at] = saved.log[i].at; if (editingNote === id + '|' + e.at) editingNote = id + '|' + saved.log[i].at; } });
     else if (guess) { const a = guess.log[guess.log.length - 1], b = saved.log[saved.log.length - 1]; if (a && b && a.type === b.type) STEPS.real[a.at] = b.at; }

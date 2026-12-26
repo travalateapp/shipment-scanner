@@ -195,17 +195,78 @@ tr.task-row:hover .quick-status{display:flex}
 .meet-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 11px;border-radius:18px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer;margin-right:6px}
 .meet-btn.empty{background:#eef2f7;color:#475569;font-weight:600}
 @media (max-width:600px){.meet-btn{padding:5px 9px;font-size:12px}}
-/* Tasks tab: people chips + compact cards */
-#boardView{padding:10px 12px 40px;max-width:900px}
-.b-none{display:none}
-@media (min-width:1000px){
-  #content > #tableView #boardView{max-width:none;padding:12px 20px 40px}
-  #content > #tableView .pchips{flex-wrap:wrap;overflow:visible}
-  #content > #tableView .b-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
-  #content > #tableView .b-none{display:block}
-  #content > #tableView .b-sec{background:#f8f9fb;border-radius:12px;padding:4px 10px 6px;margin-top:4px}
-  .b-nothing{color:#9aa0ae;font-size:13px;padding:10px 4px 14px}
-}
+/* Tasks tab: the board */
+.tasks-bar{flex-direction:column;background:#0a48a8;color:#fff;flex:none}
+.qa{display:flex;flex-wrap:wrap;gap:8px 24px;padding:12px 20px}
+.qa-sum{display:flex;flex-direction:column;font-size:13px;line-height:1.45;min-width:120px}
+.qa-sum b{font-size:21px;line-height:1.2}
+.qa-main{flex:1 1 320px;max-width:860px;min-width:0}
+.qa-row{display:flex;gap:8px;align-items:flex-start}
+.qa-row textarea{flex:1;min-width:0;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:16px;line-height:22px;resize:none;color:#16213a;background:#fff}
+.qa-row button{height:42px;border:0;border-radius:8px;padding:0 16px;font:inherit;font-size:14px;font-weight:700;background:#fff;color:#0a48a8;cursor:pointer;white-space:nowrap}
+.qa-row button.sec{background:#0a3d8f;color:#fff}
+.qa-hint{font-size:12.5px;margin-top:6px;min-height:20px;display:flex;flex-wrap:wrap;gap:6px}
+.qa-tag{background:#dce8fb;color:#0a3d8f;border-radius:6px;padding:2px 8px;font-weight:600}
+button.qa-tag{border:0;font:inherit;font-weight:600;padding:6px 10px;cursor:pointer}
+.qa-tag.bad{background:#fde8e5;color:#a11d12}
+.bv-tabs{display:flex;gap:4px;padding:6px 20px;border-top:1px solid #3f72c2;overflow-x:auto}
+.bv-tabs button{flex:none;border:0;border-radius:8px;padding:9px 14px;background:none;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.bv-tabs button.on{background:#fff;color:#0a48a8}
+.tasks-bar :focus-visible,#boardView :focus-visible{outline:3px solid #ffd66b;outline-offset:1px}
+#tableView{background:#1c6dd9;min-height:100%}
+#splitRight .split-title{display:none}
+#boardView{padding:10px 20px 60px;color:#16213a}
+#boardView.narrow{padding:8px 12px 80px}
+#boardView .pchip{border-color:#a9c3ec;background:transparent;color:#fff;min-height:36px}
+#boardView .pchip.on{background:#fff;color:#0a48a8;border-color:#fff}
+#boardView .pchip .pc-n,#boardView .pchip.on .pc-n{background:#0a3d8f;color:#fff}
+#boardView .search-note{border-radius:8px;margin-bottom:10px}
+.bcols{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding-bottom:10px}
+.bcol{flex:0 0 270px;min-width:0;background:#eef1f8;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+.narrow .bcol{flex:1 1 100%}
+.over{background:#cfe0fa!important}
+.bcol-h{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 6px;color:#596377;font-size:14px}
+.bcol-h h3,.bcal h3,.bdone h3{margin:0;font-size:15px;color:#16213a;overflow-wrap:anywhere;min-width:0}
+.bcol-h button{margin-left:auto;border:0;background:none;color:#596377;font:inherit;font-size:13px;padding:8px 4px;cursor:pointer}
+.bcol p,.bcal p,.bdone p{margin:0;padding:2px 6px 6px;font-size:13px;color:#596377}
+.bcol-add{border:0;background:none;text-align:left;padding:10px 8px;border-radius:8px;color:#4a5468;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.bcol-add:hover{background:#dfe5f1}
+.bcol-in{border:2px solid #0a48a8;border-radius:8px;padding:8px 10px;font:inherit;font-size:16px;resize:none}
+.bcol-new{flex:0 0 200px;min-height:44px;border:0;border-radius:12px;background:#0a55bd;color:#fff;text-align:left;padding:0 16px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.bcol-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
+.bcol-tabs button{flex:1 0 auto;min-height:42px;border:0;border-radius:8px;padding:0 12px;background:#0a55bd;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.bcol-tabs button.on{background:#fff;color:#0a48a8}
+.bcard{background:#fff;border-radius:9px;box-shadow:0 1px 2px #b9c2d6;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.bcard:hover{box-shadow:0 0 0 2px #7aa7ea}
+.bcard.dragging{opacity:.45}
+.bcard .bc-name{border:0;background:none;padding:0;text-align:left;font:inherit;font-size:14.5px;font-weight:600;line-height:1.35;color:#16213a;overflow-wrap:anywhere;cursor:pointer}
+.bcard.done .bc-name{color:#596377;text-decoration:line-through}
+.bc-tags{display:flex;flex-wrap:wrap;gap:4px}
+.bc-tags:empty{display:none}
+.bt{font-size:12px;font-weight:600;border-radius:5px;padding:2px 7px;background:#e6eaf3;color:#3d475c;overflow-wrap:anywhere}
+.bt.ack,.bt.soft{background:#fde8e5;color:#a11d12}.bt.late:not(.soft){background:#b42318;color:#fff}.bt.today{background:#ffe9b8;color:#5f3d00}
+.bt.plan{background:#f3e8ff;color:#6b21a8}.bt.pay{background:#dce8fb;color:#0a3d8f}.bt.get{background:#d8f0e3;color:#0b5a35}
+.bcard .t-last{width:100%;margin:0;flex:none}
+.bc-ack{border:0;border-radius:8px;background:#b42318;color:#fff;font:inherit;font-size:13.5px;font-weight:700;padding:9px 14px;cursor:pointer}
+.bcal{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.bcal section{flex:999 1 420px;min-width:0;background:#eef1f8;border-radius:12px;padding:10px}
+.bcal .bcal-day{flex:1 1 250px;display:flex;flex-direction:column;gap:8px}
+.bcal-h{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.bcal-h h3{margin-right:auto;font-size:17px}
+.bcal-h button{width:42px;height:42px;border:0;border-radius:8px;background:#fff;font-size:20px;cursor:pointer}
+.bcal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.bcal-g>span{text-align:center;font-size:12px;font-weight:600;color:#596377}
+.bday{min-height:84px;min-width:0;border:2px solid transparent;border-radius:8px;background:#fff;padding:4px;font:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden;color:#16213a}
+.narrow .bday{min-height:52px}
+.bday b{font-size:13px}.bday.today{background:#fff3d1}.bday.on{border-color:#0a48a8}
+.bday i{font-style:normal;font-size:12px;line-height:1.35;border-radius:4px;padding:1px 5px;background:#dce8fb;color:#0a3d8f;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bday i.late{background:#b42318;color:#fff}.bday i.more{background:none;color:#3d475c}
+.bdone{max-width:760px;background:#eef1f8;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.bdone h3{margin-top:8px}
+#boardToast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:150;max-width:calc(100vw - 32px);background:#14213d;color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#boardToast button{border:0;background:none;color:#a9cdff;font:inherit;font-weight:700;padding:8px;cursor:pointer}
+@media (max-width:600px){.qa{padding:10px 12px}.bv-tabs{padding:6px 12px}.qa-sum{flex-direction:row;flex-wrap:wrap;gap:0 10px;align-items:baseline}.bv-tabs button{padding:9px 11px}}
+@media (min-width:1000px){#content>#tableView .pchips{flex-wrap:wrap;overflow:visible}}
 .pchips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:thin}
 .pchip{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;border:1px solid #e2e5eb;background:#fff;border-radius:20px;padding:5px 12px 5px 6px;font:inherit;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
 .pchip.on{background:#0f3460;border-color:#0f3460;color:#fff}
@@ -215,21 +276,6 @@ tr.task-row:hover .quick-status{display:flex}
 .wb-people .pchip{padding:3px 10px 3px 4px;font-size:12.5px}
 .wb-people .pchip[data-wbp=""]{padding:4px 12px}
 .wbp-l{flex:0 0 auto;font-size:15px}
-.b-sec{margin-top:8px}
-.b-sec-h{font-size:12.5px;font-weight:700;color:#64748b;margin:10px 2px 6px;text-transform:uppercase;letter-spacing:.3px}
-.b-sec-h .cnt{color:#94a3b8}
-.bcard{background:#fff;border:1px solid #e8eaef;border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
-.bcard:hover{border-color:#cbd5e1}
-.bcard.unack{border-color:#fca5a5;box-shadow:inset 4px 0 0 #dc2626;background:#fff5f5}
-.bc-top{display:flex;align-items:flex-start;gap:8px}
-.bc-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;margin-top:6px}
-.bc-name{flex:1;font-weight:600;font-size:14.5px;color:#1f2333;overflow-wrap:anywhere}
-.bcard.done .bc-name{color:#94a3b8;text-decoration:line-through}
-.bc-ic{border:0;background:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:0 2px}
-.bc-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:#7b8191;padding-left:17px}
-.bc-meta .overdue{color:#dc2626;font-weight:600}
-.bcard .t-last,.bcard .wf{margin-left:17px;width:calc(100% - 17px)}
-.bcard .wf{margin-top:2px}
 .b-clear{border:0;background:none;color:#0f3460;font:inherit;font-size:12.5px;cursor:pointer;margin-left:8px;text-decoration:underline}
 .ct-l{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#6b7080}
 .ct-h{font-weight:400;color:#9aa0ae}
@@ -787,8 +833,16 @@ tr.task-row.unack:hover{background:#fee2e2}
       <input type="date" id="datePicker" class="btn-chip" style="cursor:pointer">
     </div>
 
-    <div class="toolbar" id="toolbar">
-      <button class="mini-btn primary" id="createTaskBtn" style="padding:7px 12px;font-size:13px;white-space:nowrap">＋ Create task</button>
+    <div class="tasks-bar" id="toolbar">
+      <div class="qa">
+        <div class="qa-sum"><b>Tasks</b><span id="boardDue"></span><span id="boardMoney"></span></div>
+        <div class="qa-main"><div class="qa-row">
+          <textarea id="quickAdd" rows="1" maxlength="4000" placeholder="What do you need to do?" aria-label="What do you need to do?"></textarea>
+          <button type="button" id="quickAddBtn">Add</button><button type="button" class="sec" id="createTaskBtn" title="Several people, priority and more">Form</button></div>
+          <div class="qa-hint" id="quickHint"></div></div>
+      </div>
+      <div class="bv-tabs" id="boardTabs"><button type="button" data-bview="board">Board</button><button type="button" data-bview="date">By date</button><button type="button" data-bview="cal">Calendar</button><button type="button" data-bview="done">Done</button></div>
+      <div style="display:none">
       <select class="filter-select" id="statusFilter" title="Show tasks by status">
         <option value="">◉ Status: All</option>
         <option value="open">Open (not completed)</option>
@@ -797,7 +851,6 @@ tr.task-row.unack:hover{background:#fee2e2}
         <option value="progress">In progress</option>
         <option value="complete">Completed</option>
       </select>
-      <div style="display:none">
       <select class="filter-select" id="priFilter">
         <option value="">▽ Filter: Priority</option>
         <option value="urgent">Urgent only</option>
@@ -817,8 +870,6 @@ tr.task-row.unack:hover{background:#fee2e2}
         <option value="name">⇅ Sort: Name A–Z</option>
       </select>
       </div>
-      <div class="spacer"></div>
-      <span id="boardHint" class="c-hint"></span>
     </div>
 
     <div class="content" id="content">
@@ -1007,7 +1058,7 @@ function avatarColor(id) {
 function initials(name) {
   if (!name) return '?';
   const parts = name.trim().split(/\s+/);
-  return ((parts[0]||'')[0] + (parts[1]||'')[0]).toUpperCase();
+  return parts.slice(0, 2).map(p => p.charAt(0)).join('').toUpperCase() || '?'; // one word: one letter
 }
 function shiftDate(dateStr, days) {
   const [y,m,d] = dateStr.split('-').map(Number);
@@ -1203,6 +1254,8 @@ function returnToLogin() {
   // into the next one: filters, in-flight guards, etc.
   token = null; me = null; departments = []; taggable = []; taggableById = {};
   tasks = [];
+  LISTS.at = 0; LISTS.d = { lists: [], names: {}, places: {} }; Object.assign(BOARD, { date: null, add: '', addText: '', drag: '', pick: '', month: null }); document.getElementById('boardView').innerHTML = '';
+  document.getElementById('quickAdd').value = ''; document.getElementById('quickHint').textContent = '';
   currentView = 'table'; currentDepartmentId = null; currentDate = todayStr();
   collapsedGroups = new Set();
   searchQuery = ''; SEARCH.q = ''; statusFilter = ''; priFilter = ''; assigneeFilter = ''; showClosed = true;
@@ -1452,7 +1505,7 @@ function applySplit() {
   }
 }
 let splitResize = null;
-window.addEventListener('resize', () => { clearTimeout(splitResize); splitResize = setTimeout(() => { const was = SPLIT; applySplit(); if (SPLIT && !was) loadTasksForDate(currentDate); }, 200); });
+window.addEventListener('resize', () => { clearTimeout(splitResize); splitResize = setTimeout(() => { const was = SPLIT; applySplit(); if (SPLIT && !was) loadTasksForDate(currentDate); else if (tasksOnScreen()) renderCurrent(); }, 200); });
 /** The Tasks list is on screen: its own screen, or the right half next to the Whiteboard. */
 function tasksOnScreen() { return currentView === 'table' || SPLIT; }
 function reloadCurrentView() {
@@ -1489,6 +1542,7 @@ function runTaskSearch(q) {
 function loadTasksForDate(dateStr) {
   if (SEARCH.q) return runTaskSearch(); // a search is on: refresh its results instead
   const myToken = ++requestToken;
+  loadLists(); if (!document.getElementById('quickHint').firstChild) drawQuickHint();
   // Refreshing what is already on screen happens quietly (no full-screen loader).
   const key = BOARD.date || 'board';
   if (key !== loadedDate || !tasks.length) document.getElementById('loadingOverlay').classList.add('show');
@@ -1616,83 +1670,382 @@ function filteredGroupTasks(status, where) {
   return sortTasks(list.filter(passesFilters));
 }
 
-/* ══ Table view ══ */
+/* ══ Tasks tab: the board ══
+   Views: Board (To do, Doing, your own lists, Done), By date, Calendar (both by deadline) and Done. The quick-add bar and the
+   view buttons are in #toolbar, so nothing typed there is lost when the board is drawn again. */
 function renderTable() { renderBoard(); }
-/* ══ Tasks tab: a chip per person; tap one to see their tasks (newest first: new, then pending, then completed) ══ */
-const BOARD = { person: localStorage.getItem('dtt_board_person') || '', date: null };
-const UNASSIGNED = '__dept__', GIVEN = '__given__';
-function boardSections(list) {
-  const at = t => String(taskActivityAt(t) || '');
-  const by = (a, b) => at(b).localeCompare(at(a));
-  const f = list.filter(t => !statusFilter || (statusFilter === 'open' ? t.status !== 'complete' : t.status === statusFilter));
-  return [
-    { key: 'new', label: '🆕 New — to acknowledge', list: f.filter(t => t.status === 'todo').sort(by) },
-    { key: 'pending', label: '⏳ Pending', list: f.filter(t => t.status === 'scheduled' || t.status === 'progress').sort(by) },
-    { key: 'done', label: '✔ Completed', list: f.filter(t => t.status === 'complete').sort(by) },
-  ];
+const BOARD = { person: localStorage.getItem('dtt_board_person') || '', date: null, view: localStorage.getItem('dtt_board_view') || 'board', col: { board: 'todo', date: 'today' },
+  add: '', addText: '', drag: '', late: false, month: null, pick: '' };
+const UNASSIGNED = '__dept__', GIVEN = '__given__', EVERYONE = '__all__';
+const LISTS = { at: 0, d: { lists: [], names: {}, places: {} } }; // my own lists: only I see them
+const LIST_KEY = () => 'dtt_lists_' + (me && me.id);
+
+/** A task somebody made for themselves alone: no acknowledging, and no note needed to complete it. */
+function onlyOwnTask(t) { const a = assigneeIds(t); return a.length === 1 && a[0] === String(t.createdBy); }
+/** Given to somebody who has not answered yet. */
+function waitsForAck(t) { return t.status === 'todo' && !t.acked && !onlyOwnTask(t); }
+function mustAckMe(t) { return waitsForAck(t) && givenByOther(t) && canAck(t); }
+function statusMeta(t) { const m = STATUS_META[t.status] || STATUS_META.todo; return t.status === 'todo' && !waitsForAck(t) ? { label: 'To do', dot: m.dot } : m; }
+/** The same rule as 'complete' in tasks.js. */
+function canFinish(t) { return canActOn(t) && (t.status === 'scheduled' || t.status === 'progress' || (t.status === 'todo' && (!!t.acked || canAck(t)))); }
+
+/* ── Dates and money ── */
+function isoLocal(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dueLabel(s) {
+  const today = todayStr();
+  if (s === today) return 'Today'; if (s === shiftDate(today, 1)) return 'Tomorrow'; if (s === shiftDate(today, -1)) return 'Yesterday';
+  const d = new Date(s + 'T00:00:00'), o = { weekday: 'short', day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+  return d.toLocaleDateString('en-GB', o).replace(',', '');
+}
+function timeOfDay(hm) { const [h, m] = hm.split(':').map(Number); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' am' : ' pm'); }
+function rupees(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+function repeatLabel(r) { return r === 'week' ? 'Every week' : r ? 'Every month' : ''; }
+function doneDay(t) { const e = (t.log || []).filter(x => x.type === 'complete').slice(-1)[0]; return e ? isoLocal(new Date(e.at)) : t.date; }
+
+/* ── Quick add: "@Rahul send invoice Friday 3pm ₹500 every month" ── */
+function parseQuick(line, people, meId, today, toId) {
+  let s = ' ' + line.replace(/\s+/g, ' ') + ' ';
+  const t = { people: [], unknown: [], deadline: '', dueTime: '', amount: 0, money: 'pay', repeat: '' };
+  const eat = (re, fn) => { const m = s.match(re); if (m && fn(m) !== false) s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); };
+  // @people: the full name, or a first name only one person has
+  const names = people.map(p => ({ id: p.id, full: p.name.toLowerCase().trim() })).sort((a, b) => b.full.length - a.full.length);
+  for (let from = 0; ;) {
+    const i = s.indexOf(' @', from); if (i === -1) break;
+    const rest = s.slice(i + 2), low = rest.toLowerCase(), word = (rest.match(/^[^\s,.;:!?@]+/) || [''])[0];
+    let hit = names.find(p => low.startsWith(p.full) && !/[\p{L}\p{N}]/u.test(low[p.full.length] || ' ')), len = hit ? hit.full.length : word.length;
+    if (!hit && word) { const c = names.filter(p => p.full.split(' ')[0] === word.toLowerCase()); if (c.length === 1) hit = c[0]; }
+    if (!hit) { if (word) t.unknown.push(word); from = i + 2; continue; }
+    if (!t.people.includes(hit.id)) t.people.push(hit.id);
+    s = s.slice(0, i) + ' ' + s.slice(i + 2 + len).replace(/^[,;:]/, ''); from = i;
+  }
+  if (!t.people.length) t.people = [toId || meId];
+  eat(/(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d{1,2})?)(?:\s*\/-)?/i, m => { t.amount = Number(m[1].replace(/,/g, '')) || 0; });
+  if (/\b(collect|receive|recover|refund|(?:money|payment|amount) back)\b/i.test(s)) t.money = 'get';
+  eat(/\b(?:every (week|month)|(week|month)ly)\b/i, m => { t.repeat = (m[1] || m[2]).toLowerCase(); });
+  eat(/\s(?:at )?(1[0-2]|0?[1-9])(?:[:.]([0-5]\d))?\s?(am|pm)\b/i, m => { t.dueTime = String(Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + (m[2] || '00'); });
+  const plus = n => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + n); return isoLocal(d); }, base = new Date(today + 'T00:00:00');
+  const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const on = '\\b(?:(?:by|on|till|until) )?';
+  eat(new RegExp(on + '(today|tomorrow)\\b', 'i'), m => { t.deadline = plus(/tod/i.test(m[1]) ? 0 : 1); });
+  const day = (n, mon) => { // the next such date, today included
+    for (let i = 0; i < 14; i++) { const d = new Date(base.getFullYear(), base.getMonth() + i, n); if (d.getDate() === n && (mon < 0 || d.getMonth() === mon) && isoLocal(d) >= today) { t.deadline = isoLocal(d); return true; } }
+    return false;
+  };
+  const mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
+  if (!t.deadline) eat(new RegExp(on + '([0-3]?\\d)(?:st|nd|rd|th)? ' + mon + '\\b', 'i'), m => day(Number(m[1]), MONTHS.indexOf(m[2].toLowerCase())));
+  if (!t.deadline) eat(new RegExp(on + '([0-3]?\\d)(?:st|nd|rd|th)\\b', 'i'), m => day(Number(m[1]), -1));
+  if (!t.deadline) eat(new RegExp('\\b(?:(?:by|on|till|until|next) )?(' + DAYS.join('|') + ')\\b', 'i'), m => { t.deadline = plus(((DAYS.indexOf(m[1].toLowerCase()) - base.getDay() + 7) % 7) || 7); });
+  if (!t.deadline && (t.dueTime || t.repeat)) t.deadline = today;
+  t.name = s.replace(/\s+/g, ' ').trim();
+  t.name = t.name.charAt(0).toUpperCase() + t.name.slice(1);
+  return t;
+}
+function quickPeople() { return [me].concat(taggable).filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i); }
+const quickLines = v => v.split('\n').map(x => x.trim()).filter(String);
+function drawQuickHint() {
+  const box = document.getElementById('quickAdd'), hint = document.getElementById('quickHint'), v = box.value, lines = quickLines(v), people = quickPeople();
+  box.rows = Math.min(6, Math.max(1, v.split('\n').length));
+  const at = v.match(/(?:^|\s)@([^@\n]{0,30})$/), q = at ? at[1].toLowerCase() : null;
+  const list = q === null || /\s$/.test(q) ? [] : people.filter(p => p.name.toLowerCase().startsWith(q) || p.name.toLowerCase().split(/\s+/).some(w => w.startsWith(q))).slice(0, 6);
+  if (list.length) {
+    hint.innerHTML = list.map(p => `<button type="button" class="qa-tag pick" data-qp="${escapeHtml(p.id)}">@${escapeHtml(p.name)}</button>`).join('');
+    hint.querySelectorAll('[data-qp]').forEach(b => { b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('click', () => {
+      box.value = v.slice(0, v.length - at[1].length) + people.find(p => p.id === b.getAttribute('data-qp')).name + ' '; box.focus(); drawQuickHint(); }); });
+    return;
+  }
+  if (!lines.length) { hint.textContent = innerWidth < 700 ? 'For example: @Name send invoice Friday 3pm' : 'Write it as you would say it: "@Name send invoice Friday 3pm" or "Pay EPF ₹2,700 15th every month". Shift+Enter starts another task.'; return; }
+  const p = parseQuick(lines[lines.length - 1], people, me.id, todayStr());
+  const tags = (lines.length > 1 ? [lines.length + ' tasks'] : []).concat('For ' + p.people.map(id => id === me.id ? 'me' : (people.find(x => x.id === id) || {}).name).join(', '),
+    p.deadline ? dueLabel(p.deadline) + (p.dueTime ? ', ' + timeOfDay(p.dueTime) : '') : [], p.amount ? (p.money === 'get' ? 'Collect ' : 'Pay ') + rupees(p.amount) : [], repeatLabel(p.repeat) || []);
+  hint.innerHTML = tags.map(x => `<span class="qa-tag">${escapeHtml(x)}</span>`).join('') + p.unknown.map(x => `<span class="qa-tag bad">Who is @${escapeHtml(x)}?</span>`).join('');
+}
+/** One task per line. Gives false (nothing saved yet) when a name is not known. */
+async function addTasksFrom(text, col) {
+  const people = quickPeople(), to = col && people.some(p => p.id === BOARD.person) ? BOARD.person : me.id;
+  const list = quickLines(text).map(l => parseQuick(l, people, me.id, todayStr(), to));
+  const bad = list.find(t => t.unknown.length), empty = list.find(t => !t.name);
+  if (bad) { showToast('Nobody (or more than one person) is called “' + bad.unknown[0] + '”. Pick the name from the list.', 'error'); return false; }
+  if (!list.length || empty) { showToast('Write what the task is.', 'error'); return false; }
+  setSyncStatus('Saving…', 'saving');
+  let n = 0;
+  try {
+    for (const t of list) {
+      const ids = await srv('createTask', token, { name: t.name, people: t.people, deadline: t.deadline, dueTime: t.dueTime, amount: t.amount, money: t.money, repeat: t.repeat, start: col === 'progress', list: col && col !== 'todo' && col !== 'progress' ? col : '' });
+      n++;
+      if (col && col !== 'todo' && col !== 'progress') ids.forEach(id => { LISTS.d.places[id] = col; });
+    }
+  } catch (err) {
+    setSyncStatus(''); handleServerError(err); loadTasksForDate(currentDate);
+    return n ? quickLines(text).slice(n).join('\n') : false; // what is still to be saved
+  }
+  setSyncStatus('Saved'); wbTasksAt = 0;
+  const t = list[0];
+  boardToast(n > 1 ? n + ' tasks added' : 'Added for ' + t.people.map(id => id === me.id ? 'you' : personLabel(id)).join(', ') + (t.deadline ? ', due ' + dueLabel(t.deadline) : ''));
+  if (SEARCH.q) { SEARCH.q = ''; searchQuery = ''; document.getElementById('searchInput').value = ''; }
+  loadTasksForDate(currentDate);
+  return true;
+}
+let quickBusy = false;
+async function quickAddNow() {
+  const box = document.getElementById('quickAdd'), text = box.value;
+  if (quickBusy || !text.trim()) { box.focus(); return; }
+  quickBusy = true; const done = startButtonBusy(document.getElementById('quickAddBtn'), 'Adding…');
+  const r = await addTasksFrom(text, '');
+  done(); quickBusy = false;
+  if (r === false) return;
+  if (box.value === text) box.value = r === true ? '' : r;
+  drawQuickHint(); box.focus();
+}
+
+/* ── My lists ── */
+function loadLists() {
+  if (Date.now() - LISTS.at < 60000) return;
+  if (!LISTS.at) { try { const x = JSON.parse(localStorage.getItem(LIST_KEY()) || 'null'); if (x && x.lists) LISTS.d = x; } catch (e) { /* no storage */ } }
+  LISTS.at = Date.now();
+  const user = token;
+  srv('myLists', token).then(d => { if (token === user) takeLists(d); }).catch(() => { LISTS.at = 0; });
+}
+function takeLists(d) {
+  const same = JSON.stringify(d) === JSON.stringify(LISTS.d);
+  LISTS.d = d;
+  try { localStorage.setItem(LIST_KEY(), JSON.stringify(d)); } catch (e) { /* no storage */ }
+  if (!same && tasksOnScreen()) renderBoard();
+}
+function saveLists(op) {
+  setSyncStatus('Saving…', 'saving');
+  return srv('saveMyLists', token, op).then(d => { setSyncStatus('Saved'); takeLists(d); return d; })
+    .catch(err => { setSyncStatus(''); LISTS.at = 0; loadLists(); handleServerError(err); return null; });
+}
+function placeTaskIn(id, list) {
+  if (list) LISTS.d.places[id] = list; else delete LISTS.d.places[id];
+  renderCurrent();
+  return saveLists({ place: id, list: list });
+}
+function listOf(t) { const id = LISTS.d.places[t.id]; return t.status !== 'complete' && LISTS.d.lists.some(l => l.id === id) ? id : ''; }
+function colOf(t) { return t.status === 'complete' ? 'complete' : listOf(t) || (t.status === 'progress' ? 'progress' : 'todo'); }
+function listName(id) { return id === 'todo' ? LISTS.d.names.todo || 'To do' : id === 'progress' ? LISTS.d.names.doing || 'Doing' : id === 'complete' ? 'Done' : (LISTS.d.lists.find(l => l.id === id) || {}).name || ''; }
+function boardLists() { return ['todo', 'progress'].concat(LISTS.d.lists.map(l => l.id), 'complete'); }
+/** Rename or remove a list; without an id: a new one. */
+function openListDialog(id) {
+  const own = LISTS.d.lists.some(l => l.id === id), overlay = document.createElement('div');
+  overlay.className = 'overlay show';
+  overlay.innerHTML = `<div class="modal" style="width:380px"><div class="modal-header"><h2>${id ? 'Edit list' : 'New list'}</h2><button class="modal-close" data-x>✕</button></div>
+    <div class="modal-body"><label class="ct-l">Name<input id="ldName" maxlength="40" value="${escapeHtml(id ? listName(id) : '')}" placeholder="e.g. Payments" style="padding:10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:15px"></label>
+    <div class="c-hint" style="margin-top:8px">Lists are your own: only you see them. A task keeps its people and its history.</div>
+    <div style="display:flex;gap:8px;margin-top:14px">${own ? '<button class="mini-btn danger" id="ldDel" style="padding:9px 14px;font-size:13px">Remove list</button>' : ''}<button class="mini-btn primary" id="ldOk" style="flex:1;padding:9px;font-size:13px">Save</button></div></div></div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove(), inp = overlay.querySelector('#ldName');
+  overlay.querySelector('[data-x]').addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  const ok = () => {
+    const name = inp.value.trim(); if (!name) { inp.focus(); return; }
+    close();
+    saveLists(id ? { rename: id === 'progress' ? 'doing' : id, name } : { add: name });
+  };
+  overlay.querySelector('#ldOk').addEventListener('click', ok);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });
+  if (own) overlay.querySelector('#ldDel').addEventListener('click', () => { close(); saveLists({ remove: id }).then(d => { if (d) boardToast('List removed. Its tasks are back under ' + listName('todo') + ' and ' + listName('progress') + '.'); }); });
+  setTimeout(() => { inp.focus(); inp.select(); }, 50);
+}
+
+/* ── Moving, finishing, dates ── */
+function boardToast(text, undo) {
+  const old = document.getElementById('boardToast'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'boardToast'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span>${escapeHtml(text)}</span>${undo ? '<button type="button">Undo</button>' : ''}`;
+  document.body.appendChild(el);
+  if (undo) el.querySelector('button').addEventListener('click', () => { el.remove(); undo(); });
+  setTimeout(() => el.remove(), undo ? 7000 : 3500);
+}
+/** Moves a task to a list. Every step goes through the same server rules as the buttons. */
+async function moveTask(id, to) {
+  const t = findTask(id); if (!t || colOf(t) === to) return;
+  const from = colOf(t), was = t.status, list = LISTS.d.places[id] || '';
+  if (to === 'complete') return finishTask(t);
+  const back = () => moveTask(id, from);
+  if (to !== 'todo' && to !== 'progress') { // one of my own lists: the step stays
+    if (was === 'complete' && !(await reopenTask(t))) return;
+    placeTaskIn(id, to); boardToast('Moved to ' + listName(to), back); return;
+  }
+  const start = to === 'progress' && was !== 'progress', stop = to === 'todo' && (was === 'progress' || was === 'complete');
+  if (start && was === 'todo' && !canAck(t) && !(t.acked && canActOn(t))) return showToast('It starts when ' + (assigneeNames(t) || 'the department') + ' acknowledges it.', 'error');
+  if (was === 'complete' ? !(canActOn(t) || isCreatorOrAdmin(t)) : (start || stop) && !canActOn(t)) return showToast('Only the people on this task can move it.', 'error');
+  if (list) placeTaskIn(id, '');
+  let ok = true;
+  if (was === 'complete') ok = await reopenTask(t);
+  else if (start) ok = await runTaskAction(id, was === 'scheduled' || !canAck(t) ? 'start' : 'ack', { next: 'progress' });
+  if (ok && stop && canActOn(t)) ok = await runTaskAction(id, 'todo', {});
+  if (ok) boardToast('Moved to ' + listName(to), back);
+}
+function reopenTask(t) { return runTaskAction(t.id, 'reopen', {}); }
+/** Your own task: done at once. Anybody else is in it: the note of what was done comes first. */
+async function finishTask(t, btn) {
+  if (!canFinish(t)) return showToast(canActOn(t) ? 'It has to be acknowledged first.' : 'Only the people on this task can complete it.', 'error');
+  if (!onlyOwnTask(t) || t.createdBy !== me.id) return openCompleteDialog(t, btn);
+  if (!(await showDialog({ title: 'Mark as complete?', message: '“' + shortName(t) + '”' + (t.repeat ? '\nThe next one is added by itself.' : ''), confirmLabel: 'Mark Complete' }))) return;
+  const was = t.status, repeats = t.repeat;
+  if (!(await runTaskAction(t.id, 'complete', {}))) return;
+  const open = document.getElementById('taskDetail'); if (open) open.remove();
+  boardToast(repeats ? 'Marked complete. The next one is added.' : 'Marked complete', async () => {
+    if (await reopenTask(t) && was !== 'progress') runTaskAction(t.id, 'todo', {});
+  });
+}
+/** Changes parts of a task (its giver or an admin). Empty values are sent as '' or 0, so they are really cleared. */
+function changeTask(t, patch) { Object.assign(t, patch); persistTask(t); renderCurrent(); redrawTaskViews(t); }
+function setDue(id, due) {
+  const t = findTask(id), was = t && (t.deadline || null); if (!t || (was || '') === due) return;
+  if (!isCreatorOrAdmin(t)) return showToast('Only ' + personLabel(t.createdBy) + ' or an admin can change the deadline.', 'error');
+  if (!due && t.repeat) return showToast('A repeating task needs a deadline.', 'error');
+  const time = t.dueTime || '';
+  changeTask(t, { deadline: due || null, dueTime: due ? time : '' });
+  boardToast(due ? 'Deadline: ' + dueLabel(due) : 'Deadline removed', () => { const x = findTask(id); if (x) changeTask(x, { deadline: was, dueTime: time }); });
+}
+
+/* ── Drawing ── */
+function taskTags(t) {
+  const out = [], tag = (text, cls) => out.push(`<span class="bt ${cls || ''}">${escapeHtml(text)}</span>`), done = t.status === 'complete', today = todayStr();
+  if (waitsForAck(t)) tag(mustAckMe(t) ? 'To acknowledge' : 'Waiting for ' + (assigneeIds(t).filter(id => id !== t.createdBy).map(personLabel).join(', ') || 'the department'), 'ack');
+  if (!done && t.deadline) { const late = t.deadline < today; tag((late ? 'Late: ' : '') + dueLabel(t.deadline) + (t.dueTime ? ', ' + timeOfDay(t.dueTime) : ''), late ? 'late' : t.deadline === today ? 'today' : ''); }
+  if (t.status === 'scheduled') tag('Planned ' + fmtWhen(t.scheduledFor), 'plan');
+  if (t.amount) tag((t.money === 'get' ? 'Collect ' : 'Pay ') + rupees(t.amount), t.money === 'get' ? 'get' : 'pay');
+  if (t.priority === 'urgent' || t.priority === 'high') tag(PRIORITIES[t.priority].label, 'late soft');
+  const a = assigneeIds(t);
+  if (!(a.length === 1 && a[0] === me.id)) tag(a.length ? assigneeNames(t) : (departments.find(d => d.id === t.departmentId) || {}).name || 'Department');
+  if (givenByOther(t)) tag('From ' + personLabel(t.createdBy));
+  if (t.repeat && !done) tag(repeatLabel(t.repeat));
+  if (t.private) tag('Private');
+  return out.join('');
 }
 function boardCard(t) {
-  const st = STATUS_META[t.status] || STATUS_META.todo;
-  const giver = t.createdBy ? personLabel(t.createdBy) : '';
-  const to = assigneeIds(t).length ? assigneeNames(t) : ((departments.find(d => d.id === t.departmentId) || {}).name || '');
-  const overdue = t.deadline && t.deadline < todayStr() && t.status !== 'complete';
-  return `<div class="bcard ${t.status === 'todo' ? 'unack' : ''} ${t.status === 'complete' ? 'done' : ''}" data-open-task="${t.id}">
-    <div class="bc-top"><span class="bc-dot" style="background:${st.dot}"></span><div class="bc-name">${escapeHtml(t.name || '(untitled)')}</div>
-      ${isCreatorOrAdmin(t) ? `<button class="bc-ic" data-edit-task="${t.id}" title="Edit">✎</button>` : ''}</div>
-    <div class="bc-meta"><span>${escapeHtml(st.label)}</span>${giver ? `<span>from ${escapeHtml(giver)}</span>` : ''}${BOARD.person === me.id || !to ? '' : `<span>▸ ${escapeHtml(to)}</span>`}
-      ${t.deadline ? `<span class="${overdue ? 'overdue' : ''}">📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
-      ${SEARCH.q || BOARD.date ? `<span>${escapeHtml(formatShortDate(t.date))}</span>` : ''}</div>
+  const open = SEARCH.q || BOARD.view !== 'board' ? listOf(t) : '';
+  return `<div class="bcard ${t.status === 'complete' ? 'done' : ''}" data-open-task="${t.id}" draggable="true">
+    <button type="button" class="bc-name" data-open-task="${t.id}">${escapeHtml(t.name || '(untitled)')}</button>
+    <div class="bc-tags">${taskTags(t)}${open ? `<span class="bt">${escapeHtml(listName(open))}</span>` : ''}</div>
     ${lastNoteHtml(t)}
-    ${wfHtml(t).replace(/<button[^>]*qs-hist[^]*?<\/button>/, '')}
+    ${mustAckMe(t) ? `<button type="button" class="bc-ack" data-ack-task="${t.id}">Acknowledge</button>` : ''}
   </div>`;
 }
-function boardList(list) {
-  const secs = boardSections(list);
-  if (!secs.some(x => x.list.length)) return `<div class="empty-day">${statusFilter ? 'No tasks with this status.' : 'No tasks.'}</div>`;
-  // Wide screens: New, Pending and Completed side by side (an empty one says so); phones: one under the other.
-  return `<div class="b-cols">${secs.filter(x => !statusFilter || x.list.length).map(sec => `<div class="b-sec ${sec.list.length ? '' : 'b-none'}"><div class="b-sec-h">${sec.label} <span class="cnt">${sec.list.length}</span></div>${sec.list.map(boardCard).join('') || '<div class="b-nothing">Nothing here</div>'}</div>`).join('')}</div>`;
+/** First what waits for me, then the nearest deadline, then the newest. */
+function boardSort(list) {
+  const at = t => String(taskActivityAt(t) || '');
+  return list.slice().sort((a, b) => mustAckMe(b) - mustAckMe(a) || (a.deadline || '9999').localeCompare(b.deadline || '9999') || (a.dueTime || '99').localeCompare(b.dueTime || '99') || at(b).localeCompare(at(a)));
+}
+function boardCols(list) {
+  if (BOARD.view === 'date' && !SEARCH.q && !BOARD.date) {
+    const today = todayStr(), week = shiftDate(today, 7), open = list.filter(t => t.status !== 'complete');
+    return [['late', 'Overdue', t => t.deadline && t.deadline < today], ['today', 'Today', t => t.deadline === today], ['week', 'Next 7 days', t => t.deadline > today && t.deadline <= week], ['later', 'Later', t => t.deadline > week], ['none', 'No date', t => !t.deadline]]
+      .map(([id, label, f]) => ({ id, label, list: boardSort(open.filter(f)), empty: 'Nothing here.', drop: id === 'today' || id === 'none' }));
+  }
+  const all = SEARCH.q || BOARD.date, today = todayStr();
+  return boardLists().map(id => {
+    const mine = list.filter(t => colOf(t) === id && (id !== 'complete' || all || doneDay(t) === today));
+    return { id, label: listName(id), list: id === 'complete' ? mine.sort((a, b) => String(taskActivityAt(b)).localeCompare(String(taskActivityAt(a)))) : boardSort(mine), drop: true, edit: id !== 'complete' && !all, add: id !== 'complete' && !all,
+      empty: id === 'complete' ? 'Completed cards show here.' : 'No cards here.' };
+  });
+}
+function boardColsHtml(list, narrow) {
+  const cols = boardCols(list), key = BOARD.view === 'date' ? 'date' : 'board';
+  if (narrow && !cols.some(c => c.id === BOARD.col[key])) BOARD.col[key] = cols[0].id;
+  const shown = narrow ? cols.filter(c => c.id === BOARD.col[key]) : cols;
+  return (narrow ? `<div class="bcol-tabs">${cols.map(c => `<button type="button" class="${c.id === BOARD.col[key] ? 'on' : ''}" data-col-tab="${c.id}">${escapeHtml(c.label)} ${c.list.length}</button>`).join('')}${key === 'board' ? '<button type="button" data-list-new title="Add a list">+ List</button>' : ''}</div>` : '')
+    + `<div class="bcols">${shown.map(c => `<section class="bcol" data-col="${c.id}" ${c.drop ? 'data-drop' : ''} aria-label="${escapeHtml(c.label)}">
+      <div class="bcol-h"><h3>${escapeHtml(c.label)}</h3><span>${c.list.length}</span>${c.edit ? `<button type="button" data-list-edit="${c.id}">Edit</button>` : ''}</div>
+      ${c.list.slice(0, 200).map(boardCard).join('') || `<p>${c.empty}</p>`}
+      ${c.add ? BOARD.add === c.id ? `<textarea class="bcol-in" data-card-in="${c.id}" rows="2" maxlength="2000" placeholder="Task, then Enter"></textarea>` : `<button type="button" class="bcol-add" data-card-add="${c.id}">+ Add a card</button>` : ''}</section>`).join('')}
+      ${!narrow && key === 'board' && !SEARCH.q && !BOARD.date ? '<button type="button" class="bcol-new" data-list-new>+ Add a list</button>' : ''}</div>`;
+}
+function boardCalHtml(list, narrow) {
+  const m = BOARD.month || firstOfMonth(new Date()), y = m.getFullYear(), k = m.getMonth(), lead = (m.getDay() + 6) % 7, n = new Date(y, k + 1, 0).getDate(), today = todayStr();
+  const open = list.filter(t => t.status !== 'complete' && t.deadline), per = {};
+  open.forEach(t => { (per[t.deadline] = per[t.deadline] || []).push(t); });
+  if (!BOARD.pick) BOARD.pick = today;
+  let days = '';
+  for (let i = 0; i < lead; i++) days += '<div></div>';
+  for (let d = 1; d <= n; d++) {
+    const s = isoLocal(new Date(y, k, d)), l = boardSort(per[s] || []), cls = s < today ? 'late' : '';
+    days += `<button type="button" class="bday ${s === today ? 'today' : ''} ${s === BOARD.pick ? 'on' : ''}" data-day="${s}" aria-label="${escapeHtml(dueLabel(s))}, ${l.length} tasks"><b>${d}</b>${narrow ? (l.length ? `<i class="${cls}">${l.length}</i>` : '')
+      : l.slice(0, 2).map(t => `<i class="${cls}">${escapeHtml(t.name)}</i>`).join('') + (l.length > 2 ? `<i class="more">+${l.length - 2} more</i>` : '')}</button>`;
+  }
+  return `<div class="bcal"><section><div class="bcal-h"><h3>${escapeHtml(m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }))}</h3><button type="button" data-month="-1" aria-label="Previous month">‹</button><button type="button" data-month="1" aria-label="Next month">›</button></div>
+    <div class="bcal-g">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}${days}</div></section>
+    <section class="bcal-day"><h3>Due ${escapeHtml(dueLabel(BOARD.pick))}</h3>${boardSort(per[BOARD.pick] || []).map(boardCard).join('') || '<p>Nothing due on this day.</p>'}</section></div>`;
+}
+function boardDoneHtml(list) {
+  const done = list.filter(t => t.status === 'complete').sort((a, b) => doneDay(b).localeCompare(doneDay(a)) || String(taskActivityAt(b)).localeCompare(String(taskActivityAt(a)))).slice(0, 300), days = [...new Set(done.map(doneDay))];
+  return `<div class="bdone"><p>The last 45 days. Older ones: use Search tasks at the top.</p>${days.map(d => `<h3>${escapeHtml(dueLabel(d))}</h3>${done.filter(t => doneDay(t) === d).map(boardCard).join('')}`).join('') || '<p>No completed tasks yet.</p>'}</div>`;
+}
+/** The people buttons: me, what I gave, everyone, then each person with tasks. Each shows its open tasks. */
+function boardPeople() {
+  const per = { [EVERYONE]: tasks };
+  tasks.forEach(t => { (assigneeIds(t).length ? assigneeIds(t) : [UNASSIGNED]).forEach(id => { (per[id] = per[id] || []).push(t); }); });
+  per[GIVEN] = tasks.filter(t => String(t.createdBy) === me.id && !onlyOwnTask(t));
+  const name = id => id === me.id ? 'Me' : id === EVERYONE ? 'Everyone' : id === GIVEN ? 'Assigned by me' : id === UNASSIGNED ? 'Unassigned' : ((taggableById[id] || {}).name || personLabel(id));
+  const ids = [me.id, GIVEN, EVERYONE].concat(Object.keys(per).filter(id => ![me.id, UNASSIGNED, GIVEN, EVERYONE].includes(id)).sort((a, b) => name(a).localeCompare(name(b)))).concat(per[UNASSIGNED] ? [UNASSIGNED] : []);
+  if (!BOARD.person || !ids.includes(BOARD.person)) BOARD.person = me.id;
+  return { list: per[BOARD.person] || [], html: `<div class="pchips">${ids.map(id => { const n = (per[id] || []).filter(t => t.status !== 'complete').length;
+    return `<button type="button" class="pchip ${id === BOARD.person ? 'on' : ''}" data-person="${id}">${[UNASSIGNED, GIVEN, EVERYONE].includes(id) ? '' : `<span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(id)}">${initials(id === me.id ? me.name : name(id))}</span>`}
+      ${escapeHtml(name(id))}${n ? `<span class="pc-n">${n}</span>` : ''}</button>`; }).join('')}</div>` };
+}
+function drawBoardHead(list) {
+  const open = list.filter(t => t.status !== 'complete'), today = todayStr(), due = open.filter(t => t.deadline === today).length, late = open.filter(t => t.deadline && t.deadline < today).length;
+  const sum = k => open.filter(t => t.amount && (t.money || 'pay') === k).reduce((a, t) => a + Number(t.amount), 0), pay = sum('pay'), get = sum('get');
+  document.getElementById('boardDue').textContent = (due ? due + ' due today' : 'Nothing due today') + (late ? ', ' + late + ' overdue' : '');
+  document.getElementById('boardMoney').textContent = [pay && rupees(pay) + ' to pay', get && rupees(get) + ' to collect'].filter(Boolean).join(', ');
+  document.querySelectorAll('#boardTabs [data-bview]').forEach(b => { const on = b.getAttribute('data-bview') === BOARD.view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
 }
 function renderBoard() {
-  const box = document.getElementById('boardView'); if (!box) return;
-  let html = '';
-  if (SEARCH.q) {
-    html = `<div class="search-note">🔍 ${tasks.length}${tasks.length >= 150 ? '+' : ''} result${tasks.length === 1 ? '' : 's'} for “${escapeHtml(SEARCH.q)}” from all dates</div>`
-      + (tasks.length ? boardList(tasks) : `<div class="empty-day">No task on any date matches “${escapeHtml(SEARCH.q)}”.</div>`);
-  } else if (BOARD.date) {
-    html = `<div class="search-note">📅 Tasks of ${escapeHtml(formatShortDate(BOARD.date))} <button class="b-clear" data-board-all>✕ Show everyone's tasks</button></div>` + boardList(tasks);
-  } else {
-    // People with tasks (you first), each with their open count; tasks given to a department with no one tagged go under "Unassigned".
-    const per = {}, open = {};
-    tasks.forEach(t => {
-      const ids = assigneeIds(t).length ? assigneeIds(t) : [UNASSIGNED];
-      ids.forEach(id => { (per[id] = per[id] || []).push(t); if (t.status !== 'complete') open[id] = (open[id] || 0) + 1; });
-    });
-    // "Assigned by me": every task I gave to anyone (not just myself).
-    per[GIVEN] = tasks.filter(t => String(t.createdBy) === me.id && !(assigneeIds(t).length === 1 && assigneeIds(t)[0] === me.id));
-    open[GIVEN] = per[GIVEN].filter(t => t.status !== 'complete').length;
-    const name = id => id === me.id ? 'Me' : id === GIVEN ? '📤 Assigned by me' : id === UNASSIGNED ? '🏢 Unassigned' : ((taggableById[id] || {}).name || personLabel(id));
-    const ids = [me.id, GIVEN].concat(Object.keys(per).filter(id => id !== me.id && id !== UNASSIGNED && id !== GIVEN).sort((a, b) => name(a).localeCompare(name(b))))
-      .concat(per[UNASSIGNED] ? [UNASSIGNED] : []);
-    if (!BOARD.person || ids.indexOf(BOARD.person) === -1) BOARD.person = me.id;
-    html = `<div class="pchips">${ids.map(id => `<button class="pchip ${id === BOARD.person ? 'on' : ''}" data-person="${id}">
-        ${id === UNASSIGNED || id === GIVEN ? '' : `<span class="avatar-badge" style="width:22px;height:22px;font-size:10px;background:${avatarColor(id)}">${initials(id === me.id ? me.name : name(id))}</span>`}
-        ${escapeHtml(name(id))}${open[id] ? `<span class="pc-n">${open[id]}</span>` : ''}</button>`).join('')}</div>`
-      + boardList(per[BOARD.person] || []);
+  const box = document.getElementById('boardView'); if (!box || !me) return;
+  if (BOARD.drag) { BOARD.late = true; return; } // drawn when the card is dropped
+  const input = box.querySelector('[data-card-in]'), focused = input && input === document.activeElement; if (input) BOARD.addText = input.value;
+  const narrow = document.getElementById('tableView').clientWidth < 640, left = (box.querySelector('.bcols') || {}).scrollLeft || 0, chips = (box.querySelector('.pchips') || {}).scrollLeft || 0;
+  let html = '', list = tasks;
+  if (SEARCH.q) html = `<div class="search-note">${tasks.length}${tasks.length >= 150 ? '+' : ''} result${tasks.length === 1 ? '' : 's'} for “${escapeHtml(SEARCH.q)}” from all dates</div>` + boardColsHtml(tasks, narrow);
+  else if (BOARD.date) html = `<div class="search-note">Tasks made on ${escapeHtml(formatShortDate(BOARD.date))} <button class="b-clear" data-board-all>✕ Back to the board</button></div>` + boardColsHtml(tasks, narrow);
+  else {
+    const p = boardPeople(); list = p.list;
+    html = p.html + (BOARD.view === 'cal' ? boardCalHtml(list, narrow) : BOARD.view === 'done' ? boardDoneHtml(list) : boardColsHtml(list, narrow));
   }
+  drawBoardHead(list);
+  box.classList.toggle('narrow', narrow);
   box.innerHTML = html;
   bindBoard(box);
+  const cols = box.querySelector('.bcols'), pc = box.querySelector('.pchips'), inp = box.querySelector('[data-card-in]');
+  if (cols) cols.scrollLeft = left; if (pc) pc.scrollLeft = chips;
+  if (inp) { inp.value = BOARD.addText; if (focused || !input) inp.focus(); }
 }
 function bindBoard(box) {
-  box.querySelectorAll('[data-person]').forEach(b => b.addEventListener('click', () => {
-    BOARD.person = b.getAttribute('data-person'); localStorage.setItem('dtt_board_person', BOARD.person); renderBoard();
-  }));
-  box.querySelectorAll('[data-board-all]').forEach(b => b.addEventListener('click', () => { BOARD.date = null; loadTasksForDate(currentDate); }));
-  bindWf(box);
-  box.querySelectorAll('[data-edit-task]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const t = findTask(b.getAttribute('data-edit-task')); if (t) openTaskForm(t); }));
-  box.querySelectorAll('[data-open-task]').forEach(c => c.addEventListener('click', e => {
-    if (e.target.closest('button,a,.mention')) return;
-    openTaskDetail(c.getAttribute('data-open-task'));
-  }));
+  const on = (sel, ev, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener(ev, e => fn(el, e))), at = (el, k) => el.getAttribute(k);
+  on('[data-person]', 'click', el => { BOARD.person = at(el, 'data-person'); localStorage.setItem('dtt_board_person', BOARD.person); renderBoard(); });
+  on('[data-board-all]', 'click', () => { BOARD.date = null; loadTasksForDate(currentDate); });
+  on('[data-col-tab]', 'click', el => { BOARD.col[BOARD.view === 'date' ? 'date' : 'board'] = at(el, 'data-col-tab'); BOARD.add = ''; renderBoard(); });
+  on('[data-list-new]', 'click', () => openListDialog(''));
+  on('[data-list-edit]', 'click', el => openListDialog(at(el, 'data-list-edit')));
+  on('[data-card-add]', 'click', el => { BOARD.add = at(el, 'data-card-add'); BOARD.addText = ''; renderBoard(); });
+  on('[data-card-in]', 'keydown', async (el, e) => {
+    if (e.key === 'Escape') { BOARD.add = ''; renderBoard(); return; }
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault(); const text = el.value; if (!text.trim() || el.readOnly) return;
+    el.readOnly = true;
+    const r = await addTasksFrom(text, at(el, 'data-card-in')), now = document.querySelector('[data-card-in]');
+    BOARD.addText = r === true ? '' : r || text;
+    if (now) { now.readOnly = false; now.value = BOARD.addText; now.focus(); }
+  });
+  on('[data-ack-task]', 'click', (el, e) => { e.stopPropagation(); const t = findTask(at(el, 'data-ack-task')); if (t) openAckDialog(t, false); });
+  on('.bcard', 'click', (el, e) => { if (!e.target.closest('a,.mention,[data-ack-task]')) openTaskDetail(at(el, 'data-open-task')); });
+  on('[data-month]', 'click', el => { const m = BOARD.month || firstOfMonth(new Date()); BOARD.month = new Date(m.getFullYear(), m.getMonth() + Number(at(el, 'data-month')), 1); renderBoard(); });
+  on('[data-day]', 'click', el => { BOARD.pick = at(el, 'data-day'); renderBoard(); });
+  // Dragging with the mouse; on a phone the list is chosen inside the card's popup.
+  on('.bcard', 'dragstart', (el, e) => { BOARD.drag = at(el, 'data-open-task'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', BOARD.drag); setTimeout(() => el.classList.add('dragging'), 0); });
+  on('.bcard', 'dragend', () => { BOARD.drag = ''; if (BOARD.late) { BOARD.late = false; renderBoard(); } else { box.querySelectorAll('.dragging,.over').forEach(x => x.classList.remove('dragging', 'over')); } });
+  on('[data-drop],[data-day]', 'dragover', (el, e) => { if (!BOARD.drag) return; e.preventDefault(); el.classList.add('over'); });
+  on('[data-drop],[data-day]', 'dragleave', (el, e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('over'); });
+  on('[data-drop],[data-day]', 'drop', (el, e) => {
+    e.preventDefault(); const id = BOARD.drag; BOARD.drag = ''; BOARD.late = false; el.classList.remove('over'); if (!id) return;
+    const day = at(el, 'data-day'), col = at(el, 'data-col');
+    if (day) setDue(id, day); else if (col === 'today') setDue(id, todayStr()); else if (col === 'none') setDue(id, ''); else moveTask(id, col);
+    renderBoard();
+  });
 }
 
 /** The people a task is tagged to (AssignedTo is one id, or several joined by commas). */
@@ -1725,8 +2078,9 @@ function isCreatorOrAdmin(task) {
  *    - employee-created task → that employee OR any admin may delete it. */
 /** Only the task's creator and admins may change or delete a task. Everyone else who can see it may only
  *  move its status and tick its subtasks (Code.gs enforces the same in saveTask / deleteTask). */
+/** Only the person who made a task, not even an admin (checked again on the server). */
 function canDeleteTask(task) {
-  return isCreatorOrAdmin(task);
+  return String(task.createdBy) === me.id;
 }
 
 /** Under a task: for a completed one, what was done (its closing note); otherwise its latest comment or update. */
@@ -1745,8 +2099,10 @@ function lastNoteHtml(t) {
 }
 /* ── Task mutations ── */
 
+function shortName(t) { const n = (t && t.name) || 'This task'; return n.length > 120 ? n.slice(0, 117) + '…' : n; }
 async function deleteTaskLocal(id) {
-  const ok = await showDialog({ title: 'Delete task?', message: 'This cannot be undone.', confirmLabel: 'Delete', danger: true });
+  const t = findTask(id);
+  const ok = await showDialog({ title: 'Delete task?', message: '“' + shortName(t) + '”\nThis cannot be undone.' + (t && t.repeat ? ' It also stops repeating.' : ''), confirmLabel: 'Delete', danger: true });
   if (!ok) return;
   tasks = tasks.filter(t => t.id !== id);
   renderCurrent();
@@ -1829,12 +2185,14 @@ function wfHtml(t) {
   const b = (cls, act, label) => `<button class="qs-btn ${cls}" data-wf="${act}" data-id="${id}">${label}</button>`;
   let h = '';
   if (t.status === 'todo') {
-    if (canAck(t)) h += b('qs-ack', 'ack', givenByOther(t) ? '✓ Acknowledge' : '▶ Start / schedule');
+    if (mustAckMe(t)) h += b('qs-ack', 'ack', '✓ Acknowledge');
+    else if (canAck(t)) h += b('qs-progress', 'doing', 'Mark Doing') + b('qs-sched', 'ack', 'Schedule');
+    else if (t.acked) h += a ? b('qs-progress', 'doing', 'Mark Doing') : `<span class="wf-chip">To do</span>`;
     else h += `<span class="wf-chip wait">Waiting for acknowledgement</span>`;
   } else if (t.status === 'scheduled') {
     const due = t.scheduledFor && new Date(t.scheduledFor.length === 10 ? t.scheduledFor + 'T00:00' : t.scheduledFor) <= new Date();
     h += `<span class="wf-chip sched ${due ? 'due' : ''}">🕒 ${escapeHtml(fmtWhen(t.scheduledFor))}</span>`;
-    if (a) h += b('qs-progress', 'start', '▶ Start') + b('qs-sched', 'schedule', 'Reschedule');
+    if (a) h += b('qs-progress', 'doing', 'Mark Doing') + b('qs-sched', 'schedule', 'Reschedule');
   } else if (t.status === 'progress') {
     if (a) h += b('qs-plain', 'note', '+ Update') + b('qs-complete', 'complete', 'Mark Complete');
   } else if (t.status === 'complete') {
@@ -1914,8 +2272,11 @@ async function wfClick(t, act, btn) {
   if (act === 'history' || act === 'note') return openTaskDetail(t.id, act === 'note');
   if (act === 'ack') return openAckDialog(t, false);
   if (act === 'schedule') return openAckDialog(t, true);
-  if (act === 'start') return runTaskAction(t.id, 'start', {}, btn);
-  if (act === 'complete') return openCompleteDialog(t, btn);
+  if (act === 'doing') {
+    if (!(await showDialog({ title: 'Mark as doing?', message: '“' + shortName(t) + '”', confirmLabel: 'Mark Doing' }))) return;
+    return runTaskAction(t.id, t.status === 'todo' && canAck(t) ? 'ack' : 'start', { next: 'progress' }, btn);
+  }
+  if (act === 'complete') return finishTask(t, btn);
   if (act === 'reopen') {
     const ok = await showDialog({ title: 'Reopen task?', message: 'It goes back to In Progress.', confirmLabel: 'Reopen' });
     if (ok) runTaskAction(t.id, 'reopen', {}, btn);
@@ -1950,15 +2311,16 @@ function nextWorkSlot() {
 function openAckDialog(t, rescheduleOnly) {
   const overlay = document.createElement('div');
   overlay.className = 'overlay show';
-  const title = rescheduleOnly ? 'Reschedule' : givenByOther(t) ? 'Acknowledge task' : 'Start or schedule';
+  const ack = mustAckMe(t), dateOnly = rescheduleOnly || !ack, title = rescheduleOnly ? 'Reschedule' : ack ? 'Acknowledge task' : 'Schedule';
   overlay.innerHTML = `<div class="modal" style="width:440px"><div class="modal-header"><h2>${title}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body">
       <div style="font-weight:700;margin-bottom:4px">${escapeHtml(t.name)}</div>
       ${givenByOther(t) ? `<div class="c-hint" style="margin-bottom:12px">Given by ${escapeHtml(personLabel(t.createdBy))}</div>` : '<div style="height:8px"></div>'}
-      ${rescheduleOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to In Progress.</div></div></label>`}
-      <label class="ack-opt"><input type="radio" name="ackNext" value="scheduled" ${rescheduleOnly ? 'checked' : ''}><div><b>${rescheduleOnly ? 'New date and time' : 'Schedule for a date and time'}</b><br>
+      ${dateOnly ? '' : `<label class="ack-opt"><input type="radio" name="ackNext" value="progress" checked><div><b>Start now</b><div class="c-hint">Moves it to Doing.</div></div></label>
+      <label class="ack-opt"><input type="radio" name="ackNext" value="later"><div><b>Start later</b><div class="c-hint">You have seen it. It stays under To do.</div></div></label>`}
+      <label class="ack-opt"><input type="radio" name="ackNext" value="scheduled" ${dateOnly ? 'checked' : ''}><div><b>${rescheduleOnly ? 'New date and time' : 'Schedule for a date and time'}</b><br>
         <input type="datetime-local" id="ackWhen" value="${escapeHtml(t.scheduledFor && t.scheduledFor.length > 10 ? t.scheduledFor : nextWorkSlot())}"></div></label>
-      <button class="btn-full" id="ackOk" style="margin-top:6px">${rescheduleOnly ? 'Save' : givenByOther(t) ? 'Acknowledge' : 'Save'}</button>
+      <button class="btn-full" id="ackOk" style="margin-top:6px">${rescheduleOnly ? 'Save' : ack ? 'Acknowledge' : 'Save'}</button>
     </div></div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
@@ -1973,7 +2335,7 @@ function openAckDialog(t, rescheduleOnly) {
     if (saved) close();
   });
 }
-const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', comment: '💬', complete: '✔', reopen: '↺', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
+const LOG_ICON = { created: '➕', ack: '✓', schedule: '🕒', start: '▶', note: '📝', comment: '💬', complete: '✔', reopen: '↺', back: '↩', assign: '👤', deadline: '📅', priority: '⚑', subtask: '☑', edit: '✎', carry: '↻' };
 /** The task's details and its full timestamped history; the people on it add progress pointers here. */
 function openTaskDetail(id, focusNote) {
   const t = findTask(id); if (!t) return;
@@ -1994,12 +2356,18 @@ function renderTaskDetail(t) {
   overlay.innerHTML = `<div class="modal" style="width:560px"><div class="modal-header"><h2>${escapeHtml(t.name)}</h2><button class="mini-btn" data-remind-task title="Remind me">⏰</button><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body">
       <div class="td-meta">
-        <span class="k">Status</span><span><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${STATUS_META[t.status].dot}"></span> ${STATUS_META[t.status].label}${t.status === 'scheduled' ? ' — ' + escapeHtml(fmtWhen(t.scheduledFor)) : ''}</span>
+        <span class="k">Status</span><span><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${statusMeta(t).dot}"></span> ${statusMeta(t).label}${t.status === 'scheduled' ? ' — ' + escapeHtml(fmtWhen(t.scheduledFor)) : ''}</span>
         <span class="k">Department</span><span>${escapeHtml(dept)}</span>
         <span class="k">Assigned to</span><span>${t.assignedTo ? escapeHtml(assigneeNames(t)) : 'Whole department'}</span>
         <span class="k">Given by</span><span>${escapeHtml(personLabel(t.createdBy))}</span>
-        ${t.deadline ? `<span class="k">Deadline</span><span>${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
+        ${t.deadline ? `<span class="k">Deadline</span><span>${escapeHtml(dueLabel(t.deadline) + (t.dueTime ? ', ' + timeOfDay(t.dueTime) : ''))}</span>` : ''}
+        ${t.repeat ? `<span class="k">Repeats</span><span>${repeatLabel(t.repeat)}</span>` : ''}
+        ${t.amount ? `<span class="k">${t.money === 'get' ? 'To collect' : 'To pay'}</span><span>${rupees(t.amount)}</span>` : ''}
+        ${t.priority && PRIORITIES[t.priority] ? `<span class="k">Priority</span><span>${PRIORITIES[t.priority].label}</span>` : ''}
+        ${t.private ? '<span class="k">Private</span><span>Only you can see this task</span>' : ''}
+        <span class="k" style="align-self:center">List</span><span><select id="tdList" aria-label="Move to list" style="padding:7px 9px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;max-width:100%">${boardLists().map(id => `<option value="${id}" ${colOf(t) === id ? 'selected' : ''}>${escapeHtml(listName(id))}</option>`).join('')}</select></span>
       </div>
+      ${isCreatorOrAdmin(t) ? '<div style="display:flex;gap:8px;margin:0 0 12px"><button class="mini-btn" data-td-edit style="padding:8px 14px;font-size:13px">✎ Edit task</button>' + (canDeleteTask(t) ? '<button class="mini-btn danger" data-td-del style="padding:8px 14px;font-size:13px">Delete</button>' : '') + '</div>' : ''}
       ${wfHtml(t).replace('class="wf"', 'class="wf" style="margin:0 0 14px;justify-content:flex-start"').replace(/<button class="qs-btn qs-hist"[^]*?<\/button>/, '').replace(/<button class="qs-btn qs-plain" data-wf="note"[^]*?<\/button>/, '')}
       ${canNote ? `<div class="td-note"><textarea id="tdNote" placeholder="What was done? One step per line — each line is saved as its own pointer with the time."></textarea>
         <button class="mini-btn primary" id="tdAdd" style="align-self:flex-start">+ Add progress</button></div>` : ''}
@@ -2009,6 +2377,10 @@ function renderTaskDetail(t) {
   overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
   overlay.querySelector('[data-remind-task]').addEventListener('click', () => remindPicker('Task: ' + t.name, 'task:' + t.id));
   bindWf(overlay);
+  overlay.querySelector('#tdList').addEventListener('change', async e => { await moveTask(t.id, e.target.value); const x = findTask(t.id); if (x && document.getElementById('taskDetail')) renderTaskDetail(x); });
+  const te = overlay.querySelector('[data-td-edit]'), td = overlay.querySelector('[data-td-del]');
+  if (te) te.addEventListener('click', () => { overlay.remove(); openTaskForm(findTask(t.id) || t); });
+  if (td) td.addEventListener('click', async () => { await deleteTaskLocal(t.id); if (!tasks.some(x => x.id === t.id)) overlay.remove(); });
   const ta = overlay.querySelector('#tdNote');
   if (ta) ta.value = draft;
   const add = overlay.querySelector('#tdAdd');
@@ -2200,6 +2572,15 @@ document.getElementById('statusFilter').addEventListener('change', e => {
   renderCurrent();
 });
 document.getElementById('createTaskBtn').addEventListener('click', () => openTaskForm());
+document.getElementById('quickAdd').addEventListener('input', drawQuickHint);
+document.getElementById('quickAdd').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); quickAddNow(); } });
+document.getElementById('quickAddBtn').addEventListener('click', quickAddNow);
+document.querySelectorAll('#boardTabs [data-bview]').forEach(b => b.addEventListener('click', () => {
+  BOARD.view = b.getAttribute('data-bview'); BOARD.add = ''; localStorage.setItem('dtt_board_view', BOARD.view);
+  const all = BOARD.date || SEARCH.q; BOARD.date = null;
+  if (SEARCH.q) { SEARCH.q = ''; searchQuery = ''; SEARCH.rid++; document.getElementById('searchInput').value = ''; }
+  if (all) loadTasksForDate(currentDate); else renderBoard();
+}));
 /** "+ Create task": what it is, who does it (one or more people: required), and an optional deadline and priority. */
 /** The same form edits a task (its giver or an admin): name, people, deadline, priority. */
 function openTaskForm(edit) {
@@ -2221,18 +2602,31 @@ function openTaskForm(edit) {
         <label class="ct-l" style="flex:1">Priority <span class="ct-h">(optional)</span><select id="ctPri" style="${inp}"><option value="">–</option>
           ${Object.keys(PRIORITIES).map(k => `<option value="${k}">${escapeHtml(PRIORITIES[k].label)}</option>`).join('')}</select></label>
       </div>
+      <div style="display:flex;gap:10px">
+        <label class="ct-l" style="flex:1">Time <span class="ct-h">(optional)</span><input type="time" id="ctTime" style="${inp}"></label>
+        <label class="ct-l" style="flex:1">Repeats<select id="ctRep" style="${inp}"><option value="">Never</option><option value="week">Every week</option><option value="month">Every month</option></select></label>
+      </div>
+      <div style="display:flex;gap:10px">
+        <label class="ct-l" style="flex:1">Amount ₹ <span class="ct-h">(optional)</span><input id="ctAmt" inputmode="decimal" maxlength="14" style="${inp}"></label>
+        <label class="ct-l" style="flex:1">Money is<select id="ctMoney" style="${inp}"><option value="pay">To pay</option><option value="get">To collect</option></select></label>
+      </div>
+      <label id="ctPrivL" style="display:flex;align-items:center;gap:8px;font-size:13.5px"><input type="checkbox" id="ctPriv" style="width:18px;height:18px"> Private: only I can see it, not even admins</label>
       <div style="display:flex;gap:8px;margin-top:4px"><button class="mini-btn" data-x style="flex:1;padding:9px;font-size:13px">Cancel</button><button class="mini-btn primary" id="ctOk" style="flex:1;padding:9px;font-size:13px">${edit ? 'Save' : '＋ Create task'}</button></div>
       ${edit && canDeleteTask(edit) ? `<button class="mini-btn" id="ctDel" style="color:#dc2626;padding:8px;font-size:13px">🗑 Delete task</button>` : ''}
     </div></div>`;
   document.body.appendChild(overlay);
-  const chosen = edit ? assigneeIds(edit).slice() : [];
+  const chosen = edit ? assigneeIds(edit).slice() : [me.id];
   const $ = sel => overlay.querySelector(sel);
   if (edit) {
     $('#ctName').value = edit.name || ''; $('#ctDeadline').value = edit.deadline || ''; $('#ctDeadline').removeAttribute('min');
     $('#ctPri').value = edit.priority || ''; $('#ctDept').value = edit.departmentId || ''; $('#ctDept').disabled = true;
     const del = $('#ctDel'); if (del) del.addEventListener('click', () => { close(); deleteTaskLocal(edit.id); });
   }
+  if (edit) { $('#ctTime').value = edit.dueTime || ''; $('#ctRep').value = (edit.repeat || '').split('-')[0]; $('#ctAmt').value = edit.amount || ''; $('#ctMoney').value = edit.money || 'pay'; $('#ctPriv').checked = !!edit.private; }
   const drawChosen = () => {
+    // Private only works for a task you made for yourself alone.
+    const own = chosen.length === 1 && chosen[0] === me.id && (!edit || edit.createdBy === me.id);
+    $('#ctPrivL').style.display = own ? 'flex' : 'none'; if (!own) $('#ctPriv').checked = false;
     $('#ctChosen').innerHTML = chosen.map(id => { const p = people.find(x => x.id === id) || { name: id };
       return `<span class="ct-chip">${escapeHtml(id === me.id ? me.name + ' (you)' : p.name)}<b data-un="${id}">✕</b></span>`; }).join('');
     overlay.querySelectorAll('[data-un]').forEach(b => b.addEventListener('click', () => { chosen.splice(chosen.indexOf(b.getAttribute('data-un')), 1); drawChosen(); drawList(); }));
@@ -2252,13 +2646,17 @@ function openTaskForm(edit) {
     const name = $('#ctName').value.trim(), dept = $('#ctDept').value;
     if (!name) { $('#ctName').focus(); return showToast('Write what the task is.', 'error'); }
     if (!chosen.length) { $('#ctFind').focus(); return showToast('Assign the task to at least one person.', 'error'); }
+    const amount = Number($('#ctAmt').value.replace(/[₹,\s]/g, '') || 0);
+    if (!(amount >= 0)) { $('#ctAmt').focus(); return showToast('Write the amount in numbers.', 'error'); }
+    const repeat = $('#ctRep').value, due = $('#ctDeadline').value || (repeat || $('#ctTime').value ? todayStr() : '');
+    const more = { dueTime: $('#ctTime').value, repeat: edit && repeat && (edit.repeat || '').split('-')[0] === repeat ? edit.repeat : repeat, amount: amount, money: $('#ctMoney').value, private: $('#ctPriv').checked ? 1 : 0 };
     if (edit) {
-      Object.assign(edit, { name: name, assignedTo: chosen.join(',') || null, deadline: $('#ctDeadline').value || null, priority: $('#ctPri').value || null });
+      Object.assign(edit, more, { name: name, assignedTo: chosen.join(',') || null, deadline: due || null, priority: $('#ctPri').value || null });
       persistTask(edit); close(); renderCurrent(); return;
     }
     const done = startButtonBusy($('#ctOk'), 'Creating…');
     try {
-      await srv('createTask', token, { name: name, people: chosen, dept: dept, deadline: $('#ctDeadline').value, priority: $('#ctPri').value });
+      await srv('createTask', token, Object.assign(more, { name: name, people: chosen, dept: dept, deadline: due, priority: $('#ctPri').value }));
       close(); showToast('Task created', 'success');
       wbTasksAt = 0;
       if (SEARCH.q) { SEARCH.q = ''; searchQuery = ''; document.getElementById('searchInput').value = ''; }
@@ -3161,11 +3559,11 @@ function wbShownTasks() {
 }
 /** Status, buttons and the folded progress of one task (used in a task card and inside the post that made it). */
 function taskLiveHtml(t) {
-  const st = STATUS_META[t.status] || STATUS_META.todo;
+  const st = statusMeta(t);
   const log = (t.log || []).filter(e => e.type !== 'comment').reverse();
   const cmts = (t.log || []).filter(e => e.type === 'comment');
   const notes = (t.log || []).filter(e => e.type === 'note' && !e.deleted).length;
-  return `<div class="tlive ${t.status === 'todo' ? 'unack' : ''}" data-tlive="${t.id}">
+  return `<div class="tlive ${waitsForAck(t) ? 'unack' : ''}" data-tlive="${t.id}">
     <div class="tlive-meta"><span class="st-chip"><i style="background:${st.dot}"></i>${st.label}</span>
       ${t.priority && PRIORITIES[t.priority] ? `<span style="color:${PRIORITIES[t.priority].color};font-weight:600">⚑ ${PRIORITIES[t.priority].label}</span>` : ''}
       ${t.deadline ? `<span>📅 ${escapeHtml(formatShortDate(t.deadline))}</span>` : ''}
@@ -3185,7 +3583,7 @@ function taskPostHtml(t) {
   const giver = t.createdBy || '';
   const p = personById(giver) || { id: giver, name: personLabel(giver) || 'Someone' };
   const to = t.assignedTo ? assigneeNames(t) : ((departments.find(d => d.id === t.departmentId) || {}).name || 'the department');
-  return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''} ${t.status === 'todo' ? 'unack' : ''}" data-tpost="${t.id}">
+  return `<div class="post tpost ${t.status === 'complete' ? 'done' : ''} ${waitsForAck(t) ? 'unack' : ''}" data-tpost="${t.id}">
     <div class="post-head"><div class="avatar-badge" style="background:${avatarColor(p.id)}">${initials(p.name)}</div>
       <div class="who"><div class="nm">${escapeHtml(personLabel(giver) || p.name)} ▸ ${escapeHtml(to)}</div><div class="tm"><span class="tk">📋 Task</span> · ${escapeHtml(timeLabel(taskActivityAt(t)))}</div></div></div>
     <div class="post-body">${escapeHtml(t.name || '(untitled)')}</div>
@@ -3688,7 +4086,7 @@ function activityItems() {
     else if (m.kind === 'announcement') out.push({ at: m.at, ic: '📢', t: `<b>${escapeHtml(personName(m.from))}</b> posted an announcement`, s: m.text, msg: m });
   });
   const seen = {}, words = { comment: 'commented on', note: 'added progress to', ack: 'acknowledged', start: 'started', schedule: 'scheduled', complete: 'completed', reopen: 'reopened', assign: 'changed who works on', created: 'gave you' };
-  const icons = { comment: '💬', note: '📝', ack: '✓', start: '▶', schedule: '🕒', complete: '✔', reopen: '↺', assign: '👥', created: '📋' };
+  const icons = { comment: '💬', note: '📝', ack: '✓', start: '▶', schedule: '🕒', complete: '✔', reopen: '↺', back: '↩', assign: '👥', created: '📋' };
   (wbTasks || []).concat(tasks || []).forEach(t => {
     if (seen[t.id]) return; seen[t.id] = 1;
     const mineToDo = assigneeIds(t).indexOf(me.id) !== -1, gave = t.createdBy === me.id;

@@ -22,10 +22,7 @@ editor when you need to run it, then remove it again.
   Departments are managed in Admin settings → Departments.
 - Tasks are made on the Whiteboard (tag someone with `@` in a post; tagging in a reply only notifies). A post that
   made tasks, with its replies, is shown only to the people who can see those tasks (tagged people, or the
-  department; the giver; admins). Other posts are for everyone. The Tasks screen shows a chip per person (tap one to see their tasks: new, then pending, then completed,
-  newest first, each with its latest comment; subtasks were removed) and has
-  **＋ Create task** (the task, one or more people or a department, an optional deadline and priority) and a
-  **Status** filter (open, to acknowledge, scheduled, in progress, completed); it lists, sorts and moves tasks. The Dashboard and Board screens were removed.
+  department; the giver; admins). Other posts are for everyone. The Tasks screen is a board: see below.
 - Below "What's on your mind?", tasks show **as posts in the feed**, mixed with the posts by latest activity:
   who gave it to whom, the task, its step and the step buttons, with **▸ Progress** folded like comments (tap to
   open the timestamped history). A task made by tagging someone in a post shows its step and progress inside that
@@ -57,17 +54,37 @@ editor when you need to run it, then remove it again.
 3. In TravalBook, **Admin → Production app**: paste the Production web-app link (ends in `/exec`)
    and the same secret, then **Save and test**. The secret is kept in Script Properties, never in this repo.
 
+## The Tasks board
+
+- **Quick add** ("What do you need to do?"): write it as you would say it, one task per line. It understands `@Name`
+  (several too), today, tomorrow, weekdays, `15th`, `31 Dec`, `3pm`, `₹2,700` or `Rs 2700`, `every week` and
+  `every month`. "Collect", "receive" or "refund" makes the money *to collect*. What it understood shows below the box.
+  A first name two people share is asked, never guessed. **Form** opens the full form.
+- **Views:** Board (To do, Doing, your own lists, Done today), By date, Calendar (both by deadline) and Done (last 45 days).
+  A button per person, plus Assigned by me and Everyone, picks whose tasks show. The top shows what is due and the money
+  to pay and to collect of the tasks shown.
+- **Clicking a card opens it**: Mark Doing (a card under To do) or Mark Complete (a card you are doing), Edit, Delete, history, and the list it is in. On a computer cards can be
+  dragged to another list or date, with Undo. Mark Doing, Mark Complete and Delete ask first. Only the person who made a
+  task can delete it, not even an admin. Dragging follows the same rules as the buttons.
+- **Your own lists** ("+ Add a list") are only yours: nobody else sees them and they change nothing for others. Table `board_lists`.
+- **Own tasks** (made by you, for you alone) are completed without a note. All others still need one.
+- **Acknowledge**, on the card or in the opened card, asks: start now (goes to Doing), start later, or schedule. Start later: seen, but it stays under To do and is not asked for again.
+- **Repeating** (every week or month): completing it makes the next one, always after today. The 31st becomes the last
+  day of a short month and comes back after it. Reopening takes the next one back if nobody touched it.
+- **Private** (own tasks only): nobody else sees it in the app, not even admins. It stops being private when somebody is
+  added. The nightly copy in Google Sheets does contain private tasks.
+
 ## Task steps and who sees a task
 
-- **Who sees it:** admins see every task. A task tagged to people (by anyone) is seen only by those people, its
+- **Who sees it:** admins see every task except private ones. A task tagged to people (by anyone) is seen only by those people, its
   creator and admins, not the rest of the department. A task given to a department is seen by that department.
-- **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). On the Tasks screen, tap the people cell and tick one or more people, then **Done**.
+- **Who works it:** tagged to one or more people → **only those people, or an admin** (not the rest of their department). Change them with **Edit task** in the opened card.
   Tagged to a department → anyone in that department, or an admin. Tagging several people in one Whiteboard post
   makes **one shared task** for all of them (`AssignedTo` then holds their ids joined by commas).
 - **📹 Join Meet** (top bar, every screen) opens the meeting link anyone can set from the menu → Meet link.
 - **👥 Whiteboard filter:** pick people to see only posts by them, tagging them or with their replies.
 - **Steps:** every task starts as **To acknowledge** (shown in red on the Tasks screen and the Whiteboard until it
-  is acknowledged). **Complete** needs a note of what was done (a photo is optional); that note stays shown
+  is acknowledged). **Complete** needs a note of what was done, except for your own tasks (a photo is optional); that note stays shown
   with the completed task. Open tasks show their latest comment or update. The search box looks through tasks of
   every date (names, subtasks, comments and updates). Only the people tagged in it (for a department task: that
   department's people, not admins) can press **Acknowledge** and choose
@@ -83,12 +100,10 @@ editor when you need to run it, then remove it again.
 - **Editing text:** names, subtasks and steps are read-only until you tap **✎**, then **Save** (or Enter) or
   **Cancel** (or Esc).
 
-## Today's list, sorting and passwords
+## Order and passwords
 
-- **No carry over.** A task stays on the day it was made. Tasks from earlier days that are not complete show at the
-  top of today's list under **Still open from earlier days** (with a "since" date), until they are completed.
-- **Sorting:** the **Sort** menu orders tasks by **My order**, priority, deadline, newest or name (remembered per
-  phone or computer). In **My order**, drag a task by its ⠿ handle to move it. The new order is saved for everyone.
+- **No carry over.** A task stays on the day it was made and stays on the board until it is completed.
+- **Order on the board:** what waits for your acknowledgement first, then the nearest deadline, then the newest.
 - **🔑 Change password** (menu behind your initials, top right): enter the current password and the new one twice.
 - **Forgot password?** on the log-in screen: enter your email, get a 6-digit code by email (it works for 10
   minutes, 5 tries), then set a new password. This logs the account out on all other phones and computers.
