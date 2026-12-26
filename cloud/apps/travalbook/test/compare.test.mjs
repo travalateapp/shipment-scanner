@@ -24,6 +24,8 @@ async function step(name, fn, args, keep) {
   const a = typeof args === 'function' ? args : () => args;
   const ro = old.call({ fn, args: a(so) }), rn = await neu.call({ fn, args: a(sn), rid: 'rid-' + String(ok + bad).padStart(8, '0') });
   if (keep) { keep(so, ro.result); keep(sn, rn.result); }
+  // Changed on purpose: an admin may not delete somebody else's task any more, so the refusal says so.
+  if (fn === 'deleteTask' && ro.error) ro.error = ro.error.replace('created this task or an admin can', 'created this task can');
   const x = nOld(ro), y = nNew(rn);
   if (x === y) ok++; else { bad++; console.log('DIFFERENT: ' + name + ' (' + fn + ')\n  old ' + x.slice(0, 1500) + '\n  new ' + y.slice(0, 1500)); }
 }

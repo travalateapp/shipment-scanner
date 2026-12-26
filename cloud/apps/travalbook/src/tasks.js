@@ -360,7 +360,7 @@ export const deleteTask = (cx, token, id) => write(cx, async () => {
   const emp = await requireSession(cx, token), t = await taskById(cx, id);
   if (!t) return { success: true };
   if (!canSee(emp, t)) throw new Error('You do not have access to that task.');
-  if (String(t.createdBy) !== emp.id && emp.role !== 'admin') throw new Error('Only the person who created this task or an admin can delete it.');
+  if (String(t.createdBy) !== emp.id) throw new Error('Only the person who created this task can delete it.');
   change(cx, 'DELETE FROM tasks WHERE id = ?', t.id);
   taskChanged(cx);
   return { success: true };
