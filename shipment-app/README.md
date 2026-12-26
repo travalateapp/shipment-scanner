@@ -268,3 +268,9 @@ changes both.
 `google.script.run` calls go to `doPost` → `pageApiCall_` instead; only the functions in `PAGE_API_` (the ones the
 page already calls) are allowed. **When the page starts calling a new server function, add it to `PAGE_API_` in
 `Code.gs`**, or that button will say "Unknown action." in the app. See `shipment-android/README.md`.
+
+## The page on its own address, and Cloudflare
+`shipment/` is the shrunk copy of `Index.html` (GitHub Pages; the Android app fetches its screens there). Never edit it: after every change of
+`Index.html` run `node shipment-app/build-page.mjs` (once `npm ci` in `cloud/`) and commit `shipment/`. The page asks
+`https://shipment.travalate.workers.dev/live` and goes to the right server by itself. Until the switch the Cloudflare side is a test copy with a
+red strip: see `cloud/apps/shipment/README.md`.

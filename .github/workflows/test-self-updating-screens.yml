@@ -4,7 +4,7 @@ name: Test the self-updating screens
 on:
   push:
     branches-ignore: [main]
-    paths: ['android-shared/**', 'cashbook-android/**', 'dailytask-android/**', 'inventory-android/**', 'planner-android/**', '.github/workflows/test-self-updating-screens.yml']
+    paths: ['android-shared/**', 'cashbook-android/**', 'dailytask-android/**', 'inventory-android/**', 'planner-android/**', 'shipment-android/**', '.github/workflows/test-self-updating-screens.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,7 @@ jobs:
           - { app: inventory, dir: inventory-android, package: com.travalate.inventory, api: 34 }
           - { app: planner, dir: planner-android, package: com.travalate.planner, api: 34 }
           - { app: planner, dir: planner-android, package: com.travalate.planner, api: 29 }
+          - { app: shipment, dir: shipment-android, package: com.travalate.shipment, api: 34 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -38,12 +39,13 @@ jobs:
           case ${{ matrix.app }} in
             inventory) node cloud/apps/inventory/build-page.mjs ;;
             planner) mkdir -p cloud/apps/planner/public && cp planner/index.html planner/screens.json cloud/apps/planner/public/ ;;
+            shipment) mkdir -p cloud/apps/shipment/public && cp shipment/index.html shipment/screens.json cloud/apps/shipment/public/ ;;
             *) node cloud/tools/build-page.mjs ${{ matrix.app }} ${{ matrix.src }} ;;
           esac
           sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' ${{ matrix.dir }}/app/src/main/AndroidManifest.xml # only here: the test server has no https
           cp cloud/apps/${{ matrix.app }}/public/index.html cloud/apps/${{ matrix.app }}/public/screens.json ${{ matrix.dir }}/app/src/main/assets/
           keytool -genkeypair -keystore ${{ matrix.dir }}/app/secret.keystore -storetype PKCS12 -alias attendance -keyalg RSA -keysize 2048 -validity 2 -storepass test-build-only -keypass test-build-only -dname "CN=Test build only" >/dev/null 2>&1
-          cd ${{ matrix.dir }} && gradle --no-daemon -q assembleRelease -PstoreFile=secret.keystore -PstorePassword=test-build-only -PkeyPassword=test-build-only -PscreensUrl=http://10.0.2.2:8099 -Pcleartext=true
+          cd ${{ matrix.dir }} && gradle --no-daemon -q assembleRelease -PstoreFile=secret.keystore -PstorePassword=test-build-only -PkeyPassword=test-build-only -PscreensUrl=http://10.0.2.2:8099 -Pcleartext=true ${{ matrix.app == 'shipment' && '-PdeploymentId=TESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTEST' || '' }}
           cp app/build/outputs/apk/release/app-release.apk ../test.apk
       - name: Allow the emulator to use the processor directly
         run: |

@@ -11,6 +11,9 @@
 //   other           'SM/': tabs of a second Sheet, which Code.gs opens by its id, carry this in front of their name
 //   bind            { 'host': 'BINDING' }: other apps of ours that Code.gs asks
 //   follow          a Google Sheet that follows the app (follow.js)
+//   replay          true: Code.gs saves first and then asks another app (runReplay)
+//   reads           functions that only look something up; with it everything else is done one after the other
+//   testCopy        (url, o) => the answer that a test copy gets instead of really asking another app to change something
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
@@ -52,6 +55,7 @@ export function gasApp(app) {
     }
     /** One request to Code.gs, start to end without a pause; then everything it changed is saved in one go. */
     async run(fn) {
+      if (app.replay) return this.runReplay(fn);
       const E = this.eng, got = new Map();
       for (let i = 0; i < 4; i++) {
         E.got = got; E.need = null; this.code.reset(); let out;
@@ -64,6 +68,26 @@ export function gasApp(app) {
       }
       throw new Error('This took too many steps. Please try again.');
     }
+    /** replay: true, for an app that saves first and then asks another app: every attempt that has to wait is undone completely. */
+    async runReplay(fn) {
+      const E = this.eng, got = new Map(), tape = { u: [], r: [], now: Date.now() }, WAIT = {}, clock = Date.now;
+      for (let i = 0; i < 60; i++) {
+        E.got = got; E.need = null; this.code.reset(); E.begin(tape); let out, err = null; Date.now = () => tape.now;
+        try { this.ctx.storage.transactionSync(() => { try { out = fn(this.code); } catch (e) { err = e; } if (E.need) throw WAIT; E.save(); }); } catch (e) { if (e !== WAIT) { E.load(); throw e; } } finally { Date.now = clock; E.tape = null; E.at = null; }
+        const need = E.need; if (!need) { this.after(); if (err) throw err; return out; }
+        E.undo(); got.set(need.key, need.file ? await this.fileBody(need.file) : need.fetch ? await this.outside(need.fetch) : await this.pdf(need.pdf));
+      }
+      throw new Error('This took too many steps. Please try again.');
+    }
+    /** What waits for the outside once everything is saved. */
+    after() {
+      const E = this.eng;
+      if ([...E.sql.exec('SELECT 1 FROM waiting LIMIT 1')].length) this.ctx.waitUntil(this.storeFiles());
+      if ([...E.sql.exec('SELECT 1 FROM outbox LIMIT 1')].length) this.ctx.waitUntil(this.sendMail());
+      if (this.follow && this.follow.on && this.follow.waiting().n) this.ctx.waitUntil(this.follow.drain().then(async ok => { const a = ok ? 0 : await this.ctx.storage.getAlarm(); if (a > Date.now() + 60000) await this.ctx.storage.setAlarm(Date.now() + 60000); }));
+    }
+    /** One at a time, also while another app is asked: nobody can slip in between "is this PO free?" and "saved". */
+    alone(fn) { const p = (this.queue || Promise.resolve()).then(fn); this.queue = p.catch(() => {}); return p; }
     save() {
       const E = this.eng;
       if (!E.dirty() && !E.newCache.size) return;
@@ -102,13 +126,14 @@ export function gasApp(app) {
       for (const j of jobs) {
         const due = lastDue(j, now), key = 'job ' + j.fn; if (Number(this.eng.meta.get(key) || 0) >= due || now - due > DAY) continue;
         await this.readMaint(false);
-        try { await this.run(c => c[j.fn]()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
+        try { const go = () => this.run(c => c[j.fn]()); await (app.reads ? this.alone(go) : go()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
       }
     }
     /** UrlFetchApp: asked once per request, however often Code.gs starts again. Another app of ours is asked directly (bind: { host: 'BINDING' }). */
     async outside({ url, o }) {
+      if (!this.live && app.testCopy) { const no = app.testCopy(url, o); if (no) return { status: 200, text: JSON.stringify(no), bytes: null, mime: 'application/json' }; } // a test copy changes nothing in the other apps
       const b = (app.bind || {})[new URL(url).hostname], init = { method: String(o.method || 'get').toUpperCase(), headers: { ...(o.contentType ? { 'Content-Type': o.contentType } : {}), ...o.headers }, ...(o.payload !== undefined ? { body: String(o.payload) } : {}), signal: AbortSignal.timeout(60000) };
-      try { const r = await (b ? this.env[b] : globalThis).fetch(url, init); return { status: r.status, text: await r.text() }; } catch (e) { return { error: 'Address unavailable: ' + e.message }; }
+      try { const r = await (b ? this.env[b] : globalThis).fetch(url, init); const bytes = new Uint8Array(await r.arrayBuffer()); return { status: r.status, text: new TextDecoder().decode(bytes), bytes, mime: r.headers.get('Content-Type') || '' }; } catch (e) { return { error: 'Address unavailable: ' + e.message }; }
     }
     async fileBody(id) { const o = await this.env.FILES.get(id); if (!o) throw new Error('This photo could not be found.'); return blobOf(o); }
     async pdf(html) {
@@ -123,7 +148,8 @@ export function gasApp(app) {
       const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
       await this.readMaint(fn === 'maintImage');
       if (this.follow && this.follow.on) { this.follow.usedAt = Date.now(); await this.turn; if (app.follow.fresh && app.follow.fresh.fn === fn) await this.follow.newest(); else this.ctx.waitUntil(this.follow.tick()); if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
-      const text = (await this.run(c => c.doPost({ postData: { contents } }))).text; return g ? this.gate.after(g, text) : text;
+      const go = () => this.run(c => c.doPost({ postData: { contents } })), inner = fn === 'maintCall' && Array.isArray(b.args) ? String(b.args[1]) : fn;
+      const out = (await (app.reads && !(typeof inner === 'string' && app.reads.test(inner)) ? this.alone(go) : go())).text, text = typeof fn === 'string' && this.gate ? this.gate.seen(b, out) : out; return g ? this.gate.after(g, text) : text;
     }
     /** A function that runs in the Sheet: everybody else waits until it is done and fetched. Tapped twice: done once. */
     async inSheet(b) {
@@ -161,7 +187,7 @@ export function gasApp(app) {
       const E = this.eng, sql = E.sql;
       if (step === 'back' && this.follow) return this.back(await request.json());
       if (this.live) throw new Error('The app is live: copying is switched off so nothing can be overwritten.');
-      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'props', 'cache', 'outbox']) sql.exec('DELETE FROM ' + t); }); E.meta.set('back', '0'); E.load(); return { raw: true }; }
+      if (step === 'start') { this.ctx.storage.transactionSync(() => { for (const t of ['tabs', 'pieces', 'parts', 'props', 'cache', 'outbox']) sql.exec('DELETE FROM ' + t); }); E.meta.set('back', '0'); E.load(); return { raw: true }; }
       if (step === 'rows') {
         const { sheet, from, rows } = await request.json(); let t = E.tabs.get(sheet) || E.addTab(sheet);
         if (t.rows.length !== from) throw new Error('rows out of order');

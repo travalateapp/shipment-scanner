@@ -18,7 +18,8 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `inventory-app/` | Travalate Inventory App | `Code.gs`, `StockSnapshot.gs`, `InventoryForm.html`; auto-deploy: `.github/workflows/deploy-inventory.yml` |
 | `inventory-android/` | Android app for the Inventory (APK built by `.github/workflows/inventory-apk.yml`, release `inventory-apk`) | Bundles `inventory-app/InventoryForm.html` at build time |
 | `shipment-app/` | Travalate Shipment Manager (Apps Script side) | `Code.gs` + `Index.html` |
-| `shipment-android/` | Android app for the Shipment Manager (APK built by `.github/workflows/shipment-apk.yml`, release `shipment-apk`) | Bundles `shipment-app/Index.html` at build time |
+| `shipment/` | Shrunk copy of `shipment-app/Index.html` (GitHub Pages; the Android app fetches its screens there) | Never edit: run `node shipment-app/build-page.mjs` after every page change and commit it |
+| `shipment-android/` | Android app for the Shipment Manager (APK built by `.github/workflows/shipment-apk.yml`, release `shipment-apk`) | Bundles `shipment/index.html` at build time; the screens then update themselves |
 | `daily-task-app/` | TravalBook's page (`Index.html`, still the source) and its OLD server (`Code.gs`, closed; kept for going back and for the tests) | The page is turned into the Cloudflare page by `cloud/tools/build-page.mjs`. Do not deploy `Code.gs` |
 | `dailytask-android/` | Android app "TravalBook" (APK built by `.github/workflows/dailytask-apk.yml`, release `dailytask-apk`) | Bundles the Cloudflare page, made at build time |
 | `dailytask/` | Hosted copy of the Cloudflare page (GitHub Pages) for the iPhone Home Screen app, plus `sw.js`, manifest and icons | After changing the page: `cd cloud && npm run page:travalbook && cp apps/travalbook/public/index.html ../dailytask/index.html` |

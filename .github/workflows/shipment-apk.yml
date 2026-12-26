@@ -1,9 +1,11 @@
 name: Build Shipment Manager APK
 
 # Builds the Android app for the Shipment Manager (shipment-android/). The app carries its page
-# (shipment-app/Index.html, copied in here) and talks to the Shipment Manager's Apps Script web app.
+# (shipment/index.html, made by shipment-app/build-page.mjs) and talks to the Shipment Manager's Apps Script web app.
 #
-# - Every push that changes the page or the app builds a test APK (download it from the run's "Artifacts").
+# The screens update themselves (android-shared/) from GitHub Pages: a change to the page needs NO new APK.
+#
+# - Every push that changes the app itself builds a test APK (download it from the run's "Artifacts").
 # - A push to main also publishes it, signed with the private key,
 #   to the GitHub Release "shipment-apk", so this link always gives the newest app:
 #     https://github.com/<owner>/<repo>/releases/download/shipment-apk/ShipmentManager.apk
@@ -16,7 +18,7 @@ on:
   push:
     paths:
       - 'shipment-android/**'
-      - 'shipment-app/Index.html'
+      - 'android-shared/src/**'
       - '.github/workflows/shipment-apk.yml'
 
 permissions:
@@ -46,7 +48,7 @@ jobs:
       - name: Put the Shipment Manager page into the app
         run: |
           mkdir -p shipment-android/app/src/main/assets
-          cp shipment-app/Index.html shipment-android/app/src/main/assets/index.html
+          cp shipment/index.html shipment/screens.json shipment-android/app/src/main/assets/
 
       # Same private key as the Attendance app (repository secrets ANDROID_KEYSTORE_BASE64 and
       # ANDROID_KEYSTORE_PASSWORD), so updates always install over the old app. Without them (or on test

@@ -1,0 +1,63 @@
+name: Deploy the Shipment Manager's test copy (Cloudflare)
+
+# Puts the Shipment Manager (cloud/apps/shipment) on Cloudflare: https://shipment.travalate.workers.dev . Its server is
+# shipment-app/Code.gs itself, unchanged.
+# Until the switch ("Move an app") a test copy; the page itself says which it is.
+
+on:
+  push:
+    branches: [main]
+    paths: ['cloud/apps/shipment/**', 'cloud/shared/gas/**', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'shipment-app/Code.gs', 'shipment-app/Index.html', 'shipment/**', '.github/workflows/deploy-shipment-cloud.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: shipment-cloud
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the page and wrap the server code
+        run: npm run build:shipment
+      - name: Compare with the old app's code (made-up shipments)
+        run: npm run test:shipment
+      - name: Does the page open in a browser?
+        run: sh tools/page-opens.sh shipment
+      - name: File storage
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs prepare shipment
+      - name: Install the app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c apps/shipment/wrangler.toml
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHARED_SECRET: ${{ secrets.TRAVALATE_SHARED_SECRET }}
+        run: |
+          [ "${#SHARED_SECRET}" -ge 16 ] || echo "::warning::TRAVALATE_SHARED_SECRET is missing or short: make a longer one before the switch."
+          node tools/install.mjs secrets shipment
+          if [ -n "$SHARED_SECRET" ]; then printf '%s' "$SHARED_SECRET" | npx wrangler secret put SHARED_SECRET -c apps/shipment/wrangler.toml; fi
+      - name: Does it answer?
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/install.mjs check shipment

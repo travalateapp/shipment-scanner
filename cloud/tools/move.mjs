@@ -19,6 +19,8 @@ const APPS = {
   // follows: after the switch the Blinkit Sheet follows the app (planner-google.mjs). second: tabs of the Shipment Manager's Sheet that the Planner reads. settings: asked from the live Planner.
   planner: { name: 'Planner', folder: 'blinkit-planner-app', files: ['Planner.gs'], findSheet: true, raw: true, formulas: true, follows: true, play: true, settings: true, only: '^(Planner .+|RO Log|Formula Sheet|Swiggy Planning\\s*|Zepto\\s*|[A-Z][a-z]+ 20\\d\\d)$',
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
+  // testOnly: the switch is not built yet. second.id: the QC Issues Tracker, as named in its own Code.gs. props: settings of the test copy; keys are never copied.
+  shipment: { name: 'Shipment Manager', folder: 'shipment-app', findSheet: true, raw: true, testOnly: true, props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
@@ -28,6 +30,7 @@ const env = process.env, [app, mode] = process.argv.slice(2), A = APPS[app], NAM
 const stop = m => { console.log('::error::' + m); process.exit(1); }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = m => { console.log(m); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
 if (!A || !['setup', 'test', 'live', ...(A && A.play ? ['look', 'back', 'rehearse', 'rehearse-new-copy'] : [])].includes(mode)) stop('Unknown app or mode.');
+if (A.testOnly && !['setup', 'test'].includes(mode)) stop('Only a test copy so far: the switch of this app is not built yet.');
 if (A.follows && mode !== 'look' && mode !== 'setup') { // the keys of a live app must never be replaced
   const l = await fetch((env.WORKER_TEST_URL || `https://${app}.travalate.workers.dev`) + '/live').then(r => r.json()).catch(() => null); if (!l || !l.ok) stop('The new server does not answer.');
   if (l.live && mode !== 'back') stop('The app is live already: nothing was changed.'); if (!l.live && mode === 'back') stop('The app is not live on Cloudflare: nothing to bring back.');
@@ -66,7 +69,7 @@ if (A.findSheet) {
     const t = await fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: c.refresh_token, grant_type: 'refresh_token' }) }).then(r => r.json());
     if (!t.access_token) throw new Error('no sign-in'); console.log('::add-mask::' + t.access_token);
     const sheetOf = async script => { const p = await fetch((env.GOOGLE_SCRIPT_API || 'https://script.googleapis.com/v1/projects/') + script, { headers: { Authorization: 'Bearer ' + t.access_token } }).then(r => r.json()); if (!ID.test(p.parentId || '')) throw new Error('no Sheet came back'); console.log('::add-mask::' + p.parentId); return p.parentId; };
-    A.sheet = await sheetOf(env.OLD_APP_ID); if (A.second) A.second.sheet = await sheetOf(env.SECOND_APP_ID);
+    A.sheet = await sheetOf(env.OLD_APP_ID); if (A.second) A.second.sheet = A.second.id ? A.second.id.exec(readFileSync(tool(`../../${A.folder}/Code.gs`), 'utf8'))[1] : await sheetOf(env.SECOND_APP_ID);
   } catch (e) { stop('Google did not say which Sheet the old app belongs to: ' + e.message.slice(0, 80)); }
 }
 
@@ -124,7 +127,7 @@ async function compare(loose = false) {
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
-  const what = app === 'planner' ? `dashboard, RO Log, stock, plans, and every cell, note and formula of ${now.tabs} tabs` : now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
+  const what = app === 'shipment' ? `dashboard, shipments, POs, invoices, PODs, and every cell and note of ${now.tabs} tabs` : app === 'planner' ? `dashboard, RO Log, stock, plans, and every cell, note and formula of ${now.tabs} tabs` : now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
   say(`✅ ${names.filter(n => !['tabs', 'people', 'months'].includes(n)).length} questions to the old and the new server (${what}): all answers the same.`); return '';
 }
 async function photos() {
@@ -147,7 +150,7 @@ async function settings() {
 }
 async function copyRaw(closed = false) {
   let wrong = '';
-  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare() || (A.second ? await copy(false, A.second) : '') || (A.settings && !closed ? await settings() : ''); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
+  for (let i = 0; i < 3; i++) { wrong = await copy(false) || await compare() || (A.second ? await copy(false, A.second) : '') || (A.settings && !closed ? await settings() : ''); if (!wrong && A.props) await server('props', A.props); if (!wrong) return photos(); console.log(wrong + ' Trying again: somebody may have used the app just now.'); }
   return wrong;
 }
 
