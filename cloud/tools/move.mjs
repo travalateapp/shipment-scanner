@@ -91,7 +91,7 @@ const deploy = (cwd, what, dep) => { run(cwd, 'Uploading ' + what, 'push', '--fo
 const had = run(join(dir, 'mover'), 'Reading the deployments', 'list-deployments').filter(d => d.versionNumber)[0];
 const mover = `https://script.google.com/macros/s/${deploy(join(dir, 'mover'), 'the mover', had && had.deploymentId).deploymentId}/exec`; console.log('::add-mask::' + mover);
 const MOVER = env.MOVER_TEST_URL || mover;
-let ready = false; for (let i = 0; i < 3 && !ready; i++) { if (i) await sleep(WAIT); ready = (post(MOVER, { secret: SECRET, do: 'ready' }) || {}).ok === true; }
+let ready = false; for (let i = 0, k = 0; k < 3 && i < 50 && !ready; i++) { if (i) await sleep(WAIT); const r = post(MOVER, { secret: SECRET, do: 'ready' }) || {}; ready = r.ok === true; if (r.error !== 'BUSY') k++; } // BUSY: a stopped run is still finishing in Google, at most 6 minutes
 if (!ready) { say(`One step left for Pramil: open https://script.google.com/d/${id}/edit , choose "allow", press Run and allow the permissions.`); process.exit(mode === 'setup' ? 0 : 1); }
 say('✅ The mover is ready.'); if (mode === 'setup') process.exit(0);
 
@@ -101,8 +101,9 @@ const WORKER_URL = `https://${app}.travalate.workers.dev`, IMPORT_SECRET = secre
 const install = step => execFileSync('node', [tool('install.mjs').pathname, step, app], { stdio: 'inherit', env: { ...env, IMPORT_SECRET, ...(mode.startsWith('rehearse') ? { FOLLOW_URL: MOVER, FOLLOW_SECRET: SECRET } : FOLLOW_KEY ? { FOLLOW_URL: env.OLD_TEST_URL || `https://script.google.com/macros/s/${env.OLD_DEPLOYMENT_ID}/exec`, FOLLOW_SECRET: FOLLOW_KEY } : {}) } });
 /** Runs the copy until it is complete. Gives '' when everything is the same, otherwise what is wrong (without numbers). */
 async function copy(live, S = A) {
+  let none = 0;
   for (let i = 0; i < 40; i++) {
-    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: S.sheet, sandbox: rehearse && S === A, only: S.only, prefix: S.prefix, add: S !== A, formulas: S.formulas === true, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || [];
+    const r = post(MOVER, { secret: SECRET, do: 'copy', live, SHEET_ID: S.sheet, sandbox: rehearse && S === A, only: S.only, prefix: S.prefix, add: S !== A, formulas: S.formulas === true, WORKER_URL, IMPORT_SECRET }), err = r ? String(r.error || '') : 'BUSY', notes = (r && r.notes) || []; if (!r && ++none > 4) return 'Google gave no answer five times.';
     if (/The app is live/.test(err)) return live && i ? '' : 'The app is live already.'; // its last answer was lost on the way
     if (/^BUSY$|^\w+: Not allowed\.$/.test(err) || /did not answer/.test(err)) { if (i > 30) return 'No answer from the mover or the server.'; await sleep(WAIT * 2); continue; }
     if (notes.includes('MORE')) { console.log('Still copying files…'); continue; }
@@ -183,7 +184,7 @@ async function finishRaw(KEY, stub) {
   return '';
 }
 /** The copy of the Sheet follows the new server through many random changes; after every round both are compared cell by cell. */
-const asked = async body => { for (let i = 0; ; i++) { const r = post(MOVER, { secret: SECRET, ...body }); if (i >= 20 || (r && r.error !== 'BUSY')) return r; await sleep(WAIT); } };
+const asked = async body => { for (let i = 0, none = 0; ; i++) { const t0 = Date.now(), r = post(MOVER, { secret: SECRET, ...body }), s = Math.round((Date.now() - t0) / 1000); if (s > 60) console.log(`${body.do}: Google needed ${s} s${r ? '' : ' and gave no answer'}.`); if (!r) none++; if (i >= 20 || none > 2 || (r && r.error !== 'BUSY')) return r; await sleep(WAIT); } };
 async function rehearsal() {
   const cf = async (n, body) => { const r = await server(n, body, 2); return r; }, rounds = Number(env.ROUNDS) || 10, total = {};
   let w = await cf('follow', { on: true });
