@@ -27,7 +27,7 @@
     if (m === 'plan' && !can('Planner')) m = 'today';
     if (m !== 'orders') NV.q = ''; if ($('nvFind')) $('nvFind').value = NV.q;
     NV.m = m; S.calRedraw = null; $('bar').classList.add('hidden');
-    document.body.setAttribute('data-nv', m);
+    document.body.setAttribute('data-nv', m); if (m !== 'orders') document.body.classList.remove('ordone');
     if (m === 'today') { S.tab = 'dash'; renderDash(); S.calRedraw = function () { drawDash(); }; }
     else if (m === 'plan') {
       if (NV.plat === 'swiggy' || NV.plat === 'zepto') { S.tab = NV.plat; renderQc(NV.plat); }
@@ -599,14 +599,60 @@
   };
   closeAsk = function () { $('askBox').classList.add('hidden'); if ($('askBtn')) $('askBtn').classList.remove('hidden'); };
 
+  /* ---- Back: to the screen you came from, at the same place in the list. Same rules for the Android button and the browser's Back. ---- */
+  var BK = { st: [], cur: null, root: false, off: false, n: 0, wait: false };
+  function bkLoc() {
+    var m = NV.m, sub = NV.sub || '', ord = m === 'orders' && !sub, plan = m === 'plan';
+    return { key: [m, sub, plan ? NV.plat : '', plan ? NV.step : '', plan && NV.step === 2 && nvPhone() && NV.items ? 1 : '', ord && nvPhone() ? NV.sel : '', sub === 'plat' ? NV.oplat : '', m === 'stock' ? NV.stock : '', m === 'settings' ? NV.set : ''].join('|'),
+      m: m, y: window.scrollY, set: { sub: sub, plat: NV.plat, step: NV.step, items: NV.items, wh: NV.wh, sel: NV.sel, stage: NV.stage, oplat: NV.oplat, page: NV.page, q: m === 'orders' ? NV.q : '', stock: NV.stock, set: NV.set } };
+  }
+  function bkSync() {
+    if (BK.off || !S.boot || $('nav').classList.contains('hidden')) return;
+    var l = bkLoc(), c = BK.cur, top = BK.st[BK.st.length - 1];
+    if (!c) BK.st = [];
+    else if (BK.root) BK.st = l.m === 'today' ? [] : [BK.st[0] || (c.m === 'today' ? c : { key: 'today', m: 'today', y: 0, set: {} })];
+    else if (l.key !== c.key) { if (top && top.key === l.key) BK.st.pop(); else { BK.st.push(c); if (BK.st.length > 30) BK.st.splice(1, 1); } }
+    BK.root = false; BK.cur = l; bkHist();
+  }
+  function bkSoon() { setTimeout(bkSync, 0); }
+  document.addEventListener('click', function (e) {
+    if (BK.cur && !BK.off && bkLoc().key === BK.cur.key) BK.cur = bkLoc(); // the place in the list before this tap
+    BK.root = !!(e.target.closest && e.target.closest('#nav [data-m]')); bkSoon();
+  }, true);
+  document.addEventListener('keyup', bkSoon);
+  nvGo = (function (old) { return function (m, set) { old(m, set); if (!BK.off) bkSoon(); }; })(nvGo);
+  nvStep = (function (old) { return function (n) { old(n); bkSoon(); }; })(nvStep);
+  /** The browser's own Back: one step in its history for every step in here. The Android app asks appBack() instead. */
+  var BK_WEB = !IN_APPS_SCRIPT && !window.PlannerApp && location.hostname !== 'appassets.androidplatform.net';
+  function bkShut(id) { return !$(id) || $(id).classList.contains('hidden'); }
+  function bkDeep() { return BK.st.length + (bkShut('modal') ? 0 : 1) + (bkShut('askBox') ? 0 : 1); }
+  function bkHist() {
+    if (!BK_WEB || BK.wait || BK.off) return;
+    var d = bkDeep();
+    try {
+      if (d < BK.n) { var by = d - BK.n; BK.n = d; BK.wait = true; history.go(by); setTimeout(function () { if (BK.wait) { BK.wait = false; bkHist(); } }, 500); }
+      while (BK.n < d) { BK.n++; history.pushState({ bk: BK.n }, ''); }
+    } catch (e) { BK_WEB = false; }
+  }
+  if (BK_WEB) {
+    BK.n = (history.state && history.state.bk) || 0; try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
+    window.addEventListener('popstate', function (e) {
+      if (BK.wait) { BK.wait = false; bkHist(); return; }
+      var n = (e.state && e.state.bk) || 0, k = 0;
+      if (n > BK.n) { BK.wait = true; history.go(BK.n - n); return; }
+      BK.n = n; while (bkDeep() > n && k++ < 32) if (!window.appBack()) break;
+      bkSoon();
+    });
+    new MutationObserver(bkSoon).observe($('modal'), { attributes: true, attributeFilter: ['class'] });
+  }
   window.appBack = function () {
-    if ($('askBox') && !$('askBox').classList.contains('hidden')) { closeAsk(); return 'handled'; }
-    if (!$('modal').classList.contains('hidden')) { closeModal(); return 'handled'; }
-    if (S.boot && NV.m === 'orders' && NV.sel && nvPhone() && !NV.sub) { NV.sel = ''; drawLog(); return 'handled'; }
-    if (S.boot && NV.m === 'orders' && NV.sub) { nvGo('orders'); return 'handled'; }
-    if (S.boot && NV.m === 'plan' && NV.step === 2 && NV.items && nvPhone()) { NV.items = false; nvQty(); return 'handled'; }
-    if (S.boot && NV.m === 'plan' && NV.step > 1) { nvStep(NV.step - 1); return 'handled'; }
-    if (S.boot && NV.m !== 'today' && !$('nav').classList.contains('hidden')) { nvGo('today'); return 'handled'; }
-    return '';
+    if (!bkShut('askBox')) { closeAsk(); bkSoon(); return 'handled'; }
+    if (!bkShut('modal')) { closeModal(); bkSoon(); return 'handled'; }
+    if (!S.boot || $('nav').classList.contains('hidden')) return '';
+    var p = BK.st.pop(); if (!p) { if (NV.m === 'today') return ''; p = { m: 'today', y: 0, set: {} }; }
+    BK.off = true; hidePlTip();
+    try { nvGo(p.m, p.set); } finally { BK.off = false; }
+    BK.cur = bkLoc(); BK.cur.y = p.y; window.scrollTo(0, p.y); setTimeout(function () { if (BK.cur.y === p.y) window.scrollTo(0, p.y); }, 60);
+    bkSoon(); return 'handled';
   };
   /* ======================= end of the simpler Planner ======================= */
