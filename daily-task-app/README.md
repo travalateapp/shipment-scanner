@@ -17,6 +17,8 @@ editor when you need to run it, then remove it again.
 
 ## Whiteboard and Chats
 
+> Since 28 Dec 2026 the screens come from `new/` (see `new/README.md`): the app opens on **Home**. What follows describes the screens underneath.
+
 - The app opens on the **📝 Whiteboard** (web and Android). Tabs: Whiteboard, Calendar, Tasks, Chats. There is no
   side menu: tap your initials (top right) for **Admin settings** (admins), **Change password** and **Log out**.
   Departments are managed in Admin settings → Departments.

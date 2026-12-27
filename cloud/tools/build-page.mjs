@@ -3,7 +3,8 @@
 // A page that only knows Apps Script (no connection block) gets the block in front of its first script.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const [app, src] = process.argv.slice(2), root = new URL('../', import.meta.url), html = readFileSync(src, 'utf8');
 const eol = html.includes('\r\n') ? '\r\n' : '\n', at = f => readFileSync(new URL(f, root), 'utf8');
@@ -30,6 +31,14 @@ if (existsSync(extra)) {
   const go = eol + 'boot();' + eol, at2 = out.split(go);
   if (at2.length !== 2) throw new Error('The start of the app was not found.');
   out = at2[0] + code.replace(/\r?\n/g, eol) + 'boot();' + eol + at2[1];
+}
+// <app>-app/new/New.js and New.css: newer screens over the same page. OLD=1 leaves them out (the quick way back).
+const layer = new URL('new/', pathToFileURL(resolve(src)));
+if (!process.env.OLD && existsSync(new URL('New.js', layer))) {
+  const go = eol + 'boot();' + eol, parts = out.split(go), n = f => readFileSync(new URL(f, layer), 'utf8').replace(/\r?\n/g, eol), css = out.indexOf('</style>' + eol + '</head>');
+  if (parts.length !== 2 || css < 0) throw new Error('The place for the new screens was not found.');
+  out = parts[0] + eol + n('New.js') + 'boot();' + eol + parts[1];
+  out = out.slice(0, css) + n('New.css') + '</style>' + eol + '<link rel="stylesheet" media="print" onload="this.media=\'all\'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600&display=swap">' + out.slice(css + '</style>'.length);
 }
 // For the Android apps, which fetch newer screens by themselves (android-shared/): the page says whether it opened properly and whether
 // somebody is typing. screens.json tells them which page is the newest; screens.txt is that page.
