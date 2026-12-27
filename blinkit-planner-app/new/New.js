@@ -113,10 +113,14 @@
   };
   function nvCalc() {
     var d = S.dash; if (!d || !d.meta || !d.rows || !d.rows.length) return { rows: [], el: 0, dsi: null };
-    var c = dashCalc(d), oq = {};
+    var c = dashCalc(d), oq = {}, ns = {};
     // Planned without RO: on its way at Blinkit, but no open RO in the RO Log explains it (the same sum as on the old Dashboard).
-    (d.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); oq[k] = (oq[k] || 0) + sentQty(x); } });
-    c.rows.forEach(function (r) { var on = (r.planned || 0) + (r.shipped || 0), have = oq[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0; r.on = on; r.have = have; r.noRo = on > 0 ? Math.max(0, on - have) : 0; });
+    (d.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); oq[k] = (oq[k] || 0) + sentQty(x);
+      // Not sent: the RO is here, but the Shipment Manager shipped less than ordered after the plan was made. The plan still counts the
+      // full RO as on its way (the next plan leaves the part not sent out by itself), so that part is not an error of the RO Log.
+      if (x.shortQty > 0 && x.updatedAt > d.meta.at) (ns[k] = ns[k] || []).push(x); } });
+    c.rows.forEach(function (r) { var on = (r.planned || 0) + (r.shipped || 0), have = oq[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0; r.on = on; r.have = have; r.noRo = on > 0 ? Math.max(0, on - have) : 0;
+      r.nsRos = ns[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || []; r.unsent = Math.min(r.noRo, r.nsRos.reduce(function (a, x) { return a + x.shortQty; }, 0)); r.noRo -= r.unsent; });
     return c;
   }
   /** Asks the Shipment Manager which of the due ROs / POs have a shipment (packed) or are dispatched. */
@@ -144,6 +148,8 @@
       return '<div class="jr"><div class="jt"><b>' + r.t + '</b><span class="muted">' + r.s + '</span></div>' + (r.p || '') + '<div class="ja">' + r.a + '</div></div>';
     }).join('') + (rows.length > 5 ? '<button class="lnk" data-more="' + key + '">' + (all ? 'Show fewer' : 'Show all ' + rows.length) + '</button>' : '') + '</section>';
   }
+  /** The reason from the Shipment Manager, e.g. "Other: box issue" → "Box issue". */
+  function nvReason(s) { s = String(s || '').replace(/^Other:\s*/i, '').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'No reason given'; }
   function nvToday(box) {
     var d = S.dash || {}, c = nvCalc(), t = today(), due = nvDueList(), groups = roGroups((S.boot.openROs || []).filter(function (r) { return r.status === 'Created' || r.status === 'Planned'; }));
     var P = { B: 'Blinkit', S: 'Swiggy', Z: 'Zepto' }, edit = can('Planner');
@@ -161,6 +167,7 @@
     var noNum = made.filter(function (g) { return !g.roNo; }), passed = groups.filter(function (g) { return g.status === 'Created' && g.appt && g.appt < t; }).sort(function (a, b) { return a.appt < b.appt ? -1 : 1; });
     var noAp = made.filter(function (g) { return g.roNo && !g.appt && g.roDate && g.roDate <= addDays(t, -3); }), draft = groups.filter(function (g) { return g.status === 'Planned'; });
     var noRo = c.rows.filter(function (r) { return r.noRo > 0; }).sort(function (a, b) { return b.noRo - a.noRo; });
+    var unsent = c.rows.filter(function (r) { return r.unsent > 0; }).sort(function (a, b) { return b.unsent - a.unsent; });
     var by = {}; c.rows.forEach(function (r) { if (r.rate > 0 && r.days != null && r.days < 7) by[r.wh] = (by[r.wh] || 0) + 1; });
     var low = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
     var load = {}, cap = dConf().cap; groups.concat(S.dash && S.dash.qc ? qcCalItems() : [], manCalItems()).forEach(function (x) { var k = x.ship || dispatchOf(x); if (!k) return; if (k < t && !x.shippedOn) k = t; load[k] = (load[k] || 0) + x.units; });
@@ -168,6 +175,10 @@
     var top = Math.max(cap, Math.max.apply(null, days.map(function (x) { return load[x] || 0; })));
     var body = nvJobs('ship', 'To ship', ship.map(shipRow), NV.due && !NV.due.linked ? 'The Shipment Manager is not linked, so packed orders are not marked.' : '') +
       nvJobs('noro', 'Planned without RO', noRo.map(function (r) { return { t: esc(skuOf(r.item) || 'Item ' + r.item) + ', ' + esc(shWh(r.wh)), s: fmt(r.on) + ' on the way at Blinkit · ' + fmt(r.have) + ' in our ROs', p: nvPill(fmt(r.noRo) + ' without RO', 'bad'), a: '<button class="btn" data-noro="' + esc(r.wh) + '|' + r.item + '|' + r.noRo + '">Fix</button>' }; })) +
+      nvJobs('unsent', 'Not sent', unsent.map(function (r) {
+        var g = groups.filter(function (y) { return y.lines.some(function (l) { return l.key === r.nsRos[0].key; }); })[0];
+        return { t: esc(skuOf(r.item) || 'Item ' + r.item) + ', ' + esc(shWh(r.wh)), s: r.nsRos.map(function (x) { return (x.roNo ? 'RO ' + esc(x.roNo) : 'RO without a number') + ' · ' + esc(nvReason(x.shortNote)); }).join('<br>'), p: nvPill(fmt(r.unsent) + ' units', 'warn'), a: g ? open(g) : '' };
+      }), 'The RO is here, but these units did not go out with it. They leave this list with the next plan.') +
       nvJobs('num', 'RO number missing', gr(noNum, function (g) { return esc(g.groups.join(' + ')) + ' · made ' + prettyDate(g.roDate); }, pdf)) +
       nvJobs('past', 'Appointment passed', gr(passed, function (g) { return (g.roNo ? 'RO ' + esc(g.roNo) + ' · ' : '') + 'appointment was ' + prettyDate(g.appt); })) +
       nvJobs('noap', 'No appointment yet', gr(noAp, function (g) { return 'RO ' + esc(g.roNo) + ' · made ' + prettyDate(g.roDate); }), 'Made 3 or more days ago.') +
@@ -522,7 +533,7 @@
       if (no) return '<tr>' + nm + td('On the way at Blinkit', fmt(r.on)) + td('In our ROs', fmt(r.have)) + td('Without RO', '<span class="pill bad">' + fmt(r.noRo) + '</span>') + '<td class="act"><button class="btn" data-fix="' + esc(r.wh) + '|' + r.item + '|' + r.noRo + '">Correct it</button></td></tr>';
       var has = r.has == null ? r.pos : r.has, dl = r.delivAdj || 0, qa = ' data-p="' + r.qc + '" data-wh="' + esc(r.whKey) + '" data-code="' + esc(r.code) + '"';
       return '<tr>' + nm + td('Per day', fmt(r.rate, 1)) + td(H[2][1], (!r.qc && r.has != null && r.whs != null ? fmt(r.whs) + '/' + fmt(r.has - dl - r.whs) : fmt(has)) + (dl ? '<small><span class="dlTip"' + at + ' data-n="' + dl + '" data-s="' + (r.has - dl) + '" data-sd="' + esc((c.dsi || {}).stockDate || '') + '">+' + fmt(dl) + ' delivered</span></small>' : '')) +
-        td('Shipped', r.shipped ? (r.qc ? '<span class="qcLnTip"' + qa + ' data-k="way">' : '<span class="shTip"' + at + ' data-n="' + r.shipped + '">') + fmt(r.shipped) + '</span>' : z) + td('Planned', r.planned ? (r.qc ? '<span class="qcLnTip"' + qa + ' data-k="open">' : '<span class="plTip"' + at + ' data-n="' + r.planned + '">') + fmt(r.planned) + '</span>' + (r.noRo > 0 ? '<small class="noro">' + fmt(r.noRo) + ' no RO</small>' : '') : z) +
+        td('Shipped', r.shipped ? (r.qc ? '<span class="qcLnTip"' + qa + ' data-k="way">' : '<span class="shTip"' + at + ' data-n="' + r.shipped + '">') + fmt(r.shipped) + '</span>' : z) + td('Planned', r.planned ? (r.qc ? '<span class="qcLnTip"' + qa + ' data-k="open">' : '<span class="plTip"' + at + ' data-n="' + r.planned + '">') + fmt(r.planned) + '</span>' + (r.noRo > 0 ? '<small class="noro">' + fmt(r.noRo) + ' no RO</small>' : '') + (r.unsent > 0 ? '<small>' + fmt(r.unsent) + ' not sent</small>' : '') : z) +
         td('Lasts', r.days == null ? z : '<span class="pill ' + nvDaysCls(r.days) + ' hv nvw" tabindex="0" data-w="' + esc('Lasts ' + fmtDays(r.days) + ' days|' + (dl ? 'Stock: ' + fmt(has - dl) + '|Delivered: + ' + fmt(dl) : 'Stock: ' + fmt(has)) + '|Sells a day: ÷ ' + fmt(r.rate, 1) + (c.el && !r.qc ? '|Days since the stock date: − ' + c.el : '') + (r.days < 0 ? '|Ran out about ' + Math.ceil(-r.days) + ' days ago' : '') + (r.daysAll != null ? '|With shipped and planned too: ' + fmtDays(r.daysAll) + ' days' : '')) + '">' + fmtDays(r.days) + (fmtDays(r.days) === '1' ? ' day' : ' days') + '</span>') + td('Suggested', r.rec ? fmt(r.rec) : z) + '</tr>';
     };
     var had = document.activeElement && document.activeElement.id === 'sQ';
