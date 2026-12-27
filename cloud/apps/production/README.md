@@ -1,6 +1,6 @@
-# Karigar (Production) app on Cloudflare (test copy)
+# Karigar (Production) app on Cloudflare (live since 27 Dec 2026)
 
-https://production.travalate.workers.dev . Google stays the live app until the switch. Here nothing is real: the red strip says so, and nothing is sent to the other apps.
+https://production.travalate.workers.dev . The old app on Google is closed; its Sheet is no longer used.
 
 - **Rules**: `production-app/Code.gs` itself, unchanged, on the stand-in for Google (`cloud/shared/gas/`).
 - **Saving and asking other apps** (`replay`): a request that has to wait for the Inventory, the Planner or the PO App is undone completely, starts again
