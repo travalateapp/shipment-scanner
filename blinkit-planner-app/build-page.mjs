@@ -1,12 +1,14 @@
-// Makes the hosted page from Index.html: the same page, but shrunk (comments, spaces and long names out), with what the Android app
+// Makes the hosted page from Index.html + new/New.css + new/New.js: the same page, but shrunk (comments, spaces and long names out), with what the Android app
 // needs to fetch newer screens by itself (android-shared/).   cd cloud && npm ci && node ../blinkit-planner-app/build-page.mjs
 //   planner/index.html    the page (GitHub Pages)      planner/screens.txt   the same page, fetched by the app
 //   planner/screens.json  its number and fingerprint. "check" only says whether planner/ is up to date.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { page } from './new/build.mjs';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const at = f => new URL(f, import.meta.url), { transformSync } = createRequire(at('../cloud/package.json'))('esbuild');
-const src = readFileSync(at('Index.html'), 'utf8').replace(/\r\n/g, '\n');
+// OLD=1 makes the page as it was before the simpler Planner (Index.html alone): the quick way back.
+const src = process.env.OLD ? readFileSync(at('Index.html'), 'utf8').replace(/\r\n/g, '\n') : page();
 const small = (code, loader) => transformSync(code, { loader, minify: true, charset: 'utf8', target: ['chrome70', 'safari13'], legalComments: 'none' }).code.trim();
 let n = 0;
 let out = src.replace(/<style>([^]*?)<\/style>/g, (m, c, i) => (inScript(i) ? m : (n++, '<style>' + small(c, 'css') + '</style>')));

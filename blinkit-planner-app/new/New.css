@@ -98,3 +98,5 @@ body.nv{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Ari
 /* What to make: the old projection and the week buttons are left out (To ship, a month, is what they need). */
 .nv .row>div:has(>#pModel),.nv .row>div:has(>#pWeek){display:none}
 @media (max-width:760px){.nv .btn{white-space:normal}.nv .row>*{min-width:0;max-width:100%}.nv .toast{width:max-content;max-width:calc(100vw - 100px)}.nv .card{overflow-wrap:anywhere}.nv .setb .card{overflow-x:auto}.nv .setb table.t input[type=text]{min-width:110px}.nv .setb table.t select{min-width:100px}}
+@media (max-width:760px){#syncBar{bottom:calc(59px + env(safe-area-inset-bottom))!important}}
+@media (max-width:760px){html{scroll-padding:12px 0 150px}}

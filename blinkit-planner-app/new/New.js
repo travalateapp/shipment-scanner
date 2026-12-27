@@ -349,6 +349,7 @@
   openModal = function (html) { if (NV.inPage === 'open') { NV.inPage = true; $('modalBox').innerHTML = html; return; } nvModalBack(); OLD.openModal(html); };
   closeModal = function () { if (NV.inPage && $('modalBoxOld')) { var s = NV.saved; nvModalBack(true); if (s) nvGo('orders', { stage: 'num', q: '', sel: '' }); else nvStep(2); return; } OLD.closeModal(); };
   function nvDownload() {
+    S.filter.whs = []; S.filter.picks = []; S.filter.q = '';
     var t = totals(), ct = chipTotals(), rest = nvWhs().filter(function (w) { return !t.byWh[w] && ct.byWh[w] && ct.byWh[w].units > 0; }); NV.saved = null;
     $('nvPlan').innerHTML = '<div class="dl"><section id="nvCreate" class="card"></section><aside><div class="big3"><b>' + fmt(t.units) + '</b> units checked in ' + Object.keys(t.byWh).length + ' warehouse' + (Object.keys(t.byWh).length === 1 ? '' : 's') + '</div>' +
       (rest.length ? '<h2>Not checked yet</h2><p class="muted">These are left out until you check them.</p>' + rest.map(function (w) { return '<div class="jr"><div class="jt"><b>' + esc(shWh(w)) + '</b><span class="muted">' + fmt(ct.byWh[w].units) + ' units suggested</span></div><div class="ja"><button class="btn" data-see="' + esc(w) + '">Check</button></div></div>'; }).join('') : '') + '</aside></div>';
@@ -358,7 +359,7 @@
     OLD.openCreate(); S.filter.whs = [];
     new MutationObserver(function (x, me) {
       var d = $('cDone'); if (!d || !NV.inPage) return; me.disconnect(); var b = $('modalBox'), i = b.querySelectorAll('.msg.info'), n = i.length && i[i.length - 1]; b.querySelector('h2').textContent = 'Saved, and the file is downloaded';
-      if (n) n.innerHTML = '<b>Now upload the file on Blinkit</b> (Bulk RO upload). When Blinkit gives its R.O. PDFs, add them here: the RO numbers and appointments fill in by themselves.'; if (i.length > 1) i[0].innerHTML = i[0].innerHTML.replace('🚚 ', '').replace('the Dashboard calendar or the RO Log', 'Orders');
+      if (n) n.innerHTML = '<b>Now upload the file on Blinkit</b> (Bulk RO upload). When Blinkit gives its R.O. PDFs, add them here: the RO numbers fill in by themselves.'; if (i.length > 1) i[0].innerHTML = i[0].innerHTML.replace('🚚 ', '').replace('the Dashboard calendar or the RO Log', 'Orders');
       d.textContent = 'See the orders'; d.classList.remove('p'); d.insertAdjacentHTML('beforebegin', '<button class="btn p" id="cPdf">Add R.O. PDFs</button>'); $('cPdf').onclick = function () { d.click(); nvGo('orders', { sub: 'pdf' }); };
     }).observe($('modalBox'), { childList: true, subtree: true });
     $('modalBox').querySelector('h2').textContent = 'Which warehouses go today?'; $('cNo').textContent = 'Back';
