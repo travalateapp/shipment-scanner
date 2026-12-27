@@ -12,6 +12,7 @@
 //   bind            { 'host': 'BINDING' }: other apps of ours that Code.gs asks
 //   follow          a Google Sheet that follows the app (follow.js)
 //   replay          true: Code.gs saves first and then asks another app (runReplay)
+//   jobsFree        true: the timers do not make everybody wait (with replay, and only if what they send may come twice)
 //   reads           functions that only look something up; with it everything else is done one after the other
 //   testCopy        (url, o) => the answer that a test copy gets instead of really asking another app to change something
 //   gets            { name: { every: minutes } }: links ?name=1 that another program opens; the second Sheet is fetched first
@@ -128,7 +129,7 @@ export function gasApp(app) {
       for (const j of jobs) {
         const due = lastDue(j, now), key = 'job ' + j.fn; if (Number(this.eng.meta.get(key) || 0) >= due || now - due > DAY) continue;
         await this.readMaint(false);
-        try { const go = () => this.run(c => c[j.fn]()); await (app.reads ? this.alone(go) : go()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
+        try { const go = () => this.run(c => c[j.fn]()); await (app.reads && !app.jobsFree ? this.alone(go) : go()); this.eng.meta.set(key, due); console.log('job done: ' + j.fn); } catch (e) { console.error('job ' + j.fn + ': ' + e.message); }
       }
     }
     /** UrlFetchApp: asked once per request, however often Code.gs starts again. Another app of ours is asked directly (bind: { host: 'BINDING' }). */

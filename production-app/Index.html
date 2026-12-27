@@ -208,6 +208,7 @@ select,input,textarea,img{max-width:100%}
 </style>
 </head>
 <body>
+<div id="testBar" style="display:none;background:#b91c1c;color:#fff;text-align:center;font-weight:700;font-size:13px;padding:6px 10px">TEST COPY: nothing here is real, and nothing is sent to the other apps</div>
 <div id="app"></div>
 <div id="toast"></div>
 <script>
@@ -222,7 +223,13 @@ var store = {
   set: function (k, v) { try { if (v === null) localStorage.removeItem('prod_' + k); else localStorage.setItem('prod_' + k, v); } catch (e) { /* private mode */ } }
 };
 
+/* The app moves to Cloudflare. Until it says there that it is live, this page asks the old link; from that moment on the new
+   one, by itself (and back, should it ever move back). Everybody stays logged in. */
+var NEW = 'https://production.travalate.workers.dev', AT_NEW = location.origin === NEW;
+function useNew(on) { if ((store.get('new') === '1') !== on) store.set('new', on ? '1' : null); var b = $('testBar'); if (b) b.style.display = AT_NEW && !on ? 'block' : 'none'; }
+function askNew() { return fetch(NEW + '/live', { credentials: 'omit' }).then(function (r) { return r.json(); }).then(function (a) { var on = a.app === 'Production' && a.live === true; useNew(on); return on; }); }
 function apiUrl() {
+  if (AT_NEW || store.get('new') === '1') return NEW + '/exec';
   var q = new URLSearchParams(location.search);
   if (q.get('url')) store.set('url', q.get('url'));
   if (q.get('id')) { store.set('url', 'https://script.google.com/macros/s/' + q.get('id').trim() + '/exec'); }
@@ -330,6 +337,10 @@ function apiCall(fn, args) {
         return reject(new Error('Google is busy right now. Please try again in a moment.'));
       }
       if (window.maintHit) window.maintHit(r.error);
+      // The closed old app changed nothing, so asking the other one again is safe.
+      if (!IN_GAS && !AT_NEW && !done.moved && /^Production has moved/.test(r.error)) {
+        done.moved = true; return askNew().then(function () { url = apiUrl(); send(); }, function () { reject(new Error('The server is not reachable. Please try again.')); });
+      }
       reject(new Error(r.error));
     };
     var send = function () {
@@ -4823,6 +4834,7 @@ VIEWS.log = function () {
 /* ---------- boot ---------- */
 (function boot() {
   apiUrl();
+  if (!IN_GAS && (AT_NEW || store.get('new') !== '1')) askNew().catch(function () { /* the old link then */ });
   S.token = store.get('token');
   if (!S.token) {
     api('publicInfo').then(function (r) { S.company = r.company; loginView(); }).catch(function () { loginView(); });

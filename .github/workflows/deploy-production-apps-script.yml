@@ -85,6 +85,8 @@ jobs:
           if [ ! -f Index.html ]; then
             echo "::error::The Apps Script project has no HTML file named 'Index'. Files: $(ls | tr '\n' ' ')"; exit 1
           fi
+          # After the move to Cloudflare the old app only says where the new one is: never open it again from here.
+          if grep -q "^var MOVED = " "$server"; then echo "::notice::The Karigar app has moved to Cloudflare. Nothing was changed on Google."; echo "MOVED=true" >> "$GITHUB_ENV"; exit 0; fi
           echo "Code.gs → $server, Index.html → Index.html"
           diff -q "$server" ../production-app/Code.gs >/dev/null && echo "Code.gs: no change" || echo "Code.gs: updated"
           diff -q Index.html ../production-app/Index.html >/dev/null && echo "Index.html: no change" || echo "Index.html: updated"
@@ -99,7 +101,7 @@ jobs:
           grep -o "const SERVER_VERSION = [0-9]*" "$server"
 
       - name: Upload and update the deployment (same app link)
-        if: steps.setup.outputs.ready == 'true' && env.DRY_RUN != 'true'
+        if: steps.setup.outputs.ready == 'true' && env.DRY_RUN != 'true' && env.MOVED != 'true'
         working-directory: gas
         run: |
           clasp push --force

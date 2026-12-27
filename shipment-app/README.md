@@ -272,5 +272,5 @@ page already calls) are allowed. **When the page starts calling a new server fun
 ## The page on its own address, and Cloudflare
 `shipment/` is the shrunk copy of `Index.html` (GitHub Pages; the Android app fetches its screens there). Never edit it: after every change of
 `Index.html` run `node shipment-app/build-page.mjs` (once `npm ci` in `cloud/`) and commit `shipment/`. The page asks
-`https://shipment.travalate.workers.dev/live` and goes to the right server by itself. Until the switch the Cloudflare side is a test copy with a
-red strip: see `cloud/apps/shipment/README.md`.
+`https://shipment.travalate.workers.dev/live` and goes to the right server by itself. The app is live on Cloudflare since
+27 Dec 2026; `Code.gs` runs there: see `cloud/apps/shipment/README.md`.

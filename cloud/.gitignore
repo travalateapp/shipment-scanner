@@ -13,5 +13,7 @@ apps/planner/public
 apps/planner/src/code.js
 apps/shipment/public
 apps/shipment/src/code.js
+apps/production/public
+apps/production/src/code.js
 apps/*/public/screens.json
 apps/*/public/screens.txt
