@@ -416,8 +416,8 @@
   }
   renderLog = function () {
     S.logFilter = {}; if (!S.qc && !(S.dash && S.dash.qc)) api('getQc', S.token).then(function (r) { S.qc = r; if (S.tab === 'log' && $('logOut')) drawLog(); }, function () {});
-    $('app').innerHTML = '<div class="nh"><h1>' + (NV.q ? 'Results for “' + esc(NV.q) + '”' : 'Orders') + '</h1><div class="ja">' + (NV.q ? '<button class="btn" data-o="clear">Clear search</button>' : '') + '<button class="btn" data-o="cal">Calendar</button>' + (can('Planner') ? '<button class="btn p" data-o="pdf">Add orders</button>' : '') + '</div></div><div class="stages" id="nvSt"></div><div class="ord' + (NV.sel ? ' one' : '') + '"><div id="logOut">' + nvWait(6) + '</div><section id="nvOne"></section></div>';
-    $('app').querySelector('.nh').onclick = function (e) { var b = e.target.closest('[data-o]'); if (!b) return; var o = b.getAttribute('data-o'); if (o === 'clear') { if ($('nvFind')) $('nvFind').value = ''; nvGo('orders', { q: '', sel: '' }); } else nvGo('orders', { sub: o }); };
+    $('app').innerHTML = '<div class="nh"><h1>' + (NV.q ? 'Results for “' + esc(NV.q) + '”' : 'Orders') + '</h1><div class="ja">' + (NV.q ? '<button class="btn" data-o="clear">Clear search</button>' : '') + '<button class="btn" data-o="cal">Calendar</button>' + (can('Planner') ? '<button class="btn" data-o="dummy">Dummy invoice</button><button class="btn p" data-o="pdf">Add orders</button>' : '') + '</div></div><div class="stages" id="nvSt"></div><div class="ord' + (NV.sel ? ' one' : '') + '"><div id="logOut">' + nvWait(6) + '</div><section id="nvOne"></section></div>';
+    $('app').querySelector('.nh').onclick = function (e) { var b = e.target.closest('[data-o]'); if (!b) return; var o = b.getAttribute('data-o'); if (o === 'clear') { if ($('nvFind')) $('nvFind').value = ''; nvGo('orders', { q: '', sel: '' }); } else if (o === 'dummy') { nvGo('orders', { sub: 'pdf' }); $('app').querySelector('.nh').insertAdjacentElement('afterend', $('dummyIn').closest('.card')); } else nvGo('orders', { sub: o }); };
     drawLog();
   };
   drawLog = function () {
