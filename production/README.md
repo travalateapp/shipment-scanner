@@ -1,6 +1,7 @@
 # Karigar Production app – hosted page
 
-Published by GitHub Pages. It is an identical copy of `production-app/Index.html`.
+Published by GitHub Pages. It is `production-app/Index.html`, shrunk. Never edit it: run
+`node production-app/build-page.mjs` (after `cd cloud && npm ci`) and commit the result.
 
 Open it as:
 

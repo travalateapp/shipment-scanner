@@ -484,7 +484,7 @@ Screens are in `production-app/screenshots/`.
    ```
    https://travalateapp.github.io/shipment-scanner/production/?id=YOUR_DEPLOYMENT_ID
    ```
-   GitHub Pages publishes `production/index.html`, an identical copy of `production-app/Index.html`.
+   GitHub Pages publishes `production/index.html`, shrunk from `production-app/Index.html`.
    Copy it again after every change.
 
 ### First things to set up in the app

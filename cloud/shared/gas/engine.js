@@ -222,7 +222,7 @@ export class Engine {
       CacheService: { getScriptCache: () => C }, PropertiesService: { getScriptProperties: () => P, getUserProperties: () => P, getDocumentProperties: () => ({ getProperty: k => P.getProperty('doc ' + k), setProperty: (k, v) => P.setProperty('doc ' + k, v), deleteProperty: k => P.deleteProperty('doc ' + k) }) }, LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
       Session: { getScriptTimeZone: () => 'Asia/Kolkata' }, Logger: { log: x => console.log(String(x)) },
       ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
-      DriveApp: { getFolderById: folder, createFolder: () => folder('cloudflare'), getFileById: id => { if (!E.file(id)) throw new Error('No item with the given ID could be found.'); return link(id); } },
+      DriveApp: { getFolderById: folder, createFolder: () => folder('cloudflare'), getRootFolder: () => folder('cloudflare'), getFileById: id => { if (!E.file(id)) throw new Error('No item with the given ID could be found.'); return link(id); } },
       Utilities: {
         DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' }, formatDate, getUuid: () => E.chance('u', () => crypto.randomUUID()), sleep() {},
         computeRsaSha256Signature: (v, key) => signed(createSign('RSA-SHA256').update(buf(v)).sign(key)),

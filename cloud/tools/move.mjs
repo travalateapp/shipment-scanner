@@ -23,6 +23,9 @@ const APPS = {
     second: { prefix: 'SM/', only: '^(SHIPMENTS|BLINKIT_PO|SWIGGY_PO|ZEPTO_PO)$' } },
   // follows: its Sheet follows the app, because the Planner reads there. second.id: the QC Issues Tracker, as named in its own Code.gs. props: settings of the test copy; keys are never copied.
   shipment: { name: 'Shipment Manager', folder: 'shipment-app', files: ['Code.gs'], findSheet: true, raw: true, follows: true, play: true, google: shipmentGoogle, book: 'Shipment Manager Sheet', props: { INV_MOVED: '1' }, second: { prefix: 'QC/', only: '^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$', id: /QC_TRACKER_SS_ID = "([^"]+)"/ } },
+  // The Karigar app. passOn: after the switch the old link still passes these requests on (TravalBook's cuttings, known by its own secret).
+  production: { name: 'Production', folder: 'production-app', files: ['Code.gs'], findSheet: true, raw: true, props: { INV_MOVED: '1' }, stub: ['syncInventory', 'onEdit', 'onOpen', 'setup', 'api', 'clearCache'], passOn: 'p.dt', asks: "dashboard, machines, orders, counts, stock, payroll, everybody's payslips and ledgers, and every cell of TABS tabs",
+    how: 'Please close the app and open it again. On a computer open __NEW__' },
   // raw: the app's own Code.gs runs on Cloudflare: whole tabs, photos several at a time, and both servers answer the same questions (check.js).
   attendance: { name: 'Attendance', folder: 'attendance-app', sheet: '1GKe-IyGPE5sD4fgks_BBxaJRHUC8N6YBW8LjTXBfbMU', raw: true, stub: ['autoCheckout', 'onSheetChange', 'onEdit'], reload: ['getHome', 'getMyMonth', 'myRequests', 'proxyList', 'adminToday', 'adminDashboard', 'adminMonth', 'adminSummary', 'publicInfo'], how: 'Please close the app and open it again in 2 minutes. On a computer open __NEW__' },
 };
@@ -130,7 +133,7 @@ async function compare(loose = false) {
   if (!old || !old.ok) return 'The old side could not be asked: ' + String((old && old.error) || 'no answer').slice(0, 150);
   const names = [...new Set([...Object.keys(old.check), ...Object.keys(now)])], bad = names.filter(n => old.check[n] !== now[n]);
   if (bad.length) return `Not the same (${bad.length} of ${names.length}): ` + bad.slice(0, 12).join(', ');
-  const what = app === 'shipment' ? `dashboard, shipments, POs, invoices, PODs, and every cell and note of ${now.tabs} tabs` : app === 'planner' ? `dashboard, RO Log, stock, plans, and every cell, note and formula of ${now.tabs} tabs` : now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
+  const what = A.asks ? A.asks.replace('TABS', now.tabs) : app === 'shipment' ? `dashboard, shipments, POs, invoices, PODs, and every cell and note of ${now.tabs} tabs` : app === 'planner' ? `dashboard, RO Log, stock, plans, and every cell, note and formula of ${now.tabs} tabs` : now.tabs ? `stock, dashboard, reports, entries, and every cell and note of ${now.tabs} tabs` : `payroll, summary, register and export of ${now.months} months, everybody's month and payslip`;
   say(`✅ ${names.filter(n => !['tabs', 'people', 'months'].includes(n)).length} questions to the old and the new server (${what}): all answers the same.`); return '';
 }
 async function photos() {
@@ -240,7 +243,7 @@ try {
     else {
     code = download();
     const names = [...own('Code.gs').match(new RegExp((A.api || 'API_FUNCTIONS') + ' = \\{([^}]*)\\}'))[1].matchAll(/\w+/g)].map(m => m[0]);
-    const KEY = secret(), at = Date.now(), post1 = 'function doPost(e) { var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* no matter */ } return moved_(p); }';
+    const KEY = secret(), at = Date.now(), post1 = 'function doPost(e) { var p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) { /* no matter */ } ' + (A.passOn ? `if (${A.passOn}) return ContentService.createTextOutput(UrlFetchApp.fetch('${WORKER_URL}/exec', { method: 'post', contentType: 'application/json', payload: e.postData.contents, muteHttpExceptions: true }).getContentText()).setMimeType(ContentService.MimeType.JSON); ` : '') + 'return moved_(p); }';
     const stub = withKey => readFileSync(tool('../google-mover/moved.gs.txt'), 'utf8').replace('__POST__', () => (withKey ? readFileSync(tool('../google-mover/export.gs.txt'), 'utf8').replace('__SECRET__', KEY) : post1)).replace('__RELOAD__', JSON.stringify(A.reload || null)).replace('__AT__', at).replace('__HOW__', A.how).replaceAll('__NAME__', A.name).replaceAll('__NEW__', WORKER_URL).replaceAll('__FOLDER__', A.folder).replace('__STUBS__', () => names.map(n => `function ${n}() { throw new Error(MOVED); }`).concat((A.stub || []).map(n => `function ${n}() {}`)).join('\n'));
     writeFileSync(join(gas, code), stub(A.raw)); others.forEach(([f]) => writeFileSync(join(gas, f), '// Moved to Cloudflare with the rest of the app.\n')); closed = true; deploy(gas, A.name + ' has moved', env.OLD_DEPLOYMENT_ID);
     if (!(await state(true))) throw new Error('The old app could not be closed.');
