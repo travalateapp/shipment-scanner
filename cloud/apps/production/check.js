@@ -17,7 +17,7 @@ function check_() {
     ask('Pieces per day', () => { const days = [...new Set(readBatches_().map(b => b.finalDate).filter(String))].sort().slice(-14); return days.map(d => [countedJobs('', d), fgBillsOn('', d)]); });
     let found = 0; // every tab, cell by cell
     Object.keys(SHEET).forEach(k => { const sh = SpreadsheetApp.getActive().getSheetByName(SHEET[k]); if (!sh || !sh.getLastRow()) return; found++; const cells = [];
-      sh.getDataRange().getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + (v.getTime() < -2524608000000 ? String(v) /* a bill number like 1/1403 that Google took for a date: as the app shows it */ : v.getTime()) : typeof v + v)); })); note('Tab ' + SHEET[k], cells.join('\n')); });
+      sh.getDataRange().getValues().forEach((row, i) => row.forEach((v, j) => { if (v !== '') cells.push(i + ' ' + j + ' ' + (v instanceof Date ? 'D' + (v.getTime() < -2524608000000 ? Utilities.formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') /* a bill number like 1/1403 that Google took for a date: as the app shows it */ : v.getTime()) : typeof v + v)); })); note('Tab ' + SHEET[k], cells.join('\n')); });
     out.tabs = String(found);
   } finally { [auth_, pGet_, sc_, cGet_, ensureMachines_, inventoryCall_, poApp_, plannerProjection_] = real; Object.keys(MEMO).forEach(k => { delete MEMO[k]; }); }
   return out;
