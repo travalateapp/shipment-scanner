@@ -67,7 +67,9 @@ function rawCopy_(ss, tz) {
     while (v.length && v[v.length - 1].every(function (x) { return x === ''; })) v.pop();
     var flush = function () { if (part.length) send_('rows', JSON.stringify({ sheet: name, from: from, rows: part })); from += part.length; part = []; size = 0; };
     v.forEach(function (r, i) {
-      r = r.map(function (x) { return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS").replace('.000', '') } : x; });
+      r = r.map(function (x) { // A bill number such as 1/1403, which Google took for a date: India's clock was different then, so the exact moment goes along.
+        if (x instanceof Date && x.getTime() < -2524608000000) return { $d: new Date(x.getTime() + 19800000).toISOString().slice(0, 23).replace('.000', '') };
+        return x instanceof Date ? { $d: Utilities.formatDate(x, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS").replace('.000', '') } : x; });
       var n1 = {}, has = false; notes[i].forEach(function (t, c) { if (t) { n1[c] = t; has = true; } });
       var f1 = {}, hasF = false; if (forms) forms[i].forEach(function (t, c) { if (t) { f1[c] = t; hasF = true; } });
       if (has || hasF) { r = { r: r }; if (has) r.n = n1; if (hasF) r.f = f1; } // cell notes and formulas go along
