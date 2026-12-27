@@ -4,6 +4,8 @@ Shipments, box scanning, employees with PINs and an AI assistant (Gemini; key in
 `GEMINI_API_KEY`, never in the code). Shipped stock is sent to the Inventory App's `doPost`.
 The Box Scanner page at the top of this repo (`/index.html`, GitHub Pages) calls this web app.
 
+> Since 28 Dec 2026 the screens come from `new/` (see `new/README.md`). What follows describes the screens and rules underneath.
+
 | File in Apps Script | File here |
 |---|---|
 | `Code.gs` | `Code.gs` |

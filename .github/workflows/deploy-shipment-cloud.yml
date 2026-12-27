@@ -7,7 +7,7 @@ name: Deploy the Shipment Manager's test copy (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/shipment/**', 'cloud/shared/gas/**', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'shipment-app/Code.gs', 'shipment-app/Index.html', 'shipment/**', '.github/workflows/deploy-shipment-cloud.yml']
+    paths: ['cloud/apps/shipment/**', 'cloud/shared/gas/**', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'shipment-app/Code.gs', 'shipment-app/Index.html', 'shipment-app/new/**', 'shipment-app/build-page.mjs', 'shipment/**', '.github/workflows/deploy-shipment-cloud.yml']
   workflow_dispatch:
 
 permissions:

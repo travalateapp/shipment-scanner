@@ -6,7 +6,11 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const at = f => new URL(f, import.meta.url), { transformSync } = createRequire(at('../cloud/package.json'))('esbuild');
-const src = readFileSync(at('Index.html'), 'utf8').replace(/\r\n/g, '\n');
+const page = readFileSync(at('Index.html'), 'utf8').replace(/\r\n/g, '\n');
+// new/New.css and new/New.js: the screens since 28 Dec 2026, over the same page. OLD=1 leaves them out (the quick way back).
+const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap">\n', MARK = '<!-- ═══ Maintenance Mode screen';
+if (page.split(MARK).length !== 2) throw new Error('The place for the new screens was not found in Index.html');
+const src = process.env.OLD ? page : page.replace('</title>', () => '</title>\n' + FONTS).replace(MARK, () => '<style>\n' + readFileSync(at('new/New.css'), 'utf8') + '</style>\n<script>\n' + readFileSync(at('new/New.js'), 'utf8') + '</script>\n' + MARK);
 const small = (code, loader) => transformSync(code, { loader, minify: true, charset: 'utf8', target: ['chrome70', 'safari13'], legalComments: 'none' }).code.trim();
 let n = 0;
 let out = src.replace(/<style>([^]*?)<\/style>/g, (m, c, i) => (inScript(i) ? m : (n++, '<style>' + small(c, 'css') + '</style>')));
