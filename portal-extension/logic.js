@@ -150,22 +150,24 @@ export async function blinkit(ctx) {
   const recd = x => pick(x, [/^totalgrnquantity$/, /grn(qty|quantity)$/]);
   // ROs that were received well before the period need no closer look.
   const long = day(since - 7 * DAY);
-  const want = W.rows.filter(x => !(made(x) && made(x) < oldest) && (recd(x) != null ? num(recd(x)) > 0 || state(x) === 'FULFILLED' : !/CANCEL|PENDING|UNSCHED/.test(state(x))) && !(day(x.delivery_date) && day(x.delivery_date) < long && !day(x.grn_date)));
+  const want = W.rows.filter(x => !(made(x) && made(x) < oldest) && (recd(x) != null ? num(recd(x)) > 0 || state(x) === 'FULFILLED' : !/CANCEL|PENDING|UNSCHED/.test(state(x))) && !(day(x.delivery_date) && day(x.delivery_date) < long && !day(x.grn_date))
+    // Blinkit receives nothing after an RO's expiry date (none of 137 GRNs), and no longer opens ROs that expired two months ago.
+    && !(day(x.expiry_date) && day(x.expiry_date) < sinceDay));
   const grns = [], dns = [], lines = [], dnLines = [], full = [], failed = [], unread = [], known = ctx.known || new Map();
   // Blinkit sometimes refuses when it is asked too quickly: wait and ask again.
   const again = async href => { let r; for (const ms of [0, 1500, 4000, 8000]) { if (ms) await ctx.rest(ms); r = await ctx.ask(T.i, href); if (r.status === 200 && r.json?.data) return r; if (r.status === 401 || r.status === 404) return r; } return r; };
   const u = p => { const x = new URL(T.url); x.pathname = x.pathname.replace(/shipment-view$/, p); x.search = ''; return x; };
-  let n = 0;
+  let n = 0; const why = [];
   await pool(want, 6, async x => {
-    const ro = roOf(x), items = []; let s = null, ok = false;
+    const ro = roOf(x), items = []; let s = null, ok = false, bad = '';
     for (let off = 0; off < 2000;) {
       const q = u('shipment-items-details'); q.search = new URLSearchParams({ sto_number: ro, offset: off, limit: 100 });
-      const r = await again(q.href), d = r.json?.data; if (r.status !== 200 || !d) break;
+      const r = await again(q.href), d = r.json?.data; if (r.status !== 200 || !d) { bad = r.status || r.error; break; }
       s = s || d.shipment_details || {}; const got = d.items_details?.data || []; items.push(...got.filter(Boolean)); off += got.length;
       if (!got.length || items.length >= (d.items_details?.total_count ?? 0)) { ok = true; break; }
     }
     ctx.say(`Reading ROs: ${++n} of ${want.length}`);
-    if (!ok) { failed.push(ro); return; }
+    if (!ok) { failed.push(ro); why.push([ro, bad, day(x.expiry_date)]); return; }
     const g = i => i.units_ordered != null && i.remaining_quantity != null ? num(i.units_ordered) - num(i.remaining_quantity) : num(i.grn_quantity);
     const ordered = items.reduce((a, i) => a + num(i.units_ordered), 0), received = items.reduce((a, i) => a + g(i), 0), date = day(s.grn_date) || day(x.grn_date) || day(s.delivery_date) || day(s.schedule_date || s.scheduled_date);
     if (!received && s.sto_state !== 'FULFILLED') return;
@@ -190,10 +192,24 @@ export async function blinkit(ctx) {
   if (!W.complete) notes.push(`Only ${W.rows.length}${W.total ? ' of ' + W.total : ''} ROs could be listed.`);
   if (failed.length) notes.push(`${failed.length} ROs did not open: ${failed.slice(0, 5).join(', ')}`);
   if (unread.length) notes.push(`${unread.length} debit note PDFs could not be read: ${unread.slice(0, 5).join(', ')}`);
-  return { grns, dns, lines, dnLines, full, notes, partial: !W.complete || failed.length > 0 || unread.length > 0 };
+  return { about: { listed: W.rows.length, opened: want.length, why: why.slice(0, 40) }, grns, dns, lines, dnLines, full, notes, partial: !W.complete || failed.length > 0 || unread.length > 0 };
 }
 
 // ── Zepto ───────────────────────────────────────────────
+/** Which items of a PO are not in its GRN. list: [{ ref, items: Map(→ { ean, od }) }], known: { PO: { barcode: quantity } }.
+ *  An item whose barcode is another one in the Shipment Manager is recognised by its quantity, when all POs together leave only one possibility.
+ *  missing: PO → [[barcode, quantity]], only for POs where every item of the GRN was found; alias: portal's barcode → ours. */
+export function fill(list, known) {
+  const alias = new Map(), missing = new Map(), jobs = list.map(x => ({ ...x, po: Object.entries(known[x.ref] || {}).map(([e, q]) => [e, num(q)]) })).filter(x => x.po.length);
+  const look = x => { const left = new Map(x.po), open = []; x.items.forEach(i => { const e = alias.get(i.ean) || i.ean; if (left.get(e) === i.od) left.delete(e); else open.push(i); }); return { left, open }; };
+  for (let more = true; more;) {
+    more = false; const can = new Map();
+    jobs.forEach(x => { const { left, open } = look(x); open.forEach(i => { if (alias.has(i.ean) || !i.ean) return; const c = [...left].filter(([, q]) => q === i.od).map(([e]) => e), was = can.get(i.ean); can.set(i.ean, was ? was.filter(e => c.includes(e)) : c); }); });
+    const one = [...can].filter(([, c]) => c.length === 1); one.forEach(([e, [k]]) => { if (one.filter(([, c]) => c[0] === k).length === 1 && ![...alias.values()].includes(k)) { alias.set(e, k); more = true; } });
+  }
+  jobs.forEach(x => { const { left, open } = look(x); if (!open.length) missing.set(x.ref, [...left]); });
+  return { alias, missing };
+}
 const isPo = v => /^P\d{5,}$/.test(String(v ?? '')), isGrn = v => /^GrnCode\d+$/i.test(String(v ?? '')), isDn = v => /^\d{10}$/.test(String(v ?? ''));
 const has = (x, ok) => Object.values(flat(x)).find(ok);
 export async function zepto(ctx) {
@@ -250,16 +266,14 @@ export async function zepto(ctx) {
   if (missing) { partial = true; notes.push(`Quantities are missing for ${missing} GRNs${why ? ': ' + why : ''}.`); }
   if (off.length) { partial = true; notes.push(`The items of ${off.length} GRNs do not add up to the GRN total: ${off.slice(0, 5).join(', ')}`); }
   // Zepto's GRN leaves out items that never came. The Shipment Manager knows the PO's items; they are added when the others agree with it.
-  const odd = [];
-  by.forEach(r => {
-    if (r.unknown || G.some(g => g.po === r.ref && (!g.items || off.includes(g.code)))) return;
-    const all = its.get(r.ref) || new Map(), po = Object.entries(ctx.poItems?.[r.ref] || {});
-    if (po.length && [...all.values()].every(e => po.some(([ean, q]) => ean === e.ean && num(q) === e.od))) {
-      po.forEach(([ean, q]) => { if (!all.has(ean)) all.set(ean, { ean, name: '', od: num(q), rc: 0, sh: 0 }); }); r.ordered = po.reduce((a, [, q]) => a + num(q), 0);
-    }
+  const odd = [], sure = [...by.values()].filter(r => !r.unknown && !G.some(g => g.po === r.ref && (!g.items || off.includes(g.code)))), F = fill(sure.map(r => ({ ref: r.ref, items: its.get(r.ref) || new Map() })), ctx.poItems || {});
+  sure.forEach(r => {
+    const all = its.get(r.ref) || new Map(), more = F.missing.get(r.ref);
+    if (more) { more.forEach(([ean, q]) => all.set('+' + ean, { ean, name: '', od: q, rc: 0, sh: 0 })); r.ordered = [...all.values()].reduce((a, e) => a + e.od, 0); }
     const sum = f => [...all.values()].reduce((a, e) => a + e[f], 0); if (sum('od') !== r.ordered || sum('rc') !== r.received) { odd.push(r.ref); return; }
-    all.forEach(e => { if (e.rc < e.od) lines.push({ platform: 'Zepto', ref: r.ref, itemCode: '', upc: e.ean, name: e.name, ordered: e.od, shipped: e.sh, received: e.rc }); }); full.push(r.ref);
+    all.forEach(e => { if (e.rc < e.od) lines.push({ platform: 'Zepto', ref: r.ref, itemCode: '', upc: F.alias.get(e.ean) || e.ean, name: e.name, ordered: e.od, shipped: e.sh, received: e.rc }); }); full.push(r.ref);
   });
+  const about = { posKnown: Object.keys(ctx.poItems || {}).length, otherBarcodes: Object.fromEntries(F.alias), odd: odd.slice(0, 6).map(ref => ({ ref, ordered: by.get(ref).ordered, received: by.get(ref).received, portal: [...(its.get(ref) || new Map()).values()].map(e => [e.ean, e.od, e.rc]), po: ctx.poItems?.[ref] })) };
   if (odd.length) notes.push(`The items of ${odd.length} ${odd.length === 1 ? 'PO does' : 'POs do'} not add up to the PO, so their short items are not saved: ${odd.slice(0, 5).join(', ')}`);
   by.forEach(r => { if (r.unknown) r.received = null; delete r.unknown; grns.push(r); });
 
@@ -286,7 +300,7 @@ export async function zepto(ctx) {
     t.forEach(r => { if (r.some(isDn)) add(r.find(isDn), r.find(v => /\/\d{4}-\d\d\/\d+/.test(v)) || '', r[c('type')] || '', day(r[c('posted')] || ''), num(r[c('debit amount')])); });
     partial = true; notes.push(dns.length ? `Only the first page of debit notes was read (${dns.length}).` : 'The debit note list was not found on the Zepto page.');
   }
-  return { grns, dns, lines, dnLines, full, notes, partial };
+  return { about, grns, dns, lines, dnLines, full, notes, partial };
 }
 
 // ── Tracker sheet ───────────────────────────────────────
