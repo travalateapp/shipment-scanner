@@ -785,6 +785,11 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
 .chat-list{width:390px;padding:20px 12px 0 24px}.chat-list-head{border:0;padding:0 0 12px;gap:8px}.chat-search{background:none;border:0;padding:0}.chat-search input{height:44px;border:1px solid #8a949d!important;border-radius:9px;padding:0 12px;font:inherit;font-size:15px}.chat-list-head .mini-btn,.chat-pane-head .mini-btn{min-height:44px;font-size:15px;padding:0 14px;border-radius:9px}
 .chat-item{padding:12px 10px;border-radius:10px;border:0}.chat-item.active{background:var(--soft)}.chat-item .nmoney{font-size:16px;font-weight:600}.chat-item .pv{font-size:15px;color:var(--mut)}.chat-item .rt{font-size:13.5px;color:var(--mut)}.unread{background:var(--hi);color:var(--ink);font-size:13.5px;font-weight:600}
 .chat-pane{background:#fff}.chat-pane-head{padding:14px 28px;border-color:var(--line)}.chat-pane-head .avatar-badge{width:42px;height:42px;font-size:15px}.chat-pane-head .nmoney{font:600 19px var(--head)}.chat-pane-head .sub{font-size:14px;color:var(--mut)}.chat-msgs{padding:16px 28px;gap:7px}.bubble{background:var(--fill);border-radius:14px;box-shadow:none;font-size:16px;padding:9px 28px 7px 14px}.bubble.mine{background:var(--navy);color:#fff}.bubble.mine :is(.meta,.bmenu,.mention,a:not(.ntl)){color:#cfdcec}.bubble.mine .meta .tick.read{color:#8fd0ff}.bubble .meta{font-size:12.5px;color:var(--mut)}.bubble.mine .ntl{background:#fff}.bubble.mine .reply-quote{background:#ffffff22;color:#fff}.bubble.mine .reply-quote b{color:#fff}.day-sep{box-shadow:none;font-size:13.5px;color:var(--mut)}.chat-compose{background:#fff;border-top:1px solid var(--line);padding:12px 28px 16px}.chat-compose .composer{border:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:end}.chat-compose .composer>:not(textarea):not(.c-row){grid-column:1/-1;order:-1}.chat-compose .composer textarea{border:1px solid #8a949d;border-radius:9px;padding:11px 12px;min-height:46px;font-size:16px}.chat-compose .composer .c-row{margin:0;flex-wrap:nowrap}.chat-compose .c-row .spacer{display:none}.chat-compose .c-send{order:9}
+/* SOP */
+.nsop{max-width:1000px}.sr-top,.sr-d{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sr-d b{min-width:92px;text-align:center}.sr-d .nb2{width:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}.sr-d .nb2:disabled{opacity:.35;cursor:default}.sr-d [data-s=next] svg{transform:rotate(180deg)}
+.sr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;width:100%;padding:14px 0;border:0;border-top:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left}button.sr{cursor:pointer}button.sr:hover{background:var(--fill)}.sr-t{flex:0 0 176px;font-weight:600}.sr .nt{flex:1 1 220px}.sr .nb1,.sr .nb2{min-width:104px}
+.sr-in{flex:1 0 100%;padding-left:192px}.sr-in ul{list-style:none;padding:0;margin:0}.sr-in li{display:flex;gap:14px;padding:4px 0}.sr-in time{flex:0 0 74px;color:var(--mut);font-variant-numeric:tabular-nums}.sr-in li span{min-width:0;overflow-wrap:anywhere;white-space:pre-line}.sr-in small{color:var(--mut);font-size:14px}.sr-w{display:flex;gap:8px;margin-top:8px}.sr-w textarea{flex:1;min-width:0;min-height:44px;border:1px solid #8a949d;border-radius:9px;padding:10px 12px;font:inherit;resize:none;color:var(--ink);field-sizing:content}
+.sf-d{padding:14px 0;border-top:1px solid var(--line);font-weight:600}#sfDays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px}#sfDays button{min-height:44px;border:1px solid #b9c1c8;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:0}#sfDays button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}.nform .nform-f{display:flex;gap:10px}
 /* Settings and windows */
 .modal{border-radius:16px;font-size:16px}.modal-header{padding:16px 20px;border-color:var(--line)}.modal-header h2{font-size:20px;font-weight:600}.modal-close{width:44px;height:44px;margin:-8px;color:var(--ink)}.mini-btn{min-height:42px;border-radius:9px;font-size:15px!important}.overlay.show>.modal{animation:nbPop .16s ease-out}.pick-grid button{min-height:46px;font-size:15px}
 #nbSet{width:1080px;height:min(780px,88vh);display:grid;grid-template:auto minmax(0,1fr)/290px minmax(0,1fr)}#nbSet .modal-header{grid-column:1/-1}#nbSet .modal-tabs{flex-direction:column;padding:14px;overflow:auto;border-right:1px solid var(--line)}#nbSet .modal-tab{text-align:left;padding:11px 14px;border-radius:10px;color:var(--ink)}#nbSet .modal-tab b,#nbSet .modal-tab small{display:block}#nbSet .modal-tab b{font-size:16px;font-weight:600}#nbSet .modal-tab small{font-size:14px;color:var(--mut);font-weight:400}#nbSet .modal-tab.active{background:var(--soft)}#nbSet .modal-tab:not(.active):hover{background:var(--fill)}#nbSet .modal-body{padding:22px 26px;overflow:auto;font-size:15px}#nbSet .modal-body>h3{font:600 20px var(--head)}#nbSet .modal-body p{margin:8px 0 14px}
@@ -801,14 +806,15 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
  #app :is(input,select,textarea),.modal :is(input,select,textarea){font-size:16px}#app h1{font-size:23px}
  .topbar{padding:0 8px 0 16px;min-height:58px;gap:0}.nb-name{display:none}#app .nb-title{display:block;font-size:21px;color:#fff;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.search-box{display:none}.nb-find{display:inline-flex}.sync-status{font-size:0}.sync-status.err{font-size:13px}#topAvatar{width:36px;height:36px;margin-left:4px}.meet-btn,.meet-btn.empty{display:none;font-size:14px;padding:0 8px}body[data-view=home] .meet-btn{display:inline-flex}
  body.finding .nb-title,body.finding .meet-btn{display:none!important}body.finding .search-box{display:block;flex:1;margin:0}
- .main>.tabs{order:9;flex:none;display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}.main>.tabs .tab{position:relative;flex-direction:column;gap:2px;justify-content:center;min-height:60px;padding:0;font-size:13px;font-weight:500;color:var(--mut);background:none;border-radius:0}.main>.tabs .tab.active{color:var(--navy);font-weight:700}.main>.tabs .tbadge{position:absolute;top:5px;left:calc(50% + 6px);background:#c92a1e;color:#fff;font-size:12px;padding:0 6px}#nbPill{top:-1px;bottom:auto;height:3px}body.typing .main>.tabs,body.typing #nbPlus{display:none}
- #nbPlus{display:flex;position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:20;width:58px;height:58px;border:0;border-radius:29px;background:var(--hi);color:var(--ink);align-items:center;justify-content:center;box-shadow:0 6px 20px #14202e55;cursor:pointer}body[data-view=feed] #nbPlus,body[data-view=chats] #nbPlus{display:none}
+ .main>.tabs{order:9;flex:none;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}.main>.tabs .tab{position:relative;flex-direction:column;gap:2px;justify-content:center;min-height:60px;padding:0;font-size:13px;font-weight:500;color:var(--mut);background:none;border-radius:0}.main>.tabs .tab.active{color:var(--navy);font-weight:700}.main>.tabs .tbadge{position:absolute;top:5px;left:calc(50% + 6px);background:#c92a1e;color:#fff;font-size:12px;padding:0 6px}#nbPill{top:-1px;bottom:auto;height:3px}body.typing .main>.tabs,body.typing #nbPlus{display:none}
+ #nbPlus{display:flex;position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:20;width:58px;height:58px;border:0;border-radius:29px;background:var(--hi);color:var(--ink);align-items:center;justify-content:center;box-shadow:0 6px 20px #14202e55;cursor:pointer}body[data-view=feed] #nbPlus,body[data-view=chats] #nbPlus,body[data-view=sop] #nbPlus{display:none}
  .nw{padding:14px 16px 90px}.n2,.nfeed .n2{display:flex;flex-direction:column;gap:0}.n2>*{width:100%}.nfeed aside{order:-1}#homeView .nh h1{display:none}#homeView .nh{margin-bottom:10px}#homeView .nh p{color:var(--ink);font-size:17px;margin:0}#nbWrite{display:none}.ns h2{font-size:19px}.ns{margin-bottom:24px}.nr .nt{flex:1 1 60%}.nr .nb2{min-width:130px}
  .nfeed .nh h1{display:none}#feedComposer .c-row{gap:5px}#feedComposer .c-row button{padding:0 9px;font-size:14.5px;min-width:40px}#feedComposer .c-row .spacer{flex:1 1 0}.nfeed .nh select{width:100%}.nfeed .nh{margin-bottom:12px}.npin{padding:12px 14px;margin-bottom:12px}.npin h2{font-size:17px}.post{padding:14px 14px 6px}
  .tasks-bar{padding:12px 16px 0}.tasks-bar .nh{margin-bottom:10px;gap:10px}.nb-who{width:100%}.nb-who h1{display:none}#nbWho{width:100%}.nb-views{width:100%;flex-wrap:wrap}.bv-tabs{flex:1 1 100%}.bv-tabs button{flex:1;padding:0 6px}#nbList{display:none!important}#nbSum{margin:0 0 6px;font-size:15px}
  #boardView,#boardView.narrow{padding:4px 16px 100px}.bcol{max-width:none;background:none;padding:0}.bcol-h,.bcol-add{display:none}.bcol-tabs{gap:0;border-bottom:1px solid var(--line)}.bcol-tabs button{background:none;color:var(--mut);border-radius:0;font-weight:600;font-size:15px;border-bottom:4px solid transparent;min-height:46px}.bcol-tabs button.on{background:none;color:var(--ink);border-color:var(--hi)}.narrow .bday{padding:4px 6px;min-height:54px}.narrow .bday i{color:#8f1d13;font-weight:700}
  #taskDetail{padding:0;background:rgba(15,20,30,.45);pointer-events:auto;align-items:flex-end}.tdp{width:100%!important;max-width:none!important;max-height:92%!important;border-radius:18px 18px 0 0;border:0;padding:20px 18px calc(22px + env(safe-area-inset-bottom));animation:nbSheet .22s ease-out!important}
  .nform{align-items:flex-end}.nform .modal{width:100%;max-width:none;max-height:94%;border-radius:18px 18px 0 0;animation:nbSheet .22s ease-out}.nform-f{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+ .nsop .nh h1{display:none}.nsop .nh{margin-bottom:12px}.sr-top{width:100%}.nsop .bv-tabs{flex:1 1 100%}.sr-d{flex:1}.sr-d b{flex:1}.sr-t{flex:1 0 100%;font-size:14.5px;color:var(--mut)}.sr{gap:4px 12px}.sr .nt{flex:1 1 55%}.sr-in{padding:6px 0 0}.sr-w{flex-wrap:wrap}.sr-w textarea{flex:1 0 100%}.sr-w button{flex:1}
  .chat-list{width:100%;padding:12px 12px 0}body.conv .topbar{display:none}.chat-pane-head{padding:8px 10px;background:var(--navy);color:#fff;border:0;min-height:58px}.chat-pane-head .sub{color:#cbd8e8}.chat-back{color:#fff}.chat-pane-head .nb2{background:none;border-color:#ffffff66;color:#fff}.chat-msgs{padding:12px 14px}.chat-compose{padding:8px 10px 10px}.chat-compose .composer{grid-template-columns:minmax(0,1fr)}
  #nbSet{width:100%;max-width:none;height:100%;max-height:100%;border-radius:0;display:flex}#nbSet .modal-tabs{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);flex:none;padding:8px 12px}#nbSet .modal-tab{flex:none;padding:10px 12px}#nbSet .modal-tab small{display:none}#nbSet .modal-body{padding:16px;flex:1}#nbSet .modal-header{padding-top:calc(14px + env(safe-area-inset-top))}
  #boardToast{bottom:calc(84px + env(safe-area-inset-bottom))}#maintBar{bottom:calc(61px + env(safe-area-inset-bottom))!important}
@@ -5009,12 +5015,12 @@ async function notSaved(id, t, { err, steps }) {
   else loadTasksForDate(currentDate);
 }
 
-/* ======================= The simpler TravalBook: Home, Tasks, Whiteboard, Chats =======================
+/* ======================= The simpler TravalBook: Home, Tasks, Whiteboard, Chats, SOP =======================
  * A layer over Index.html (put in by cloud/tools/build-page.mjs just before boot()). Every save, rule and message is still
  * the code above; this only decides what is shown where. */
 const NB = { first: false, wb: '', all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, seen: {} };
 const nb$ = id => document.getElementById(id), nbPhone = () => window.innerWidth <= 768;
-const NB_IC = { home: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', table: 'M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8', feed: 'M4 4h16v12H4zM9 20l3-4 3 4M8 8h8M8 12h5', chats: 'M4 5h16v11H11l-5 4v-4H4z', plus: 'M12 5v14M5 12h14', back: 'M15 5l-7 7 7 7',
+const NB_IC = { home: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', table: 'M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8', feed: 'M4 4h16v12H4zM9 20l3-4 3 4M8 8h8M8 12h5', chats: 'M4 5h16v11H11l-5 4v-4H4z', sop: 'M6 5h12v16H6zM9 3h6v4H9zM9 14l2 2 4-4', plus: 'M12 5v14M5 12h14', back: 'M15 5l-7 7 7 7',
   bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', x: 'M6 6l12 12M18 6L6 18', find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.5 16.5L21 21', clip: 'M20 11l-8.5 8.500a5 5 0 0 1-7-7L13 4a3.400 3.400 0 0 1 5 5l-8.500 8.500a1.700 1.700 0 0 1-2.500-2.500L14 8', mic: 'M9 4h6v9H9zM6 11a6 6 0 0 0 12 0M12 17v4' };
 const nbIcon = (n, s) => `<svg aria-hidden="true" width="${s || 22}" height="${s || 22}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${NB_IC[n]}"/></svg>`;
 const NB_OLD = { enterApp, openTaskForm, postHtml, mountComposer, renderChatPane, closeConv, returnToLogin, renderFeed, renderChats, renderAdminBody, updateChatBadges, boardToast, chatStop, setMeet };
@@ -5040,12 +5046,12 @@ function nbTags(t) {
   return out.join('');
 }
 
-/* ---- The frame: four screens, tabs below on a phone ---- */
+/* ---- The frame: five screens, tabs below on a phone ---- */
 (function () {
-  const tabs = nb$('viewTabs'), names = { home: 'Home', table: 'Tasks', feed: 'Whiteboard', chats: 'Chats' };
+  const tabs = nb$('viewTabs'), names = { home: 'Home', table: 'Tasks', feed: 'Whiteboard', chats: 'Chats', sop: 'SOP' };
   tabs.innerHTML = '<i id="nbPill"></i>' + Object.keys(names).map(v => `<button class="tab" data-view="${v}">${nbIcon(v)}<span>${names[v]}</span></button>`).join('');
   nb$('content').insertAdjacentHTML('beforeend', `<div id="homeView" style="display:none"><div class="nw"><div class="nh"><div><h1 id="nbDay"></h1><p id="nbWait"></p></div></div><div id="nbQa"></div>
-    <div class="n2"><div id="nbMain"></div><aside id="nbSide"></aside></div></div></div>`);
+    <div class="n2"><div id="nbMain"></div><aside id="nbSide"></aside></div></div></div><div id="sopView" style="display:none"></div>`);
   const bar = document.querySelector('.topbar');
   bar.querySelector('.tb-logo').insertAdjacentHTML('afterend', '<strong class="nb-name">TravalBook</strong><h1 class="nb-title" id="nbTitle"></h1>');
   bar.querySelector('.search-box').innerHTML = ''; bar.querySelector('.search-box').append(NB.find = document.createElement('input'));
@@ -5101,25 +5107,28 @@ setPinUnlocked = function (on) {
   document.querySelectorAll('.pin-tab').forEach(b => { b.style.display = on ? '' : 'none'; });
   nb$('lockedTab').style.display = on || !me || me.role !== 'admin' ? 'none' : '';
 };
-returnToLogin = function () { nbShut(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
+returnToLogin = function () { nbShut(); sopReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
 applySplit = function () { SPLIT = false; };
 tasksOnScreen = function () { return currentView !== 'feed'; }; // the Whiteboard asks for the tasks itself (loadWbTasks)
 switchView = function (view) {
   if (NB.first) { NB.first = false; if (view === 'feed') view = 'home'; }
   if (view === 'calendar') { BOARD.view = 'cal'; view = 'table'; }
   if (view !== 'table' && (SEARCH.q || NB.find.value)) { SEARCH.q = ''; SEARCH.rid++; searchQuery = ''; NB.find.value = ''; NB.hits = null; document.body.classList.remove('finding'); tasks = []; NB.seen.tasks = ''; }
+  if (view === 'sop' && currentView !== 'sop') { SOP.day = ''; SOP.all = false; }
   if (view !== 'table') BOARD.date = null;
   if (view !== currentView) nbShut();
   currentView = view; document.body.setAttribute('data-view', view); document.body.classList.remove('conv');
   document.querySelectorAll('#viewTabs .tab').forEach(b => { const on = b.getAttribute('data-view') === view; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  [['homeView', 'home'], ['tableView', 'table'], ['feedView', 'feed'], ['chatsView', 'chats']].forEach(([id, v]) => { nb$(id).style.display = view === v ? 'block' : 'none'; });
+  [['homeView', 'home'], ['tableView', 'table'], ['feedView', 'feed'], ['chatsView', 'chats'], ['sopView', 'sop']].forEach(([id, v]) => { nb$(id).style.display = view === v ? 'block' : 'none'; });
   nb$('calendarView').style.display = 'none'; nb$('daybar').style.display = 'none';
   nb$('content').classList.toggle('chat-mode', view === 'chats'); nb$('toolbar').style.display = view === 'table' ? 'flex' : 'none';
   if (view === 'home') nb$('nbQa').append(nb$('nbWrite')); else if (view === 'table') nb$('toolbar').append(nb$('nbWrite'));
-  nb$('nbTitle').textContent = view === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : { table: 'Tasks', feed: 'Whiteboard', chats: 'Chats' }[view];
+  nb$('nbTitle').textContent = view === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : { table: 'Tasks', feed: 'Whiteboard', chats: 'Chats', sop: 'SOP' }[view];
   closeSuggest(); nbTab(); nb$('content').scrollTop = 0; reloadCurrentView();
 };
 reloadCurrentView = function () {
+  if (currentView === 'sop') { renderSop(); sopLoad(); return; }
+  if (Date.now() - SOP.at > 300000) sopLoad();
   if (currentView === 'feed') { wbTasksAt = 0; renderFeed(); return; }
   if (currentView === 'chats') renderChats(); else renderCurrent();
   if (currentView !== 'chats' || !NB.seen.tasks) loadTasksForDate(currentDate);
@@ -5374,6 +5383,98 @@ renderChatPane = function (keep) {
   head.insertAdjacentHTML('beforeend', '<button type="button" class="nb2" id="nbGive">Give a task</button>'); nb$('nbGive').onclick = () => openTaskForm(null, to);
 };
 closeConv = function () { NB_OLD.closeConv(); document.body.classList.remove('conv'); };
+
+/* ---- SOP: what admins set for fixed days and times (server: cloud/apps/travalbook/src/sop.js) ---- */
+var SOP; function sopReset() { SOP = { at: 0, day: '', all: false, days: {}, list: null, open: {}, note: {}, n: 0 }; const v = nb$('sopView'); if (v) v.innerHTML = ''; } sopReset();
+const SOP_DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
+const sopDaysText = d => (d.length === 7 ? 'Every day' : SOP_DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join(', '));
+const sopTime = r => { const a = timeOfDay(r.from), b = timeOfDay(r.to); return (a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a) + ' to ' + b; };
+const sopNow = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const sopWho = r => r.people.map(id => (id === me.id ? 'You' : personLabel(id))).join(', ');
+/** later | now | doing | late | done | missed | left (started, but not finished that day) */
+function sopState(r) {
+  const past = r.day < todayStr(), t = sopNow();
+  if (r.state === 'doing') return past ? 'left' : t >= r.to ? 'late' : 'doing';
+  if (r.state !== 'todo') return r.state;
+  return past || t >= r.to ? 'missed' : t >= r.from ? 'now' : 'later';
+}
+function sopLoad() {
+  if (!me) return; SOP.at = Date.now(); const u = token, day = SOP.day, n = ++SOP.n, bad = e => { if (u === token && currentView === 'sop') handleServerError(e); };
+  srv('sopDay', token, day).then(r => { if (u !== token || n !== SOP.n) return; SOP.days[day] = r.list; renderSop(); }).catch(bad);
+  if (SOP.all && me.role === 'admin') srv('sopList', token).then(l => { if (u !== token) return; SOP.list = l; renderSop(); }).catch(bad);
+}
+function sopBadge() { setTabBadge('sop', (SOP.days[''] || []).filter(r => r.day === todayStr() && r.people.includes(me.id) && ['now', 'doing', 'late'].includes(sopState(r))).length); }
+function sopRow(r) {
+  const st = sopState(r), own = r.people.includes(me.id), work = own && (st === 'doing' || st === 'late'), notes = r.log.filter(e => e.type === 'note'), begin = r.log.find(e => e.type === 'start'), end = r.log.find(e => e.type === 'done'), at = e => timeOfDay(new Date(e.at).toTimeString().slice(0, 5));
+  const pill = { later: '', now: own ? '' : nbPill('Not started yet', 'warn'), doing: nbPill('Doing', 'warn'), late: nbPill('Doing, past the end time', 'bad'), done: nbPill('Done', 'ok'), missed: nbPill('Missed', 'bad'), left: nbPill('Not finished', 'bad') }[st], open = work || SOP.open[r.id];
+  return `<article class="sr" data-sop="${r.id}"><div class="sr-t">${sopTime(r)}</div><div class="nt"><b>${escapeHtml(r.name)}</b><span>${escapeHtml(sopWho(r))}</span></div>
+    ${pill}${st === 'now' && own ? '<button type="button" class="nb1" data-s="start">Start</button>' : ''}${begin && !work ? `<button type="button" class="nb2" data-s="open" aria-expanded="${!!open}">${open ? 'Hide' : notes.length === 1 ? '1 note' : notes.length + ' notes'}</button>` : ''}
+    ${begin && open ? `<div class="sr-in"><ul>${[[begin, 'Started']].concat(notes.map(e => [e, e.text]), end ? [[end, 'Finished']] : []).map(([e, x]) => `<li><time>${at(e)}</time><span${e.type === 'note' ? '' : ' class="mut"'}>${escapeHtml(x)}${r.people.length > 1 || e.type === 'note' && !own ? `<small> ${escapeHtml(e.by === me.id ? 'You' : personLabel(e.by))}</small>` : ''}</span></li>`).join('')}</ul>
+      ${work ? `<div class="sr-w"><textarea id="sn_${r.id}" rows="1" maxlength="500" placeholder="What was done?" aria-label="What was done?"></textarea><button type="button" class="nb2" data-s="note">Add note</button><button type="button" class="nb1" data-s="done">Finish</button></div>` : ''}</div>` : ''}</article>`;
+}
+function renderSop() {
+  if (!me) return; sopBadge(); if (currentView !== 'sop') return;
+  const v = nb$('sopView'), admin = me.role === 'admin', day = SOP.day || todayStr(), list = SOP.days[SOP.day], all = SOP.all && admin, wait = Array(5).fill('<div class="nsk"><i></i><i></i></div>').join('');
+  const n = {}; (list || []).forEach(r => { const s = sopState(r); n[s] = (n[s] || 0) + 1; });
+  const sum = all ? 'Everything that is set. Tap one to change it.' : !list ? '' : [[n.now, 'to start now'], [(n.doing || 0) + (n.late || 0), 'doing'], [n.later, 'later'], [n.done, 'done'], [n.left, 'not finished'], [n.missed, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
+  const body = all ? (!SOP.list ? wait : SOP.list.map(s => `<button type="button" class="sr" data-edit="${s.id}"><span class="sr-t">${sopTime(s)}</span><span class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></span><span class="mut">${sopDaysText(s.days)}</span></button>`).join('') || '<p class="mut">No SOP yet. Add the first one with New SOP.</p>')
+    : !list ? wait : list.map(sopRow).join('') || `<p class="mut">${SOP.day ? 'Nothing was set for this day.' : admin ? 'Nothing is set for today. Add one with New SOP.' : 'Nothing is set for you today.'}</p>`;
+  const html = `<div class="nw nsop"><div class="nh"><div><h1>SOP</h1><p>${sum}</p></div><div class="sr-top">${admin ? `<div class="bv-tabs"><button type="button" data-s="day" class="${all ? '' : 'on'}">By day</button><button type="button" data-s="all" class="${all ? 'on' : ''}">All SOPs</button></div>` : ''}
+    ${all ? '' : `<div class="sr-d"><button type="button" class="nb2" data-s="prev" aria-label="Day before">${nbIcon('back', 18)}</button><b>${dueLabel(day)}</b><button type="button" class="nb2" data-s="next" aria-label="Next day" ${SOP.day ? '' : 'disabled'}>${nbIcon('back', 18)}</button></div>`}${admin ? '<button type="button" class="nb1" data-s="new">New SOP</button>' : ''}</div></div>${body}</div>`;
+  if (v._h === html && v.firstChild) return;
+  const a = document.activeElement, id = a && v.contains(a) ? a.id : '', s = id ? [a.selectionStart, a.selectionEnd] : null;
+  v.innerHTML = html; v._h = html; v.querySelectorAll('textarea').forEach(x => { x.value = SOP.note[x.id] || ''; });
+  if (id && nb$(id)) { nb$(id).focus(); nb$(id).setSelectionRange(...s); }
+}
+nb$('sopView').addEventListener('input', e => { if (e.target.id) SOP.note[e.target.id] = e.target.value; });
+nb$('sopView').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const s = b.getAttribute('data-s'), box = b.closest('[data-sop]'), id = box && box.getAttribute('data-sop'), step = n => { const d = shiftDate(SOP.day || todayStr(), n); SOP.day = d >= todayStr() ? '' : d; SOP.open = {}; renderSop(); sopLoad(); };
+  if (b.hasAttribute('data-edit')) return openSopForm((SOP.list || []).find(x => x.id === b.getAttribute('data-edit')));
+  if (s === 'new') return openSopForm(); if (s === 'prev') return step(-1); if (s === 'next') return step(1);
+  if (s === 'day' || s === 'all') { SOP.all = s === 'all'; renderSop(); return sopLoad(); }
+  if (s === 'open') { SOP.open[id] = !SOP.open[id]; return renderSop(); }
+  const key = 'sn_' + id, text = (SOP.note[key] || '').trim(), r = (SOP.days[SOP.day] || []).find(x => x.id === id);
+  if ((s === 'note' && !text) || (s === 'done' && !text && !(r && r.log.some(x => x.type === 'note')))) { nbShake(nb$(key)); nb$(key).focus(); return showToast('Write what was done first.', 'error'); }
+  const u = token, day = SOP.day, done = startButtonBusy(b, s === 'start' ? 'Starting…' : 'Saving…');
+  try {
+    const now = await srv('sopStep', token, id, s, s === 'start' ? '' : text); if (u !== token) return; SOP.n++;
+    if (s !== 'start' && (SOP.note[key] || '').trim() === text) { SOP.note[key] = ''; if (nb$(key)) nb$(key).value = ''; }
+    SOP.days[day] = (SOP.days[day] || []).map(x => (x.id === id ? now : x)); nb$('sopView')._h = ''; renderSop(); if (s === 'start' && nb$(key)) nb$(key).focus();
+  } catch (err) { done(); handleServerError(err); sopLoad(); }
+});
+function openSopForm(x) {
+  const o = document.createElement('div'), staff = quickPeople().filter(p => p.role !== 'admin').sort((a, b) => a.name.localeCompare(b.name)), chosen = x ? x.people.filter(id => staff.some(p => p.id === id)) : []; let days = x ? x.days : '0123456';
+  o.className = 'overlay show nform';
+  o.innerHTML = `<div class="modal"><div class="modal-header"><h2>${x ? 'Change SOP' : 'New SOP'}</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body">
+    <textarea id="sfName" rows="2" maxlength="200" placeholder="What has to be done?" aria-label="What has to be done?"></textarea>
+    <div class="nf"><span>For</span><div><div class="ct-chips" id="sfWho"></div><select id="sfAdd" aria-label="Add an employee"></select></div></div>
+    <div class="sf-d"><span>Days</span><div id="sfDays">${SOP_DAYS.map(d => `<button type="button" data-d="${d[0]}">${d[1]}</button>`).join('')}</div></div>
+    <label class="nf"><span>Start from</span><input type="time" id="sfFrom"></label><label class="nf"><span>End time</span><input type="time" id="sfTo"></label><p class="mut">Not started by the end time is marked as missed.</p></div>
+    <div class="nform-f">${x ? '<button type="button" class="nb2 red" id="sfDel">Delete</button>' : ''}<button type="button" class="nb1" id="sfOk">${x ? 'Save' : 'Add SOP'}</button></div></div>`;
+  document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(); if (x) { q('#sfName').value = x.name; q('#sfFrom').value = x.from; q('#sfTo').value = x.to; }
+  const draw = () => {
+    q('#sfWho').innerHTML = chosen.map(id => `<span class="ct-chip">${escapeHtml(personLabel(id))}<b data-un="${id}" role="button" aria-label="Remove">✕</b></span>`).join('');
+    q('#sfAdd').innerHTML = `<option value="">${chosen.length ? 'Add another' : 'Choose an employee'}</option>` + staff.filter(p => !chosen.includes(p.id)).map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    q('#sfWho').querySelectorAll('[data-un]').forEach(b => { b.onclick = () => { chosen.splice(chosen.indexOf(b.getAttribute('data-un')), 1); draw(); }; });
+    o.querySelectorAll('[data-d]').forEach(b => { b.setAttribute('aria-pressed', days.includes(b.getAttribute('data-d'))); });
+  };
+  const saved = text => { shut(); boardToast(text); if (SOP.all) SOP.list = null; renderSop(); sopLoad(); };
+  q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#sfName').value.trim()) shut(); });
+  q('#sfAdd').onchange = e => { if (e.target.value) chosen.push(e.target.value); draw(); };
+  q('#sfDays').onclick = e => { const d = e.target.getAttribute('data-d'); if (d) { days = days.includes(d) ? days.replace(d, '') : days + d; draw(); } };
+  q('#sfOk').onclick = async () => {
+    const no = (el, t) => { nbShake(q(el)); showToast(t, 'error'); }, name = q('#sfName').value.trim(), from = q('#sfFrom').value, to = q('#sfTo').value;
+    if (!name) return no('#sfName', 'Write what has to be done.'); if (!chosen.length) return no('#sfAdd', 'Choose at least one employee.'); if (!days) return no('#sfDays', 'Choose at least one day.');
+    if (!from) return no('#sfFrom', 'Choose the start time.'); if (!to || to <= from) return no('#sfTo', to ? 'The end time must be after the start time.' : 'Choose the end time.');
+    const done = startButtonBusy(q('#sfOk'), 'Saving…'); try { await srv('saveSop', token, { id: x ? x.id : '', name, people: chosen, days, from, to }); saved(x ? 'Saved' : 'SOP added'); } catch (err) { done(); handleServerError(err); }
+  };
+  if (x) q('#sfDel').onclick = async () => { if (!(await showDialog({ title: 'Delete this SOP?', message: '“' + x.name + '” will not come up any more. Days already done or missed stay.', confirmLabel: 'Delete', danger: true }))) return; try { await srv('deleteSop', token, x.id); saved('Deleted'); } catch (err) { handleServerError(err); } };
+  draw(); if (!x) setTimeout(() => q('#sfName').focus(), 50);
+}
+// The state follows the clock; others' steps are fetched every minute while SOP is on the screen.
+setInterval(() => { if (!me || !token || document.hidden) return; if (Date.now() - SOP.at > (currentView === 'sop' ? 60000 : 900000)) sopLoad(); else renderSop(); }, 20000);
+window.openChatFromNotification = (old => function (c) { if (c === 'sop') { if (me) { NB.first = false; switchView('sop'); } } else old(c); })(window.openChatFromNotification);
+window.onPushEvent = (old => function (json) { old(json); try { if (me && JSON.parse(json).kind === 'sop') sopLoad(); } catch (e) { /* not ours */ } })(window.onPushEvent);
 
 /* ---- Settings ---- */
 renderAdminBody = function () {
