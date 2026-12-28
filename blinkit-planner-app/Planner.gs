@@ -3545,8 +3545,10 @@ function saveShipLink(token, url) {
 
 /* ---------------- Dummy RO Invoice (made by the Shipment Manager) ---------------- */
 
-// The Shipment Manager's web-app link (/exec) and the key it expects from the Planner (its Script Property
-// PLANNER_API_SECRET) are kept only in this script's Script Properties: SM_WEBAPP_URL, SM_API_SECRET.
+// The key the Shipment Manager expects from the Planner (its Script Property PLANNER_API_SECRET) is kept only in this script's
+// Script Properties: SM_API_SECRET. It is asked at its own address: the Google link saved in SM_WEBAPP_URL answered with old rules
+// after the move to Cloudflare (28 Dec 2026), so it is no longer used.
+const SM_NEW_URL_ = 'https://shipment.travalate.workers.dev/exec';
 const SM_URL_RE_ = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 
 function getSmApi(token) {
@@ -3559,9 +3561,9 @@ function getSmApi(token) {
 function saveSmApi(token, url, key) {
   auth_(token, 'Admin');
   url = String(url || '').trim();
-  if (!SM_URL_RE_.test(url)) throw new Error('Paste the Shipment Manager web-app link: https://script.google.com/macros/s/…/exec');
+  if (url && !SM_URL_RE_.test(url)) throw new Error('Paste the Shipment Manager web-app link: https://script.google.com/macros/s/…/exec');
   const p = PropertiesService.getScriptProperties();
-  p.setProperty('SM_WEBAPP_URL', url);
+  if (url) p.setProperty('SM_WEBAPP_URL', url);
   if (key) p.setProperty('SM_API_SECRET', String(key).trim());
   if (!p.getProperty('SM_API_SECRET')) throw new Error('Enter the Planner key too.');
   // A test with no RO: a working setup answers "could not read the RO PDF".
@@ -3572,15 +3574,15 @@ function saveSmApi(token, url, key) {
 }
 
 function smCall_(extra) {
-  const p = PropertiesService.getScriptProperties(), url = p.getProperty('SM_WEBAPP_URL'), key = p.getProperty('SM_API_SECRET');
-  if (!url || !key) return { success: false, message: 'Set the Shipment Manager web-app link and the Planner key in Settings → Shipment Manager first.' };
-  const resp = UrlFetchApp.fetch(url, {
+  const key = PropertiesService.getScriptProperties().getProperty('SM_API_SECRET');
+  if (!key) return { success: false, message: 'Set the Planner key in Settings → Shipment Manager first.' };
+  const resp = UrlFetchApp.fetch(SM_NEW_URL_, {
     method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
     payload: JSON.stringify(Object.assign({ action: 'plannerDummyRoInvoice', secret: key }, extra || {})),
   });
   let res;
   try { res = JSON.parse(resp.getContentText()); } catch (e) {
-    return { success: false, notHooked: true, message: 'The Shipment Manager did not answer (HTTP ' + resp.getResponseCode() + '). Check its web-app link.' };
+    return { success: false, notHooked: true, message: 'The Shipment Manager did not answer (HTTP ' + resp.getResponseCode() + '). Try again in a minute.' };
   }
   // An answer without our fields: the Shipment Manager's doPost does not pass this request on yet.
   if (!res || res.from !== 'plannerDummyRo') return { success: false, notHooked: true, message: 'The Shipment Manager does not know this request yet: its automatic deploy has not run yet (GitHub → Actions → Deploy Shipment Manager).' };

@@ -34,3 +34,8 @@ ALLOWED_ORIGINS = "https://appassets.androidplatform.net,https://travalateapp.gi
 [[services]]
 binding = "INVENTORY"
 service = "inventory"
+
+# The Shipment Manager: Upload POs and the Dummy RO Invoice.
+[[services]]
+binding = "SHIPMENT"
+service = "shipment"
