@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Travalate portals",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Reads GRNs and debit notes from Blinkit, Zepto and Swiggy for the Shipment Manager's button \"Update from portals\". It never changes anything on a portal.",
   "minimum_chrome_version": "111",
   "action": { "default_title": "Open the Shipment Manager" },

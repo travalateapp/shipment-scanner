@@ -70,7 +70,7 @@ async function one(p) {
     if (e instanceof SignIn) { s.state = 'sign'; s.text = 'Sign in needed'; s.tab = c.tab(); }
     else { s.state = 'bad'; s.text = e.message || 'Could not be read'; c.close(); }
   }
-  Object.assign(s.report, { state: s.state, text: s.text, seconds: secs(), grns: s.res?.grns.length, debitNotes: s.res?.dns.length, lines: s.res?.lines.length, dnLines: s.res?.dnLines.length, itemsReadFor: s.res?.full.length, notes: s.res?.notes, check: s.res?.check });
+  Object.assign(s.report, { state: s.state, text: s.text, seconds: secs(), grns: s.res?.grns.length, debitNotes: s.res?.dns.length, lines: s.res?.lines.length, dnLines: s.res?.dnLines.length, itemsReadFor: s.res?.full.length, notes: s.res?.notes, check: s.res?.check, about: s.res?.about });
   tell(p.name);
 }
 
