@@ -368,7 +368,7 @@ renderChatPane = function (keep) {
 closeConv = function () { NB_OLD.closeConv(); document.body.classList.remove('conv'); };
 
 /* ---- SOP: what admins set for fixed days and times (server: cloud/apps/travalbook/src/sop.js) ---- */
-var SOP; function sopReset() { SOP = { at: 0, day: '', all: false, days: {}, list: null, open: {}, note: {}, n: 0 }; const v = nb$('sopView'); if (v) v.innerHTML = ''; } sopReset();
+var SOP; function sopReset() { SOP = { at: 0, day: '', all: false, days: {}, next: [], list: null, open: {}, note: {}, n: 0 }; const v = nb$('sopView'); if (v) v.innerHTML = ''; } sopReset();
 const SOP_DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
 const sopDaysText = d => (d.length === 7 ? 'Every day' : SOP_DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join(', '));
 const sopTime = r => { const a = timeOfDay(r.from), b = timeOfDay(r.to); return (a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a) + ' to ' + b; };
@@ -383,7 +383,7 @@ function sopState(r) {
 }
 function sopLoad() {
   if (!me) return; SOP.at = Date.now(); const u = token, day = SOP.day, n = ++SOP.n, bad = e => { if (u === token && currentView === 'sop') handleServerError(e); };
-  srv('sopDay', token, day).then(r => { if (u !== token || n !== SOP.n) return; SOP.days[day] = r.list; renderSop(); }).catch(bad);
+  srv('sopDay', token, day).then(r => { if (u !== token || n !== SOP.n) return; SOP.days[day] = r.list; if (!day) SOP.next = r.next || []; renderSop(); }).catch(bad);
   if (SOP.all && me.role === 'admin') srv('sopList', token).then(l => { if (u !== token) return; SOP.list = l; renderSop(); }).catch(bad);
 }
 function sopBadge() { setTabBadge('sop', (SOP.days[''] || []).filter(r => r.day === todayStr() && r.people.includes(me.id) && ['now', 'doing', 'late'].includes(sopState(r))).length); }
@@ -395,13 +395,17 @@ function sopRow(r) {
     ${begin && open ? `<div class="sr-in"><ul>${[[begin, 'Started']].concat(notes.map(e => [e, e.text]), end ? [[end, 'Finished']] : []).map(([e, x]) => `<li><time>${at(e)}</time><span${e.type === 'note' ? '' : ' class="mut"'}>${escapeHtml(x)}${r.people.length > 1 || e.type === 'note' && !own ? `<small> ${escapeHtml(e.by === me.id ? 'You' : personLabel(e.by))}</small>` : ''}</span></li>`).join('')}</ul>
       ${work ? `<div class="sr-w"><textarea id="sn_${r.id}" rows="1" maxlength="500" placeholder="What was done?" aria-label="What was done?"></textarea><button type="button" class="nb2" data-s="note">Add note</button><button type="button" class="nb1" data-s="done">Finish</button></div>` : ''}</div>` : ''}</article>`;
 }
+/** Set, but not for today: always shown, with the next day it comes up. */
+function sopNext(s) {
+  return `<article class="sr"><div class="sr-t">${sopTime(s)}</div><div class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></div><span class="mut">${sopDaysText(s.days)}${s.on ? ', next ' + dueLabel(s.on).replace(/^To/, 'to') : ''}</span></article>`;
+}
 function renderSop() {
   if (!me) return; sopBadge(); if (currentView !== 'sop') return;
   const v = nb$('sopView'), admin = me.role === 'admin', day = SOP.day || todayStr(), list = SOP.days[SOP.day], all = SOP.all && admin, wait = Array(5).fill('<div class="nsk"><i></i><i></i></div>').join('');
   const n = {}; (list || []).forEach(r => { const s = sopState(r); n[s] = (n[s] || 0) + 1; });
   const sum = all ? 'Everything that is set. Tap one to change it.' : !list ? '' : [[n.now, 'to start now'], [(n.doing || 0) + (n.late || 0), 'doing'], [n.later, 'later'], [n.done, 'done'], [n.left, 'not finished'], [n.missed, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
   const body = all ? (!SOP.list ? wait : SOP.list.map(s => `<button type="button" class="sr" data-edit="${s.id}"><span class="sr-t">${sopTime(s)}</span><span class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></span><span class="mut">${sopDaysText(s.days)}</span></button>`).join('') || '<p class="mut">No SOP yet. Add the first one with New SOP.</p>')
-    : !list ? wait : list.map(sopRow).join('') || `<p class="mut">${SOP.day ? 'Nothing was set for this day.' : admin ? 'Nothing is set for today. Add one with New SOP.' : 'Nothing is set for you today.'}</p>`;
+    : !list ? wait : (list.map(sopRow).join('') || (!SOP.day && SOP.next.length ? '<p class="mut">Nothing for today.</p>' : '')) + (!SOP.day && SOP.next.length ? '<h2 class="sr-h">Coming up</h2>' + SOP.next.map(sopNext).join('') : '') || `<p class="mut">${SOP.day ? 'Nothing was set for this day.' : admin ? 'Nothing is set for today. Add one with New SOP.' : 'Nothing is set for you today.'}</p>`;
   const html = `<div class="nw nsop"><div class="nh"><div><h1>SOP</h1><p>${sum}</p></div><div class="sr-top">${admin ? `<div class="bv-tabs"><button type="button" data-s="day" class="${all ? '' : 'on'}">By day</button><button type="button" data-s="all" class="${all ? 'on' : ''}">All SOPs</button></div>` : ''}
     ${all ? '' : `<div class="sr-d"><button type="button" class="nb2" data-s="prev" aria-label="Day before">${nbIcon('back', 18)}</button><b>${dueLabel(day)}</b><button type="button" class="nb2" data-s="next" aria-label="Next day" ${SOP.day ? '' : 'disabled'}>${nbIcon('back', 18)}</button></div>`}${admin ? '<button type="button" class="nb1" data-s="new">New SOP</button>' : ''}</div></div>${body}</div>`;
   if (v._h === html && v.firstChild) return;

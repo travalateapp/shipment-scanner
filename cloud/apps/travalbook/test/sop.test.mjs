@@ -32,5 +32,6 @@ if (ist().slice(11, 16) > '00:01') {
   await sql('UPDATE sops SET since = ? WHERE id = ?', today() + 'T00:00', gone.id); assert.equal((await N('sopDay', B)).list.find(x => x.id === gone.id).state, 'missed'); await no(/missed/, 'sopStep', A, gone.id, 'start'); await tick(); await no(/missed/, 'sopStep', A, gone.id, 'start'); ok('after the end time it cannot be started; one made after its time begins tomorrow');
 }
 if (ist().slice(11, 16) < '23:57') { const later = await N('saveSop', B, { ...base, name: 'Later', people: [a], from: '23:58' }); await no(/starts at 11:58 pm/, 'sopStep', A, later.id, 'start'); ok('not before its time'); }
+const up = (await N('sopDay', A)).next.find(x => x.id === old.id); assert.equal(up.on, ago(-1)); assert.equal((await N('sopDay', K)).next.length, 0); assert.equal((await N('sopDay', A, ago(1))).next.length, 0); ok('what is not for today is still shown, with its next day');
 await N('deleteSop', B, s.id); assert.ok(!(await N('sopList', B)).some(x => x.id === s.id)); assert.equal((await N('sopDay', B)).list.find(x => x.id === s.id).state, 'done'); ok('a deleted SOP keeps its history');
 await w.mf.dispose();
