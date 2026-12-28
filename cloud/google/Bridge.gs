@@ -25,6 +25,7 @@ function bridge_(p) {
     return { ok: true };
   }
   if (p.do === 'copyNow') { if (!HELPER.APPS || !HELPER.APPS[p.app]) return { ok: false }; copyOne_(p.app); return { ok: true }; }
+  if (p.do === 'mirrorOn') { if (!HELPER.APPS || !HELPER.APPS.inventory || !HELPER.APPS.inventory.SHEET) return { ok: false }; return { ok: true, done: mirrorOn_() }; } // Mirror.gs
   var sh = SpreadsheetApp.openById(setting_('MAINT_SHEET_ID')).getSheets()[0];
   if (p.do === 'setMaintenance') {
     sh.getRange(1, 1, 2, 2).setValues([['Maintenance mode', p.on === true ? 'ON' : 'OFF'], ['Changed', Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm')]]);
