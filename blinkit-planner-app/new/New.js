@@ -25,7 +25,7 @@
     Object.keys(set || {}).forEach(function (k) { NV[k] = set[k]; });
     if (!set || set.sub === undefined) NV.sub = '';
     if (m === 'plan' && !can('Planner')) m = 'today';
-    if (m !== 'orders') NV.q = ''; if ($('nvFind')) $('nvFind').value = NV.q;
+    if (m !== 'plan') NV.iq = ''; if (m !== 'orders') NV.q = ''; if ($('nvFind')) $('nvFind').value = NV.q;
     NV.m = m; S.calRedraw = null; $('bar').classList.add('hidden');
     document.body.setAttribute('data-nv', m); if (m !== 'orders') document.body.classList.remove('ordone');
     if (m === 'today') { S.tab = 'dash'; renderDash(); S.calRedraw = function () { drawDash(); }; }
@@ -301,29 +301,33 @@
     var oq = {}; (S.boot.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); oq[k] = (oq[k] || 0) + sentQty(x); } });
     var all = S.plan.filter(function (r) { return r.wh === NV.wh; }), g = NV.grp || '', gs = groupList();
     var keep = NV.keep && NV.keep.wh === NV.wh ? NV.keep.k : {};
-    var rs = all.filter(function (r) { return (!g || r.group === g) && (!NV.only || S.final[r.key] > 0 || (r.locked && r.note) || isConfirmed(r.key) || keep[r.key]); });
-    NV.keep = { wh: NV.wh, k: {} }; rs.forEach(function (r) { NV.keep.k[r.key] = 1; });
+    // A search looks at every item of the warehouse, also the ones with nothing to send.
+    var iq = String(NV.iq || '').toLowerCase().split(/\s+/).filter(Boolean), hay = function (r) { return (r.sku + ' ' + r.item + ' ' + r.name).toLowerCase(); }, some = (g ? ' (' + g + ')' : '') + (iq.length ? ', only the items found by “' + NV.iq.trim() + '”' : '');
+    var rs = all.filter(function (r) { return (!g || r.group === g) && iq.every(function (w) { return hay(r).indexOf(w) >= 0; }) && (iq.length || !NV.only || S.final[r.key] > 0 || (r.locked && r.note) || isConfirmed(r.key) || keep[r.key]); });
+    if (!iq.length) { NV.keep = { wh: NV.wh, k: {} }; rs.forEach(function (r) { NV.keep.k[r.key] = 1; }); }
     var sug = nvSug;
     rs.sort(function (a, b) { return sug(b) - sug(a) || (a.daysNow == null ? 999 : a.daysNow) - (b.daysNow == null ? 999 : b.daysNow) || a.item - b.item; }); if (S.lineSort) rs = sortLines(rs);
     var noG = all.filter(function (r) { return !r.group && S.final[r.key] > 0; }).length, act = document.activeElement && document.activeElement.classList.contains('q') && document.activeElement.closest('.line'), foc = act && act.getAttribute('data-k'), y = window.scrollY;
     $('nvPlan').innerHTML = '<div class="qty' + (NV.items ? ' items' : '') + '"><nav class="whs" id="nvWhs" aria-label="Warehouses"></nav><section><div class="nh sub"><div><h1><button class="back ph" id="whBack" aria-label="Back to warehouses">' + nvIcon('M15 5l-7 7 7 7') + '</button>' + esc(shWh(NV.wh)) + '</h1><p class="muted" id="whSum"></p></div><div class="tools">' +
-      '<label class="ck"><input type="checkbox" id="qOnly"' + (NV.only ? ' checked' : '') + '> Only items to send</label><select id="qGrp" aria-label="Group"><option value="">All groups</option>' + gs.map(function (x) { return '<option' + (x === g ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>' +
+      '<input type="search" id="fQ" aria-label="Find a SKU" placeholder="Find a SKU or item ID" autocomplete="off" value="' + esc(NV.iq || '') + '"><label class="ck"><input type="checkbox" id="qOnly"' + (NV.only ? ' checked' : '') + '> Only items to send</label><select id="qGrp" aria-label="Group"><option value="">All groups</option>' + gs.map(function (x) { return '<option' + (x === g ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>' +
       '<details class="more"><summary class="btn">More</summary><div><button data-x="reset">Back to suggested</button><button data-x="fill">Same quantity for all</button>' + (S.lineSort ? '<button data-x="sort">Usual order</button>' : '') + '<button data-x="xls">Download the plan (Excel)</button></div></details></div></div>' +
       noBlockHtml([NV.wh]) + (noG ? '<div class="msg warn">' + noG + ' item(s) have no ' + gs.join('/') + ' group, so they cannot be ordered. An admin sets it in Settings → Items.</div>' : '') + (S.ti && !S.ti.ok ? tiInfoHtml() : '') +
       '<div class="lines" id="lines"><div class="line head">' + NV_COLS.map(function (c) { var on = S.lineSort && S.lineSort.key === c[0]; return '<button class="srt' + (on ? ' on' : '') + (c[0] === 'sku' ? ' l' : '') + (c[0] === 'send' ? ' snd' : '') + '" data-s="' + c[0] + '" title="Sort by ' + c[1] + '">' + c[1] + (on ? (S.lineSort.dir > 0 ? ' ▲' : ' ▼') : '') + '</button>'; }).join('') + '</div>' +
       (gs.concat(['']).map(function (x) {
         var a = rs.filter(function (r) { return x ? r.group === x : gs.indexOf(r.group) < 0; });
         return a.length ? '<div class="gh" data-g="' + esc(x) + '"><b>' + (x ? esc(x) : 'No group') + '</b><span class="gs"></span></div>' + a.map(function (r) { return nvRow(r, oq); }).join('') : '';
-      }).join('') || '<p class="muted pad">Nothing to send here.' + (NV.only ? ' Untick “Only items to send” to see every item.' : '') + '</p>') + '</div></section></div>';
+      }).join('') || '<p class="muted pad">' + (iq.length ? 'No item here matches “' + esc(NV.iq.trim()) + '”' + (g ? ' in ' + esc(g) : '') + '.' : 'Nothing to send here.') + (NV.only && !iq.length ? ' Untick “Only items to send” to see every item.' : '') + '</p>') + '</div></section></div>';
     renderBar();
     $('nvWhs').onclick = function (e) { var b = e.target.closest('[data-wh]'); if (!b) return; NV.wh = b.getAttribute('data-wh'); NV.items = true; NV.keep = null; nvQty(); if (nvPhone()) window.scrollTo(0, 0); };
     $('whBack').onclick = function () { NV.items = false; nvQty(); window.scrollTo(0, 0); };
+    $('fQ').oninput = function () { NV.iq = this.value; var p = this.selectionStart; nvQty(); $('fQ').focus({ preventScroll: true }); try { $('fQ').setSelectionRange(p, p); } catch (e) { /* fine */ } };
+    $('fQ').onkeydown = function (e) { if (e.key === 'Escape' && this.value) { e.preventDefault(); NV.iq = ''; nvQty(); $('fQ').focus({ preventScroll: true }); } };
     $('qOnly').onchange = function () { NV.only = this.checked; NV.keep = null; nvQty(); }; $('qGrp').onchange = function () { NV.grp = this.value; NV.keep = null; nvQty(); };
     $('nvPlan').querySelector('.more').onclick = function (e) {
       var x = e.target.getAttribute('data-x'); if (!x) return; this.open = false; var rows = rs.filter(function (r) { return !r.locked; });
       if (x === 'xls') exportPlan(); if (x === 'sort') { S.lineSort = null; store('bp_line_sort', null); nvQty(); }
-      if (x === 'reset') appConfirm('Put every quantity of ' + shWh(NV.wh) + (g ? ' (' + g + ')' : '') + ' back to the suggestion? They turn grey again and are not selected.', 'Back to suggested', 'p').then(function (ok) { if (!ok) return; rows.forEach(function (r) { delete S.edited[r.key]; if (S.confirmed) delete S.confirmed[r.key]; S.final[r.key] = sug(r); }); nvQty(); });
-      if (x === 'fill') appDialog({ msg: 'The same quantity for the ' + rows.length + ' items shown at ' + shWh(NV.wh) + (g ? ' (' + g + ')' : '') + '. Never above Blinkit\'s max.', ok: 'Fill', input: { numeric: true, placeholder: 'Quantity', check: function (v) { return /^\d+$/.test(v) ? '' : 'Enter a whole number.'; } } }).then(function (a) { if (!a.ok) return; rows.forEach(function (r) { var v = Math.min(Number(a.value), r.max); S.final[r.key] = v; S.edited[r.key] = v; }); nvQty(); });
+      if (x === 'reset') appConfirm('Put every quantity of ' + shWh(NV.wh) + some + ' back to the suggestion? They turn grey again and are not selected.', 'Back to suggested', 'p').then(function (ok) { if (!ok) return; rows.forEach(function (r) { delete S.edited[r.key]; if (S.confirmed) delete S.confirmed[r.key]; S.final[r.key] = sug(r); }); nvQty(); });
+      if (x === 'fill') appDialog({ msg: 'The same quantity for the ' + rows.length + ' items shown at ' + shWh(NV.wh) + some + '. Never above Blinkit\'s max.', ok: 'Fill', input: { numeric: true, placeholder: 'Quantity', check: function (v) { return /^\d+$/.test(v) ? '' : 'Enter a whole number.'; } } }).then(function (a) { if (!a.ok) return; rows.forEach(function (r) { var v = Math.min(Number(a.value), r.max); S.final[r.key] = v; S.edited[r.key] = v; }); nvQty(); });
     };
     var box = $('lines');
     box.onclick = function (e) {
@@ -358,7 +362,7 @@
     $('bar').classList.remove('hidden');
     $('bFin').onclick = function () {
       var bad = t.bad && S.plan.filter(function (r) { var q = sendQ(r); return q > r.max || (q > 0 && r.locked); })[0]; if (!bad) { nvStep(3); return; }
-      if (NV.wh !== bad.wh || NV.grp) NV.keep = null; NV.wh = bad.wh; NV.grp = ''; NV.items = true; nvQty();
+      if (NV.wh !== bad.wh || NV.grp) NV.keep = null; NV.wh = bad.wh; NV.grp = ''; NV.iq = ''; NV.items = true; nvQty();
       var q = document.querySelector('.line[data-k="' + CSS.escape(bad.key) + '"] .q'); if (q) { q.closest('.line').scrollIntoView({ block: 'center' }); nvShake(q); }
       toast((bad.sku || bad.item) + ' at ' + shWh(bad.wh) + ' is above Blinkit\'s max of ' + fmt(bad.max) + '. Lower it first.', 5000);
     };
@@ -377,7 +381,7 @@
     var t = totals(), ct = chipTotals(), rest = nvWhs().filter(function (w) { return !t.byWh[w] && ct.byWh[w] && ct.byWh[w].units > 0; }); NV.saved = null;
     $('nvPlan').innerHTML = '<div class="dl"><section id="nvCreate" class="card"></section><aside><div class="big3"><b>' + fmt(t.units) + '</b> units selected in ' + nvWhN(Object.keys(t.byWh).length) + '</div>' +
       (rest.length ? '<h2>Nothing selected here</h2><p class="muted">These warehouses are left out of this plan.</p>' + rest.map(function (w) { return '<div class="jr"><div class="jt"><b>' + esc(shWh(w)) + '</b><span class="muted">' + fmt(ct.byWh[w].units) + ' units suggested</span></div><div class="ja"><button class="btn" data-see="' + esc(w) + '">Open</button></div></div>'; }).join('') : '') + '</aside></div>';
-    $('nvPlan').querySelector('aside').onclick = function (e) { var b = e.target.closest('[data-see]'); if (b) { NV.wh = b.getAttribute('data-see'); NV.items = true; nvStep(2); } };
+    $('nvPlan').querySelector('aside').onclick = function (e) { var b = e.target.closest('[data-see]'); if (b) { NV.iq = ''; NV.wh = b.getAttribute('data-see'); NV.items = true; nvStep(2); } };
     if (!t.lines) { $('nvCreate').innerHTML = '<h1>Nothing is selected yet</h1><p class="muted">Click at least one quantity first.</p><button class="btn p big" id="bBack2">Back to quantities</button>'; $('bBack2').onclick = function () { nvStep(2); }; return; }
     $('modalBox').id = 'modalBoxOld'; $('nvCreate').innerHTML = '<div id="modalBox"></div>'; NV.inPage = 'open'; S.filter.whs = Object.keys(t.byWh);
     OLD.openCreate(); S.filter.whs = [];
@@ -659,7 +663,7 @@
     new MutationObserver(bkSoon).observe($('modal'), { attributes: true, attributeFilter: ['class'] });
   }
   /* ---- A refresh stays on the same screen, at the same place (this tab only; opening the Planner anew starts on Today). ---- */
-  var NV_KEEP = ['grp', 'only', 'splat', 'swh', 'sq', 'ss', 'cwh'], NV_AT = 'nv_at';
+  var NV_KEEP = ['iq', 'grp', 'only', 'splat', 'swh', 'sq', 'ss', 'cwh'], NV_AT = 'nv_at';
   window.addEventListener('pagehide', function () {
     if (!S.boot || !$('nav') || $('nav').classList.contains('hidden')) return;
     var l = bkLoc(), x = {}; NV_KEEP.forEach(function (k) { x[k] = NV[k]; });
