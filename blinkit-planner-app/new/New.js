@@ -214,15 +214,17 @@
 
   /* ---- Plan ---- */
   function nvWhs() { var w = []; (S.plan || []).forEach(function (r) { if (w.indexOf(r.wh) < 0) w.push(r.wh); }); return w.sort(whCmp); }
-  function nvNeeds(w) { return S.plan.filter(function (r) { return r.wh === w && !r.locked && S.final[r.key] > 0; }); }
-  /* A warehouse is checked or not: only checked ones are counted, saved and put in the file ('#' + warehouse in S.confirmed, kept with the draft). */
-  function nvDone(w) { return !!(S.confirmed && S.confirmed['#' + w]); }
-  function nvCheck(w, on) { S.confirmed = S.confirmed || {}; if (on) S.confirmed['#' + w] = true; else delete S.confirmed['#' + w]; }
-  function nvWhOf(k) { if (NV.kFor !== S.plan) { NV.kFor = S.plan; NV.kWh = {}; (S.plan || []).forEach(function (r) { NV.kWh[r.key] = r.wh; }); } return NV.kWh[k]; }
-  isConfirmed = function (k) { return nvDone(nvWhOf(k)); };
-  // TI left: after the checked warehouses and the one that is open.
-  sendOfItem = function (item) { var t = 0; S.plan.forEach(function (x) { if (x.item === item && !x.locked && (nvDone(x.wh) || (x.wh === NV.wh && NV.m === 'plan'))) t += S.final[x.key] || 0; }); return t; };
-  chipTotals = function () { var o = { byWh: {}, units: 0, lines: 0, sug: 0 }; S.plan.forEach(function (r) { var q = r.locked ? 0 : S.final[r.key] || 0; if (!q) return; var x = o.byWh[r.wh] = o.byWh[r.wh] || { units: 0, lines: 0 }; x.units += q; x.lines++; o.units += q; o.lines++; }); return o; };
+  /* As in the old screens: a suggested quantity is grey and counts only once its box is clicked, typed in or changed with − / +
+     (isConfirmed, sendQ and totals are the old functions). */
+  function nvSug(r) { return r.locked ? 0 : r.rec + (S.starters ? r.starter : 0); }
+  /** What the plan suggests, picked or not: the big number of every warehouse. */
+  chipTotals = function () { var o = { byWh: {}, units: 0, lines: 0, sug: 0 }; S.plan.forEach(function (r) { var q = nvSug(r); if (!q) return; var x = o.byWh[r.wh] = o.byWh[r.wh] || { units: 0, lines: 0 }; x.units += q; x.lines++; o.units += q; o.lines++; }); return o; };
+  /** A plan kept from before 28 Dec 2026 has whole warehouses checked ('#' + warehouse): all their quantities are selected. */
+  function nvOldChecks() {
+    var c = S.confirmed; if (!c || !S.plan) return;
+    Object.keys(c).forEach(function (k) { if (k.charAt(0) !== '#') return; delete c[k]; S.plan.forEach(function (r) { if ('#' + r.wh === k && !r.locked && S.final[r.key] > 0) c[r.key] = true; }); });
+  }
+  function nvWhN(n) { return n + ' warehouse' + (n === 1 ? '' : 's'); }
   function nvSteps() {
     return '<ol class="steps">' + ['Files', 'Quantities', 'Download'].map(function (x, i) {
       var k = i + 1, ok = k === 1 || (S.plan && S.plan.length);
@@ -232,7 +234,7 @@
   function nvStep(n) { nvModalBack(); NV.step = n; renderPlan(); window.scrollTo(0, 0); }
   renderPlan = function () {
     if (NV.m !== 'plan') return;
-    nvModalBack(); $('bar').classList.add('hidden');
+    nvModalBack(); nvOldChecks(); $('bar').classList.add('hidden');
     if (NV.plat === 'other') {
       $('app').innerHTML = '<div class="nh"><h1>Plan another platform by hand</h1>' + nvPlatSeg() + '</div><div class="card" id="manPlan"><div id="manBody"></div></div>'; nvWire(); drawManual(); return;
     }
@@ -276,7 +278,7 @@
     var q = S.final[r.key] || 0, inc = r.incoming + r.appIncoming - (r.shipped || 0), on = r.incoming + r.appIncoming, no = Math.max(0, on - (oq[PlanCore.whNorm(r.wh) + '|' + Number(r.item)] || 0)), over = q > r.max || (q > 0 && r.locked), D = r.daysOnHand, zero = '<span class="muted">–</span>';
     var at = ' data-wh="' + esc(r.wh) + '" data-it="' + r.item + '"', cell = function (l, v, c) { return '<div class="c ' + (c || '') + '"><span class="lbl">' + l + '</span>' + v + '</div>'; };
     var why = function (t) { return ' class="hv nvw" tabindex="0" data-w="' + esc(t) + '"'; };
-    return '<div class="line' + (S.edited && r.key in S.edited ? ' send' : '') + (r.locked ? ' lock' : '') + '" data-k="' + esc(r.key) + '">' +
+    return '<div class="line' + (isConfirmed(r.key) && q > 0 ? ' send' : '') + (r.locked ? ' lock' : '') + '" data-k="' + esc(r.key) + '">' +
       '<div class="nm">' + (r.sku ? esc(r.sku) : nvPill('No SKU', 'warn')) + '<small>' + r.item + (r.group ? ' · ' + esc(r.group) : ' · no group') + (r.kind && r.kind !== 'est' ? ' · ' + esc(r.status) : '') + (r.locked ? ' · <b>' + esc(r.note || 'Locked: ' + r.remarks) + '</b>' : r.note ? ' · <b>' + esc(r.note) + '</b>' : '') + (r.starter && !r.locked ? ' · starter ' + r.starter : '') + '</small></div>' +
       cell('Per day', '<span' + why('Sells ' + fmt(r.rate) + ' a day|Last 7 days: ' + fmt(r.s7) + '|Last 15 days: ' + fmt(r.s15) + '|Last 30 days: ' + fmt(r.s30) + '|The highest daily average is used') + '>' + fmt(r.rate) + '</span>', 'pd') +
       cell('W/D', '<span' + why('Stock on Blinkit|Warehouse: ' + (r.whKnown === false ? 'not known' : fmt(r.whStock)) + '|Dark stores and on their way there: ' + fmt(r.dsStock) + '|Total: ' + fmt(r.whStock + r.dsStock)) + '>' + (r.whKnown === false ? fmt(r.whStock + r.dsStock) : fmt(r.whStock) + '/' + fmt(r.dsStock)) + '</span>') +
@@ -285,7 +287,7 @@
       cell('Planned', (inc || on ? '<span class="plTip" data-k="' + esc(r.key) + '"' + at + ' data-n="' + inc + '">' + fmt(inc) + '</span>' : zero) + (no > 0 ? '<small class="noro">' + fmt(no) + ' no RO</small>' : '')) +
       cell('Days now', D == null ? '–' : '<span class="pill ' + nvDaysCls(D) + ' hv nvw" tabindex="0" data-w="' + esc('Lasts ' + fmtDays(D) + ' days|Stock: ' + fmt(r.whStock + r.dsStock) + '|Delivered: + ' + fmt(r.delivered || 0) + '|Sells a day: ÷ ' + fmt(r.rate, 1) + (r.elapsed ? '|Days since the stock date: − ' + r.elapsed : '') + '|With shipped and planned too: ' + fmtDays(r.daysNow) + ' days') + '">' + fmtDays(D) + '</span>', 'dn') +
       cell('Blinkit max', fmt(r.max)) +
-      '<div class="c snd"><span class="lbl">Send</span><button class="st" data-by="-1" aria-label="Less"' + (r.locked || !can('Planner') ? ' disabled' : '') + '>−</button><input type="number" min="0" step="1" inputmode="numeric" aria-label="Send ' + esc(r.sku || r.item) + '" class="q' + (over ? ' over' : '') + '" value="' + (q || '') + '" placeholder="0"' + (r.locked || !can('Planner') ? ' disabled' : '') + '><button class="st" data-by="1" aria-label="More"' + (r.locked || !can('Planner') ? ' disabled' : '') + '>+</button></div>' +
+      '<div class="c snd"><span class="lbl">Send</span><button class="st" data-by="-1" aria-label="Less"' + (r.locked || !can('Planner') ? ' disabled' : '') + '>−</button><input type="number" min="0" step="1" inputmode="numeric" aria-label="Send ' + esc(r.sku || r.item) + '" class="q' + (over ? ' over' : '') + (isConfirmed(r.key) ? '' : ' pend') + '" value="' + (q || '') + '" placeholder="0"' + (r.locked || !can('Planner') ? ' disabled' : '') + '><button class="st" data-by="1" aria-label="More"' + (r.locked || !can('Planner') ? ' disabled' : '') + '>+</button></div>' +
       tiCell(r) + cell('Days after', '<span class="dAfter">' + fmtDays(daysAfter(r, q)) + '</span>', 'da') + '</div>';
   }
   var NV_COLS = [['sku', 'Item'], ['rate', 'Per day'], ['stock', 'W/D'], ['deliv', 'Delivered'], ['ship', 'Shipped'], ['plan', 'Planned'], ['days', 'Days now'], ['max', 'Blinkit max'], ['send', 'Send'], ['ti', 'TI left'], ['after', 'Days after']];
@@ -297,9 +299,9 @@
     var oq = {}; (S.boot.openROs || []).forEach(function (x) { if (x.status === 'Planned' || x.status === 'Created') { var k = PlanCore.whNorm(x.wh) + '|' + Number(x.item); oq[k] = (oq[k] || 0) + sentQty(x); } });
     var all = S.plan.filter(function (r) { return r.wh === NV.wh; }), g = NV.grp || '', gs = groupList();
     var keep = NV.keep && NV.keep.wh === NV.wh ? NV.keep.k : {};
-    var rs = all.filter(function (r) { return (!g || r.group === g) && (!NV.only || S.final[r.key] > 0 || (r.locked && r.note) || (S.edited && r.key in S.edited) || keep[r.key]); });
+    var rs = all.filter(function (r) { return (!g || r.group === g) && (!NV.only || S.final[r.key] > 0 || (r.locked && r.note) || isConfirmed(r.key) || keep[r.key]); });
     NV.keep = { wh: NV.wh, k: {} }; rs.forEach(function (r) { NV.keep.k[r.key] = 1; });
-    var sug = function (r) { return r.locked ? 0 : r.rec + (S.starters ? r.starter : 0); };
+    var sug = nvSug;
     rs.sort(function (a, b) { return sug(b) - sug(a) || (a.daysNow == null ? 999 : a.daysNow) - (b.daysNow == null ? 999 : b.daysNow) || a.item - b.item; }); if (S.lineSort) rs = sortLines(rs);
     var noG = all.filter(function (r) { return !r.group && S.final[r.key] > 0; }).length, act = document.activeElement && document.activeElement.classList.contains('q') && document.activeElement.closest('.line'), foc = act && act.getAttribute('data-k'), y = window.scrollY;
     $('nvPlan').innerHTML = '<div class="qty' + (NV.items ? ' items' : '') + '"><nav class="whs" id="nvWhs" aria-label="Warehouses"></nav><section><div class="nh sub"><div><h1><button class="back ph" id="whBack" aria-label="Back to warehouses">' + nvIcon('M15 5l-7 7 7 7') + '</button>' + esc(shWh(NV.wh)) + '</h1><p class="muted" id="whSum"></p></div><div class="tools">' +
@@ -307,7 +309,10 @@
       '<details class="more"><summary class="btn">More</summary><div><button data-x="reset">Back to suggested</button><button data-x="fill">Same quantity for all</button>' + (S.lineSort ? '<button data-x="sort">Usual order</button>' : '') + '<button data-x="xls">Download the plan (Excel)</button></div></details></div></div>' +
       noBlockHtml([NV.wh]) + (noG ? '<div class="msg warn">' + noG + ' item(s) have no ' + gs.join('/') + ' group, so they cannot be ordered. An admin sets it in Settings → Items.</div>' : '') + (S.ti && !S.ti.ok ? tiInfoHtml() : '') +
       '<div class="lines" id="lines"><div class="line head">' + NV_COLS.map(function (c) { var on = S.lineSort && S.lineSort.key === c[0]; return '<button class="srt' + (on ? ' on' : '') + (c[0] === 'sku' ? ' l' : '') + (c[0] === 'send' ? ' snd' : '') + '" data-s="' + c[0] + '" title="Sort by ' + c[1] + '">' + c[1] + (on ? (S.lineSort.dir > 0 ? ' ▲' : ' ▼') : '') + '</button>'; }).join('') + '</div>' +
-      (rs.map(function (r) { return nvRow(r, oq); }).join('') || '<p class="muted pad">Nothing to send here.' + (NV.only ? ' Untick “Only items to send” to see every item.' : '') + '</p>') + '</div></section></div>';
+      (gs.concat(['']).map(function (x) {
+        var a = rs.filter(function (r) { return x ? r.group === x : gs.indexOf(r.group) < 0; });
+        return a.length ? '<div class="gh" data-g="' + esc(x) + '"><b>' + (x ? esc(x) : 'No group') + '</b><span class="gs"></span></div>' + a.map(function (r) { return nvRow(r, oq); }).join('') : '';
+      }).join('') || '<p class="muted pad">Nothing to send here.' + (NV.only ? ' Untick “Only items to send” to see every item.' : '') + '</p>') + '</div></section></div>';
     renderBar();
     $('nvWhs').onclick = function (e) { var b = e.target.closest('[data-wh]'); if (!b) return; NV.wh = b.getAttribute('data-wh'); NV.items = true; NV.keep = null; nvQty(); if (nvPhone()) window.scrollTo(0, 0); };
     $('whBack').onclick = function () { NV.items = false; nvQty(); window.scrollTo(0, 0); };
@@ -315,7 +320,7 @@
     $('nvPlan').querySelector('.more').onclick = function (e) {
       var x = e.target.getAttribute('data-x'); if (!x) return; this.open = false; var rows = rs.filter(function (r) { return !r.locked; });
       if (x === 'xls') exportPlan(); if (x === 'sort') { S.lineSort = null; store('bp_line_sort', null); nvQty(); }
-      if (x === 'reset') appConfirm('Put every quantity of ' + shWh(NV.wh) + (g ? ' (' + g + ')' : '') + ' back to the suggestion?', 'Back to suggested', 'p').then(function (ok) { if (!ok) return; rows.forEach(function (r) { delete S.edited[r.key]; S.final[r.key] = sug(r); }); nvQty(); });
+      if (x === 'reset') appConfirm('Put every quantity of ' + shWh(NV.wh) + (g ? ' (' + g + ')' : '') + ' back to the suggestion? They turn grey again and are not selected.', 'Back to suggested', 'p').then(function (ok) { if (!ok) return; rows.forEach(function (r) { delete S.edited[r.key]; if (S.confirmed) delete S.confirmed[r.key]; S.final[r.key] = sug(r); }); nvQty(); });
       if (x === 'fill') appDialog({ msg: 'The same quantity for the ' + rows.length + ' items shown at ' + shWh(NV.wh) + (g ? ' (' + g + ')' : '') + '. Never above Blinkit\'s max.', ok: 'Fill', input: { numeric: true, placeholder: 'Quantity', check: function (v) { return /^\d+$/.test(v) ? '' : 'Enter a whole number.'; } } }).then(function (a) { if (!a.ok) return; rows.forEach(function (r) { var v = Math.min(Number(a.value), r.max); S.final[r.key] = v; S.edited[r.key] = v; }); nvQty(); });
     };
     var box = $('lines');
@@ -330,31 +335,37 @@
   function nvTyped(i) {
     var ln = i.closest('.line'), k = ln.getAttribute('data-k'), v = Math.max(0, Math.round(Number(i.value) || 0)), r = S.plan.filter(function (x) { return x.key === k; })[0];
     S.final[k] = v; S.edited[k] = v; var was = i.classList.contains('over'); i.classList.toggle('over', v > r.max); if (v > r.max && !was) nvShake(i);
-    ln.classList.add('send'); ln.querySelector('.dAfter').textContent = fmtDays(daysAfter(r, v)); refreshTiCells(r.item); renderBar();
+    i.classList.remove('pend'); ln.classList.toggle('send', v > 0); ln.querySelector('.dAfter').textContent = fmtDays(daysAfter(r, v)); refreshTiCells(r.item); renderBar();
   }
   renderBar = function () {
     saveDraftState(); if (NV.m !== 'plan' || NV.step !== 2 || !S.plan || !$('nvWhs')) return;
-    var ct = chipTotals(), t = totals(), whs = nvWhs(), done = whs.filter(nvDone), low = {};
-    S.plan.forEach(function (r) { if (r.rate > 0 && r.daysOnHand != null && r.daysOnHand < 7) low[r.wh] = (low[r.wh] || 0) + 1; });
-    $('nvWhs').innerHTML = '<div class="wt"><b>Warehouses</b> <span class="muted">' + done.length + ' of ' + whs.length + ' checked</span></div><div class="wl">' + whs.map(function (w) {
-      var u = ct.byWh[w] ? ct.byWh[w].units : 0, d = nvDone(w); return '<button data-wh="' + esc(w) + '"' + (w === NV.wh ? ' aria-current="true"' : '') + '><span><b>' + esc(shWh(w)) + '</b><small class="' + (d ? 'okt' : low[w] ? 'badt' : '') + '">' + (d ? '✓ Checked' : low[w] ? low[w] + ' running out' : 'Enough for now') + '</small></span><b>' + fmt(u) + '</b></button>'; }).join('') + '</div>';
-    var u0 = ct.byWh[NV.wh] ? ct.byWh[NV.wh].units : 0; if ($('whSum')) $('whSum').textContent = fmt(u0) + ' units. Change only what looks wrong.';
-    var left = whs.filter(function (w) { return w !== NV.wh && !nvDone(w); }), nx = left.filter(function (w) { return whs.indexOf(w) > whs.indexOf(NV.wh); })[0] || left[0];
-    $('bar').innerHTML = '<div class="sum"><b>' + fmt(t.units) + ' units</b> checked in ' + Object.keys(t.byWh).length + ' warehouse' + (Object.keys(t.byWh).length === 1 ? '' : 's') + (t.bad ? ' <span class="badt">' + t.bad + ' above Blinkit max</span>' : '') + '</div>' +
-      (can('Planner') ? '<button class="btn chk" id="bNext">' + (nx ? 'Checked, next: ' + esc(shWh(nx)) : nvDone(NV.wh) ? 'All checked' : 'Checked') + '</button>' : '') + '<button class="btn p" id="bFin"' + (t.lines && !t.bad ? '' : ' disabled') + '>Finish the plan</button>';
-    $('bar').classList.remove('hidden'); $('bar').classList.toggle('list', !NV.items);
-    $('bFin').onclick = function () { nvStep(3); };
-    if ($('bNext')) $('bNext').onclick = function () {
-      var bad = nvNeeds(NV.wh).filter(function (r) { return S.final[r.key] > r.max; })[0];
-      if (bad) { nvShake(document.querySelector('.line[data-k="' + CSS.escape(bad.key) + '"] .q')); toast((bad.sku || bad.item) + ' is above Blinkit\'s max of ' + fmt(bad.max) + '.', 4000); return; }
-      nvCheck(NV.wh, true); saveDraftState(); if (nx) { NV.wh = nx; NV.keep = null; } else if (nvPhone()) NV.items = false; nvQty(); window.scrollTo(0, 0);
+    var ct = chipTotals(), t = totals(), whs = nvWhs(), n = Object.keys(t.byWh).length, low = {}, by = {}, U = function (o, w) { return o.byWh[w] ? o.byWh[w].units : 0; };
+    S.plan.forEach(function (r) {
+      if (r.rate > 0 && r.daysOnHand != null && r.daysOnHand < 7) low[r.wh] = (low[r.wh] || 0) + 1;
+      if (r.wh !== NV.wh) return; var g = groupList().indexOf(r.group) < 0 ? '' : r.group, x = by[g] = by[g] || { u: 0, n: 0, s: 0 }, q = sendQ(r); x.s += nvSug(r); if (q > 0) { x.u += q; x.n++; }
+    });
+    $('nvWhs').innerHTML = '<div class="wt"><b>Warehouses</b> <span class="muted">' + n + ' of ' + whs.length + ' selected</span></div><div class="wl">' + whs.map(function (w) {
+      var u = U(t, w); return '<button data-wh="' + esc(w) + '"' + (w === NV.wh ? ' aria-current="true"' : '') + '><span><b>' + esc(shWh(w)) + '</b><small class="' + (low[w] ? 'badt' : '') + '">' + (low[w] ? low[w] + ' running out' : 'Enough for now') + '</small></span><span class="wn"><b>' + fmt(U(ct, w)) + '</b><small class="' + (u ? 'okt' : '') + '">' + fmt(u) + ' selected</small></span></button>'; }).join('') + '</div>';
+    if ($('whSum')) $('whSum').innerHTML = fmt(U(ct, NV.wh)) + ' units suggested, <b>' + fmt(U(t, NV.wh)) + ' selected</b>. Click a quantity to select it.';
+    Array.prototype.forEach.call(document.querySelectorAll('#lines .gh'), function (h) {
+      var x = by[h.getAttribute('data-g')] || { u: 0, n: 0, s: 0 }; h.classList.toggle('on', x.u > 0);
+      h.querySelector('.gs').innerHTML = '<b>' + fmt(x.u) + ' selected</b>' + (x.n ? ' in ' + x.n + ' item' + (x.n === 1 ? '' : 's') : '') + ' <span class="muted">of ' + fmt(x.s) + ' suggested</span>';
+    });
+    $('bar').innerHTML = '<div class="sum"><b>' + fmt(t.units) + ' units</b> selected in ' + nvWhN(n) + (t.bad ? ' <span class="badt">' + t.bad + ' above Blinkit max</span>' : '') + '</div>' +
+      '<button class="btn p" id="bFin"' + (t.lines ? '' : ' disabled') + '>Finish the plan</button>';
+    $('bar').classList.remove('hidden');
+    $('bFin').onclick = function () {
+      var bad = t.bad && S.plan.filter(function (r) { var q = sendQ(r); return q > r.max || (q > 0 && r.locked); })[0]; if (!bad) { nvStep(3); return; }
+      if (NV.wh !== bad.wh || NV.grp) NV.keep = null; NV.wh = bad.wh; NV.grp = ''; NV.items = true; nvQty();
+      var q = document.querySelector('.line[data-k="' + CSS.escape(bad.key) + '"] .q'); if (q) { q.closest('.line').scrollIntoView({ block: 'center' }); nvShake(q); }
+      toast((bad.sku || bad.item) + ' at ' + shWh(bad.wh) + ' is above Blinkit\'s max of ' + fmt(bad.max) + '. Lower it first.', 5000);
     };
   };
   /* Step 3 is the old "Create ROs" window (its checks, file and saving), opened inside the page. */
   /** The saved lines go back to the suggestion, whichever way the page after saving is left. */
   function nvSavedOff(done) {
     var s = NV.saved; if (!s) return; NV.saved = null;
-    s.keys.forEach(function (k) { if (S.edited) delete S.edited[k]; }); s.whs.forEach(function (w) { nvCheck(w, false); }); if (!done) { S.snapOnce = true; setTimeout(function () { freshPlan(true); }, 0); }
+    s.keys.forEach(function (k) { if (S.edited) delete S.edited[k]; if (S.confirmed) delete S.confirmed[k]; }); if (!done) { S.snapOnce = true; setTimeout(function () { freshPlan(true); }, 0); }
   }
   function nvModalBack(done) { var x = $('modalBoxOld'); if (!x) return; nvSavedOff(done); var p = $('modalBox'); if (p) p.remove(); x.id = 'modalBox'; NV.inPage = false; }
   openModal = function (html) { if (NV.inPage === 'open') { NV.inPage = true; $('modalBox').innerHTML = html; return; } nvModalBack(); OLD.openModal(html); };
@@ -362,10 +373,10 @@
   function nvDownload() {
     S.filter.whs = []; S.filter.picks = []; S.filter.q = '';
     var t = totals(), ct = chipTotals(), rest = nvWhs().filter(function (w) { return !t.byWh[w] && ct.byWh[w] && ct.byWh[w].units > 0; }); NV.saved = null;
-    $('nvPlan').innerHTML = '<div class="dl"><section id="nvCreate" class="card"></section><aside><div class="big3"><b>' + fmt(t.units) + '</b> units checked in ' + Object.keys(t.byWh).length + ' warehouse' + (Object.keys(t.byWh).length === 1 ? '' : 's') + '</div>' +
-      (rest.length ? '<h2>Not checked yet</h2><p class="muted">These are left out until you check them.</p>' + rest.map(function (w) { return '<div class="jr"><div class="jt"><b>' + esc(shWh(w)) + '</b><span class="muted">' + fmt(ct.byWh[w].units) + ' units suggested</span></div><div class="ja"><button class="btn" data-see="' + esc(w) + '">Check</button></div></div>'; }).join('') : '') + '</aside></div>';
+    $('nvPlan').innerHTML = '<div class="dl"><section id="nvCreate" class="card"></section><aside><div class="big3"><b>' + fmt(t.units) + '</b> units selected in ' + nvWhN(Object.keys(t.byWh).length) + '</div>' +
+      (rest.length ? '<h2>Nothing selected here</h2><p class="muted">These warehouses are left out of this plan.</p>' + rest.map(function (w) { return '<div class="jr"><div class="jt"><b>' + esc(shWh(w)) + '</b><span class="muted">' + fmt(ct.byWh[w].units) + ' units suggested</span></div><div class="ja"><button class="btn" data-see="' + esc(w) + '">Open</button></div></div>'; }).join('') : '') + '</aside></div>';
     $('nvPlan').querySelector('aside').onclick = function (e) { var b = e.target.closest('[data-see]'); if (b) { NV.wh = b.getAttribute('data-see'); NV.items = true; nvStep(2); } };
-    if (!t.lines) { $('nvCreate').innerHTML = '<h1>Nothing is checked yet</h1><p class="muted">Check at least one warehouse first.</p><button class="btn p big" id="bBack2">Back to quantities</button>'; $('bBack2').onclick = function () { nvStep(2); }; return; }
+    if (!t.lines) { $('nvCreate').innerHTML = '<h1>Nothing is selected yet</h1><p class="muted">Click at least one quantity first.</p><button class="btn p big" id="bBack2">Back to quantities</button>'; $('bBack2').onclick = function () { nvStep(2); }; return; }
     $('modalBox').id = 'modalBoxOld'; $('nvCreate').innerHTML = '<div id="modalBox"></div>'; NV.inPage = 'open'; S.filter.whs = Object.keys(t.byWh);
     OLD.openCreate(); S.filter.whs = [];
     new MutationObserver(function (x, me) {
@@ -378,9 +389,9 @@
   api = function (fn) {
     var p = OLD.api.apply(null, arguments);
     if (fn === 'createROs' && NV.m === 'plan') { var ls = arguments[2].lines; p = p.then(function (r) {
-      var at = {}, s = { keys: [], whs: [] }; ls.forEach(function (l) { at[l.wh + '|' + l.item] = 1; if (s.whs.indexOf(l.wh) < 0) s.whs.push(l.wh); }); S.plan.forEach(function (x) { if (at[x.wh + '|' + x.item]) s.keys.push(x.key); }); NV.saved = s;
+      var at = {}, s = { keys: [] }; ls.forEach(function (l) { at[l.wh + '|' + l.item] = 1; }); S.plan.forEach(function (x) { if (at[x.wh + '|' + x.item]) s.keys.push(x.key); }); NV.saved = s;
       // Reloading the page now must not offer the same lines again.
-      try { var d = JSON.parse(load(DRAFT_STATE) || 'null'); if (d) { s.keys.forEach(function (k) { delete (d.edited || {})[k]; }); s.whs.forEach(function (w) { delete (d.confirmed || {})['#' + w]; }); store(DRAFT_STATE, JSON.stringify(d)); } } catch (e) { /* kept as it was */ }
+      try { var d = JSON.parse(load(DRAFT_STATE) || 'null'); if (d) { s.keys.forEach(function (k) { delete (d.edited || {})[k]; delete (d.confirmed || {})[k]; }); store(DRAFT_STATE, JSON.stringify(d)); } } catch (e) { /* kept as it was */ }
       return r;
     }); }
     return p;
