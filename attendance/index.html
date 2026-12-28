@@ -4237,7 +4237,8 @@
   function openStaffForm(i) {
     var isNew = i < 0, e = isNew ? { id: '', name: '', salary: '', joinDate: todayLocal(), phone: '', active: true, role: 'EMPLOYEE' } : S.staff.list[i];
     var html = '<h2 style="margin-top:0">' + (isNew ? 'Add employee' : esc(e.name)) + '</h2>' +
-      (isNew ? '<div class="field"><label>Employee ID</label><input id="sfId" class="inp" autocapitalize="characters" placeholder="e.g. E010"></div>' : '') +
+      (isNew ? '<div class="field"><label>Employee ID</label><input id="sfId" class="inp" autocapitalize="characters" placeholder="e.g. E010" value="' + esc(S.staff.nextId || '') + '">' +
+        (S.staff.nextId ? '<p class="muted small" style="margin:4px 0 0">Filled in automatically: the last ID + 1.</p>' : '') + '</div>' : '') +
       '<div class="field"><label>Name</label><input id="sfName" class="inp" value="' + esc(e.name) + '"></div>' +
       '<div class="grid2"><div class="field"><label>' + (isNew ? 'Monthly salary' : 'Current salary') + '</label><input id="sfSalary" class="inp" inputmode="decimal" value="' + esc(e.salary) + '"' +
         (isNew ? '' : ' readonly style="background:var(--bg)"') + '></div>' +
@@ -4339,7 +4340,11 @@
     var isNew = i < 0;
     var data = { isNew: isNew, id: isNew ? $('sfId').value : S.staff.list[i].id, name: $('sfName').value, salary: $('sfSalary').value,
       joinDate: $('sfJoin').value, phone: $('sfPhone').value };
-    if (isNew) data.pin = $('sfPin').value;
+    if (isNew) {
+      data.pin = $('sfPin').value;
+      // Left as filled in: the server gives the next free ID when saving, also if someone else just added an employee.
+      if (S.staff.nextId && data.id.trim().toUpperCase() === S.staff.nextId) data.id = '';
+    }
     else {
       data.active = $('sfActive').checked;
       if (data.active !== S.staff.list[i].active) {
@@ -4360,7 +4365,7 @@
     if ($('sfRole')) data.role = $('sfRole').value;
     $('sfSave').disabled = true;
     api('adminSaveStaff', S.token, data).then(function (r) {
-      var saved = (r.list || []).filter(function (e) { return e.id === String(data.id).trim().toUpperCase(); })[0];
+      var saved = (r.list || []).filter(function (e) { return e.id === String(r.newId || data.id).trim().toUpperCase(); })[0];
       if (data.role && saved && saved.role !== data.role) {
         // An older Code.gs ignores roles it doesn't know (e.g. Guard) and keeps Employee.
         renderStaff(r);
@@ -4369,7 +4374,7 @@
           'into Apps Script, then Deploy → Manage deployments → ✏ Edit → New version → Deploy, and save again.');
         return;
       }
-      closeModal(); renderStaff(r); toast('Saved');
+      closeModal(); renderStaff(r); toast(r.newId ? 'Saved. Employee ID: ' + r.newId : 'Saved');
     })
       .catch(function (e) { $('sfSave').disabled = false; $('sfMsg').innerHTML = errBox(e); });
   }

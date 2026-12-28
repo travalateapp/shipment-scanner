@@ -2072,10 +2072,22 @@ function adminDeleteGroup(token, name) {
   return adminGroups(token);
 }
 
+/**
+ * The ID for the next new employee: the last one created + 1 (E015 → E016), same letters and zeros.
+ * Goes on from the highest number with those letters, so an ID is never given twice. '' = no ID ends in a number yet.
+ */
+function nextEmpId_() {
+  const ids = getPeople_().map(e => /^(.*?)(\d+)$/.exec(e.id)).filter(Boolean); // in the order they were added
+  if (!ids.length) return '';
+  const last = ids[ids.length - 1];
+  const top = Math.max.apply(null, ids.filter(m => m[1] === last[1]).map(m => Number(m[2])));
+  return last[1] + String(top + 1).padStart(last[2].length, '0');
+}
+
 function adminStaff(token) {
   const ctx = authAdmin_(token, 'manageEmployees');
   return {
-    canSetRole: ctx.perms.superAdmin, leaderKind: leaderKind_(todayStr_().slice(0, 7)),
+    nextId: nextEmpId_(), canSetRole: ctx.perms.superAdmin, leaderKind: leaderKind_(todayStr_().slice(0, 7)),
     list: getPeople_().filter(e => canEditEmployee_(ctx, e.id)).map(e => ({
       id: e.id, name: e.name, salary: salaryFor_(e, todayStr_().slice(0, 7)), baseSalary: e.salary, role: e.role, active: e.active,
       joinDate: e.joinDate, phone: e.phone, anywhere: e.anywhere, periods: periods_(e), increments: incrementsOf_(e), shiftStart: e.shiftStart, shiftEnd: e.shiftEnd, hourlyOt: e.hourlyOt, morningOt: e.morningOt, morningRanges: e.morningRanges, gender: e.gender, leaderboard: e.leaderboard, lateCut: e.lateCut, birthDate: e.birthDate,
@@ -2085,7 +2097,7 @@ function adminStaff(token) {
 }
 
 /**
- * data = { isNew, id, name, pin (new only), salary (new only; later changes are increments), joinDate, phone,
+ * data = { isNew, id (new: blank = the next one, see nextEmpId_), name, pin (new only), salary (new only; later changes are increments), joinDate, phone,
  *          active + leftOn (when deactivating) / activeFrom (when activating again), anywhere,
  *          shiftStart, shiftEnd (blank = company shift), hourlyOt, gender ('M' / 'F' / ''), birthDate ('MM-DD', no year; blank clears), role (super admin only) }
  */
@@ -2112,12 +2124,13 @@ function adminSaveStaff(token, data) {
   const sh = sheet_(SHEET.EMPLOYEES);
   ensureHeaders_(sh, EMP_HEADERS);
   const anyCol = headerIndex_(sh)['Mark From Anywhere'] + 1;
+  let newId = '';
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     forget_('employees');
     if (data.isNew) {
-      const id = String(data.id || '').trim().toUpperCase();
+      const id = newId = String(data.id || '').trim().toUpperCase() || nextEmpId_();
       if (!/^[A-Z0-9_-]{1,20}$/.test(id)) throw new Error('Employee ID can use letters, numbers, - and _ only.');
       if (findEmployee_(id)) throw new Error('Employee ID ' + id + ' already exists.');
       const pin = validPin_(data.pin);
@@ -2180,7 +2193,7 @@ function adminSaveStaff(token, data) {
   } finally {
     lock.releaseLock();
   }
-  return adminStaff(token);
+  return newId ? Object.assign(adminStaff(token), { newId: newId }) : adminStaff(token);
 }
 
 function adminResetPin(token, empId, newPin) {
