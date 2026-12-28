@@ -46,15 +46,17 @@ export async function sopTick(cx) {
   });
 }
 
-/** One day. Admins see everything, employees only their own. */
+/** One day. Admins see everything, employees only their own. next: what is set, but not for today, with its next day. */
 export async function sopDay(cx, token, day) {
   const emp = await requireSession(cx, token), now = clock(cx), today = now.slice(0, 10);
   day = DAY.test(String(day || '')) && day < today ? String(day) : today;
   const runs = (await rows(cx, 'SELECT * FROM sop_runs WHERE day = ? ORDER BY n', day)).map(toRun), have = new Set(runs.map(r => r.id));
-  const live = new Set((await directory(cx)).people.map(p => p.id));
-  const rest = (await active(cx)).filter(s => !have.has(s.id) && isOn(s, day) && s.people.some(p => live.has(p)))
+  const live = new Set((await directory(cx)).people.map(p => p.id)), sops = await active(cx), sees = r => emp.role === 'admin' || r.people.includes(emp.id);
+  const rest = sops.filter(s => !have.has(s.id) && isOn(s, day) && s.people.some(p => live.has(p)))
     .map(s => ({ id: s.id, day, name: s.name, people: s.people, from: s.from, to: s.to, state: day + 'T' + s.to <= now ? 'missed' : 'todo', log: [] }));
-  return { day, today, list: runs.concat(rest).filter(r => emp.role === 'admin' || r.people.includes(emp.id)).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.name.localeCompare(b.name)) };
+  const next = day !== today ? [] : sops.filter(s => sees(s) && !have.has(s.id) && !isOn(s, today))
+    .map(s => ({ id: s.id, name: s.name, people: s.people, days: s.days, from: s.from, to: s.to, on: [1, 2, 3, 4, 5, 6, 7].map(n => back(today, -n)).find(d => isOn(s, d)) || '' })).sort((a, b) => (a.on + a.from).localeCompare(b.on + b.from));
+  return { day, today, next, list: runs.concat(rest).filter(sees).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.name.localeCompare(b.name)) };
 }
 /** act: start | note | done. Only the chosen people, only today. */
 export const sopStep = (cx, token, id, act, text) => write(cx, async () => {
