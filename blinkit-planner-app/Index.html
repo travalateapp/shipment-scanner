@@ -1327,11 +1327,23 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     }));
   }
   function clearCaches() { store(CACHE_BOOT, null); store(CACHE_DASH, null); store('bp_cache_log', null); store('bp_cache_inv', null); store('bp_cache_ti', null); S.dash = null; S.logRows = null; S.logKey = null; S.logAll = null; }
+  /**
+   * S.boot.openROs / S.boot.delivered are THE list of ROs on the page: every save changes it, and every screen shows it.
+   * An answer (x) asked for before a save (v = SQ.v at that time) still has the RO as it was: its ROs are not taken.
+   */
+  function takeRos(x, v) {
+    if (!x || !S.boot) return x;
+    if (SQ.n > 0 || SQ.v !== v || !x.openROs) { x.openROs = S.boot.openROs; x.delivered = S.boot.delivered; }
+    else { S.boot.openROs = x.openROs; if (x.delivered) S.boot.delivered = x.delivered; }
+    if (S.dash && S.dash !== x) { S.dash.openROs = S.boot.openROs; S.dash.delivered = S.boot.delivered; }
+    return x;
+  }
+  /** A kept copy of the Dashboard, with the ROs as they are now. */
+  function dashOfNow(x) { if (x && S.boot && S.boot.openROs) { x.openROs = S.boot.openROs; x.delivered = S.boot.delivered; } return x; }
   function refreshBoot() {
+    var v = SQ.v;
     return api('getBoot', S.token).then(function (b) {
-      // Changes still being saved (instant saves) stay as they are on the page.
-      if (SQ.n > 0 && S.boot) { b.openROs = S.boot.openROs; b.delivered = S.boot.delivered; }
-      S.boot = b; cachePut(CACHE_BOOT, b); return b;
+      takeRos(b, v); S.boot = b; cachePut(CACHE_BOOT, b); return b;
     });
   }
 
@@ -1663,7 +1675,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
    * RO changes (calendar, reminder, Planned pop-up, RO Log) show on the page at once; the save runs in the background,
    * one after the other, with a small "Saving…" / "✓ Saved" pill. When the last one is done the page takes the sheet's
    * own answer; if a save fails, it says so and the page reads the sheet again (undoing what was not saved). */
-  var SQ = { n: 0, chain: Promise.resolve(), t: null };
+  var SQ = { n: 0, v: 0, chain: Promise.resolve(), t: null };
   function savePill(state, text) {
     var el = $('savePill'); clearTimeout(SQ.t);
     el.className = state === 'busy' ? '' : state; el.innerHTML = state === 'busy' ? '<span class="spin"></span> ' + esc(text) : esc(text);
@@ -1672,11 +1684,11 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   }
   function bgSave(fn, args) {
     if (fn === 'updateBatch' || fn === 'updateROLine') S.tidyWanted = true; // an RO may have left a month tab
-    SQ.n++; savePill('busy', 'Saving' + (SQ.n > 1 ? ' ' + SQ.n + ' changes' : '') + '…');
+    SQ.n++; SQ.v++; savePill('busy', 'Saving' + (SQ.n > 1 ? ' ' + SQ.n + ' changes' : '') + '…');
     var p = SQ.chain.then(function () { return apiCall(fn, args); });
     SQ.chain = p.then(function () {}, function () {});
     return p.then(function (r) {
-      SQ.n--;
+      SQ.n--; SQ.v++;
       if (SQ.n > 0) { savePill('busy', 'Saving' + (SQ.n > 1 ? ' ' + SQ.n + ' changes' : '') + '…'); return r; }
       savePill('ok', '✓ Saved');
       adoptServer(r);
@@ -1692,7 +1704,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       if (r && r.warnings && r.warnings.length) toast(r.warnings.join(' '), 7000);
       return r;
     }, function (e) {
-      SQ.n--;
+      SQ.n--; SQ.v++;
       savePill('bad', '⚠ Not saved: ' + e.message);
       toast('Not saved: ' + e.message + ' — showing the sheet as it is.', 8000);
       if (SQ.n === 0) resyncFromSheet();
@@ -1703,6 +1715,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (!r) return;
     if (r.openROs) { S.boot.openROs = r.openROs; if (S.dash) S.dash.openROs = r.openROs; }
     if (r.rows) { mergeLogRows(r.rows); syncDelivered(r.rows); }
+    cachePut(CACHE_BOOT, S.boot); // a refresh of the page opens with this
     redrawAfterSave();
   }
   function resyncFromSheet() {
@@ -3706,9 +3719,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     loadTi(false);
     if (!S.bulk && !S.dash && !S.projDashLoading) {
       var cd = cacheGet(CACHE_DASH);
-      if (cd) S.dash = cd;
-      S.projDashLoading = true;
-      api('getDashboard', S.token).then(function (d) { S.dash = d; cachePut(CACHE_DASH, d); S.projDashLoading = false; if (S.tab === 'proj') drawProj(); },
+      if (cd) S.dash = dashOfNow(cd);
+      S.projDashLoading = true; var v0 = SQ.v;
+      api('getDashboard', S.token).then(function (d) { S.dash = takeRos(d, v0); cachePut(CACHE_DASH, d); S.projDashLoading = false; if (S.tab === 'proj') drawProj(); },
         function () { S.projDashLoading = false; });
     }
     if (!S.inv && !S.projInv && !S.projInvLoading) {
@@ -4909,8 +4922,9 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /** The Dashboard data (for the Stock / Delivered / Shipped / Planned figures): the copy on the page, or read once. */
   function askDash() {
     if (S.dash && S.dash.rows) return Promise.resolve(S.dash);
-    var c = cacheGet(CACHE_DASH); if (c && c.rows) { S.dash = c; return Promise.resolve(c); }
-    return apiCall('getDashboard', [S.token]).then(function (d) { if (d && d.rows) { S.dash = d; cachePut(CACHE_DASH, d); } return d; }, function () { return null; });
+    var c = cacheGet(CACHE_DASH); if (c && c.rows) { S.dash = dashOfNow(c); return Promise.resolve(c); }
+    var v = SQ.v;
+    return apiCall('getDashboard', [S.token]).then(function (d) { if (d && d.rows) { S.dash = takeRos(d, v); cachePut(CACHE_DASH, d); } return d; }, function () { return null; });
   }
   /**
    * The figures Ask answers from: the plan on New Plan when one is worked out (today's Inventory — the same numbers
@@ -5572,15 +5586,14 @@ function getRoInvoiceStyles_() {
   function renderDash() {
     $('app').innerHTML = '<div id="dashOut" class="card muted">Loading…</div>';
     S.dashWh = S.dashWh || '';
-    var last = S.dash || cacheGet(CACHE_DASH), shown = '';
+    var last = dashOfNow(S.dash || cacheGet(CACHE_DASH)), shown = '', v = SQ.v;
     if (last) { S.dash = last; shown = JSON.stringify(last); drawDash(); }
     api('getDashboard', S.token).then(function (d) {
-      var js = JSON.stringify(d);
+      takeRos(d, v); var js = JSON.stringify(d);
       cachePut(CACHE_DASH, d);
       if (S.tab !== 'dash' || !$('dashOut')) { S.dash = d; return; }
       if (SQ.n === 0) prodProjFromDash(); // the Production App's projections (when the last save is old)
       if (js === shown) return; // nothing changed: keep the screen as it is
-      if (SQ.n > 0 && S.dash) { d.openROs = S.dash.openROs; d.delivered = S.dash.delivered; } // instant saves still running
       S.dash = d; drawDash();
     }, function (e) { if (!last) $('dashOut').innerHTML = msgs([e.message], 'bad'); else toast('Could not refresh the Dashboard: ' + e.message, 5000); });
   }
@@ -5877,11 +5890,10 @@ function getRoInvoiceStyles_() {
    * Follows the warehouse picked on the dashboard.
    */
   function initDashCal(d, rows, el) {
-    // The open ROs / delivered ROs as they are NOW: 💬 Ask and Projections fetch a fresh Dashboard in the background
-    // (S.dash is replaced without redrawing the calendar), so `d` can be an older copy whose lines were since marked
-    // Delivered. Always read the current list, and only Planned / Created lines count as open.
-    var openNow = function () { return ((S.dash && S.dash.openROs) || d.openROs || []).filter(function (r) { return r.status === 'Planned' || r.status === 'Created'; }); };
-    var dlvNow = function () { return (S.dash && S.dash.delivered) || d.delivered || []; };
+    // The open ROs / delivered ROs as they are NOW (S.boot, which every save changes). `d` and S.dash can be older copies, and
+    // S.dash is empty right after a plan's figures were saved: an RO marked Delivered then stayed in the pop-up.
+    var openNow = function () { return ((S.boot && S.boot.openROs) || d.openROs || []).filter(function (r) { return r.status === 'Planned' || r.status === 'Created'; }); };
+    var dlvNow = function () { return (S.boot && S.boot.delivered) || d.delivered || []; };
     var det = $('dCal'); if (!det) return;
     var KEEP_DLV = 20, DAYS = 51, start = addDays(today(), -KEEP_DLV), todayS = today(), c = dConf();
     var inWh = function (w) { return !S.dashWh || PlanCore.whNorm(w) === PlanCore.whNorm(S.dashWh); };

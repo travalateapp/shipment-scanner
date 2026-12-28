@@ -45,6 +45,7 @@
   }
   /** The old names of the screens, still used by the code above. */
   go = function (tab) {
+    if (NV.back) { var b = NV.back; NV.back = null; NV.hold = b.m === 'plan' && !!load(DRAFT_FILES); nvGo(b.m, b.set); return; }
     if (tab === 'plan') nvGo('plan', { plat: 'blinkit' });
     else if (tab === 'swiggy' || tab === 'zepto') nvGo('plan', { plat: tab });
     else if (tab === 'log') nvGo('orders', S.logPlat && S.logPlat !== 'blinkit' ? { sub: 'plat', oplat: S.logPlat } : {});
@@ -74,12 +75,12 @@
       $('nvSet').onclick = function () { nvGo('settings'); };
       $('nvFind').onkeydown = function (e) { if (e.key === 'Enter' && this.value.trim()) nvGo('orders', { q: this.value.trim(), oplat: '', page: 1, sel: '' }); if (e.key === 'Escape') { this.value = ''; if (NV.q && NV.m === 'orders') nvGo('orders', { q: '', sel: '' }); } };
     }
-    $('nav').innerHTML = ''; NV.m = 'today'; OLD.startApp();
+    $('nav').innerHTML = ''; NV.m = 'today'; var was = NV.back = nvWas(); OLD.startApp(); NV.back = null; if (was) nvWasOn(was);
     $('who').innerHTML = '<span title="' + esc(S.boot.user.role) + ' · build ' + PAGE_BUILD + '">' + esc(S.boot.user.name || S.boot.user.id) + '</span>';
     $('nav').innerHTML = ''; nvNav(); $('nvSet').classList.remove('hidden'); $('nvFind').classList.remove('hidden');
     nvDue();
   };
-  showLogin = function (note) { OLD.showLogin(note); if ($('nvSet')) { $('nvSet').classList.add('hidden'); $('nvFind').classList.add('hidden'); } document.body.setAttribute('data-nv', 'login'); if ($('askBtn')) $('askBtn').remove(); };
+  showLogin = function (note) { try { sessionStorage.removeItem('nv_at'); } catch (e) { /* not kept */ } OLD.showLogin(note); if ($('nvSet')) { $('nvSet').classList.add('hidden'); $('nvFind').classList.add('hidden'); } document.body.setAttribute('data-nv', 'login'); if ($('askBtn')) $('askBtn').remove(); };
   /** Screens of the old page keep their own drawing; the new heading goes above them. */
   function nvHead(html) { $('app').insertAdjacentHTML('afterbegin', html); nvWire(); }
   function nvSeg(id, list, cur) {
@@ -231,21 +232,22 @@
       return '<li class="' + (k === NV.step ? 'on' : k < NV.step ? 'done' : '') + '"><button data-step="' + k + '"' + (ok ? '' : ' disabled') + (k === NV.step ? ' aria-current="step"' : '') + '><span>' + (k < NV.step ? '✓' : k) + '</span>' + x + '</button></li>';
     }).join('') + '</ol>';
   }
-  function nvStep(n) { nvModalBack(); NV.step = n; renderPlan(); window.scrollTo(0, 0); }
+  function nvStep(n) { NV.hold = false; nvModalBack(); NV.step = n; renderPlan(); window.scrollTo(0, 0); }
   renderPlan = function () {
     if (NV.m !== 'plan') return;
     nvModalBack(); nvOldChecks(); $('bar').classList.add('hidden');
     if (NV.plat === 'other') {
       $('app').innerHTML = '<div class="nh"><h1>Plan another platform by hand</h1>' + nvPlatSeg() + '</div><div class="card" id="manPlan"><div id="manBody"></div></div>'; nvWire(); drawManual(); return;
     }
-    if (NV.step > 1 && !(S.plan && S.plan.length)) NV.step = 1;
+    var hold = NV.step > 1 && !(S.plan && S.plan.length); if (!hold) NV.hold = false; else if (!NV.hold) { NV.step = 1; hold = false; }
     $('app').innerHTML = '<div class="nh plan">' + nvSteps() + nvPlatSeg() + '</div><div id="nvPlan"></div>';
     nvWire(); $('app').querySelector('.steps').onclick = function (e) { var b = e.target.closest('[data-step]'); if (b && !b.disabled) nvStep(Number(b.getAttribute('data-step'))); };
-    if (NV.step === 1) nvFiles(); else if (NV.step === 2) nvQty(); else nvDownload();
+    if (hold) $('nvPlan').innerHTML = nvWait(8); else if (NV.step === 1) nvFiles(); else if (NV.step === 2) nvQty(); else nvDownload();
     if (!S.inv && !S.invTried) loadSheetInventory();
   };
   renderPlanOut = function () {
     if (NV.m !== 'plan' || NV.plat !== 'blinkit' || !$('nvPlan')) return;
+    if (NV.hold) { if (S.plan && S.plan.length) renderPlan(); return; } // after a refresh: the plan is being put back
     if (NV.step === 1) nvFilesFoot(); else if (NV.step === 2) { if (S.plan) nvQty(); else nvStep(1); }
   };
   function nvFiles() {
@@ -655,6 +657,27 @@
       bkSoon();
     });
     new MutationObserver(bkSoon).observe($('modal'), { attributes: true, attributeFilter: ['class'] });
+  }
+  /* ---- A refresh stays on the same screen, at the same place (this tab only; opening the Planner anew starts on Today). ---- */
+  var NV_KEEP = ['grp', 'only', 'splat', 'swh', 'sq', 'ss', 'cwh'], NV_AT = 'nv_at';
+  window.addEventListener('pagehide', function () {
+    if (!S.boot || !$('nav') || $('nav').classList.contains('hidden')) return;
+    var l = bkLoc(), x = {}; NV_KEEP.forEach(function (k) { x[k] = NV[k]; });
+    try { sessionStorage.setItem(NV_AT, JSON.stringify({ u: S.boot.user.id, l: l, x: x, st: BK.st })); } catch (e) { /* opens on Today */ }
+  });
+  function nvWas() {
+    if (BK.cur) return null; // not a refresh: the page is already in use
+    try { var w = JSON.parse(sessionStorage.getItem(NV_AT) || 'null'); sessionStorage.removeItem(NV_AT); } catch (e) { return null; }
+    if (!w || !w.l || w.u !== S.boot.user.id) return null;
+    Object.keys(w.x || {}).forEach(function (k) { if (NV_KEEP.indexOf(k) >= 0) NV[k] = w.x[k]; }); w.m = w.l.m; w.set = w.l.set; return w;
+  }
+  function nvWasOn(w) {
+    BK.st = Array.isArray(w.st) ? w.st : []; BK.cur = bkLoc(); bkSoon();
+    if (NV.hold) setTimeout(function () { if (NV.hold && NV.m === 'plan') nvStep(1); }, 20000); // the plan could not be put back
+    // Back to the same place in the list, once it is long enough again (not when the page was moved meanwhile).
+    var y = w.l.y || 0, end = Date.now() + 8000, stop = function () { end = 0; }; if (!y) return;
+    ['wheel', 'touchstart', 'mousedown', 'keydown'].forEach(function (n) { window.addEventListener(n, stop, { once: true, passive: true }); });
+    (function go1() { if (Date.now() > end) return; if (document.documentElement.scrollHeight - window.innerHeight >= y - 2) { window.scrollTo(0, y); if (!NV.hold) return; } setTimeout(go1, 100); })();
   }
   window.appBack = function () {
     if (!bkShut('askBox')) { closeAsk(); bkSoon(); return 'handled'; }

@@ -7,4 +7,5 @@ file are still the code in `Index.html` and `Planner.gs`; nothing there is chang
 - Only to look at it: `node blinkit-planner-app/new/build.mjs <folder>`.
 - **Not sent** (Today): units of an open RO that the Shipment Manager did not ship, found after the plan was made. They are not *Planned without RO*; the next plan leaves them out.
 - **Selecting quantities** (since 28 Dec 2026, as in the old screens): a suggested quantity is grey and counts only once its box is clicked, typed in or changed with − / +. Only selected quantities are counted, saved and put in the file. Items are listed as TBI, TBO, TBG, each with its own counter; every warehouse shows its suggested units with the selected units below.
+- **Refresh**: the page opens again on the same screen, warehouse and place in the list (`nvWas`, kept for this tab only).
 - Going back to the old screens: revert the commit that made this live, or make `planner/` with `OLD=1` (and use `OLD=1` in the workflow's build step too).
