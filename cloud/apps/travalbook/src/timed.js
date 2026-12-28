@@ -6,6 +6,7 @@ import { assignees } from './push.js';
 import { flushPush } from '../../../shared/firebase.js';
 import { loadTasks, mustAck } from './tasks.js';
 import { syncMaintenance } from '../../../shared/maintenance.js';
+import { sopTick } from './sop.js';
 import { cleanFiles } from '../../../shared/files.js';
 
 export const remindMe = (cx, token, at, text, ref) => write(cx, async () => {
@@ -29,7 +30,7 @@ export async function cancelReminder(cx, token, id) {
 }
 
 export async function tick(cx) {
-  const steps = [syncMaintenance, dueReminders, digest, ackNags];
+  const steps = [syncMaintenance, dueReminders, digest, ackNags, sopTick];
   if (new Date().getUTCMinutes() === 17) steps.push(cleanUp);
   for (const f of steps) { try { await f(cx); flushPush(cx); } catch (e) { cx.push.length = 0; console.error(f.name + ': ' + e.message); } }
 }
