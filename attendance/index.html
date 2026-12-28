@@ -3,6 +3,17 @@
 <head>
   <base target="_top">
   <meta charset="utf-8">
+  <script>
+    (function () {
+      try {
+        var n = navigator, u = n.userAgent;
+        if (!/github\.io$/.test(location.hostname) || /AttendanceApp|Android|iPhone|iPad|iPod|Mobile/i.test(u)) return;
+        if (n.standalone || window.matchMedia('(display-mode: standalone)').matches) return;
+        if (!/Windows NT|CrOS/.test(u) && n.maxTouchPoints > 0) return; // an iPad, or a phone showing the "desktop site"
+        location.replace('https://attendance.travalate.workers.dev/' + location.hash);
+      } catch (e) {}
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="company" content="<?= company ?>">
   <!-- iPhone: "Add to Home Screen" opens it full-screen with its own icon (GitHub Pages copy). -->

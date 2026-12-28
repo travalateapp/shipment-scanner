@@ -9,5 +9,19 @@ swap('serverUrl', html.slice(a, b + 5), `  /* On Cloudflare since Dec 2026. The 
 `);
 const c = html.indexOf("return 'The app server is not set up correctly."), d = html.indexOf(';', html.indexOf("deployment\\'s ID.'", c)); if (c < 0 || d < 0) throw new Error('The server message was not found');
 swap('message', html.slice(c, d + 1), "return 'The server is not answering right now. Please try again in a minute.';");
+// The old link (GitHub) on a computer goes to the new link. Phones, tablets, Home Screen icons and the Android app stay on it: they keep their login there.
+swap('charset', '  <meta charset="utf-8">\n', `  <meta charset="utf-8">
+  <script>
+    (function () {
+      try {
+        var n = navigator, u = n.userAgent;
+        if (!/github\\.io$/.test(location.hostname) || /AttendanceApp|Android|iPhone|iPad|iPod|Mobile/i.test(u)) return;
+        if (n.standalone || window.matchMedia('(display-mode: standalone)').matches) return;
+        if (!/Windows NT|CrOS/.test(u) && n.maxTouchPoints > 0) return; // an iPad, or a phone showing the "desktop site"
+        location.replace('https://attendance.travalate.workers.dev/' + location.hash);
+      } catch (e) {}
+    })();
+  </script>
+`);
 mkdirSync(at('public'), { recursive: true }); writeFileSync(at('public/index.html'), html); for (const f of ['favicon.png', 'apple-touch-icon.png']) cpSync(at('../../../attendance/' + f), at('public/' + f));
 console.log('apps/attendance/public/index.html written');
