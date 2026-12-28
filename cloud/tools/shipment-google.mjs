@@ -9,12 +9,12 @@ export const NEW = 'https://shipment.travalate.workers.dev', MAIN = 'Code', EXTR
 export function files({ fingerprint, closed }) {
   if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error('No fingerprint of the key.');
   const code = text(CODE), names = [...code.match(/PAGE_API_ = \{([^}]*)\}/)[1].replace(/\/\/.*$/gm, '').matchAll(/\w+/g)].map(m => m[0]), qc = /QC_TRACKER_SS_ID = "([^"]+)"/.exec(code)[1], check2 = text('../apps/shipment/check.js').split('/*CHECK2*/')[1].split('/*END*/')[0];
-  const post = text('../google-follow/ShipmentPost.gs.txt').replace('__KEY__', fingerprint).replace('__CLOSED__', String(closed === true)).replace('__SECOND__', qc).replaceAll('__NEW__', NEW);
+  const post = text('../google-follow/ShipmentPost.gs.txt').replace('__KEY__', fingerprint).replace('__CLOSED__', String(closed === true)).replaceAll('__SECOND__', qc).replaceAll('__NEW__', NEW);
   const main = text('../google-mover/moved.gs.txt').replace('function doGet()', 'function movedPage_()').replace('__POST__', () => post).replace('__RELOAD__', 'null').replace('__AT__', '0').replace('__HOW__', 'Please open the app again. On a computer open __NEW__').replaceAll('__NAME__', 'Shipment Manager').replaceAll('__NEW__', NEW).replace('__FOLDER__', 'shipment-app')
     .replace(/nothing here can read or change the Sheet\./, 'here the Sheet only follows the app.')
     // Also the names that the other files of this project use (reorder sidebar, clean-up): they must not write into tabs that belong to the app now.
     .replace('__STUBS__', () => [...new Set([...names, 'ensurePoSheet_', 'fullyCancelPo_'])].filter(n => n !== 'getBlinkitWarehouses').map(n => `function ${n}() { throw new Error(MOVED); }`).concat(warehouses(code), 'function archiveQcDnPdfs() {} // now done by the app itself').join('\n'));
-  return { [MAIN]: main, ShipmentFollower: `// Made by tools/shipment-google.mjs from cloud/google-follow/Follow.gs. Do not edit here.\nvar FOLLOWER_ = (function () {\n${text('../google-follow/Follow.gs')}\nreturn follow_;\n})();\n${check2}` };
+  return { [MAIN]: main, ShipmentFollower: `// Made by tools/shipment-google.mjs from cloud/google-follow/Follow.gs and PortalSave.gs. Do not edit here.\nvar FOLLOWER_ = (function () {\n${text('../google-follow/Follow.gs')}\nreturn follow_;\n})();\nvar PORTAL_SAVE_ = (function () {\n${text('../google-follow/PortalSave.gs')}\nreturn portalSave_;\n})();\n${check2}` };
 }
 /** The reorder sidebar in the Sheet still looks up the warehouses (only reading). */
 const warehouses = code => { const f = /^function getBlinkitWarehouses\(\) \{[^]*?\n\}/m.exec(code)[0], g = f.replace('  maint_();\n', '').replace('ensureWarehousesSheet_()', "SpreadsheetApp.getActiveSpreadsheet().getSheetByName('BLINKIT_WAREHOUSES')"); if (/maint_|ensureWare/.test(g)) throw new Error('getBlinkitWarehouses has changed.'); return g; };

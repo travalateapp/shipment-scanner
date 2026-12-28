@@ -265,6 +265,14 @@ changes both.
 - **Loaded at login:** the GRN & DN data starts loading in the background, so the Shipments chips and the dashboard
   are usually ready when opened.
 
+## Update from portals (admins and selected employees)
+
+The Debit notes screen has a button **Update from portals** on computers. It reads the last 60 days of GRNs and debit notes from Blinkit, Zepto and Swiggy,
+shows what will be saved, and saves it into the QC Issues Tracker after a click on *Save to the tracker*. New debit notes show at once and their PDFs are kept.
+
+- Who sees it: admins, and employees ticked for *Update from Portals* (Settings, People; they need *GRN & DN Check* too). `getPortalKnown` and `savePortalData` check it on the server.
+- The reading is done by the Chrome extension in `portal-extension/`; saving by `cloud/google-follow/PortalSave.gs`. Nothing is ever deleted; amounts of debit notes that are there already stay.
+
 ## Android app
 `shipment-android/` wraps this page as a phone app (teal app bar, bottom navigation). Inside the app the page's
 `google.script.run` calls go to `doPost` → `pageApiCall_` instead; only the functions in `PAGE_API_` (the ones the

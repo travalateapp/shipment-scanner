@@ -14,6 +14,7 @@
 How the apps talk to each other: Shipment Manager → Inventory (shipped stock), Production → Inventory
 (`productionIn`, `setInProduction`); both use the same shared secret (kept only in Apps Script, `XXXX` here).
 Box Scanner page → Shipment Manager web app.
+Chrome extension `portal-extension/` (Blinkit, Zepto, Swiggy) → Shipment Manager page → QC Issues Tracker.
 
 Setup for the four new apps: `_new-app-template/AUTO-DEPLOY.md`. Until it is set up: after a change is merged, copy the changed file into the Apps Script editor and use
 Deploy → Manage deployments → Edit → New version (same link).

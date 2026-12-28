@@ -10,6 +10,7 @@ on:
       - 'shipment-app/*.gs'
       - 'shipment-app/*.html'
       - 'cloud/google-follow/Follow.gs'
+      - 'cloud/google-follow/PortalSave.gs'
       - 'cloud/google-follow/ShipmentPost.gs.txt'
       - 'cloud/tools/shipment-google.mjs'
   workflow_dispatch:
