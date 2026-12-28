@@ -110,3 +110,6 @@ body.nv{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Ari
 @media (min-width:1500px){
  .qty,.sett{grid-template-columns:280px minmax(0,1fr);gap:24px}.two{grid-template-columns:minmax(0,2fr) minmax(360px,1fr)}.ord{grid-template-columns:minmax(0,1fr) minmax(440px,560px)}
 }
+/* All warehouses, one below the other: the name stays in view under the column names. */
+.gh.wh{background:#0f3460;color:#fff;border-left-color:#0f3460;padding:12px}.gh.wh>b{font-size:17px}.gh.wh .muted,.gh.wh.on .gs>b{color:#fff}.gh.wh .muted{opacity:.8}
+@media (min-width:761px){.gh.wh{position:sticky;top:98px;z-index:5}}
