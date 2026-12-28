@@ -15,3 +15,4 @@ After a change here: `node shipment-app/build-page.mjs` (once `npm ci` in `cloud
 
 **Going back to the screens before:** `OLD=1 node shipment-app/build-page.mjs`, then commit `shipment/`. The install checks that `shipment/`
 is made from the sources, so also rename this folder's two files or put `OLD=1` into the workflow. No data changes either way.
+- **Pack**: the boxes stay in view while the items scroll. On a computer the whole open box (a long one scrolls inside itself), on a phone the row of boxes with their units; a second tap on the open box goes up to it.
