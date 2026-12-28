@@ -1,7 +1,7 @@
 name: Set up the TravalBook helper (Google)
 
 # Makes or updates ONE Apps Script project of its own, "TravalBook helper (Cloudflare)": reset emails, the maintenance switch
-# of the apps still on Google, and the nightly copy to a Sheet. No other app's script is touched. Every run makes new secrets
+# of the apps still on Google, the nightly copy to a Sheet, and the Inventory's own Sheet every 10 minutes (Mirror.gs). No other app's script is touched. Every run makes new secrets
 # and gives them to the helper and to the test copy on Cloudflare. After the first run Pramil opens the project once and runs
 # setUpHelper to allow the permissions.
 
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   helper:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,6 +39,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_URL: https://travalbook.travalate.workers.dev
+          INVENTORY_SCRIPT_ID: ${{ secrets.INVENTORY_SCRIPT_ID }} # which Sheet belongs to the Inventory (Mirror.gs keeps it up to date)
           MAINT_SHEET_ID: 1aL2hPLcdkyyVrNqZQy6SLeavQXAhzdj4GUJJT9JUHA4 # private Sheet, the same ID as in every Code.gs
         run: node cloud/tools/google-helper.mjs
       - name: Remove the sign-in file

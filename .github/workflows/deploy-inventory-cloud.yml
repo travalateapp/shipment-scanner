@@ -35,6 +35,8 @@ jobs:
         run: npm run build:inventory
       - name: Compare with the old app's code (made-up stock)
         run: npm run test:inventory
+      - name: The Sheet that people look at (google/Mirror.gs)
+        run: node apps/inventory/test/mirror.test.mjs
       - name: Does the page open in a browser?
         run: sh tools/page-opens.sh inventory
       - name: File storage

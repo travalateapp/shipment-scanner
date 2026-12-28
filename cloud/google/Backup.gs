@@ -14,6 +14,7 @@ function turnOnNightlyCopy() {
 function nightlyCopy() {
   var bad = [], apps = (typeof HELPER !== 'undefined' && HELPER.APPS) || {};
   [''].concat(Object.keys(apps)).forEach(function (app) { try { copyOne_(app); } catch (e) { bad.push((app || 'travalbook') + ': ' + e.message); } });
+  PropertiesService.getScriptProperties().deleteProperty('MIRROR_inventory'); // once a night Mirror.gs writes everything again, also over what was typed by hand
   if (bad.length) throw new Error(bad.join(' | '));
 }
 var APP_ = null; // the app being copied; empty = TravalBook
