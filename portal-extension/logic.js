@@ -148,12 +148,12 @@ export async function blinkit(ctx) {
   const state = x => String(pick(x, [/^stostate$/, /^(ro)?(state|status)$/, /state$|status$/]) ?? '').toUpperCase();
   // An RO can be received in part and then expire, so the received quantity decides and not the status.
   const recd = x => pick(x, [/^totalgrnquantity$/, /grn(qty|quantity)$/]);
+  // ROs that were received well before the period need no closer look.
+  const long = day(since - 7 * DAY);
   const want = W.rows.filter(x => !(made(x) && made(x) < oldest) && (recd(x) != null ? num(recd(x)) > 0 || state(x) === 'FULFILLED' : !/CANCEL|PENDING|UNSCHED/.test(state(x))) && !(day(x.delivery_date) && day(x.delivery_date) < long && !day(x.grn_date)));
   const grns = [], dns = [], lines = [], dnLines = [], full = [], failed = [], unread = [], known = ctx.known || new Map();
   // Blinkit sometimes refuses when it is asked too quickly: wait and ask again.
   const again = async href => { let r; for (const ms of [0, 1500, 4000, 8000]) { if (ms) await ctx.rest(ms); r = await ctx.ask(T.i, href); if (r.status === 200 && r.json?.data) return r; if (r.status === 401 || r.status === 404) return r; } return r; };
-  // ROs that were received well before the period need no closer look.
-  const long = day(since - 7 * DAY);
   const u = p => { const x = new URL(T.url); x.pathname = x.pathname.replace(/shipment-view$/, p); x.search = ''; return x; };
   let n = 0;
   await pool(want, 6, async x => {
@@ -234,13 +234,13 @@ export async function zepto(ctx) {
       });
     } else why = 'the item list was not found on the page';
   }
-  const by = new Map(), off = []; let missing = 0;
+  const by = new Map(), off = [], its = new Map() /* PO → its items over all its GRNs */; let missing = 0;
   G.forEach(g => {
     const r = by.get(g.po) || { platform: 'Zepto', ref: g.po, grnNo: [], location: g.location, invoice: '', ordered: null, received: 0, date: '', status: g.status };
     r.grnNo.push(g.code); if (g.date > r.date) r.date = g.date;
     const lr = qtyOf(g.raw, RC), lo = qtyOf(g.raw, PO);
     if (g.items) {
-      let o = 0; const before = r.received; g.items.forEach(i => { const od = qtyOf(i, PO) || 0, rc = qtyOf(i, RC) || 0; o += od; r.received += rc; const ean = String(pick(i, [/^(ean|upc|barcode)/, /ean|upc|barcode/]) || ''), sh = qtyOf(i, SH), val = num(pick(i, [/^totalvalue$/])); if (rc > 0 && val > 0 && ean) rate.set(ean, Math.round(val / rc * 100) / 100); if (sh != null && sh > rc && ean) (diff.get(g.po) || diff.set(g.po, []).get(g.po)).push({ ean, sh, rc }); if (rc < od) lines.push({ platform: 'Zepto', ref: g.po, itemCode: '', upc: ean, name: String(pick(i, [/^(sku|product|item)?name$/, /name|description/]) || ''), ordered: od, shipped: sh, received: rc }); });
+      let o = 0; const before = r.received; g.items.forEach(i => { const od = qtyOf(i, PO) || 0, rc = qtyOf(i, RC) || 0; o += od; r.received += rc; const ean = String(pick(i, [/^(ean|upc|barcode)/, /ean|upc|barcode/]) || ''), sh = qtyOf(i, SH), val = num(pick(i, [/^totalvalue$/])); if (rc > 0 && val > 0 && ean) rate.set(ean, Math.round(val / rc * 100) / 100); if (sh != null && sh > rc && ean) (diff.get(g.po) || diff.set(g.po, []).get(g.po)).push({ ean, sh, rc }); const k = ean || String(pick(i, [/^skucode$/, /name/]) || ''), all = its.get(g.po) || its.set(g.po, new Map()).get(g.po), e = all.get(k) || all.set(k, { ean, name: String(pick(i, [/^(sku|product|item)?name$/, /name|description/]) || ''), od: 0, rc: 0, sh: null }).get(k); e.od = Math.max(e.od, od); e.rc += rc; if (sh != null) e.sh = (e.sh || 0) + sh; });
       if (lr != null && r.received - before !== lr) { off.push(g.code); r.received = before + lr; }
       r.ordered = Math.max(r.ordered || 0, o, lo || 0);
     } else if (lr != null) { r.received += lr; if (lo != null) r.ordered = Math.max(r.ordered || 0, lo); }
@@ -249,7 +249,18 @@ export async function zepto(ctx) {
   });
   if (missing) { partial = true; notes.push(`Quantities are missing for ${missing} GRNs${why ? ': ' + why : ''}.`); }
   if (off.length) { partial = true; notes.push(`The items of ${off.length} GRNs do not add up to the GRN total: ${off.slice(0, 5).join(', ')}`); }
-  by.forEach(r => { if (!r.unknown && !G.some(g => g.po === r.ref && (!g.items || off.includes(g.code)))) full.push(r.ref); });
+  // Zepto's GRN leaves out items that never came. The Shipment Manager knows the PO's items; they are added when the others agree with it.
+  const odd = [];
+  by.forEach(r => {
+    if (r.unknown || G.some(g => g.po === r.ref && (!g.items || off.includes(g.code)))) return;
+    const all = its.get(r.ref) || new Map(), po = Object.entries(ctx.poItems?.[r.ref] || {});
+    if (po.length && [...all.values()].every(e => po.some(([ean, q]) => ean === e.ean && num(q) === e.od))) {
+      po.forEach(([ean, q]) => { if (!all.has(ean)) all.set(ean, { ean, name: '', od: num(q), rc: 0, sh: 0 }); }); r.ordered = po.reduce((a, [, q]) => a + num(q), 0);
+    }
+    const sum = f => [...all.values()].reduce((a, e) => a + e[f], 0); if (sum('od') !== r.ordered || sum('rc') !== r.received) { odd.push(r.ref); return; }
+    all.forEach(e => { if (e.rc < e.od) lines.push({ platform: 'Zepto', ref: r.ref, itemCode: '', upc: e.ean, name: e.name, ordered: e.od, shipped: e.sh, received: e.rc }); }); full.push(r.ref);
+  });
+  if (odd.length) notes.push(`The items of ${odd.length} ${odd.length === 1 ? 'PO does' : 'POs do'} not add up to the PO, so their short items are not saved: ${odd.slice(0, 5).join(', ')}`);
   by.forEach(r => { if (r.unknown) r.received = null; delete r.unknown; grns.push(r); });
 
   ctx.say('Reading debit notes');

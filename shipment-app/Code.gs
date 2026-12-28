@@ -7272,7 +7272,18 @@ function getPortalKnown(requesterName, requesterRole) {
   if (no) return no;
   const t = qcPortalTabs_(true);
   const some = (rows, cols) => rows.map(r => { const o = {}; cols.forEach(c => { o[c] = r[c] === undefined ? "" : String(r[c]).trim(); }); return o; });
+  // Zepto's GRNs leave out items that never came: what each PO ordered, by barcode, from this app's own PO sheet.
+  const ean = {}, zeptoPo = {};
+  skuRowsList_().forEach(s => { if (s.zeptoItemId && s.zepto) ean[String(s.zeptoItemId).trim()] = String(s.zepto).trim(); });
+  ensurePoSheet_("zepto").getDataRange().getValues().slice(1).forEach(r => {
+    if (String(r[PO_COLS.STATUS - 1] || "").trim().toUpperCase() === "CANCELLED") return;
+    const po = String(r[PO_COLS.PO_NUMBER - 1] || "").trim(), code = String(r[PO_COLS.ITEM_CODE - 1] || "").trim(), k = ean[code] || code;
+    if (!po || !k) return;
+    const o = zeptoPo[po] || (zeptoPo[po] = {});
+    o[k] = (o[k] || 0) + (parseInt(r[PO_COLS.PO_QTY - 1], 10) || 0);
+  });
   return JSON.stringify({ success: true, tracker: {
+    zeptoPo: zeptoPo,
     grn: some(t.PORTAL_GRN, ["Platform", "RefNo", "OrderedQty", "ReceivedQty", "GRNDate"]),
     dn: some(t.PORTAL_DN, ["Platform", "DNNo", "Classification", "Amount", "DNDate"]),
     dnl: some(t.PORTAL_DN_LINES, ["Platform", "DNNo", "DNDate", "DNTotal"])

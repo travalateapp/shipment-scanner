@@ -29,7 +29,7 @@ function link(p, s) {
   let id = job.reuse[p.name] || null; const rep = s.report = { portal: p.name, seen: {}, shapes: {} };
   const inPage = async (func, args = []) => (await chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func, args }))[0]?.result;
   return {
-    note, rest: sleep, known: knownNotes(tracker),
+    note, rest: sleep, known: knownNotes(tracker), poItems: tracker?.zeptoPo,
     say: t => { s.text = t; tell(p.name); }, close: () => id && chrome.tabs.remove(id).catch(() => {}),
     tab: () => id,
     async wait(url, ok, optional) {

@@ -2,7 +2,8 @@
    Writes only PORTAL_GRN, PORTAL_GRN_LINES, PORTAL_DN and PORTAL_DN_LINES.
    - A PO or debit note that is not there yet is added. None is ever deleted.
    - A PO that is there gets its ordered and received quantity and its status; its GRN date, invoice and location stay.
-   - The short items of a PO are replaced only when all its items were read (d.full).
+   - The short items of a PO are replaced only when all its items were read (d.full), and never by a list that does not add up to
+     the PO's shortage while the one that is there does.
    - A debit note that is there keeps its amounts; only an empty PO or invoice is filled in. */
 const PLATFORMS = ['Blinkit', 'Zepto', 'Swiggy'];
 /** With write = false nothing is written: it only counts what would change. */
@@ -37,6 +38,12 @@ function portalSave_(d, write, ss) {
   // 2. Short items: the whole list of a PO is replaced, but only for POs whose items were all read
   t = tab_(ss, 'PORTAL_GRN_LINES', ['Platform', 'RefNo', 'UPC', 'ItemCode', 'OrderedQty', 'GRNQty', 'ScrapedAt', 'ShippedQty']);
   const full = {}; (d.full || []).forEach(k => { full[k] = true; });
+  const po = {}, short = {}, num_ = x => Number(x) || 0; sum.kept = [];
+  const head = jobs[0]; head.rows.forEach(r => { const k = head.get(r, 'Platform') + '|' + String(head.get(r, 'RefNo')).trim(), o = po[k] || (po[k] = { a: 0, b: 0 }); o.a = Math.max(o.a, num_(head.get(r, 'OrderedQty'))); o.b += num_(head.get(r, 'ReceivedQty')); });
+  const add_ = (k, w, o, g) => { const s = short[k] || (short[k] = { was: 0, now: 0, n: 0 }); s[w] += num_(o) - num_(g); if (w === 'was') s.n++; };
+  t.rows.forEach(r => add_(t.get(r, 'Platform') + '|' + String(t.get(r, 'RefNo')).trim(), 'was', t.get(r, 'OrderedQty'), t.get(r, 'GRNQty')));
+  d.grnLines.forEach(r => add_(id(r, 'RefNo'), 'now', r.OrderedQty, r.GRNQty));
+  Object.keys(full).forEach(k => { const s = short[k], p = po[k]; if (s && p && s.n && s.now !== p.a - p.b && s.was === p.a - p.b) { delete full[k]; sum.kept.push(k.split('|')[1]); } });
   const before = t.rows.length; t.rows = t.rows.filter(r => !full[t.get(r, 'Platform') + '|' + String(t.get(r, 'RefNo')).trim()]);
   sum.linesReplaced = before - t.rows.length;
   const nl = d.grnLines.filter(r => full[id(r, 'RefNo')]); nl.forEach(r => t.rows.push(t.row(r))); sum.linesNow = nl.length;
