@@ -11,6 +11,7 @@
 //   other           'SM/': tabs of a second Sheet, which Code.gs opens by its id, carry this in front of their name
 //   bind            { 'host': 'BINDING' }: other apps of ours that Code.gs asks
 //   follow          a Google Sheet that follows the app (follow.js)
+//                   follow.portal: a function that Code.gs only allows ({ success, go: true }); the rows then go to the Sheet's script (do: 'portal')
 //   replay          true: Code.gs saves first and then asks another app (runReplay)
 //   jobsFree        true: the timers do not make everybody wait (with replay, and only if what they send may come twice)
 //   reads           functions that only look something up; with it everything else is done one after the other
@@ -152,7 +153,24 @@ export function gasApp(app) {
       await this.readMaint(fn === 'maintImage');
       if (this.follow && this.follow.on) { this.follow.usedAt = Date.now(); await this.turn; if (app.follow.fresh && app.follow.fresh.fn === fn) await this.follow.newest(); else this.ctx.waitUntil(this.follow.tick()); if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
       const go = () => this.run(c => c.doPost({ postData: { contents } })), inner = fn === 'maintCall' && Array.isArray(b.args) ? String(b.args[1]) : fn;
-      const out = (await (app.reads && !(typeof inner === 'string' && app.reads.test(inner)) ? this.alone(go) : go())).text, text = typeof fn === 'string' && this.gate ? this.gate.seen(b, out) : out; return g ? this.gate.after(g, text) : text;
+      const out = (await (app.reads && !(typeof inner === 'string' && app.reads.test(inner)) ? this.alone(go) : go())).text, text = typeof fn === 'string' && this.gate ? this.gate.seen(b, out) : out; if (app.follow && app.follow.portal && inner === app.follow.portal) return this.portal(b, text); return g ? this.gate.after(g, text) : text;
+    }
+    /** Rows from the portals: Code.gs has said yes; the Sheet's script counts or writes them in the second Sheet, and they are fetched from there. */
+    async portal(b, text) {
+      const a = JSON.parse(text); let r; try { r = JSON.parse(a.result); } catch { return text; } if (a.ok !== true || !r || r.go !== true) return text;
+      const say = x => JSON.stringify({ ok: true, result: JSON.stringify(x) }), args = b.fn === 'maintCall' ? b.args[2] : b.args, id = this.gate.known(b.pass), who = id ? this.gate.one('SELECT who FROM passes WHERE id = ?', id).who : '';
+      if (who.trim().toLowerCase() !== String(args[0] || '').trim().toLowerCase()) return say({ success: false, message: 'Please sign in again.' });
+      if (!this.live || !this.follow || !this.follow.on) return say({ success: false, message: 'This is only a test copy: nothing can be saved to the tracker.' });
+      const write = args[3] === true;
+      try {
+        const x = await this.follow.ask({ do: 'portal', data: args[2], write }); if (!x.ok) throw new Error(x.error);
+        if (write) {
+          this.eng.meta.set('portal_last', JSON.stringify({ who, at: Date.now() })); console.log('portal rows saved'); let got = false;
+          for (let i = 0; i < 3 && !got; i++) got = await this.follow.pull().catch(e => { console.error('portal, pull: ' + e.message); return false; });
+          x.sum.shown = got; this.ctx.waitUntil(this.alone(() => this.run(c => c.doGet({ parameter: { archiveDnPdfs: '1' } }))).catch(e => console.error('portal, PDFs: ' + e.message)));
+        }
+        return say({ success: true, saved: write, sum: x.sum });
+      } catch (e) { return say({ success: false, message: String((e && e.message) || e) }); }
     }
     /** A function that runs in the Sheet: everybody else waits until it is done and fetched. Tapped twice: done once. */
     async inSheet(b) {

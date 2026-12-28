@@ -10,6 +10,7 @@ function doPost(e) {
     var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return answer_({ ok: false, error: 'BUSY' });
     try {
       if (p.do === 'props' && FOLLOW_CLOSED) return answer_({ ok: true, props: PropertiesService.getScriptProperties().getProperties() });
+      if (p.do === 'portal') { if (FOLLOW_CLOSED) throw new Error('The Shipment Manager is just being moved. Please try again later.'); return answer_(PORTAL_SAVE_(p.data, p.write === true, SpreadsheetApp.openById('__SECOND__'))); }
       if (p.do !== 'follow') throw new Error('Unknown step.');
       return answer_(FOLLOWER_(p, { book: SpreadsheetApp.getActiveSpreadsheet(), second: p.second ? SpreadsheetApp.openById('__SECOND__') : null, secondOnly: /^PORTAL_(GRN|GRN_LINES|DN_LINES|DN)$/, key: 'shipment', real: true, app: null, check2: check2_ }));
     } catch (err) { return answer_({ ok: false, error: String((err && err.message) || err) }); } finally { lock.releaseLock(); }

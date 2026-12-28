@@ -365,7 +365,7 @@ function nbDn() {
   const top = nb$('nbDnTop'), pf = NB.sub.dnp || '', rows = nbDnRows(NB.dnView).filter(r => !pf || r.platform === pf), ded = rows.map(r => grnDnPoDeduction_(grnDnSession_.pos[r.key])), sum = f => ded.reduce((a, x) => a + x[f], 0), loose = (grnDnSession_.unlinked || []).length;
   nb$('tab-grndn-content').classList.toggle('hidden', !NB.dnTable); nb$('nbDnList').hidden = NB.dnTable;
   const at = Object.keys(grnDnSession_.scrapedAt).map(p => nbPl(p) + ' ' + grnDnWhen_(grnDnSession_.scrapedAt[p])).join(', ');
-  top.innerHTML = `<div class="nh"><div><h1>Debit notes</h1><p>${grnDnDash_.error ? nbE(grnDnDash_.error) : !grnDnDash_.loadedAt ? 'Loading…' : NB.dnView === 'short' ? 'Short at the warehouse, no debit note yet' : `<strong>${grnDnInr_(sum('open'))}</strong> still open${sum('accepted') || sum('returned') ? ' of ' + grnDnInr_(sum('total')) : ''}`}</p></div><div class="nbtns">${NB.dnTable ? '' : `<select id="nbDnV" aria-label="Which">${[['open', 'Open'], ['closed', 'Closed'], ['short', 'Short, no debit note'], ['all', 'All POs']].map(([k, t]) => `<option value="${k}"${NB.dnView === k ? ' selected' : ''}>${t}</option>`).join('')}</select><select id="nbDnP" aria-label="Platform"><option value="">All platforms</option>${PO_DRIVEN_PLATFORMS.map(p => `<option value="${p}"${pf === p ? ' selected' : ''}>${NB_PL[p]}</option>`).join('')}</select>`}<button type="button" class="nb2" data-do="dntable">${NB.dnTable ? 'Show the list' : 'Show as a table'}</button><button type="button" class="nb2" data-do="dnfresh">Refresh</button></div></div>`;
+  top.innerHTML = `<div class="nh"><div><h1>Debit notes</h1><p>${grnDnDash_.error ? nbE(grnDnDash_.error) : !grnDnDash_.loadedAt ? 'Loading…' : NB.dnView === 'short' ? 'Short at the warehouse, no debit note yet' : `<strong>${grnDnInr_(sum('open'))}</strong> still open${sum('accepted') || sum('returned') ? ' of ' + grnDnInr_(sum('total')) : ''}`}</p></div><div class="nbtns">${NB.dnTable ? '' : `<select id="nbDnV" aria-label="Which">${[['open', 'Open'], ['closed', 'Closed'], ['short', 'Short, no debit note'], ['all', 'All POs']].map(([k, t]) => `<option value="${k}"${NB.dnView === k ? ' selected' : ''}>${t}</option>`).join('')}</select><select id="nbDnP" aria-label="Platform"><option value="">All platforms</option>${PO_DRIVEN_PLATFORMS.map(p => `<option value="${p}"${pf === p ? ' selected' : ''}>${NB_PL[p]}</option>`).join('')}</select>`}<button type="button" class="nb2" data-do="dntable">${NB.dnTable ? 'Show the list' : 'Show as a table'}</button><button type="button" class="nb2" data-do="dnfresh">Refresh</button>${ptMay() ? '<button type="button" class="nb1" data-do="portals">Update from portals</button>' : ''}</div></div>`;
   if (!NB.dnTable) { const day = r => { const d = grnDnSession_.pos[r.key], l = (d.dns || []).map(x => x.date || '').sort(); return l[l.length - 1] || (d.grn && d.grn.grnDate) || ''; };
     const list = rows.slice().sort((a, b) => String(day(b)).localeCompare(String(day(a))));
     nb$('nbDnList').innerHTML = list.slice(0, NB.dnMore).map(r => { const d = grnDnSession_.pos[r.key], x = grnDnPoDeduction_(d), short = d.grn ? d.totals.shipped - d.totals.grn : 0, seen = d.dns.length && d.dns.every(n => (n.notes || []).length), tally = d.dns.length && d.dns.every(n => dnTallyEntry_(n)), p = !d.dns.length ? (d.grn ? (short > 0 ? [short + ' short', 'bad'] : ['All received', 'ok']) : ['Not received yet', '']) : x.open <= 0 ? ['Closed', 'ok'] : x.accepted || x.returned ? ['Partly settled', 'warn'] : seen ? ['Being checked', 'warn'] : ['New', 'bad'];
@@ -407,6 +407,51 @@ window.addEventListener('click', e => { const b = e.target.closest && e.target.c
 openPodUploadModal_ = (old => function (a, b, c) { old(a, b, c); nb$('podDispatchDate').value = nb$('podDispatchDate').value || (c ? '' : toYmd_(nbToday())); updatePodSaveBtn_(); nbHold(nb$('podSaveBtn'), () => 'Hold to mark as sent'); })(openPodUploadModal_);
 openDispatchModal_ = (old => function (i) { old(i); nbHold(nb$('dispatchModalSave'), () => 'Hold to save the day'); })(openDispatchModal_);
 
+/* ---- Update from portals: the Chrome extension (portal-extension/) reads Blinkit, Zepto and Swiggy with the sign-ins of this
+   Chrome, the server saves into the QC Issues Tracker. Only for people ticked for it (PORTAL_UPDATE), and only on a computer. ---- */
+const PT_NAMES = ['Blinkit', 'Zepto', 'Swiggy'], PT_VERSION = '0.5.0', PT_ZIP = 'https://travalateapp.github.io/shipment-scanner/portal-extension/Travalate-portals.zip';
+const PT = { S: {}, data: {}, step: '', msg: '', bad: false, sum: null, run: 0, heard: 0, watch: 0, report: null };
+function ptMay() { return !nbPhone() && hasModule_('PORTAL_UPDATE'); }
+function ptTell(msg) { window.postMessage({ to: 'tvl-ext', msg }, location.origin); }
+function ptOpen() {
+  if (!ptMay()) return; const v = document.documentElement.dataset.portals || '', old = v && v.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0) < PT_VERSION.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0);
+  if (!v || old) return nbSheet('Update from portals', `<p>${old ? 'This computer has an old version of the reader. Please replace it.' : 'This computer needs a small Chrome extension that reads the three portals. You add it once.'}</p><ol class="npt"><li><a href="${PT_ZIP}">Download the extension</a> and unpack the file into a folder that stays there, for example in Documents.</li><li>Open <b>chrome://extensions</b> in Chrome and switch on <b>Developer mode</b> (top right).</li><li>${old ? 'Remove the old one there. ' : ''}Click <b>Load unpacked</b> and choose the unpacked folder.</li><li>Come back here and reload this page.</li></ol><p class="mut">The extension uses the portal sign-ins of this Chrome. It only reads and never changes anything on a portal.</p>`);
+  nbSheet('Update from portals', '<div id="nbPT"></div>'); if (PT.step === 'read' || PT.step === 'save' || PT.step === 'check' || PT.step === 'ready') return ptDraw(); ptStart(PT_NAMES);
+}
+function ptStart(list) {
+  if (['read', 'check', 'save'].includes(PT.step)) return; if (list.length === PT_NAMES.length) { PT.data = {}; PT.S = {}; }
+  const keep = {}; list.forEach(n => { if (PT.S[n] && PT.S[n].tab) keep[n] = PT.S[n].tab; delete PT.data[n]; PT.S[n] = { state: 'run', text: 'Starting' }; });
+  Object.assign(PT, { step: 'read', msg: '', bad: false, sum: null, run: Date.now(), heard: Date.now() }); ptDraw();
+  srv_().withSuccessHandler(raw => {
+    const r = parseRoResponse_(raw); if (!r || !r.success) return ptFail((r && r.message) || 'The tracker could not be read.');
+    PT.heard = Date.now(); ptTell({ do: 'start', run: PT.run, only: list, reuse: keep, tracker: r.tracker });
+    clearInterval(PT.watch); PT.watch = setInterval(() => { if (PT.step !== 'read') clearInterval(PT.watch); else if (Date.now() - PT.heard > 90000) ptFail('The extension stopped answering. Reload this page and try again.'); }, 5000);
+  }).withFailureHandler(e => ptFail('Could not reach the server: ' + ((e && e.message) || e))).getPortalKnown(currentUser.name, currentUser.role);
+}
+function ptFail(t) { Object.values(PT.S).forEach(s => { if (s.state === 'run') Object.assign(s, { state: 'bad', text: 'Not read' }); }); Object.assign(PT, { step: Object.keys(PT.data).length && PT.sum ? 'ready' : '', msg: t, bad: true }); ptDraw(); }
+window.addEventListener('message', e => {
+  const m = e.data; if (e.source !== window || e.origin !== location.origin || !m || m.to !== 'tvl-page' || !currentUser) return; if (m.what === 'gone') { if (PT.step === 'read') ptFail('The extension was updated. Reload this page and try again.'); return; }
+  if (m.run !== PT.run || PT.step !== 'read') return; PT.heard = Date.now();
+  if (m.what === 'state' && PT.S[m.portal]) { PT.S[m.portal] = m.s; ptDraw(); }
+  if (m.what === 'done') { Object.assign(PT.data, m.data); PT.report = m.report; PT.step = ''; if (Object.keys(PT.data).length) ptSave(false); else ptDraw(); }
+});
+function ptAll() { const o = { grn: [], full: [], grnLines: [], dn: [], dnLines: [] }; Object.values(PT.data).forEach(d => Object.keys(o).forEach(k => o[k].push(...d[k]))); return o; }
+function ptSave(write) {
+  if (write ? PT.step !== 'ready' : PT.step) return; Object.assign(PT, { step: write ? 'save' : 'check', msg: '', bad: false }); ptDraw();
+  const lost = t => { Object.assign(PT, { step: PT.sum ? 'ready' : '', msg: t, bad: true }); ptDraw(); };
+  srv_().withSuccessHandler(raw => {
+    const r = parseRoResponse_(raw); if (!r || !r.success) return lost((r && r.message) || 'That did not work. Please try again.');
+    PT.sum = r.sum; PT.step = write ? 'saved' : 'ready'; if (write) { PT.data = {}; loadGrnDnDashboard_(true, true); } ptDraw();
+  }).withFailureHandler(e => lost('No answer from the server' + (write ? '. It may have been saved: update again to see.' : ': ' + ((e && e.message) || e)))).savePortalData(currentUser.name, currentUser.role, ptAll(), write);
+}
+function ptSome(l) { return nbE(l.slice(0, 8).join(', ')) + (l.length > 8 ? ' and ' + (l.length - 8) + ' more' : ''); }
+function ptDraw() {
+  const box = nb$('nbPT'); if (!box) return; const s = PT.sum, busy = ['read', 'check', 'save'].includes(PT.step), n = (k, one, many) => k + ' ' + (k === 1 ? one : many), tone = { ok: 'ok', part: 'warn', sign: 'bad', bad: 'bad' };
+  const sum = !s || PT.step === 'read' || PT.step === 'check' ? '' : `<div class="nyel"><h3>${PT.step === 'saved' ? 'Saved to the tracker' : 'This will be saved'}</h3><ul class="npt"><li>${n(s.grnNew, 'new PO', 'new POs')}, ${s.grnChanged.length} with a different received quantity, ${s.grnSame} unchanged${s.grnChanged.length ? '<br><small>' + ptSome(s.grnChanged) + '</small>' : ''}</li><li>${s.dnNew.length ? n(s.dnNew.length, 'new debit note', 'new debit notes') + '<br><small>' + ptSome(s.dnNew) + '</small>' : 'No new debit notes'}</li><li>${n(s.linesNow, 'short item', 'short items')}, before ${s.linesReplaced}</li>${s.skipped.length ? `<li>Left alone, because the tracker has them twice: ${ptSome(s.skipped)}</li>` : ''}</ul>${PT.step === 'saved' ? (s.shown ? '' : '<p>The Debit notes screen shows it in about 10 minutes.</p>') : `<button type="button" class="nb1" data-do="ptsave"${busy ? ' disabled' : ''}>${PT.step === 'save' ? 'Saving…' : 'Save to the tracker'}</button>`}</div>`;
+  box.innerHTML = `<div class="nptl">${PT_NAMES.map(p => { const x = PT.S[p] || { text: 'Not read' }; return `<div class="nptr"><div class="nt"><b>${p}</b><span>${x.state === 'ok' || x.state === 'part' ? `${n(x.grns, 'PO', 'POs')} received, ${n(x.dns, 'debit note', 'debit notes')}` : nbE(x.state === 'sign' ? 'Sign in on the portal, then come back and try again.' : x.text)}</span>${(x.notes || []).map(t => `<span>${nbE(t)}</span>`).join('')}</div>${x.state && x.state !== 'run' ? nbPill(x.state === 'ok' ? 'Read' : x.state === 'part' ? 'Read in part' : x.state === 'sign' ? 'Sign in needed' : 'Not read', tone[x.state]) : ''}${x.state === 'sign' ? `<button type="button" class="nb2" data-ptin="${p}">Open ${p}</button>` : ''}${['sign', 'bad', 'part'].includes(x.state) && PT.step !== 'saved' ? `<button type="button" class="nb2" data-ptry="${p}"${busy ? ' disabled' : ''}>Try again</button>` : ''}</div>`; }).join('')}</div>
+    <p role="status" class="${PT.bad ? 'nptb' : 'mut'}">${PT.msg ? nbE(PT.msg) : PT.step === 'read' ? 'Reading the last 60 days. This takes about a minute. You can keep working in Chrome, but leave this page open.' : PT.step === 'check' ? 'Comparing with the tracker…' : PT.step === 'ready' ? 'Nothing is saved yet.' : ''}</p>${sum}${busy || PT.step === 'ready' ? '' : '<div class="nbtns"><button type="button" class="nb2" data-do="ptgo">Read all three again</button>' + (PT.report && PT.report.portals.some(p => p && p.state !== 'ok') ? '<button type="button" class="nb2" data-do="ptrep">Copy report</button>' : '') + '</div>'}`;
+}
+
 /* ---- Every button ---- */
 const NB_DO = {
   upload: () => nbSheet('Add PO PDFs', `<p class="mut">Which platform is the PO from?</p><div class="nbtns g3">${PO_DRIVEN_PLATFORMS.map(p => `<button type="button" class="nb2 big" data-up="${NB_PL[p]}">${NB_PL[p]}</button>`).join('')}</div>`),
@@ -417,6 +462,7 @@ const NB_DO = {
   delbox: () => { const go = () => { PK.boxes.splice(PK.box, 1); if (!PK.boxes.length) PK.boxes = [[]]; PK.box = Math.min(PK.box, PK.boxes.length - 1); PK.ask = false; nbDraftKeep(); nbDraw(); }; if (PK.boxes[PK.box].length) showConfirmModal_('Take box ' + (PK.box + 1) + ' away? Its items go back to the list.', 'Remove box', go); else go(); },
   more: () => { NB.more += 20; nbDraw(); }, older: () => loadOlderShipments_(), clearq: () => { nb$('nbFind').value = ''; nbSearch(''); }, pick: () => openPicklistModal_(), unpick: () => { clearPicklistSelection_(); nbDraw(); }, podcheck: () => openPodCheckList_(), loose: () => openUnlinkedDnPopup_(NB.m === 'ships' ? NB.q : ''),
   unsel: () => { NB.sel = ''; nbDraw(); bkSoon(); }, dntable: () => { NB.dnTable = !NB.dnTable; nbDraw(); }, dnfresh: () => { loadGrnDnDashboard_(true, true); nbDraw(); }, dnmore: () => { NB.dnMore += 30; nbDraw(); },
+  portals: () => ptOpen(), ptgo: () => ptStart(PT_NAMES), ptsave: () => ptSave(true), ptrep: () => navigator.clipboard.writeText(JSON.stringify(PT.report, null, 1)).then(() => nbHint('Report copied.'), () => nbHint('Could not copy.', true)),
   update: () => ShipmentApp.checkUpdate(), out: () => showConfirmModal_('Log out?', 'Log out', doLogout),
 };
 const NB_ONE = {
@@ -437,6 +483,7 @@ function nbClick(e) {
   if (d.box) { const same = PK.box === +d.box; PK.box = +d.box; nbDraw(); if (same && nbPhone()) window.scrollTo({ top: 0, behavior: 'smooth' }); return; } // on a phone, a second tap goes up to the open box if (d.less) return nbQty(d.less, PK.boxes[PK.box].find(r => r.sku === d.less).q - 1); if (d.more) return nbQty(d.more, PK.boxes[PK.box].find(r => r.sku === d.more).q + 1);
   if (d.upc) return openAddUpcPopover(b, d.upc, PK.p, -1, -1); if (d.map) return openInvMapPopover(b, d.map, -1, -1);
   if (d.up) { nbSheetShut(); const x = nb$('selectedPlatform'); x.value = d.up; openPoUploadModal(); return; }
+  if (d.ptin) return ptTell({ do: 'show', tab: PT.S[d.ptin].tab }); if (d.ptry) return ptStart([d.ptry]);
   if (d.dn) { NB.dnKey = d.dn; const x = grnDnSession_.pos[d.dn]; if (x && x.dns.length) openDnPopup_(d.dn); else openGrnPopup_(d.dn); nbDraw(); return bkSoon(); }
   if (d.lab) return nbLabel(d.lab); if (d.set) { if (d.set === 'My account') return openSettingsModal_(); return nbGo('set', { set: d.set }); }
   if (d.id && NB_ONE[d.do]) { const i = nbIdx(d.id), s = savedShipments[i]; if (s) NB_ONE[d.do](i, s, b); return bkSoon(); }

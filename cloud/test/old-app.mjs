@@ -62,5 +62,5 @@ export function app(file, tabs, extra = '') {
       }
       if (err) return { name, err };
       const med = a => a.slice(5).sort((x, y) => x - y)[(a.length - 5) >> 1]; return { name, first: +ms[0].toFixed(1), ms: +med(ms).toFixed(1), read: +med(rds).toFixed(1), rows: rr, kb: Math.round(bytes / 1024) };
-    }, sheets, props, eval: e => vm.runInContext(e, g) };
+    }, sheets, second, props, eval: e => vm.runInContext(e, g) };
 }

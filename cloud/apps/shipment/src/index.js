@@ -22,7 +22,7 @@ export const { worker, Book } = gasApp({
   jobs: [{ fn: 'archiveQcDnPdfs', at: Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0') + ':25') }],
   gets: { archiveDnPdfs: { every: 5 } }, most: 25, // the daily portal scrape opens ?archiveDnPdfs=1 after it has written the QC Sheet
   // Every tab of the app goes to the Sheet. SKU_MASTER is also filled in there by hand: such changes come back. The QC Sheet is fetched every 10 minutes while the app is used.
-  follow: { from: /^SKU_MASTER$/, own: /^(SKU_MASTER|EMPLOYEES|SHIPMENT_LOG|SHIPMENTS|BLINKIT_WAREHOUSES|RO_SETTINGS|RO_INVOICES|CANCELLED_INVOICE_NUMBERS|BLINKIT_PO|ZEPTO_PO|SWIGGY_PO|PO_POD|POD_LOG|DN_PDFS|DN_NOTES|DN_RETURNS|PO_NOTES)$/, rows: /^DN_PDFS$/, every: 10, settings: [], google: [] },
+  follow: { from: /^SKU_MASTER$/, own: /^(SKU_MASTER|EMPLOYEES|SHIPMENT_LOG|SHIPMENTS|BLINKIT_WAREHOUSES|RO_SETTINGS|RO_INVOICES|CANCELLED_INVOICE_NUMBERS|BLINKIT_PO|ZEPTO_PO|SWIGGY_PO|PO_POD|POD_LOG|DN_PDFS|DN_NOTES|DN_RETURNS|PO_NOTES)$/, rows: /^DN_PDFS$/, every: 10, settings: [], google: [], portal: 'savePortalData' /* PortalSave.gs */ },
   play, // rehearsal on a copy of the Sheet
   secretColumns: { EMPLOYEES: ['PIN'] }, privateTabs: ['PO_POD', 'DN_PDFS'],
 });

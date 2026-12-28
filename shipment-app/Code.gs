@@ -40,6 +40,7 @@ const ALL_MODULES = [
   { id: "RO_EDIT",              label: "Edit RO" },           // secondary — nested under Shipments
   { id: "SHIPMENT_DELETE",      label: "Delete Shipment" },   // secondary — nested under Shipments
   { id: "SHIPMENT_GRN_DN",      label: "GRN & DN Check" },    // secondary — nested under Shipments (see GRN & DN CHECK below)
+  { id: "PORTAL_UPDATE",        label: "Update from Portals" }, // secondary — nested under Shipments: reads the portals and saves GRNs and DNs
   { id: "DN_TALLY_ENTRY",       label: "DN Tally Entry" },    // secondary — nested under Shipments: enters a DN's Tally number
   { id: "WAREHOUSES",           label: "Warehouses" },
   { id: "EXTENDED_SESSION_TIMEOUT", label: "Extended Logout Timing (Admin-style)" },
@@ -2830,6 +2831,7 @@ const PAGE_API_ = {
   updateRoInvoice, updateRoInvoiceDetails, updateRoSettings, updateShipment, updateSkuRow, uploadBlinkitPo,
   uploadPod, uploadSwiggyPo, uploadZeptoPo,
   getPicklistAccessories, savePicklistAccessories, getGrnDnDashboard, setPoNote, getGrnDnNotes,
+  getPortalKnown, savePortalData,
 };
 
 function pageApiCall_(body) {
@@ -7252,6 +7254,39 @@ function ensureDnPdfArchiveTrigger_() {
     if (!has) ScriptApp.newTrigger("archiveQcDnPdfs").timeBased().everyHours(1).create();
     props.setProperty("DN_PDF_TRIGGER", "1");
   } catch (e) { /* the check still works; PDFs are then copied on download */ }
+}
+
+// ── Update from the portals (module PORTAL_UPDATE) ──
+// The page's "Update from portals" button lets the Chrome extension (portal-extension/) read the three
+// portals and hands the rows to savePortalData. They are written into the QC Issues Tracker by the script
+// in the Shipment Manager's Sheet (cloud/google-follow/PortalSave.gs), as the daily scrape did.
+function portalNo_(name, role) {
+  return employeeHasModule_(name, role, "PORTAL_UPDATE") ? null
+    : JSON.stringify({ success: false, message: "You do not have access to Update from Portals. An admin can tick it under Settings, People." });
+}
+
+/** What the tracker already has: the extension marks new and changed rows with it and reads only new DN PDFs. */
+function getPortalKnown(requesterName, requesterRole) {
+  maint_();
+  const no = portalNo_(requesterName, requesterRole);
+  if (no) return no;
+  const t = qcPortalTabs_(true);
+  const some = (rows, cols) => rows.map(r => { const o = {}; cols.forEach(c => { o[c] = r[c] === undefined ? "" : String(r[c]).trim(); }); return o; });
+  return JSON.stringify({ success: true, tracker: {
+    grn: some(t.PORTAL_GRN, ["Platform", "RefNo", "OrderedQty", "ReceivedQty", "GRNDate"]),
+    dn: some(t.PORTAL_DN, ["Platform", "DNNo", "Classification", "Amount", "DNDate"]),
+    dnl: some(t.PORTAL_DN_LINES, ["Platform", "DNNo", "DNDate", "DNTotal"])
+  } });
+}
+
+/** Only says whether this person may save. The server (cloud/shared/gas/app.js, follow.portal) then has the rows
+ *  checked (write = false: only counted) or written in the Sheet's script. */
+function savePortalData(requesterName, requesterRole, data, write) {
+  maint_();
+  const no = portalNo_(requesterName, requesterRole);
+  if (no) return no;
+  if (!data || !Array.isArray(data.grn)) return JSON.stringify({ success: false, message: "Nothing to save." });
+  return JSON.stringify({ success: true, go: true });
 }
 
 /** getSkuData() as an array (it returns an object when SKU_MASTER is missing). */
