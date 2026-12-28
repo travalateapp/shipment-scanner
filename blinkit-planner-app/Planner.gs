@@ -102,7 +102,7 @@ const API_FUNCTIONS = {
   maintStatus, maintImage, publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
   updateBatch, importPdfRO, saveSettings, saveSkus, setMaintenance, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
-  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
+  compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poToShipmentManager, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection, previewGroupMove, applyGroupMove,
 };
 
@@ -3594,6 +3594,20 @@ function dummyRoInvoice(token, rawText) {
   const r = smCall_({ rawText: String(rawText) });
   if (!r.success) throw new Error(r.message || 'The Shipment Manager could not make the invoice.');
   return { invoice: r.invoice, warehouse: r.warehouse || '', boxCount: r.boxCount || 0, leftOut: r.leftOut || [], aiUsed: !!r.aiUsed };
+}
+
+/**
+ * Orders → Upload POs: a PO PDF's text → the Shipment Manager, where it can be packed. o = { platform, text, wh, check };
+ * check: only ask what it reads and whether it has this PO already.
+ */
+function poToShipmentManager(token, o) {
+  const u = auth_(token, 'Planner');
+  o = o || {};
+  if (!String(o.text || '').trim()) throw new Error('The PDF had no text.');
+  const r = smCall_({ op: 'po', platform: String(o.platform || ''), poText: String(o.text), warehouseName: String(o.wh || ''), check: !!o.check, uploadedBy: (u.name || u.id) + ' (Planner)' });
+  if (r.success && !r.po) throw new Error('The Shipment Manager does not know this request yet. Try again in a few minutes.');
+  if (!r.success) throw new Error(r.message || 'The Shipment Manager did not take the PO.');
+  return r;
 }
 
 /* ---------------- Settings & SKUs ---------------- */

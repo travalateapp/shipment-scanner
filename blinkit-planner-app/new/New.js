@@ -65,6 +65,7 @@
     });
     $('nvPill').style.opacity = NV.m === 'settings' ? 0 : 1; $('nvSet').classList.toggle('on', NV.m === 'settings');
   }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if ($('nvPill') && S.boot) nvNav(); });
   window.addEventListener('resize', function () { if ($('nvPill') && S.boot) nvNav(); });
   startApp = function () {
     if (!$('nvSet')) {
@@ -140,7 +141,7 @@
     }).filter(function (x) { return !x.done; }).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : b.units - a.units; });
   }
   function nvCount() {
-    var n = nvDueList().filter(function (x) { return x.k !== 'tom'; }).length, b = $('nav').querySelector('[data-m=today] b'); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); }
+    var n = nvDueList().filter(function (x) { return x.k !== 'tom'; }).length, b = $('nav').querySelector('[data-m=today] b'); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); nvNav(); } // the badge moves the buttons, so the yellow mark is measured again
   }
   function nvJobs(key, title, rows, note) {
     if (!rows.length) return '';
@@ -450,9 +451,10 @@
     if (NV.oplat) cs = cs.filter(function (c) { return c.p === NV.oplat; });
     var n = {}; cs.forEach(function (c) { n[c.stage] = (n[c.stage] || 0) + 1; });
     var sts = NV_STX.filter(function (s) { return NV_ST.indexOf(s) >= 0 || (s[0] === 'draft' && n.draft) || s[0] === 'off'; });
-    $('nvSt').innerHTML = (NV.q ? '' : sts.map(function (s) { return '<button data-st="' + s[0] + '" aria-pressed="' + (s[0] === NV.stage) + '">' + s[1] + (s[0] === 'done' || s[0] === 'off' ? '' : ' <span>' + (n[s[0]] || 0) + '</span>') + '</button>'; }).join('')) +
+    $('nvSt').innerHTML = (NV.q ? '' : sts.map(function (s) { return '<button data-st="' + s[0] + '" aria-pressed="' + (s[0] === NV.stage) + '">' + s[1] + (s[0] === 'done' || s[0] === 'off' ? '' : ' <span>' + (n[s[0]] || 0) + '</span>') + '</button>'; }).join('')) + (can('Planner') && !NV.q ? '<button class="btn p up" id="nvUp">Upload POs</button>' : '') +
       '<select id="nvOp" aria-label="Platform">' + [['', 'All platforms'], ['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['manual', 'By hand']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === NV.oplat ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
     $('nvSt').onclick = function (e) { var b = e.target.closest('[data-st]'); if (b) { NV.stage = b.getAttribute('data-st'); NV.page = 1; NV.sel = ''; drawLog(); } };
+    if ($('nvUp')) $('nvUp').onclick = nvPoUp;
     $('nvOp').onchange = function () { NV.oplat = this.value; NV.page = 1; NV.sel = ''; drawLog(); };
     var stn = {}; NV_STX.forEach(function (s) { stn[s[0]] = s[1]; });
     var list = cs.filter(function (c) { if (!words.length) return c.stage === NV.stage; var h = [c.wh, c.no, c.p, stn[c.stage], c.groups.join(' '), prettyDate(c.appt), prettyDate(c.d), prettyDate(c.made), c.hay].join(' ').toLowerCase(); return words.every(function (w) { return h.indexOf(w) >= 0; }); });
@@ -469,6 +471,87 @@
     if (NV.busyOn && NV.busyOn === NV.sel && $('nvOne').innerHTML) return; // someone is typing in it
     nvOne(one);
   };
+  /* ---- Orders → Upload POs: one upload for both apps. The PO goes into Orders here and into the Shipment Manager, where it is packed. ---- */
+  var PO = NV.pos = { list: [] };
+  function poRead(f) {
+    var e = { name: f.name, st: 'read' }; PO.list.push(e); poDraw();
+    f.arrayBuffer().then(function (buf) {
+      return extractPdfText(buf.slice(0)).then(function (text) {
+        if (/R\.O\.?\s*Number/i.test(text)) {
+          var d = PlanCore.readRoPdf(text, S.boot.warehouses); if (!d.ok) throw new Error(d.message);
+          e.p = 'blinkit'; e.text = text; e.d = d; e.no = d.roNo; return;
+        }
+        return qcPdfItems(buf.slice(0)).then(function (pages) {
+          var x = qcParsePo(pages), all = []; e.p = x.platform; e.d = x; e.no = x.po;
+          pages.forEach(function (pg, i) { pg.forEach(function (t) { all.push([t.s, Math.round(t.x * 10) / 10, t.y - i * 100000]); }); }); // as the Shipment Manager's own page sends it
+          e.text = JSON.stringify(all); return S.qc ? null : api('getQc', S.token).then(function (r) { S.qc = r; });
+        });
+      });
+    }).then(function () {
+      if (PO.list.some(function (x) { return x !== e && x.no === e.no && x.p === e.p; })) throw new Error('PO ' + e.no + ' is already in this list.');
+      e.st = 'ready'; e.here = poHere(e); poDraw();
+      return apiCall('poToShipmentManager', [S.token, { platform: e.p, text: e.text, check: true }]).then(function (r) { e.sm = r; e.smWh = r.warehouse; }, function (x) { e.smErr = x.message; });
+    }).then(poDraw, function (x) { e.st = 'err'; e.msg = /^not a Swiggy/.test(x.message) ? 'This is not a Blinkit, Swiggy or Zepto PO.' : x.message || String(x); poDraw(); });
+  }
+  /** Is this PO in Orders already? */
+  function poHere(e) {
+    if (e.p === 'blinkit') return [].concat(S.boot.openROs || [], S.boot.delivered || []).some(function (r) { return r.roNo === e.no && r.status !== 'Cancelled'; });
+    return (((S.qc || {})[e.p] || {}).pos || []).some(function (x) { return String(x.po) === String(e.no); });
+  }
+  function poStop(e) { // what has to be chosen or put right first
+    if (e.st !== 'ready') return '';
+    if (!e.here && !e.d.wh) return 'Choose the warehouse';
+    if (e.sm && !e.sm.already && !e.smWh) return 'Choose the Shipment Manager\'s warehouse';
+    return !e.sm && !e.smErr ? 'Checking' : '';
+  }
+  function poTodo(e) { return e.st === 'ready' && !(e.here && ((e.sm && e.sm.already && !e.sm.missing) || e.smOk)); }
+  function poSel(cls, i, list, v) { return '<select class="' + cls + '" data-i="' + i + '"><option value="">Choose…</option>' + list.map(function (w) { return '<option value="' + esc(w) + '"' + (w === v ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select>'; }
+  function poCard(e, i) {
+    var x = '<button class="btn sm" data-px="' + i + '">Remove</button>';
+    if (e.st === 'read') return '<div class="poc"><b>' + esc(e.name) + '</b><span class="muted"><span class="spin"></span> Reading…</span></div>';
+    if (e.st === 'err') return '<div class="poc"><div class="pt"><b>' + esc(e.name) + '</b>' + x + '</div><p class="badt">' + esc(e.msg) + '</p></div>';
+    var d = e.d, bl = e.p === 'blinkit', units = bl ? d.sum : d.units, m = skuMap(), warn = [], busy = e.st === 'save';
+    if (bl && !d.totalOk) warn.push('The items add up to ' + fmt(d.sum) + ', but the PDF says ' + fmt(d.total) + '. Check the PDF before saving.');
+    if (bl && !e.here) { var ng = d.lines.filter(function (l) { return !(m[l.item] && m[l.item].group); }); if (ng.length) warn.push('No TBI, TBO or TBG group yet: ' + ng.map(function (l) { return skuText((m[l.item] || {}).sku, l.item); }).join(', ') + '. An admin sets it in Settings, Items.'); }
+    if (e.sm && e.sm.unmapped.length) warn.push('Cannot be packed until they are added to the Shipment Manager\'s SKU Master: item ' + e.sm.unmapped.map(function (u) { return u.itemCode + ' (' + fmt(u.qty) + ')'; }).join(', ') + '.');
+    if (e.sm && e.sm.skipped.length) warn.push('Quantity not readable in the PDF, so left out in the Shipment Manager: item ' + e.sm.skipped.join(', ') + '.');
+    if (e.sm && e.sm.units !== units) warn.push('The Shipment Manager reads ' + fmt(e.sm.units) + ' units, Orders ' + fmt(units) + '. Check the PDF.');
+    var side = function (name, ok, txt, err) { return '<li><span class="muted">' + name + '</span>' + (err ? '<span class="badt">' + esc(err) + '</span>' : nvPill(txt, ok)) + '</li>'; };
+    return '<div class="poc"><div class="pt"><div><b>' + esc(shWh(d.wh || d.whRaw || 'Warehouse not known')) + '</b><span class="muted">' + (bl ? 'Blinkit' : QC_NAMES[e.p]) + ' ' + esc(e.no) + ' · ' + fmt(units) + ' units · ' + d.lines.length + ' items' + (d.expiry ? ' · expires ' + prettyDate(d.expiry) : '') + '</span></div>' + (e.done || busy ? '' : x) + '</div>' +
+      '<ul>' + side('Orders', e.here ? 'ok' : '', e.hereOk ? 'Saved' : e.here ? 'Already there' : busy ? 'Saving' : 'Will be added', e.hereErr) +
+      side('Shipment Manager', e.smOk || (e.sm && e.sm.already) ? 'ok' : '', e.smOk ? 'Ready to pack' : !e.sm ? '<span class="spin"></span> Checking' : e.sm.already ? (e.sm.already === 'Uploaded' ? (e.sm.missing ? fmt(e.sm.missing) + ' missing items will be added' : 'Already there') : 'Already ' + e.sm.already.toLowerCase()) : busy ? 'Saving' : 'Will be added', e.smErr) + '</ul>' +
+      (e.done || busy ? '' : (!e.here && (e.askWh = e.askWh || !d.wh) ? '<label>Warehouse in Orders' + (bl ? poSel('poW', i, S.boot.warehouses || [], d.wh) : '<input type="text" class="poW" data-i="' + i + '" value="' + esc(d.wh || '') + '">') + '</label>' : '') +
+        (e.sm && !e.smOk && !e.sm.already && (e.askSm = e.askSm || !e.sm.warehouse) ? '<label>Warehouse in the Shipment Manager' + (e.sm.facility ? ' <span class="muted">(PDF: ' + esc(e.sm.facility) + ')</span>' : '') + poSel('poS', i, e.sm.warehouses, e.smWh) + '</label>' : '')) +
+      (e.done ? '' : warn.map(function (w) { return '<p class="wrn">' + esc(w) + '</p>'; }).join('')) + '</div>';
+  }
+  function poDraw() {
+    var b = $('poList'); if (!b) return; b.innerHTML = PO.list.map(poCard).join('');
+    var todo = PO.list.filter(poTodo), stop = todo.map(poStop).filter(Boolean)[0], busy = PO.list.some(function (e) { return e.st === 'save' || e.st === 'read'; }), all = PO.list.length && !todo.length && !busy;
+    $('poGo').classList.toggle('hidden', !todo.length && !busy); $('poGo').disabled = !!stop || busy; $('poGo').textContent = busy ? 'Working…' : 'Save ' + (todo.length === 1 ? 'this PO' : todo.length + ' POs');
+    $('poNote').textContent = stop && !busy ? stop + (stop === 'Checking' ? '…' : ' first.') : all && PO.list.some(function (e) { return e.done; }) ? 'Done. In the Shipment Manager, pick the PO in Pack.' : '';
+    $('poX').textContent = all ? 'Close' : 'Cancel';
+  }
+  function poSaveOne(e) {
+    e.st = 'save'; e.hereErr = ''; e.smErr = ''; poDraw(); var d = e.d, bl = e.p === 'blinkit';
+    var here = e.here ? Promise.resolve() : bl ? (function () { var mt = PlanCore.matchPlannerRo(d, S.boot.openROs); return api('importPdfRO', S.token, { roNo: d.roNo, roDate: d.roDate, roAt: d.roAt, expiry: d.expiry, wh: d.wh, lines: d.lines }, mt ? mt.batches : [], false); })().then(function (r) { if (r.openROs) { SQ.v++; S.boot.openROs = r.openROs; refreshPlanAfterRoChange(); } e.hereOk = !r.skipped; })
+      : api('importQcPo', S.token, e.p, { po: d.po, wh: d.wh, release: d.release, expiry: d.expiry, lines: d.lines.map(function (l) { return { code: l.code, code2: l.code2 || '', qty: l.qty, name: qcNameOf(e.p, l.code, l.code2) ? '' : qcRepName(e.p, l.code) || '' }; }) }).then(function (r) { S.qc = r.qc; if (S.dash) S.dash.qc = r.qc; e.hereOk = true; });
+    return here.then(function () { e.here = true; }, function (x) { e.hereErr = 'Not saved: ' + x.message; }).then(function () {
+      return apiCall('poToShipmentManager', [S.token, { platform: e.p, text: e.text, wh: e.smWh || '' }]).then(function (r) { e.sm = r; e.smOk = true; }, function (x) { e.smErr = 'Not saved: ' + x.message; });
+    }).then(function () { e.done = !!(e.here && e.smOk); e.st = e.done ? 'done' : 'ready'; poDraw(); });
+  }
+  function nvPoUp() {
+    if (!PO.list.some(function (e) { return e.st === 'save'; })) PO.list = [];
+    openModal('<div class="pou"><h2>Upload POs</h2><p class="muted">Blinkit, Swiggy and Zepto PO PDFs. Each PO goes into Orders and into the Shipment Manager, ready for packing.</p>' +
+      '<label class="bdrop" id="poDrop"><input type="file" accept="application/pdf,.pdf" multiple id="poIn"><b>' + (nvPhone() ? 'Add PO PDFs' : 'Drop the PO PDFs here') + '</b><span class="btn">Choose files</span></label><div id="poList"></div><div class="pf"><span class="muted" id="poNote" aria-live="polite"></span><button class="btn" id="poX">Cancel</button><button class="btn p hidden" id="poGo">Save</button></div></div>');
+    $('modalBox').style.maxWidth = '680px'; var add = function (fs) { var a = Array.prototype.slice.call(fs), pdf = a.filter(function (f) { return /\.pdf$/i.test(f.name); }); if (pdf.length < a.length) toast('Only PDF files can be added.', 4000); pdf.forEach(poRead); };
+    $('poIn').onchange = function () { add(this.files); this.value = ''; }; $('poX').onclick = closeModal;
+    var z = $('poDrop'); ['dragover', 'dragleave', 'drop'].forEach(function (n) { z.addEventListener(n, function (e) { e.preventDefault(); z.classList.toggle('over', n === 'dragover'); if (n === 'drop') add(e.dataTransfer.files); }); });
+    $('poList').onclick = function (e) { var b = e.target.closest('[data-px]'); if (b) { PO.list.splice(Number(b.getAttribute('data-px')), 1); poDraw(); } };
+    $('poList').onchange = function (e) { var t = e.target, x = PO.list[Number(t.getAttribute('data-i'))]; if (!x) return; if (t.classList.contains('poW')) x.d.wh = t.value.trim(); if (t.classList.contains('poS')) x.smWh = t.value; poDraw(); };
+    $('poGo').onclick = function () { PO.list.filter(poTodo).reduce(function (p, e) { return p.then(function () { return poSaveOne(e); }); }, Promise.resolve()).then(function () { if (S.tab === 'log' && $('logOut')) { S.logAllAt = 0; drawLog(); } }); };
+    poDraw();
+  }
+
   function nvOne(c) {
     var box = $('nvOne'); if (!c) { box.innerHTML = ''; return; }
     var P = [['Made', 1], ['To ship', 2], ['On the road', 3], ['Delivered', 4]], at = { draft: 1, num: 1, ship: 2, road: 3, done: 4, off: 0 }[c.stage], edit = can('Planner');

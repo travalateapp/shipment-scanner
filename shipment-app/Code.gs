@@ -2875,9 +2875,47 @@ function dummyRoYmd_(v) {
   return isNaN(d) ? '' : toDateString_(d);
 }
 
+/**
+ * "Upload POs" in the Blinkit Planner (Orders): a real PO of Blinkit, Swiggy or Zepto, saved exactly like PO Upload here,
+ * so it can be packed. body = { platform, poText, warehouseName, uploadedBy, check }. check: only read the PO, save nothing.
+ * It comes with the action and key of the Dummy RO Invoice (op: 'po'), the one request the old Google address passes on.
+ */
+function plannerPo_(body) {
+  const platform = String(body.platform || '');
+  const F = { blinkit: [parsePoPdfBytes, uploadBlinkitPo], swiggy: [parseSwiggyPoPdfBytes, uploadSwiggyPo], zepto: [parseZeptoPoPdfBytes, uploadZeptoPo] }[platform];
+  if (!F) return { success: false, message: 'Unknown platform.' };
+  const lock = LockService.getScriptLock();
+  if (!body.check && !lock.tryLock(30000)) return { success: false, message: 'The Shipment Manager is busy. Try again in a moment.' };
+  try {
+    const text = String(body.poText || ''), parsed = F[0](text);
+    if (!parsed.success) return { success: false, message: parsed.message || 'Could not read the PO.' };
+    const det = parsed.detectedWarehouse || {}, dup = checkPoAlreadyUploaded_(ensurePoSheet_(platform), parsed.poNumber, platform);
+    const wh = body.warehouseName && getWarehouseByName_(body.warehouseName) ? String(body.warehouseName) : (det.matched ? det.warehouseKey : '');
+    const out = {
+      success: true, po: true, poNumber: parsed.poNumber, items: parsed.rows.length, units: parsed.rows.reduce((a, r) => a + (Number(r.qty) || 0), 0),
+      already: dup.duplicate ? dup.label : '', warehouse: wh, facility: det.facilityCode || '', unmapped: parsed.unmappedItemCodes || [], skipped: parsed.skippedItemCodes || [],
+      warehouses: getBlinkitWarehouses().filter(w => !w.platforms.length || w.platforms.indexOf(platform.toUpperCase()) >= 0).map(warehouseDisplayKey_),
+    };
+    // Already uploaded and still open: only lines that are missing are added (as in PO Upload here).
+    const lines = dup.duplicate ? existingOpenPoLines_(ensurePoSheet_(platform), parsed.poNumber, dup) : null;
+    out.missing = lines ? parsed.rows.filter(r => !lines.codes.has(r.itemCode)).length : 0;
+    if (body.check || (dup.duplicate && dup.label !== 'Uploaded')) return out;
+    if (!wh && !dup.duplicate) return { success: false, message: 'Choose the Shipment Manager\'s warehouse for PO ' + parsed.poNumber + '.' };
+    if (lines && !out.missing) return out;
+    const up = F[1]({ rawText: text, warehouseName: wh || (lines && lines.warehouse), uploadedBy: String(body.uploadedBy || 'Blinkit Planner').slice(0, 80) });
+    if (!up.success) return { success: false, message: up.message || 'The PO could not be saved.' };
+    out.added = up.rowsAdded; return out;
+  } catch (err) {
+    return { success: false, message: err.message };
+  } finally {
+    if (!body.check) lock.releaseLock();
+  }
+}
+
 function plannerDummyRoInvoice_(body) {
   const key = PropertiesService.getScriptProperties().getProperty('PLANNER_API_SECRET');
   if (!key || String(body.secret || '') !== key) return { success: false, message: 'The Shipment Manager did not accept the Planner\'s key (Script Property PLANNER_API_SECRET).' };
+  if (body.op === 'po') return plannerPo_(body);
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return { success: false, message: 'The Shipment Manager is busy — try again in a moment.' };
   try {
