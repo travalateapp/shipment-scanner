@@ -50,6 +50,12 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (fills in the SKU and pieces). Materials (calculation / actual / difference, ✏️ Edit actual cut) are under
   **details**; "cut differs" marks a difference over 2%. Next jobs & cuttings (here and on the Dashboard) shows
   only the SKU, no material lines.
+- **Cutting Room in blocks (29 Dec 2026):** left **Cutting today** and below it **Cutting Required**; right **New cutting** and below it
+  **Available and Planned**; below both **Completed**. The lists show 5 lines a page. The search box keeps only that SKU in every block
+  (all pages). A cutting chosen for today shows only in Cutting today ("not today" puts it back). Order: drag ⠿ within the page, or tap
+  the number to move a line to any place. Available and Planned shows only quantities; the job, karigar and machine show on hover or tap.
+  **⤢** on a block opens it over the whole page with all its lines (search on top); **✕** or Esc brings it back.
+  On a computer the top four blocks have the same size (what does not fit scrolls inside its block); on a phone they are as tall as needed.
 - **Cutting Room: Draft, Cutting today, Cutting Required (Dec 2026):** a new cutting (also from the Daily Task) starts as
   **Draft** (no fabric taken from the store yet). The status list is Draft · Cutting today · Completed · Remove (On table and Planned
   were taken out; old lines in them show it until changed; undo of Completed goes back to Cutting today). **Cutting today** asks how many pieces are cut today, and **Completed** asks the pieces cut: fewer pieces split the

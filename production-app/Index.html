@@ -181,7 +181,7 @@ select,input,textarea,img{max-width:100%}
 .plpick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px}.plpick .btn{padding:20px 10px;font-size:16px;margin:0}
 @media(max-width:480px){.plpick{grid-template-columns:minmax(0,1fr)}}
 .pjq{color:inherit;cursor:pointer;text-decoration:none;border-bottom:1px dotted #94a3b8;white-space:nowrap}
-.pjtip{position:fixed;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;max-width:340px;max-height:60vh;overflow:auto}
+.pjtip{position:fixed;z-index:26;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;max-width:340px;max-height:60vh;overflow:auto}
 .pjd{padding:7px 0;border-top:1px solid var(--line);line-height:1.6}.pjd:first-of-type{border-top:0}
 .pof{border:1px solid #c7cede;border-radius:10px;padding:12px;background:#fff}.pofh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .pofr{text-align:right;margin-left:auto}.poft{font-size:22px;font-weight:800;color:#7189c4;letter-spacing:.5px}.pofn{display:grid;grid-template-columns:auto 150px;gap:4px 8px;align-items:center;margin-top:4px}
@@ -200,6 +200,16 @@ select,input,textarea,img{max-width:100%}
 .kmc{display:inline-block;padding:0 5px;border-radius:5px;background:#e0e7ff;color:#3730a3;font-size:11px;font-weight:700;line-height:16px;vertical-align:1px}
 .mtbl td,.mtbl th{padding:7px 8px}.mtbl tr.idle td{opacity:.5}.mtbl tr.idle:hover td{opacity:.8}
 .bomgap{display:inline-block;color:#eab308;font-size:17px;line-height:1;vertical-align:-1px;cursor:help}
+.cutg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px;align-items:start}.cutg .tbl td{vertical-align:middle}@media(max-width:1099px){.cutg{grid-template-columns:minmax(0,1fr)}}
+/* On a computer the top four blocks are the same size; what does not fit scrolls inside its block. */
+#cutToday{border:2px solid #f59e0b}@media(min-width:1100px){#cutRoom:not(.full) .cutg .cutb{height:480px;box-sizing:border-box;padding-top:0;overflow:auto}#cutRoom:not(.full) .cutg .cuth{position:sticky;top:0;background:#fff;padding:14px 0 8px;margin:0;z-index:3}#cutRoom #cuNew{overflow:visible!important}#cutToday{order:1}#cuNew{order:2}#cutReq{order:3}#cutAv{order:4}}
+#cutReq .cst{width:150px}#cutReq .cst select,#cutReq .cst input{margin:0;padding:6px 8px;font-size:14px;width:100%;min-height:0}#cutReq .grow{min-width:130px}
+#cutDone .cprow{padding:6px 2px}#cutDone .cprow>div:last-child{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:699px){#cutAv tr{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line)}#cutAv td,#cutAv th{border:0}#cutAv th:first-child{display:none}#cutAv td:first-child{grid-column:1/-1;padding-bottom:0}#cutAv th{font-size:10px;padding:6px 2px}}
+.cuth{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}.cuth>.g{flex:1;min-width:0}.cuth h2{margin:0}.cutx{border:0;background:#eef2fb;color:var(--ink,#1f2937);border-radius:8px;width:34px;height:34px;font-size:18px;line-height:1;cursor:pointer;flex:none}.cutx.no{display:none}
+#cutRoom.full{position:fixed;top:0;left:0;right:0;bottom:0;z-index:25;overflow:auto;overscroll-behavior:contain;background:var(--bg,#f3f6fb);padding:16px 20px}
+#cutRoom.full .cutb:not(.on){display:none}#cutRoom.full .cutg{grid-template-columns:minmax(0,1fr)}#cutRoom.full .cutb.on .cutx.ex{display:none}#cutRoom.full .cutb.on .cutx.no{display:block}#cutRoom.full .cutg.off{display:none}
+.pgr{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px;font-size:13px;color:var(--muted)}.pgr .btn{margin:0}.cpn.mv{cursor:pointer;border-bottom:1px dotted #94a3b8}
 .cprow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--line);flex-wrap:wrap;background:var(--card,#fff)}
 .cprow .grow{flex:1;min-width:180px}.cph{cursor:grab;touch-action:none;user-select:none;font-size:20px;color:var(--muted);padding:2px 4px}
 .cpn{min-width:22px;text-align:center;color:var(--blue)}.cprow.drag{opacity:.6;box-shadow:0 4px 14px rgba(0,0,0,.15);position:relative;z-index:2}
@@ -481,6 +491,7 @@ function go(view, arg, isBack) {
     NAV.stack.push({ v: S.view, a: S.arg });
     if (NAV.stack.length > 40) NAV.stack.shift();
   }
+  if (changed && S.cut) S.cut.big = ''; // the Cutting Room opens with all its blocks
   S.view = view; S.arg = arg; S.costOpen = null; closeDrawer(); closeModal();
   if (S.profile) { try { sessionStorage.setItem('prod_lastView', JSON.stringify({ u: S.profile.id, v: view, a: arg === undefined ? null : arg })); } catch (e) { /* private mode */ } }
   try {
@@ -2053,9 +2064,12 @@ function pjDetail(sku, kind) { pjTipHide(); modal(pjDetailTitle(sku, kind), pjDe
 var PJT = null, PJA = null; // the timer that closes the details, and the quantity they belong to
 function pjTip(ev, el, sku, kind) {
   if (ev.pointerType === 'touch') return; // a phone: the tap opens the window
+  tipShow(el, pjDetailTitle(sku, kind), pjDetailHtml(sku, kind));
+}
+function tipShow(el, title, html) {
   pjTipHide();
   var t = document.createElement('div'); t.className = 'pjtip'; t.id = 'pjTip';
-  t.innerHTML = '<b>' + esc(pjDetailTitle(sku, kind)) + '</b>' + pjDetailHtml(sku, kind);
+  t.innerHTML = '<b>' + esc(title) + '</b>' + html;
   t.onmouseenter = function () { clearTimeout(PJT); }; t.onmouseleave = pjTipLeave;
   document.body.appendChild(t); PJA = el; pjTipPlace();
 }
@@ -2430,30 +2444,96 @@ function cutMatCells(c) {
     }),
   };
 }
+/*
+ * The Cutting Room (29 Dec 2026): left Cutting today and Cutting Required, right New cutting and Available and Planned, below them
+ * Completed. The lists show 5 lines a page; the search at the top keeps only that SKU in every block (all pages).
+ */
+var CUT_PAGE = 5;
+/* ⤢ on a block: it fills the whole page with all its lines (the search stays on top); ✕ or Esc brings it back. */
+function cutHead(k, html) { return '<div class="cuth"><div class="g">' + html + '</div><button class="cutx ex" title="Expand to the whole page" aria-label="Expand" onclick="cutBig(\'' + k + '\')">⤢</button><button class="cutx no" title="Back to the Cutting Room (Esc)" aria-label="Close" onclick="cutBig(\'\')">✕</button></div>'; }
+function cutBig(k) { cutState().big = k; cutState().at = 0; pjTipHide(); cutBigShow(); cutDraw(); var o = $('cutRoom'); o.scrollTop = 0; }
+function cutBigShow() {
+  var k = cutState().big, o = $('cutRoom'); if (!o) return;
+  if (k && !o.querySelector('.cutb[data-k="' + k + '"]')) k = cutState().big = '';
+  o.classList.toggle('full', !!k); o.querySelector('.cutg').classList.toggle('off', k === 'done');
+  Array.prototype.forEach.call(o.querySelectorAll('.cutb'), function (b) { b.classList.toggle('on', b.dataset.k === k); });
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || S.view !== 'cutting' || !cutState().big || $('modal') || e.defaultPrevented) return;
+  if (Array.prototype.some.call(document.querySelectorAll('.sugg .box, .box.fixed'), function (b) { return b.style.display !== 'none' && b.getClientRects().length; })) return; // an open list closes first
+  cutBig('');
+});
+function cutState() { return S.cut || (S.cut = { q: '', pg: {} }); }
 VIEWS.cutting = function () {
+  // After a save: the same lines, the same expanded block and place at once, until the fresh ones are here.
+  var cutShow = function () { cutBigShow(); cutDraw(); $('cutRoom').scrollTop = cutState().at || 0; };
+  if ($('cutRoom') && S.data.cv) { $('cutQ').value = cutState().q; cutShow(); }
   load('cuttingView', S.token).then(function (r) {
-    S.data.cv = r;
-    var todo = r.list.filter(function (c) { return CUT_OPEN.indexOf(c.status) >= 0; }), done = r.list.filter(function (c) { return c.status === 'DONE'; });
-    var plan = cutPlan(todo, r.block);
-    var today = todo.filter(function (c) { return c.status === 'TODAY'; });
-    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1>' + cutTodayBlock(today, r.canCut && r.items.length, r.canCut) +
-      (r.canCut ? '<div class="card" id="cuNew"><h2>New cutting</h2>' + (r.items.length ?
-        '<div class="row"><div><label class="f">SKU</label><select id="cuI" onchange="cutGapHint()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select></div>' +
-        '<div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
-        '<div id="cuG" class="msg warn" style="display:none;margin-top:8px"></div><button class="btn block" onclick="cutSave(this)">Add cutting</button><div class="muted" style="margin-top:6px">It goes to the end of Cutting Required as a <b>Draft</b> (no fabric taken yet). Choose <b>Cutting today</b> when it is cut; the rolls cut are entered when it is marked Completed.</div>' +
-        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn sec" onclick="cutOpening()">📦 Already cut (opening stock)</button><span class="muted">Cut pieces that were there before the app: add many SKUs at once.</span></div>' :
+    S.data.cv = r; pjTipHide();
+    render('<h1 class="page">✂️ Cutting Room <small>cutting of CR-tagged materials, per SKU</small></h1><div id="cutRoom" onscroll="cutState().at=this.scrollTop">' +
+      '<div class="find no-print" data-nofind><input id="cutQ" type="search" autocomplete="off" placeholder="🔍 Search a SKU in all the blocks…" value="' + esc(cutState().q) + '" oninput="cutFind()"><small id="cutN"></small></div>' +
+      '<div class="cutg"><div class="card cutb" data-k="today" id="cutToday"></div><div class="card cutb" data-k="req" id="cutReq"></div>' +
+      (r.canCut ? '<div class="card cutb" data-k="new" id="cuNew">' + cutHead('new', '<h2>New cutting</h2>') + (r.items.length ?
+        '<label class="f">SKU</label><select id="cuI" onchange="cutGapHint()"><option value="">Choose SKU…</option>' + r.items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select>' +
+        '<div class="row"><div><label class="f">Quantity (pieces)</label><input id="cuQ" type="number" inputmode="numeric"></div><div><label class="f">Date</label><input id="cuD" type="date" value="' + todayIso() + '"></div></div>' +
+        '<div id="cuG" class="msg warn" style="display:none;margin-top:8px"></div><div class="row" style="margin-top:10px"><div><button class="btn block" style="margin:0" title="Goes to the end of Cutting Required as a Draft (no fabric taken yet)" onclick="cutSave(this)">Add cutting</button></div>' +
+        '<div><button class="btn sec block" style="margin:0" title="Cut pieces that were there before the app: add many SKUs at once" onclick="cutOpening()">📦 Already cut</button></div></div>' :
         '<div class="msg warn">No SKU has a CR material yet. In <a class="lnk" onclick="go(\'materials\')">Materials</a>, tap <b>CR</b> next to the materials that are cut in the cutting room.</div>') + '</div>' : '') +
-      '<div class="card"><h2>✂️ Cutting Required <span class="pill ' + (todo.length ? 'warn' : '') + '">' + todo.length + ' to cut · ' + todo.reduce(function (n, c) { return n + c.qty; }, 0) + ' pcs</span></h2>' +
-      (todo.length ? (r.canCut ? '<div class="muted" style="margin-bottom:4px">Drag ⠿ to set the order: <b>1 is cut first</b>. Each line shows what it is for, against the Next jobs and the cutting already done.</div>' : '') +
-        '<div id="cpList">' + todo.map(function (c, i) { return cutLine(c, i + 1, r.canCut, plan.of[c.id]); }).join('') + '</div>' : '<div class="muted">Nothing to cut.</div>') +
-      (plan.still.length ? '<h3 style="margin-top:14px">Still to cut for the Next jobs</h3>' + plan.still.map(function (x) {
-        return '<div class="cprow"><div class="grow"><b>' + esc(x.item) + '</b> <b style="color:var(--err)">× ' + x.short + '</b><div class="muted" style="font-size:12.5px">Next jobs ' + x.next + ' · cut available ' + x.available + (x.queued ? ' · on the list ' + x.queued : ' · nothing on the list') + '</div></div>' +
-          (r.canCut ? '<button class="btn sm" onclick="cutPrefill(\'' + q(x.item) + '\',' + x.short + ')">+ Add cutting</button>' : '') + '</div>';
-      }).join('') : '') + '</div>' +
-      '<div class="card"><h2>Available and Planned</h2>' + nextBlockTable(r.block) + '</div>' +
-      '<div class="card"><h2>Completed (last 30 days)</h2>' + (done.length ? done.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') : '<div class="muted">No completed cutting yet.</div>') + '</div>');
+      '<div class="card cutb" data-k="av" id="cutAv"></div></div><div class="card cutb" data-k="done" id="cutDone"></div></div>');
+    cutShow();
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
+function cutFind() { var c = cutState(); c.q = val('cutQ'); c.pg = {}; cutDraw(); }
+function cutGoPage(k, n) { cutState().pg[k] = n; cutDraw(); }
+/* One page of a list: { rows, from (index of the first), html (the ‹ 1–5 of 12 › line, '' when all fit) }. */
+function cutPaged(k, list) {
+  if (cutState().big) return { rows: list, from: 0, html: '' }; // expanded: every line
+  var pages = Math.max(1, Math.ceil(list.length / CUT_PAGE)), n = Math.min(cutState().pg[k] || 0, pages - 1), from = n * CUT_PAGE;
+  var btn = function (l, to, off, t) { return '<button class="btn sec sm" title="' + t + '" aria-label="' + t + '"' + (off ? ' disabled' : '') + ' onclick="cutGoPage(\'' + k + '\',' + to + ')">' + l + '</button>'; };
+  return { rows: list.slice(from, from + CUT_PAGE), from: from, html: pages < 2 ? '' : '<div class="pgr"><span>' + (from + 1) + '–' + Math.min(list.length, from + CUT_PAGE) + ' of ' + list.length + '</span>' + btn('‹', n - 1, !n, 'Previous') + '<span>' + (n + 1) + ' / ' + pages + '</span>' + btn('›', n + 1, n >= pages - 1, 'Next') + '</div>' };
+}
+/* Draws the lists (not the New cutting form, so what is typed there stays). */
+function cutDraw() {
+  var r = S.data.cv, words = findWords(cutState().q), hit = function (x) { return findHit(x.item, words); }, pcs = function (l) { return l.reduce(function (n, c) { return n + c.qty; }, 0); };
+  var todo = r.list.filter(function (c) { return CUT_OPEN.indexOf(c.status) >= 0; }), plan = cutPlan(todo, r.block);
+  var isToday = function (c) { return c.status === 'TODAY'; }, all = todo.filter(function (c) { return !isToday(c); });
+  S.data.cutIds = { today: todo.filter(isToday).map(function (c) { return c.id; }), req: all.map(function (c) { return c.id; }) };
+  var today = todo.filter(isToday).filter(hit), req = all.filter(hit), still = plan.still.filter(hit), av = nbRows(r.block).filter(hit), done = r.list.filter(function (c) { return c.status === 'DONE' && hit(c); });
+  var none = function (t) { return '<div class="muted">' + (words.length ? 'Nothing here for this SKU.' : t) + '</div>'; };
+  $('cutToday').innerHTML = cutTodayBlock(today, r.canCut && r.items.length, r.canCut, words.length);
+  var pq = cutPaged('req', req), ps = cutPaged('still', still), pa = cutPaged('av', av), pd = cutPaged('done', done), drag = r.canCut && !words.length;
+  S.data.cutFrom = pq.from;
+  $('cutReq').innerHTML = cutHead('req', '<h2>✂️ Cutting Required <span class="pill ' + (req.length ? 'warn' : '') + '">' + req.length + ' to cut · ' + num(pcs(req)) + ' pcs</span></h2>') +
+    (req.length ? (drag && all.length > 1 ? '<div class="muted" style="margin-bottom:4px;font-size:12.5px"><b>1 is cut first</b>: drag ⠿, or tap the number to move it further.</div>' : '') +
+      '<div id="cpList">' + pq.rows.map(function (c) { return cutLine(c, S.data.cutIds.req.indexOf(c.id) + 1, r.canCut, plan.of[c.id], drag); }).join('') + '</div>' + pq.html : none('Nothing to cut.')) +
+    (still.length ? '<h3 style="margin-top:14px">Still to cut for the Next jobs <span class="pill err">' + still.length + '</span></h3>' + ps.rows.map(function (x) {
+      return '<div class="cprow"><div class="grow"><b>' + esc(x.item) + '</b> <b style="color:var(--err)">× ' + x.short + '</b><div class="muted" style="font-size:12.5px">Next jobs ' + x.next + ' · cut available ' + x.available + (x.queued ? ' · on the list ' + x.queued : ' · nothing on the list') + '</div></div>' +
+        (r.canCut ? '<button class="btn sm" onclick="cutPrefill(\'' + q(x.item) + '\',' + x.short + ')">+ Add cutting</button>' : '') + '</div>';
+    }).join('') + ps.html : '');
+  $('cutAv').innerHTML = cutHead('av', '<h2>Available and Planned <span class="pill">' + av.length + ' SKU' + (av.length === 1 ? '' : 's') + '</span></h2>') + (av.length ? cutAvTable(pa.rows) + pa.html : none('No current or Next jobs and no cutting available.'));
+  $('cutDone').innerHTML = cutHead('done', '<h2>Completed <small class="muted" style="font-weight:400">last 30 days</small> <span class="pill">' + done.length + ' · ' + num(pcs(done)) + ' pcs</span></h2>') + (done.length ? pd.rows.map(function (c) { return cutLine(c, 0, r.canCut, null); }).join('') + pd.html : none('No completed cutting yet.'));
+  $('cutN').textContent = words.length ? (today.length + req.length + av.length + done.length) + ' lines' : '';
+}
+/* Available and Planned in the Cutting Room: only the quantities; the jobs, karigars and machines show on hover (a tap on a phone). */
+function cutAvTable(rows) {
+  var col = function (cov, need) { return cov >= need ? 'var(--ok)' : cov > 0 ? '#b45309' : 'var(--err)'; };
+  var cell = function (x, i, qty, c) { return '<a class="pjq" onpointerenter="cutTip(event,this,\'' + q(x.item) + '\',' + i + ')" onpointerleave="pjTipLeave()" onclick="cutTipOpen(\'' + q(x.item) + '\',' + i + ')"><b style="color:' + c + '">' + num(qty) + '</b></a>'; };
+  return '<table class="tbl pjt"><tr><th>SKU</th><th class="r" title="Completed cutting not used yet">Available</th><th class="r" title="Jobs already started">Current</th><th class="r">Next-1</th><th class="r">Next-2</th><th class="r">Next-3</th></tr>' + rows.map(function (x) {
+    var cur = x.current || [], qty = cur.reduce(function (n, j) { return n + j.qty; }, 0), cut = cur.reduce(function (n, j) { return n + (j.cut === null ? j.qty : Math.min(j.qty, j.cut)); }, 0), used = 0;
+    return '<tr><td style="overflow-wrap:anywhere"><b>' + esc(x.item) + '</b></td><td class="r"><b>' + num(x.available) + '</b></td><td class="r">' + (cur.length ? cell(x, -1, qty, col(cut, qty)) : pjDash()) + '</td>' + [0, 1, 2].map(function (i) {
+      var j = x.nextJobs[i]; if (!j) return '<td class="r">' + pjDash() + '</td>';
+      var cov = Math.min(j.qty, Math.max(0, x.available - used)); used += j.qty;
+      return '<td class="r">' + cell(x, i, j.qty, col(cov, j.qty)) + (i === 2 && x.nextJobs.length > 3 ? ' <span class="muted">+' + (x.nextJobs.length - 3) + '</span>' : '') + '</td>';
+    }).join('') + '</tr>';
+  }).join('') + '</table><div class="muted" style="margin-top:6px;font-size:12px"><b style="color:var(--ok)">Green</b> = cutting done, <b style="color:#b45309">amber</b> = partly, <b style="color:var(--err)">red</b> = still to cut. Hover a number for the job, karigar and machine.</div>';
+}
+function cutTipHtml(item, i) {
+  var x = S.data.cv.block.filter(function (b) { return b.item === item; })[0];
+  return '<div class="pjd">' + (i < 0 ? currentJobsCell(x) : nextJobCell(x, i)) + '</div>';
+}
+function cutTipTitle(item, i) { return item + ' · ' + (i < 0 ? 'Current jobs' : 'Next-' + (i + 1)); }
+function cutTip(ev, el, item, i) { if (ev.pointerType !== 'touch') tipShow(el, cutTipTitle(item, i), cutTipHtml(item, i)); }
+function cutTipOpen(item, i) { pjTipHide(); modal(cutTipTitle(item, i), cutTipHtml(item, i)); }
 /*
  * What each cutting on the list is for, walking the priority: per SKU the Next jobs need (Next jobs − completed cutting
  * not used yet); a cutting covers what is still short, the rest is for stock. still = SKUs short after the whole list.
@@ -2470,9 +2550,9 @@ function cutPlan(todo, block) {
   return { of: of, still: Object.keys(by).map(function (k) { return by[k]; }).filter(function (b) { return b.short > 0; }) };
 }
 /* One cutting as a simple SKU line: (⠿ priority) SKU × pieces, what it is for, status; materials under "details". */
-function cutLine(c, n, canCut, forText) {
+function cutLine(c, n, canCut, forText, drag) {
   var off = (c.materials || []).some(function (m) { return m.diffPct !== null && m.diffPct !== undefined && Math.abs(m.diffPct) > 2; });
-  return '<div class="cprow" data-id="' + esc(c.id) + '">' + (n && canCut ? '<span class="cph" onpointerdown="cpDrag(event,this)" title="Drag to change the order">⠿</span>' : '') + (n ? '<b class="cpn">' + n + '</b>' : '') +
+  return '<div class="cprow" data-id="' + esc(c.id) + '">' + (n && drag ? '<span class="cph" onpointerdown="cpDrag(event,this)" title="Drag to change the order">⠿</span>' : '') + (n ? '<b class="cpn' + (drag ? ' mv" title="Move to another place in the list" onclick="cutMove(\'' + esc(c.id) + '\')' : '') + '">' + n + '</b>' : '') +
     '<div class="grow">' + (c.gap ? '<span class="bomgap" title="Update the BOM before completing: ' + esc(c.gap) + '">⚠</span> ' : '') + '<b>' + esc(c.item) + '</b> × <b>' + c.qty + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span>' + (off ? ' <span class="pill err" style="font-size:11px">cut differs</span>' : '') +
     (c.gap ? '<div style="font-size:12.5px;color:#b45309"><b>Update the BOM before completing</b> (' + esc(c.gap) + ')</div>' : '') +
     '<div style="font-size:12.5px">' + (forText ? forText : '') + (c.note ? (forText ? ' · ' : '') + '<span class="muted">' + esc(c.note) + '</span>' : '') + ' <a class="lnk" style="font-size:12px" onclick="cutDetail(\'' + esc(c.id) + '\')">details</a></div></div>' +
@@ -2512,21 +2592,39 @@ function cpDrag(e, h) {
     var y = ev.clientY, sib = Array.prototype.filter.call(list.children, function (s) { return s !== row; });
     var at = sib.filter(function (s) { var b = s.getBoundingClientRect(); return y < b.top + b.height / 2; })[0];
     list.insertBefore(row, at || null);
-    if (y < 60) window.scrollBy(0, -12); else if (y > window.innerHeight - 60) window.scrollBy(0, 12);
+    var sc = $('cutRoom') && $('cutRoom').classList.contains('full') ? $('cutRoom') : window, by = y < 60 ? -12 : y > window.innerHeight - 60 ? 12 : 0;
+    if (by && sc === window) window.scrollBy(0, by); else if (by) sc.scrollTop += by;
   };
   var up = function () {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
     row.classList.remove('drag');
-    Array.prototype.forEach.call(list.querySelectorAll('.cpn'), function (b, i) { b.textContent = i + 1; });
+    Array.prototype.forEach.call(list.querySelectorAll('.cpn'), function (b, i) { b.textContent = S.data.cutFrom + i + 1; });
     var ids = cpOrder();
     if (ids.join() === before.join()) return;
-    api('setCuttingPriority', S.token, ids).then(function (r) { toast('Priority saved'); preload('cuttingView', r); go('cutting'); }).catch(function (er) { toast(er.message || String(er)); go('cutting'); });
+    var all = S.data.cutIds.req.slice(); Array.prototype.splice.apply(all, [S.data.cutFrom, ids.length].concat(ids)); // this page's lines in their new order
+    cutOrderSave(all);
   };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
 }
 function cpOrder() { return Array.prototype.map.call(document.querySelectorAll('#cpList .cprow'), function (x) { return x.dataset.id; }); }
+function cutOrderSave(ids) {
+  return api('setCuttingPriority', S.token, S.data.cutIds.today.concat(ids)).then(function (r) { toast('Priority saved'); preload('cuttingView', r); go('cutting'); }).catch(function (er) { toast(er.message || String(er)); go('cutting'); });
+}
+/* A tap on a line's number: move it to any place, also on another page. */
+function cutMove(id) {
+  var ids = S.data.cutIds.req, c = S.data.cv.list.filter(function (x) { return x.id === id; })[0];
+  modal('Move ' + c.item + ' × ' + c.qty, '<label class="f">Place in Cutting Required (1 = cut first, ' + ids.length + ' = last)</label><input id="cmP" type="number" inputmode="numeric" min="1" max="' + ids.length + '" value="' + (ids.indexOf(id) + 1) + '"><button class="btn block" onclick="cutMoveSave(\'' + esc(id) + '\',this)">Move</button>');
+  $('cmP').focus(); $('cmP').select();
+}
+function cutMoveSave(id, btn) {
+  var n = Number(val('cmP')), ids = S.data.cutIds.req.filter(function (x) { return x !== id; });
+  if (!(n >= 1) || n % 1 || n > ids.length + 1) return toast('Enter a place from 1 to ' + (ids.length + 1) + '.');
+  ids.splice(n - 1, 0, id); busy(btn, true); cutState().pg.req = Math.floor((n - 1) / CUT_PAGE);
+  cutOrderSave(ids).then(closeModal);
+}
 function cutPrefill(item, qty) {
   var box = $('cuNew'); if (!box) return;
+  if (cutState().big) cutBig('');
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   $('cuI').value = item; $('cuQ').value = qty;
 }
@@ -2571,14 +2669,15 @@ function cutTodaySave(id, btn) {
   api('setCuttingStatus', S.token, id, 'TODAY', '', null, q).then(function (r) { toast(c.item + ' × ' + q + ' cutting today'); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 /* The live block at the top of the Cutting Room: what is being cut today. */
-function cutTodayBlock(list, canAdd, canCut) {
+function cutTodayBlock(list, canAdd, canCut, searching) {
+  var pt = cutPaged('today', list);
   var tot = list.reduce(function (n, c) { return n + c.qty; }, 0);
-  return '<div class="card" style="border:2px solid #f59e0b"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">🔴 Cutting today <span class="pill warn">' + list.length + ' SKU line' + (list.length === 1 ? '' : 's') + ' · ' + tot + ' pcs</span></h2>' +
-    (canAdd ? '<button class="btn sm" style="margin:0" onclick="cutTodayAdd()">+ Add to cutting today</button>' : '') + '</div><div style="margin-top:8px"></div>' +
-    (list.length ? '<table class="tbl"><tr><th>SKU</th><th class="r">Pieces</th><th></th>' + (canCut ? '<th></th>' : '') + '</tr>' + list.map(function (c) {
+  return cutHead('today', '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">🔴 Cutting today <span class="pill warn">' + list.length + ' SKU line' + (list.length === 1 ? '' : 's') + ' · ' + tot + ' pcs</span></h2>' +
+    (canAdd ? '<button class="btn sm" style="margin:0" onclick="cutTodayAdd()">+ Add to cutting today</button>' : '') + '</div>') +
+    (list.length ? '<table class="tbl"><tr><th>SKU</th><th class="r">Pieces</th><th></th>' + (canCut ? '<th></th>' : '') + '</tr>' + pt.rows.map(function (c) {
       return '<tr><td><b>' + esc(c.item) + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span></td><td class="r"><b>' + c.qty + '</b></td><td class="muted" style="font-size:12px">' + esc(c.byName || '') + '</td>' +
-        (canCut ? '<td class="r"><button class="btn ok sm" style="margin:0" onclick="cutTodayDone(\'' + esc(c.id) + '\')">✔ Complete</button></td>' : '') + '</tr>';
-    }).join('') + '</table>' : '<div class="muted">Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line, or tap <b>+ Add to cutting today</b> for any SKU.</div>') + '</div>';
+        (canCut ? '<td class="r"><button class="btn ok sm" style="margin:0" onclick="cutTodayDone(\'' + esc(c.id) + '\')">✔ Complete</button><div><a class="lnk" style="font-size:12px" title="Back to Cutting Required as a Draft" onclick="cutStatus(\'' + esc(c.id) + '\',\'DRAFT\',\'\',this)">not today</a></div></td>' : '') + '</tr>';
+    }).join('') + '</table>' + pt.html : '<div class="muted">' + (searching ? 'Nothing here for this SKU.' : 'Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line, or tap <b>+ Add to cutting today</b> for any SKU.') + '</div>');
 }
 /* ✔ Complete from the Cutting today block: the same window as Completed, the pieces can be changed. */
 function cutTodayDone(id) {
@@ -3573,7 +3672,7 @@ function findWatch() {
 // Ctrl+F (⌘F on Mac) jumps to the screen's search box; on a screen without one the browser's own Find works as usual.
 document.addEventListener('keydown', function (e) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'f') return;
-  var box = $('findQ') || $('lgQ');
+  var box = $('findQ') || $('cutQ') || $('lgQ');
   if (!box || !box.getClientRects().length) return;
   e.preventDefault();
   box.focus(); box.select();
