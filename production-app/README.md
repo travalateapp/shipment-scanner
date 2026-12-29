@@ -69,8 +69,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     **Jaipur Plans**). Every work order of the SKU made after the plan (Machine Dashboard) uses it up, oldest plan first; a removed job
     gives it back. Hover (or tap) the quantity: planned, given to machines, left, and **change** (0 removes it).
   - **🚚 Vendors**: **🔗 Link Existing PO** (the PO line gives the quantity) or **📄 Create New PO** (quantity and deliver by are in the form).
-    Without the PO App connected: a plain vendor order. The new column **Vendors** shows each vendor with its total quantity on
-    open orders (red = late); hover (or tap) for the POs: date, received, due date, PDF, Send, 🔗 PO, received / complete, remove.
+    Without the PO App connected: a plain vendor order. The new column **Vendors** shows only the total quantity on
+    open vendor orders (red = late); hover (or tap) for the details: vendor, PO, date, received, due date, PDF, Send, 🔗 PO, received / complete, remove.
   - **To Plan** (was Suggest) = Needed − (stock + in production + next jobs + planned in Jaipur + on order). Planned pieces also count in
     Cover, the factory's hours, Material Room → Suggest and what the shipment planner shows as coming from the karigars.
   - The filters Jaipur Factory / Other vendors follow where the SKU was planned last, and show SKUs with a plan / open order there too.

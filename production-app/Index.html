@@ -180,8 +180,7 @@ select,input,textarea,img{max-width:100%}
 .mwjob{border:1px solid #c7d2fe;border-radius:12px;padding:10px 12px;margin-top:12px;background:#fbfcff}.mwjob>h2{margin-top:0!important}
 .plpick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px}.plpick .btn{padding:20px 10px;font-size:16px;margin:0}
 @media(max-width:480px){.plpick{grid-template-columns:minmax(0,1fr)}}
-.pjq{color:inherit;cursor:pointer;text-decoration:none;border-bottom:1px dotted #94a3b8;white-space:nowrap}.pjv{font-size:12px;line-height:1.35;margin:2px 0}
-.tbl.pjt .pjvc{padding-left:18px}
+.pjq{color:inherit;cursor:pointer;text-decoration:none;border-bottom:1px dotted #94a3b8;white-space:nowrap}
 .pjtip{position:fixed;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;max-width:340px;max-height:60vh;overflow:auto}
 .pjd{padding:7px 0;border-top:1px solid var(--line);line-height:1.6}.pjd:first-of-type{border-top:0}
 .pof{border:1px solid #c7cede;border-radius:10px;padding:12px;background:#fff}.pofh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -2025,50 +2024,38 @@ function pjFindPick() {
   preload('projectionView', r); go('proj', S.arg);
 }
 /* Projections columns Jaipur, Next and Vendors: only the quantities; the details (PO, due date, received …) show on hover, or in a window on a tap. */
-function pjQ(x, kind, vendor, html) {
-  var arg = '\'' + q(x.sku) + '\',\'' + kind + '\',\'' + q(vendor || '') + '\'';
+function pjQ(x, kind, html) {
+  var arg = '\'' + q(x.sku) + '\',\'' + kind + '\'';
   return '<a class="pjq" onpointerenter="pjTip(event,this,' + arg + ')" onpointerleave="pjTipLeave()" onclick="pjDetail(' + arg + ')">' + html + '</a>';
 }
 function pjDash() { return '<span class="muted">–</span>'; }
-function pjJaipur(x) { return x.plan.left ? pjQ(x, 'J', '', '<b>' + num(x.plan.left) + '</b>') + pjGap(x) : pjDash(); }
-function pjNext(x) { return x.next ? pjQ(x, 'N', '', num(x.next)) : pjDash(); }
-function pjVKey(v) { return String(v || '').trim().toLowerCase(); }
-function pjVendors(x) {
-  var by = {}, keys = [];
-  x.orders.forEach(function (o) {
-    var k = pjVKey(o.vendor); if (!by[k]) { by[k] = { name: o.vendor, qty: 0, came: 0, left: 0, late: 0 }; keys.push(k); }
-    var v = by[k]; v.qty += o.qty; v.came += o.received || 0; v.left += Math.max(0, o.qty - (o.received || 0)); v.late = Math.max(v.late, o.late || 0);
-  });
-  return keys.map(function (k) {
-    var v = by[k];
-    return '<div class="pjv">' + esc(v.name) + ' ' + pjQ(x, 'V', k, '<b' + (v.late ? ' class="neg"' : '') + '>' + num(v.qty) + '</b>') +
-      (v.came ? ' <span class="muted">(' + num(v.left) + ' to come)</span>' : '') + '</div>';
-  }).join('') || pjDash();
+function pjJaipur(x) { return x.plan.left ? pjQ(x, 'J', '<b>' + num(x.plan.left) + '</b>') + pjGap(x) : pjDash(); }
+function pjNext(x) { return x.next ? pjQ(x, 'N', num(x.next)) : pjDash(); }
+function pjVendors(x) { // one number: everything on the open vendor orders, red when one is late
+  var n = x.orders.reduce(function (t, o) { return t + o.qty; }, 0), late = x.orders.some(function (o) { return o.late > 0; });
+  return n ? pjQ(x, 'V', '<b' + (late ? ' class="neg"' : '') + '>' + num(n) + '</b>') : pjDash();
 }
-function pjDetailHtml(sku, kind, vendor) {
+function pjDetailHtml(sku, kind) {
   var x = pjItem(sku), r = S.data.pj;
   if (kind === 'J') return '<div class="pjd">Planned in Jaipur <b>' + num(x.plan.planned) + '</b> pcs' + (x.plan.at ? '<div class="muted">' + d(x.plan.at.slice(0, 10)) + (x.plan.byName ? ' by ' + esc(x.plan.byName) : '') + '</div>' : '') +
     '<div>Given to machines since: <b>' + num(x.plan.put) + '</b></div><div>Not on a machine yet: <b>' + num(x.plan.left) + '</b></div>' + (r.canEdit ? '<a class="lnk" onclick="pjPlanEdit(\'' + q(sku) + '\')">change</a>' : '') + '</div>';
   if (kind === 'N') return x.nextJobs.map(function (j) { return '<div class="pjd">' + esc(j.id) + (j.machine ? ' · ' + esc(j.machine) : '') + ' × <b>' + num(j.qty) + '</b>' + (j.target ? ' · by ' + d(j.target) : '') + '</div>'; }).join('');
-  return x.orders.filter(function (o) { return pjVKey(o.vendor) === vendor; }).map(function (o) {
-    return '<div class="pjd"><b>' + (o.poNo ? 'PO ' + esc(o.poNo) : 'No PO yet') + '</b> · ' + num(o.qty) + ' pcs · ' + d(o.date) + ' <span class="muted">(' + esc(o.id) + ')</span>' +
+  return x.orders.slice().sort(function (a, b) { return a.vendor.localeCompare(b.vendor); }).map(function (o) {
+    return '<div class="pjd"><div><b>' + esc(o.vendor) + '</b></div><b>' + (o.poNo ? 'PO ' + esc(o.poNo) : 'No PO yet') + '</b> · ' + num(o.qty) + ' pcs · ' + d(o.date) + ' <span class="muted">(' + esc(o.id) + ')</span>' +
       '<div>' + (o.received ? num(o.received) + ' came, ' + num(Math.max(0, o.qty - o.received)) + ' to come' : 'nothing came yet') + '</div><div>' + dueHtml(o, r.canEdit) + '</div>' + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') +
       '<div>' + [o.poNo ? poLink(o.poNo) : r.canEdit && r.poApp ? '<a class="lnk" title="Make its PO, or link it to a PO already in the PO App" onclick="pjLinkPo(\'' + o.id + '\')">🔗 PO</a>' : '',
         r.canEdit ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' : '',
         r.canEdit && !o.received ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>' : ''].filter(String).join(' · ') + '</div></div>';
   }).join('');
 }
-function pjDetailTitle(sku, kind, vendor) {
-  var o = kind === 'V' ? pjItem(sku).orders.filter(function (y) { return pjVKey(y.vendor) === vendor; })[0] : null;
-  return sku + ' · ' + (o ? o.vendor : kind === 'J' ? 'Jaipur' : 'Next jobs');
-}
-function pjDetail(sku, kind, vendor) { pjTipHide(); modal(pjDetailTitle(sku, kind, vendor), pjDetailHtml(sku, kind, vendor)); }
+function pjDetailTitle(sku, kind) { return sku + ' · ' + (kind === 'V' ? 'Vendors' : kind === 'J' ? 'Jaipur' : 'Next jobs'); }
+function pjDetail(sku, kind) { pjTipHide(); modal(pjDetailTitle(sku, kind), pjDetailHtml(sku, kind)); }
 var PJT = null, PJA = null; // the timer that closes the details, and the quantity they belong to
-function pjTip(ev, el, sku, kind, vendor) {
+function pjTip(ev, el, sku, kind) {
   if (ev.pointerType === 'touch') return; // a phone: the tap opens the window
   pjTipHide();
   var t = document.createElement('div'); t.className = 'pjtip'; t.id = 'pjTip';
-  t.innerHTML = '<b>' + esc(pjDetailTitle(sku, kind, vendor)) + '</b>' + pjDetailHtml(sku, kind, vendor);
+  t.innerHTML = '<b>' + esc(pjDetailTitle(sku, kind)) + '</b>' + pjDetailHtml(sku, kind);
   t.onmouseenter = function () { clearTimeout(PJT); }; t.onmouseleave = pjTipLeave;
   document.body.appendChild(t); PJA = el; pjTipPlace();
 }
@@ -2093,9 +2080,9 @@ function pjTable(list, r) {
       '<div style="margin-top:6px">' + act(x) + '</div></div>';
   }).join('') + '</div>';
   return phone + '<div class="only-desk scroll"><table class="tbl pjt"><tr><th>Product</th>' +
-    '<th class="r" title="B Blinkit · S Swiggy · Z Zepto · M Manual plans · RO Blinkit ROs not shipped">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next</th><th class="r" title="Planned in the Jaipur factory, not on a machine yet">Jaipur</th><th class="pjvc" title="Ordered from vendors (open orders): hover for the PO">Vendors</th><th class="r" title="Still to come from the vendors">Ordered</th><th class="r">Cover</th><th class="r">To Plan</th>' + (r.canEdit ? '<th>Plan</th>' : '') + '</tr>' + list.map(function (x) {
+    '<th class="r" title="B Blinkit · S Swiggy · Z Zepto · M Manual plans · RO Blinkit ROs not shipped">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next</th><th class="r" title="Planned in the Jaipur factory, not on a machine yet">Jaipur</th><th class="r" title="Total ordered from vendors (open orders): hover for the vendors and POs">Vendors</th><th class="r" title="Still to come from the vendors">Ordered</th><th class="r">Cover</th><th class="r">To Plan</th>' + (r.canEdit ? '<th>Plan</th>' : '') + '</tr>' + list.map(function (x) {
       return '<tr><td style="max-width:190px;overflow-wrap:anywhere"><b>' + esc(x.sku) + '</b></td>' +
-        '<td class="r" title="' + esc(pjSplit(x, r)) + '"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11px;white-space:nowrap">' + pjSplit(x, r, true) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + pjNext(x) + '</td><td class="r" style="white-space:nowrap">' + pjJaipur(x) + '</td><td class="pjvc">' + pjVendors(x) + '</td>' +
+        '<td class="r" title="' + esc(pjSplit(x, r)) + '"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11px;white-space:nowrap">' + pjSplit(x, r, true) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + pjNext(x) + '</td><td class="r" style="white-space:nowrap">' + pjJaipur(x) + '</td><td class="r">' + pjVendors(x) + '</td>' +
         '<td class="r">' + (x.onOrder || '<span class="muted">–</span>') + '</td><td class="r">' + cov(x) + '</td><td class="r">' + (x.suggest ? '<b style="color:var(--warn)">' + x.suggest + '</b>' : '<span class="muted">0</span>') + '</td>' +
         (r.canEdit ? '<td>' + act(x) + '</td>' : '') + '</tr>';
     }).join('') + '</table></div>';
