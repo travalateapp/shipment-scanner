@@ -597,6 +597,8 @@ html.in-app .sticky-form-header{top:56px}
 .gs .gs-tag-dn{background:#fef7e0;color:#b06000}
 .gs td.gs-c-po{white-space:nowrap}.gs td.gs-c-order,.gs td.gs-c-dispatch,.gs td.gs-c-grn,.gs td.gs-c-amount,.gs td.gs-c-balance,.gs td.gs-c-inv{white-space:nowrap}
 .gs td.gs-c-sku{min-width:220px;max-width:340px}.gs td.gs-c-finance{min-width:170px;max-width:280px}.gs td.gs-c-notes{min-width:240px;max-width:360px}
+.gs .gs-last{white-space:normal;width:250px;margin-top:3px;font-size:12px;cursor:pointer;overflow-wrap:anywhere}.gs .gs-last:hover .gs-last-t{text-decoration:underline}
+.gs .gs-last-t{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .gs .gs-note{white-space:pre-wrap;cursor:cell;min-height:18px}
 .gs #gsNoteEditor{width:100%;min-height:70px;font:inherit;border:2px solid #1a73e8;padding:4px;border-radius:0}
 .pl-sel{width:17px!important;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:#7c3aed;cursor:pointer}
@@ -9930,6 +9932,22 @@ function grnDnDnSkuLines_(d) {
 }
 function grnDnDate_(v) { return v ? (formatDDMMYYYY_(String(v).slice(0, 10)) || String(v)) : ''; }
 
+/** The newest thing written on a PO: its own note, or a note / return tracking on one of its DNs. {text, by, at, type, dnNo} or null. */
+function grnDnLatestNote_(d) {
+  const all = d && d.poNote ? [d.poNote] : [];
+  (d && d.dns || []).forEach(dn => (dn.notes || []).forEach(n => {
+    if (n.type === 'NOTE' || n.type === 'TRACKING') all.push(Object.assign({ dnNo: dn.dnNo }, n));
+  }));
+  // A DN's notes come oldest first, so of two in the same minute the later one wins.
+  return all.reduce((best, n) => !best || String(n.at || '') >= String(best.at || '') ? n : best, null);
+}
+/** That note, just below the amount. A click opens the place where it was written. */
+function grnDnLatestNoteHtml_(key, d) {
+  const n = grnDnLatestNote_(d);
+  if (!n) return '';
+  return `<div class="gs-last" onclick="${n.dnNo ? 'openDnPopup_' : 'openPoNoteModal_'}('${escAttr_(key)}')" title="${escAttr_((n.dnNo ? 'On DN ' + n.dnNo + '. ' : '') + n.text)}"><div class="gs-last-t">${n.type === 'TRACKING' ? '🚚 Return tracking: ' : '📝 '}${escHtmlShort_(n.text)}</div><div class="gs-sub">${escHtmlShort_([n.by, grnDnWhen_(n.at)].filter(Boolean).join(' · '))}</div></div>`;
+}
+
 /** Each column: its name, the value it sorts by (null / '' sort last) and its cell. */
 const GRNDN_COLS_ = [
   { id: 'po', name: 'PO Number', sort: r => r.poNumber,
@@ -9945,13 +9963,13 @@ const GRNDN_COLS_ = [
     cell: (r, d) => d && d.grn && d.grn.grnDate ? grnDnDate_(d.grn.grnDate) : '<span class="gs-muted">Not on portal</span>' },
   { id: 'amount', name: 'Amount', num: true, sort: (r, d) => d && d.dns.length ? grnDnPoDeduction_(d).open : null,
     cell: (r, d) => {
-      if (!d || !d.dns.length) return '<span class="gs-muted">No DN</span>';
+      if (!d || !d.dns.length) return '<span class="gs-muted">No DN</span>' + grnDnLatestNoteHtml_(r.key, d);
       const x = grnDnPoDeduction_(d);
       const parts = ['DN ' + grnDnInr_(x.total) + (x.count > 1 ? ' (' + x.count + ')' : '')];
       if (x.accepted) parts.push('accepted −' + grnDnInr_(x.accepted));
       if (x.returned) parts.push('returned −' + grnDnInr_(x.returned));
       return `<span class="gs-link" onclick="openDnPopup_('${escAttr_(r.key)}')" title="Open the debit notes"><b style="color:${x.open > 0 ? '#c5221f' : '#188038'}">${grnDnInr_(x.open)}${x.open > 0 ? '' : ' ✓'}</b></span>
-        <div class="gs-sub">${parts.join(' · ')}</div>`;
+        <div class="gs-sub">${parts.join(' · ')}</div>${grnDnLatestNoteHtml_(r.key, d)}`;
     } },
   { id: 'finance', name: 'Finance Note', sort: (r, d) => grnDnFinanceText_(d),
     cell: (r, d) => {
