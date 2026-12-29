@@ -1320,6 +1320,7 @@ function machCountBtn(wo, karigarId, remaining, label) {
     : '<span class="pill" style="white-space:nowrap" title="Count 1 needs the phone camera">Open app on phone</span>';
 }
 function machAway(id, away, back) {
+  if (!confirm(away ? 'Mark this karigar as gone home?' : 'Mark this karigar as present?')) return;
   api('setKarigarAway', S.token, id, away).then(function () { toast(away ? 'Marked as gone home' : 'Marked present'); if (back) { closeModal(); go(S.view, S.arg); } else machReload(); }).catch(function (e) { toast(e.message); });
 }
 function machOf(id) { return (S.data.mv.list || []).filter(function (m) { return m.id === id; })[0]; }
@@ -1566,7 +1567,7 @@ function machQtySave(id, btn) {
   api('requestQtyChange', S.token, j.id, n, val('mqR').trim(), it !== j.item ? it : '').then(function (r) { toast(sup ? j.id + ' changed' : 'Sent to admin for approval'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function machQtyDecide(qid, ok, btn) {
-  if (ok && !confirm('Approve the change? The job and its raw material change now.')) return;
+  if (!confirm(ok ? 'Approve the change? The job and its raw material change now.' : 'Reject this change? The job stays as it is.')) return;
   busy(btn, true);
   api('decideQtyChange', S.token, qid, ok).then(function (r) { toast(ok ? 'Job changed' : 'Request closed'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
@@ -1984,6 +1985,7 @@ function pjLink() {
     '<label class="f">Link</label><input id="pjL" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn block" onclick="pjLinkSave(this)">Connect</button>');
 }
 function pjLinkSave(btn) {
+  if (!val('pjL').trim() && !confirm('Remove the link to the shipment planner?')) return;
   busy(btn, true);
   api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Shipment planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
@@ -2157,6 +2159,7 @@ function pjPlanEdit(sku) {
 function pjPlanSave(sku, set, btn) {
   var v = val('plQ'), n = Number(v);
   if (v === '' || n % 1 || n < (set ? 0 : 1)) return toast('Enter the total quantity.');
+  if (set && !n && !confirm('Remove the Jaipur plan of ' + sku + '?')) return;
   busy(btn, true);
   api('planJaipur', S.token, { sku: sku, qty: n, set: set }).then(function (r) { toast(set && !n ? sku + ': Jaipur plan removed' : sku + ' × ' + num(n) + ' planned in Jaipur ✓'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
@@ -2676,7 +2679,7 @@ function cutTodayBlock(list, canAdd, canCut, searching) {
     (canAdd ? '<button class="btn sm" style="margin:0" onclick="cutTodayAdd()">+ Add to cutting today</button>' : '') + '</div>') +
     (list.length ? '<table class="tbl"><tr><th>SKU</th><th class="r">Pieces</th><th></th>' + (canCut ? '<th></th>' : '') + '</tr>' + pt.rows.map(function (c) {
       return '<tr><td><b>' + esc(c.item) + '</b> <span class="muted" style="font-size:12px">' + esc(c.id) + '</span></td><td class="r"><b>' + c.qty + '</b></td><td class="muted" style="font-size:12px">' + esc(c.byName || '') + '</td>' +
-        (canCut ? '<td class="r"><button class="btn ok sm" style="margin:0" onclick="cutTodayDone(\'' + esc(c.id) + '\')">✔ Complete</button><div><a class="lnk" style="font-size:12px" title="Back to Cutting Required as a Draft" onclick="cutStatus(\'' + esc(c.id) + '\',\'DRAFT\',\'\',this)">not today</a></div></td>' : '') + '</tr>';
+        (canCut ? '<td class="r"><button class="btn ok sm" style="margin:0" onclick="cutTodayDone(\'' + esc(c.id) + '\')">✔ Complete</button><div><a class="lnk" style="font-size:12px" title="Back to Cutting Required as a Draft" onclick="cutNotToday(\'' + esc(c.id) + '\',this)">not today</a></div></td>' : '') + '</tr>';
     }).join('') + '</table>' + pt.html : '<div class="muted">' + (searching ? 'Nothing here for this SKU.' : 'Nothing chosen for today. In Cutting Required, choose <b>Cutting today</b> on a line, or tap <b>+ Add to cutting today</b> for any SKU.') + '</div>');
 }
 /* ✔ Complete from the Cutting today block: the same window as Completed, the pieces can be changed. */
@@ -2773,6 +2776,10 @@ function cutActualSave(id, btn) {
   var view = S.view;
   api('setCuttingActual', S.token, id, lines).then(function (r) { toast('Actual cut saved'); preload('cuttingView', r); closeModal(); go(view); }).catch(function (e) { fail(e, btn); });
 }
+function cutNotToday(id, a) {
+  var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0] || {};
+  if (confirm('Not today: ' + (c.item || id) + ' × ' + (c.qty || '') + ' goes back to Cutting Required as a Draft?')) cutStatus(id, 'DRAFT', '', a);
+}
 function cutUndo(id, a) {
   if (!confirm('Undo: ' + id + ' goes back to "Cutting today"?')) return;
   cutStatus(id, 'TODAY', '', a);
@@ -2784,6 +2791,7 @@ function cutSel(sel) {
   if (v === 'TODO' || v === 'CANCELLED' || v === 'DRAFT' || v === 'TODAY') {
     inp.style.display = 'none'; btn.style.display = 'none';
     if (v === 'CANCELLED' && !confirm('Remove cutting ' + box.dataset.id + ' (' + (c.item || '') + ' × ' + (c.qty || '') + ')? It is not getting cut: it goes off the table.')) { sel.value = box.dataset.st; cutSel(sel); return; }
+    if ((v === 'DRAFT' || v === 'TODO') && v !== box.dataset.st && !confirm('Change ' + (c.item || '') + ' × ' + (c.qty || '') + ' to "' + sel.options[sel.selectedIndex].text + '"?')) { sel.value = box.dataset.st; cutSel(sel); return; }
     if (v !== box.dataset.st) cutStatus(box.dataset.id, v, '', sel);
     return;
   }
@@ -3007,6 +3015,7 @@ function machHoldSave(id, btn) {
   api('holdJob', S.token, j.id, why).then(function (r) { toast(j.id + ' is on hold: ' + machOf(id).name + ' is free'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
 function machResume(wo, btn) {
+  if (!confirm('Run ' + wo + ' again now?')) return;
   busy(btn, true);
   api('resumeJob', S.token, wo).then(function (r) { toast(wo + ' is running again'); machReload(r); }).catch(function (e) { fail(e, btn); });
 }
@@ -3044,7 +3053,7 @@ function pendingByLot(pending) {
       '<div class="list">' + list.map(moveRow).join('') + '</div></div>';
   }).join('');
 }
-function confirmLot(lot, btn) { busy(btn, true); api('confirmLot', S.token, lot).then(function () { toast('Material of ' + lot + ' confirmed'); go('material'); }).catch(function (e) { fail(e, btn); }); }
+function confirmLot(lot, btn) { if (!confirm('Confirm all the material of lot ' + lot + '?')) return; busy(btn, true); api('confirmLot', S.token, lot).then(function () { toast('Material of ' + lot + ' confirmed'); go('material'); }).catch(function (e) { fail(e, btn); }); }
 function moveRow(m) {
   return '<div class="it"><div class="grow"><b>➡️ ' + esc(m.karigar) + (m.workOrder ? ' · lot ' + m.workOrder : ' · extra') + '</b><div>' + esc(m.material) + ': <b>' + num(m.qty) + ' ' + esc(m.unit) + '</b></div><div class="muted">' + m.id + ' · entered by ' + esc(m.enteredByName) + ' ' + d(m.enteredAt) + (m.note ? ' · ' + esc(m.note) : '') + '</div></div>' +
     (m.canDecide ? '<button class="btn ok sm" onclick="decide(\'' + m.id + '\',true,this)">Confirm</button> <button class="btn sec sm" onclick="decide(\'' + m.id + '\',false,this)">Reject</button>' : '<span class="muted">' + (m.enteredBy === S.profile.id ? 'Another person must confirm' : '') + '</span>') + '</div>';
@@ -3058,7 +3067,7 @@ function saveMv(btn) {
   var lines = Array.prototype.map.call(document.querySelectorAll('#mvLines .ln'), function (ln) { return { material: ln.children[0].value, qty: Number(ln.children[1].value) }; }).filter(function (l) { return l.material && l.qty > 0; });
   busy(btn, true); api('saveMove', S.token, { karigarId: val('mvK'), lines: lines, note: val('mvN') }).then(function () { toast('Saved. Another person must confirm it.'); go('material'); }).catch(function (e) { fail(e, btn); });
 }
-function decide(id, ok, btn) { busy(btn, true); api('decideMove', S.token, id, ok).then(function () { toast(ok ? 'Confirmed' : 'Rejected'); go('material'); }).catch(function (e) { fail(e, btn); }); }
+function decide(id, ok, btn) { if (!confirm(ok ? 'Confirm ' + id + '? The material was given to the karigar.' : 'Reject ' + id + '? It is not counted as given.')) return; busy(btn, true); api('decideMove', S.token, id, ok).then(function () { toast(ok ? 'Confirmed' : 'Rejected'); go('material'); }).catch(function (e) { fail(e, btn); }); }
 
 VIEWS.balance = function () {
   load('materialBalance', S.token).then(function (r) {
@@ -3103,7 +3112,7 @@ VIEWS.payroll = function (period) {
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 function approve(k, btn) { if (!confirm('Approve this pay? The figures are saved and no longer change.')) return; busy(btn, true); api('approvePay', S.token, S.data.pay.period.key, k).then(function () { toast('Approved'); go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, btn); }); }
-function unapprove(k, btn) { busy(btn, true); api('unapprovePay', S.token, S.data.pay.period.key, k).then(function () { go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, btn); }); }
+function unapprove(k, btn) { if (!confirm('Undo the approval of this pay? It is open again and its figures can change.')) return; busy(btn, true); api('unapprovePay', S.token, S.data.pay.period.key, k).then(function () { go('payroll', S.data.pay.period.key); }).catch(function (e) { fail(e, btn); }); }
 /* Mark as paid with the amount really paid: less → the balance goes to the next pay period as arrears; more → the extra
    becomes an advance (cut per pay period asked). */
 function paid(k, btn) {
@@ -3265,7 +3274,7 @@ function advMore(id) {
     '<h3>Status</h3><div class="row"><button class="btn sec" onclick="advStatus(\'' + id + '\',\'ACTIVE\')">Active</button><button class="btn sec" onclick="advStatus(\'' + id + '\',\'PAUSED\')">Pause</button><button class="btn sec" onclick="advStatus(\'' + id + '\',\'CLOSED\')">Close</button></div>');
   $('amB').onclick = function () { busy(this, true); apiBg($('amB'), 'topUpAdvance', S.token, id, { add: val('amA'), note: val('amN') }).then(function () { closeModal(); go('advances'); }).catch(function (e) { fail(e, $('amB')); }); };
 }
-function advStatus(id, st) { api('setAdvanceStatus', S.token, id, st).then(function () { closeModal(); go('advances'); }).catch(function (e) { toast(e.message); }); }
+function advStatus(id, st) { if (!confirm(st === 'CLOSED' ? 'Close this advance? Nothing more is cut from the pay for it.' : st === 'PAUSED' ? 'Pause this advance? Nothing is cut from the pay until it is active again.' : 'Make this advance active? It is cut from the pay again.')) return; api('setAdvanceStatus', S.token, id, st).then(function () { closeModal(); go('advances'); }).catch(function (e) { toast(e.message); }); }
 
 /* ---------- karigars & rates ---------- */
 VIEWS.karigars = function () {
@@ -3527,6 +3536,13 @@ function comboPlace(inp, box) {
   else { box.style.bottom = 'auto'; box.style.top = (r.bottom + 4) + 'px'; box.style.maxHeight = Math.min(460, below) + 'px'; }
   if (!sheet._cbs) { sheet._cbs = 1; sheet.addEventListener('scroll', function () { Array.prototype.forEach.call(sheet.querySelectorAll('.combo .box.fixed'), function (b) { b.style.display = 'none'; }); }); }
 }
+/* The × of a line that is already filled in asks first (all forms); an empty line goes at once. */
+document.addEventListener('click', function (e) {
+  var x = e.target.closest && e.target.closest('button'), ln = x && x.parentNode;
+  if (!x || x.textContent.trim() !== '×' || !/this\.parentNode\.remove\(\)/.test(x.getAttribute('onclick') || '')) return;
+  var filled = Array.prototype.some.call(ln.querySelectorAll('input,select,textarea'), function (f) { return f.type !== 'checkbox' && f.type !== 'radio' && f.type !== 'hidden' && String(f.value || '').trim() !== ''; });
+  if (filled && !confirm('Remove this line?')) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 /* Picking from a suggestion list hides the list at once, so the rest of that tap (the "click") would land on whatever
    was under the list (the dark area closes the window, a button would be pressed). That one click is swallowed. */
 var PICK = { at: 0, x: 0, y: 0 };
@@ -3812,6 +3828,7 @@ function crTag(m, canEdit) {
 function matTag(code) {
   var m = matByCode(code); if (!m) return;
   var before = (m.tags || []).slice(), on = before.indexOf('CR') < 0;
+  if (!on && !confirm('Remove the CR (Cutting Room) tag from ' + (m.name || code) + '?')) return;
   m.tags = on ? before.concat(['CR']) : before.filter(function (t) { return t !== 'CR'; }); matTable();
   api('setMaterialTag', S.token, code, 'CR', on).catch(function (e) { m.tags = before; matTable(); toast(e.message); });
 }
@@ -4679,6 +4696,7 @@ function fgShareGo(share) {
   S.data.fsDid = 1; fgBox();
 }
 function fgSent(ids, undo, btn) {
+  if (undo && !confirm('Mark this bill as not sent?')) return;
   ids = ids || fgPicked().map(function (b) { return b.id; });
   if (btn) busy(btn, true);
   api('fgBillsSent', S.token, S.data.fs.day, ids, undo ? 1 : 0).then(function (r) {

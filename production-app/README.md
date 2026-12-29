@@ -55,6 +55,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (all pages). A cutting chosen for today shows only in Cutting today ("not today" puts it back). Order: drag ⠿ within the page, or tap
   the number to move a line to any place. Available and Planned shows only quantities; the job, karigar and machine show on hover or tap.
   **⤢** on a block opens it over the whole page with all its lines (search on top); **✕** or Esc brings it back.
+  **Safe against accidental clicks:** everything that removes, completes, rejects, undoes or closes (whole app) asks first with
+  OK / Cancel or opens a form with its own button; so does "not today" and the × of a filled line. Keep it so for new buttons.
   On a computer the top four blocks have the same size (what does not fit scrolls inside its block); on a phone they are as tall as needed.
 - **Cutting Room: Draft, Cutting today, Cutting Required (Dec 2026):** a new cutting (also from the Daily Task) starts as
   **Draft** (no fabric taken from the store yet). The status list is Draft · Cutting today · Completed · Remove (On table and Planned
