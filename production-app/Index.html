@@ -2044,7 +2044,7 @@ function pjDetailHtml(sku, kind) {
     return '<div class="pjd"><div><b>' + esc(o.vendor) + '</b></div><b>' + (o.poNo ? 'PO ' + esc(o.poNo) : 'No PO yet') + '</b> · ' + num(o.qty) + ' pcs · ' + d(o.date) + ' <span class="muted">(' + esc(o.id) + ')</span>' +
       '<div>' + (o.received ? num(o.received) + ' came, ' + num(Math.max(0, o.qty - o.received)) + ' to come' : 'nothing came yet') + '</div><div>' + dueHtml(o, r.canEdit) + '</div>' + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') +
       '<div>' + [o.poNo ? poLink(o.poNo) : r.canEdit && r.poApp ? '<a class="lnk" title="Make its PO, or link it to a PO already in the PO App" onclick="pjLinkPo(\'' + o.id + '\')">🔗 PO</a>' : '',
-        r.canEdit ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' : '',
+        r.canEdit && !o.received ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">received</a>' : '', // partly received: completed in Stock & bills → Orders
         r.canEdit && !o.received ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>' : ''].filter(String).join(' · ') + '</div></div>';
   }).join('');
 }
