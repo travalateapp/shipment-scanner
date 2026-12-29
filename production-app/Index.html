@@ -1705,7 +1705,7 @@ function machRemove(id) {
 // Cuttings of an SKU in pieces; its CR-tagged materials (BOM × pieces) are listed. Completed cutting is used up when a
 // job of that SKU starts. OK / Short = available cutting against the SKU's Next jobs.
 /*
- * Available and Planned: per SKU the cut pieces available and its Next jobs in order (Next-1, Next-2, Next-3). Each
+ * Available and Planned: per SKU the cut pieces available and its Current Jobs and Next jobs in order (Next-1, Next-2, Next-3). Each
  * Next job is green when the available cut covers it (after the ones before it), amber when partly, red when not.
  */
 function nextJobCell(x, i) {
@@ -1716,18 +1716,27 @@ function nextJobCell(x, i) {
     '<div class="muted" style="font-size:11.5px">' + esc(j.id) + ' · ' + esc(j.karigar) + (j.machine ? ' (' + esc(j.machine) + ')' : '') + '</div>' +
     (i === 2 && x.nextJobs.length > 3 ? '<div class="muted" style="font-size:11.5px">+' + (x.nextJobs.length - 3) + ' more Next job' + (x.nextJobs.length > 4 ? 's' : '') + '</div>' : '');
 }
-/* Rows worth showing: a SKU with nothing available (0 or less) and no Next job is left out (Dec 2026). */
-function nbRows(rows) { return (rows || []).filter(function (x) { return x.available > 0 || (x.nextJobs && x.nextJobs.length); }); }
+/* Current Jobs: the SKU's jobs already started, oldest first; green ✔ = their cutting is already deducted (Dec 2026). */
+function currentJobsCell(x) {
+  var l = x.current || []; if (!l.length) return '<span class="muted">–</span>';
+  return (l.length > 1 ? '<div style="font-size:12px;margin-bottom:3px"><b>Total ' + l.reduce(function (n, j) { return n + j.qty; }, 0) + '</b> <span class="muted">in ' + l.length + ' jobs</span></div>' : '') + l.map(function (j) {
+    var left = j.cut === null ? 0 : Math.max(0, j.qty - j.cut), col = j.cut === null ? 'inherit' : !left ? 'var(--ok)' : j.cut ? '#b45309' : 'var(--err)';
+    return '<div style="margin-bottom:3px"><b style="color:' + col + '">' + j.qty + '</b>' + (j.cut === null ? '' : left ? ' <span style="font-size:11.5px;color:' + col + '">' + left + ' not deducted</span>' : ' <span style="color:var(--ok)">✔</span>') +
+      '<div class="muted" style="font-size:11.5px">' + esc(j.id) + ' · ' + esc(j.karigar) + (j.machine ? ' (' + esc(j.machine) + ')' : '') + (j.hold ? ' · on hold' : '') + '</div></div>';
+  }).join('');
+}
+/* Rows worth showing: a SKU with nothing available (0 or less), no Current and no Next job is left out (Dec 2026). */
+function nbRows(rows) { return (rows || []).filter(function (x) { return x.available > 0 || (x.current && x.current.length) || (x.nextJobs && x.nextJobs.length); }); }
 function nextBlockTable(rows) {
   rows = nbRows(rows);
-  if (!rows.length) return '<div class="muted">No Next jobs and no cutting available.</div>';
+  if (!rows.length) return '<div class="muted">No current or Next jobs and no cutting available.</div>';
   var phone = '<div class="only-phone">' + rows.map(function (x) {
     return '<div class="mcard"><div class="mtop"><b>' + esc(x.item) + '</b><span>Cutting Available <b>' + x.available + '</b></span></div>' +
-      '<div class="kv" style="margin-top:4px">' + [0, 1, 2].map(function (i) { return '<div>Next-' + (i + 1) + '</div><div>' + nextJobCell(x, i) + '</div>'; }).join('') + '</div></div>';
+      '<div class="kv" style="margin-top:4px"><div>Current Jobs</div><div>' + currentJobsCell(x) + '</div>' + [0, 1, 2].map(function (i) { return '<div>Next-' + (i + 1) + '</div><div>' + nextJobCell(x, i) + '</div>'; }).join('') + '</div></div>';
   }).join('') + '</div>';
-  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Cutting Available</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
-    return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.available + '</b></td><td>' + nextJobCell(x, 0) + '</td><td>' + nextJobCell(x, 1) + '</td><td>' + nextJobCell(x, 2) + '</td></tr>';
-  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Cutting Available = completed cuttings not yet used (a job takes its cutting when it starts). Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = covered by the available cut, red = still to cut.</div>';
+  return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Cutting Available</th><th>Current Jobs</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
+    return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.available + '</b></td><td>' + currentJobsCell(x) + '</td><td>' + nextJobCell(x, 0) + '</td><td>' + nextJobCell(x, 1) + '</td><td>' + nextJobCell(x, 2) + '</td></tr>';
+  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Cutting Available = completed cuttings not yet used (started jobs have already taken theirs; one whose cutting is completed later takes it then). Current Jobs = jobs already started: green ✔ = their cutting is already deducted, red = no completed cutting for them yet. Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = covered by the available cut, red = still to cut.</div>';
 }
 /* Material Room: per material (CR-tagged and the others) — Base stock, Allocated (running jobs), Available (in the store),
    Reserved (Next jobs), Status, and the order placed with a supplier (date + quantity). */
