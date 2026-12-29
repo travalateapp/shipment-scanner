@@ -63,8 +63,18 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   count 2, earlier counts) and its log lines (random picks, count 2, "count 1 is final"). Staff and karigars see one
   **Counted** row and a plain COUNT line. The Count page does not explain random count 2 to staff, and a picked count only says
   "🔒 Blocked for review: a different person checks this count".
-- **Plan: two buttons (Projections, Dec 2026):** **✔ Save plan** saves the Jaipur next jobs and then each vendor order opens
-  only **📄 New PO**; **🔗 Link existing PO** saves the same and each vendor order opens only **🔗 Existing PO** and **Without PO**.
+- **Simple Plan (Projections, 29 Dec 2026):** the Jaipur / Vendor dropdown is gone; the last column (**Plan**, was Source) has only the
+  **Plan** button, with two choices:
+  - **🏭 Jaipur Factory**: only **Total Qty** → **Save Plan**. No machine or karigar: the quantity shows in the new column **Jaipur** (sheet
+    **Jaipur Plans**). Every work order of the SKU made after the plan (Machine Dashboard) uses it up, oldest plan first; a removed job
+    gives it back. Hover (or tap) the quantity: planned, given to machines, left, and **change** (0 removes it).
+  - **🚚 Vendors**: **🔗 Link Existing PO** (the PO line gives the quantity) or **📄 Create New PO** (quantity and deliver by are in the form).
+    Without the PO App connected: a plain vendor order. The new column **Vendors** shows each vendor with its total quantity on
+    open orders (red = late); hover (or tap) for the POs: date, received, due date, PDF, Send, 🔗 PO, received / complete, remove.
+  - **To Plan** (was Suggest) = Needed − (stock + in production + next jobs + planned in Jaipur + on order). Planned pieces also count in
+    Cover, the factory's hours, Material Room → Suggest and what the shipment planner shows as coming from the karigars.
+  - The filters Jaipur Factory / Other vendors follow where the SKU was planned last, and show SKUs with a plan / open order there too.
+    Man minutes per piece are set in the Jaipur factory capacity card.
 - **🔗 Existing PO only maps (Projections, Dec 2026):** after choosing the PO, every line of it is listed by product name
   (older POs keep the name in Item # and the HSN in Description; both are shown). Pick the line this SKU is: that quantity is
   already ordered, so the order takes **that line's quantity and rate** and only **🔗 Map to PO** shows. **Nothing is written
@@ -82,13 +92,12 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   active karigars) and **Machines he runs** (shown only, no effect on the machines given): Karigars sheet columns
   10 "Label No" and 11 "Machines". Shown as a yellow label and ⚙N next to the karigar on the Machine Dashboard.
 - **Every Inventory App SKU in the Projections search (Dec 2026):** the search box suggests every Inventory App SKU
-  (API projectionSkus). Picking one that is not in the table adds it as a row with 0 needed ("not in planner"), to set
-  Jaipur / Vendor and Plan it. It stays after a reload once its Source is set or it has a job / vendor order.
-- **Jaipur for any SKU, with a yellow ⚠ (Projections, Dec 2026):** Source → Jaipur Factory can be chosen for any
-  SKU. A SKU not in Items & rates yet shows a yellow **⚠** next to Source (and in its Plan window); tap it to add the
-  SKU to Items & rates with its standard rate (admins with Items & rates; others are told to ask). Until then it
-  cannot be planned on the machines. Its BOM is added later in Items & rates: its cutting shows the Cutting Room ⚠
-  and cannot be completed until the BOM has its CR materials.
+  (API projectionSkus). Picking one that is not in the table adds it as a row with 0 needed ("not in planner"), to Plan
+  it. It stays after a reload once it is planned.
+- **Jaipur for any SKU, with a yellow ⚠ (Projections, Dec 2026):** any SKU can be planned in Jaipur. One not in Items & rates
+  yet shows a yellow **⚠** next to its Jaipur quantity; tap it to add the SKU to Items & rates with its standard rate (admins with Items
+  & rates; others are told to ask). Until then it cannot be given to a machine. Its BOM is added later in Items & rates: its cutting
+  shows the Cutting Room ⚠ and cannot be completed until the BOM has its CR materials.
 - **Bill / challan / nothing (Purchase bills, Dec 2026):** both bill forms (raw material and finished goods) ask
   what the goods **came with**: 🧾 Bill (bill no.), 📄 Challan (challan no., bill later) or Without Challan (bill later).
   Challan and Without Challan entries show **⏳ Bill pending** with a **🧾 Add bill no.** button (also a "⏳ Bill pending" tab);
@@ -224,8 +233,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   column **Karigar**): every job and next job on that machine goes to him and his helpers (team), and he cannot be put on
   another machine; fixing him to another machine moves him. It ends when he is made inactive.
 - **Speed:** the store figures are worked out once per request; the PO App sync no longer slows the Material Room and
-  Stock & bills (the page asks for it after showing them and redraws only when a PO changed); a Projections source change
-  (Jaipur / other vendor) shows at once and saves in the background.
+  Stock & bills (the page asks for it after showing them and redraws only when a PO changed).
 - **Fabric cut leaves the store:** a cutting **on the table** or **completed** (Cutting Room) takes its fabric out of the
   store: the actual cut when entered, else the calculation; Planned and removed cuttings do not (Stock & bills column
   **Cut**). A job then gets cut pieces, so its CR material is taken from the store only for the pieces its cutting does
@@ -294,31 +302,19 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     (ignoring spaces, dashes and capitals); the others, and Swiggy / Zepto codes not linked in the planner, are listed to
     map; "Mapped channel SKUs" (collapsed) to change one. Sheet **SKU Map**.
   - **Products:** **Needed 30 d** (split per platform + Blinkit ROs not shipped), **a day** (the planner's per day),
-    **stock** (Inventory App, latest value), in production, next jobs, on order, **cover** in days and the **suggested**
-    quantity = Needed − (stock + in production + next jobs + on order). Filters: All · To reorder · Jaipur Factory ·
+    **stock** (Inventory App, latest value), in production, next jobs, **Jaipur** (planned), **Vendors**, on order, **cover** in days and
+    **To Plan**. Filters: All · To reorder · Jaipur Factory ·
     Other vendors.
-  - **Source** per product: **Jaipur Factory** (only for items of this app) or **Other vendor**. Sheet **Products** (also
-    the **man minutes per piece**).
-    - **Plan** (every product, Dec 2026): one pop-up splits what is still to plan (e.g. 11,600 pcs of TR-1323-Black)
-      between **several karigars in Jaipur** and **several vendor orders**; the bar at the bottom shows Jaipur + vendors
-      and what is still to plan (a new line starts with what is left).
-      - 🏭 **Jaipur factory** (items of this app): one line per machine + karigar + pieces + target date (**+ Add a
-        karigar**); man minutes per piece → man hours and, after the work already planned (running + next jobs) at the
-        factory's man hours a day, the date it can be done. Each line is that machine's **Next job** (an idle machine
-        starts it at once); all lines are checked before any is saved (one next job per machine).
-      - 🚚 **Vendors**: one line per vendor order, pieces + deliver by (**+ Add a vendor order**). After **Save plan** each
-        vendor order opens in turn with three choices:
+  - **Plan** per product: see **Simple Plan** above. Sheet **Products** keeps the source (where it was planned last) and the **man
+    minutes per piece**. The PO windows:
         - **📄 New PO**: the **PO form**, laid out like the PO: PO # (next) and date, the **vendor** (PO App vendors,
           vendors known only here, or + new) with its details (contact, address, city, phone, WhatsApp, email, GSTIN,
           filled in from the PO App and saved back there), our contact, requisitioner, ship via, F.O.B., terms, the line
           (HSN, rate from the PO App, else the last finished goods bill), tax %, shipping, other, totals, comments.
           **👁 Preview PO** shows the PO exactly as the PO App prints it (nothing saved; ⬇ PDF downloads that preview).
           **✔ Make PO & place order** saves both, downloads the PDF and offers 💬 Send.
-        - **🔗 Existing PO**: the vendor's open POs in the PO App (with their lines). The order is **added as a line** (rate,
-          HSN; same PO #, new PDF), or, when the PO already has this SKU on a line without an order, **linked to that
-          line** (the order takes its quantity; asked when the quantities differ).
-        - **Without PO**: vendor, order date, note (as before).
-    - **🔗 PO** next to an open vendor order without a PO: the same **New PO** form or **Existing PO** for that order.
+        - **🔗 Existing PO**: the vendor's open POs in the PO App; the order is only mapped to one of its lines (see above).
+        - **🔗 PO** in the details of an open vendor order without a PO: the same **New PO** form or **Existing PO** for that order.
     "received" / "remove" as before. Sheet **Product Orders**. (Material Room and Stock & bills → Create PO keep the
     quick PO, rate and HSN only.)
   - **Jaipur factory capacity:** man hours a month / a day, hours already planned and when the factory is free; products

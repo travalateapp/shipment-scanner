@@ -178,11 +178,12 @@ select,input,textarea,img{max-width:100%}
   .mstep{flex-wrap:wrap}.mstep>.btn,.mstep>.pill{margin-left:auto}}
 .mjob{border-top:1px dashed #e2e8f0;margin-top:6px;padding-top:4px}.mjob:first-of-type{border-top:none;margin-top:2px;padding-top:0}
 .mwjob{border:1px solid #c7d2fe;border-radius:12px;padding:10px 12px;margin-top:12px;background:#fbfcff}.mwjob>h2{margin-top:0!important}
-.plh{font-size:15px;margin:14px 0 4px}.plh small{font-weight:400;color:var(--muted);font-size:12px}
-.plrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 100px 150px 28px;gap:8px;align-items:end;border:1px solid var(--line);border-radius:10px;padding:2px 8px 8px;margin-bottom:8px}
-.plrow.plv{grid-template-columns:minmax(0,1fr) 120px 160px 28px}.plvn{font-weight:700;font-size:13.5px;padding-bottom:12px}.plrow .x{padding-bottom:10px}
-@media(max-width:699px){.plrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}.plrow .plm,.plrow .plk{grid-column:span 1}.plrow.plj .x{grid-row:1;grid-column:3}.plrow.plv{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}.plrow.plv .plvn{grid-column:1/-1;padding:6px 0 0}}
-.plsum{position:sticky;bottom:-16px;background:#f8fafc;border-top:1px solid var(--line);padding:10px 4px;margin-top:12px;font-size:14px;z-index:2}
+.plpick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px}.plpick .btn{padding:20px 10px;font-size:16px;margin:0}
+@media(max-width:480px){.plpick{grid-template-columns:minmax(0,1fr)}}
+.pjq{color:inherit;cursor:pointer;text-decoration:none;border-bottom:1px dotted #94a3b8;white-space:nowrap}.pjv{font-size:12px;line-height:1.35;margin:2px 0}
+.tbl.pjt .pjvc{padding-left:18px}
+.pjtip{position:fixed;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;max-width:340px;max-height:60vh;overflow:auto}
+.pjd{padding:7px 0;border-top:1px solid var(--line);line-height:1.6}.pjd:first-of-type{border-top:0}
 .pof{border:1px solid #c7cede;border-radius:10px;padding:12px;background:#fff}.pofh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .pofr{text-align:right;margin-left:auto}.poft{font-size:22px;font-weight:800;color:#7189c4;letter-spacing:.5px}.pofn{display:grid;grid-template-columns:auto 150px;gap:4px 8px;align-items:center;margin-top:4px}
 .pofn label{font-size:12px;font-weight:700;color:var(--muted)}.pofn input{margin:0}
@@ -1926,9 +1927,10 @@ function pjFinish(hours) { // working days of the factory → a date (Sundays of
 VIEWS.proj = function (f) {
   f = /^(jaipur|vendor|reorder)$/.test(f || '') ? f : '';
   load('projectionView', S.token).then(function (r) {
-    S.data.pj = r;
+    S.data.pj = r; pjTipHide();
+    r.list.forEach(function (x) { x.plan = x.plan || { planned: 0, put: 0, left: 0 }; });
     var c = r.capacity, tab = function (k, label, n) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'proj\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + ' (' + n + ')</a>'; };
-    var has = { jaipur: function (x) { return x.source === 'JAIPUR'; }, vendor: function (x) { return x.source === 'VENDOR'; }, reorder: function (x) { return x.suggest > 0; } };
+    var has = { jaipur: function (x) { return x.source === 'JAIPUR' || x.plan.left > 0; }, vendor: function (x) { return x.source === 'VENDOR' || x.orders.length > 0; }, reorder: function (x) { return x.suggest > 0; } };
     var list = f ? r.list.filter(has[f]) : r.list;
     render('<h1 class="page">📈 Projections <small>what the shipment planner will ship in the next 30 days → make in Jaipur or order from a vendor</small></h1>' +
       pjPlanner(r) +
@@ -1943,15 +1945,16 @@ VIEWS.proj = function (f) {
         r.mapped.map(function (x, i) { return '<tr><td>' + esc(x.channel) + '</td><td>' + esc(x.csku) + '</td><td><b>' + esc(x.sku) + '</b></td><td>' + (r.canEdit ? '<a class="lnk" onclick="pjRemap(' + i + ')">change</a>' : '') + '</td></tr>'; }).join('') + '</table></div></details>' : '') +
       // capacity
       '<div class="card"><h2>🏭 Jaipur factory capacity</h2><div class="mrk"><div>Man hours a month</div><div><b>' + num(c.monthManHours) + ' h</b> <span class="muted">(' + c.shiftHours + ' h × ' + c.workDays + ' days × teams: Karigars & rates)</span></div>' +
-        '<div>Man hours a day</div><div><b>' + num(c.dailyManHours) + ' h</b></div><div>Already planned</div><div><b>' + num(c.loadHours) + ' h</b> <span class="muted">(running + next jobs) · free from about <b>' + (pjFinish(0) ? d(pjFinish(0)) : '–') + '</b></span></div></div>' +
-        (c.missing.length ? '<div class="msg warn" style="margin-top:6px">No man minutes per piece yet for ' + c.missing.map(function (m) { return esc(m.item) + ' (' + m.pcs + ' pcs)'; }).join(', ') + ': set them (Plan in Jaipur) so the load is right.</div>' : '') + '</div>' +
+        '<div>Man hours a day</div><div><b>' + num(c.dailyManHours) + ' h</b></div><div>Already planned</div><div><b>' + num(c.loadHours) + ' h</b> <span class="muted">(running + next jobs + planned in Jaipur) · free from about <b>' + (pjFinish(0) ? d(pjFinish(0)) : '–') + '</b></span></div></div>' +
+        (r.canEdit ? '<a class="lnk" onclick="pjMinutes(\'\')">Man minutes per piece</a>' : '') +
+        (c.missing.length ? '<div class="msg warn" style="margin-top:6px">No man minutes per piece yet for ' + c.missing.map(function (m) { return (r.canEdit ? '<a class="lnk" onclick="pjMinutes(\'' + q(m.item) + '\')">' + esc(m.item) + '</a>' : esc(m.item)) + ' (' + m.pcs + ' pcs)'; }).join(', ') + (r.canEdit ? ': tap one to set them so the load is right.</div>' : '.</div>') : '') + '</div>' +
       // products
       (r.stockError ? '<div class="msg warn">Stock from the Inventory App could not be read (' + esc(r.stockError) + '): stock shows –.</div>' : '') +
       '<div class="card"><h2>Products <small class="muted" style="font-weight:400">next 30 days, from the shipment planner</small></h2>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.list.length) + tab('reorder', 'To reorder', r.list.filter(has.reorder).length) + tab('jaipur', 'Jaipur Factory', r.list.filter(has.jaipur).length) + tab('vendor', 'Other vendors', r.list.filter(has.vendor).length) + '</div>' +
       (list.length ? pjTable(list, r) : '<div class="muted">No products yet: the shipment planner has not sent its projection.</div>') +
       '<div class="muted" style="margin-top:6px">Needed = what the shipment planner will ship in the next 30 days (Projections → To ship · All · Month: Blinkit, Swiggy, Zepto and manual plans) + Blinkit ROs made but not shipped yet (still in our stock). ' +
-      'Suggested = Needed − (stock + in production + next jobs + on order). A day = the planner\'s per day; Cover = (stock + in production + next jobs + on order) ÷ a day. Under Needed: B Blinkit · S Swiggy · Z Zepto · M manual plans · RO Blinkit ROs not shipped.</div></div>');
+      'To Plan = Needed − (stock + in production + next jobs + planned in Jaipur + on order). Jaipur = planned there and not on a machine yet: it goes down as jobs are given on the Machine Dashboard. A day = the planner\'s per day; Cover = (stock + in production + next jobs + planned in Jaipur + on order) ÷ a day. Under Needed: B Blinkit · S Swiggy · Z Zepto · M manual plans · RO Blinkit ROs not shipped.</div></div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* The shipment planner: where the projections come from (its last saved To ship · All · Month). */
@@ -1975,15 +1978,15 @@ function pjLinkSave(btn) {
   api('setBlinkitLink', S.token, val('pjL').trim()).then(function (r) { toast(val('pjL').trim() ? 'Shipment planner connected' : 'Link removed'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
 /*
- * Jaipur chosen for a SKU not in Items & rates (Dec 2026): a yellow ⚠ next to Source; tap it to add the SKU there
+ * Planned in Jaipur but not in Items & rates (Dec 2026): a yellow ⚠ next to the pieces; tap it to add the SKU there
  * (standard rate) so it can be planned on the machines. Its BOM is added later in Items & rates (needed for cutting).
  */
 function pjGap(x) {
-  return x.source === 'JAIPUR' && !x.jaipur ? '<span class="bomgap" style="cursor:pointer" title="Not in Items & rates yet: tap to add it before planning in Jaipur" onclick="pjAddItem(\'' + q(x.sku) + '\')">⚠</span>' : '';
+  return x.plan.left > 0 && !x.jaipur ? ' <span class="bomgap" style="cursor:pointer" title="Not in Items & rates yet: tap to add it, so it can be given to a machine" onclick="pjAddItem(\'' + q(x.sku) + '\')">⚠</span>' : '';
 }
 function pjAddItem(sku) {
-  if (!can('masters')) return alert(sku + ' is not in Items & rates yet. Ask an admin to add it there (Items & rates) before planning it in Jaipur.');
-  modal('⚠ Add ' + esc(sku) + ' to Items & rates', '<div class="msg warn">' + esc(sku) + ' is set to <b>Jaipur Factory</b> but is not an item of this app yet. Add it to plan it on the machines. Add its BOM later in Items & rates (needed before cutting).</div>' +
+  if (!can('masters')) return alert(sku + ' is not in Items & rates yet. Ask an admin to add it there (Items & rates), so it can be given to a machine.');
+  modal('⚠ Add ' + esc(sku) + ' to Items & rates', '<div class="msg warn">' + esc(sku) + ' is planned in <b>Jaipur</b> but is not an item of this app yet. Add it to give it to the machines. Add its BOM later in Items & rates (needed before cutting).</div>' +
     '<label class="f">Standard rate ₹ / piece (paid to every karigar)</label><input id="paR" type="number" step="any" inputmode="decimal" placeholder="e.g. 45">' +
     '<label class="f">Name (optional)</label><input id="paN" placeholder="e.g. Toiletry bag black">' +
     '<button class="btn block" onclick="pjAddItemSave(\'' + q(sku) + '\',this)">➕ Add to Items & rates</button>');
@@ -1999,8 +2002,7 @@ function pjAddItemSave(sku, btn) {
 }
 /*
  * Projections search (Dec 2026): the search box suggests every Inventory App SKU. Picking one that is not in the
- * table (the planner needs none of it) adds it as a row with 0 needed, to set Jaipur / Vendor and Plan it. Setting its
- * Source keeps it in the table after a reload (it is then a product of this app).
+ * table (the planner needs none of it) adds it as a row with 0 needed, to Plan it. Planning it keeps it in the table after a reload.
  */
 function pjFindList() {
   var box = $('findQ'); if (!box) return;
@@ -2017,40 +2019,85 @@ function pjFindPick() {
   var sku = k.inv.filter(function (s) { return s.toUpperCase() === q; })[0];
   if (!sku || r.list.some(function (x) { return x.sku.toUpperCase() === q; })) return;
   var jp = k.items.some(function (c) { return c.toUpperCase() === q; });
-  r.list.push({ sku: sku, name: '', sales: {}, toShip: 0, blPlanned: 0, total: 0, daily: 0, stock: null, inProd: 0, next: 0, nextJobs: [], onOrder: 0, orders: [],
+  r.list.push({ sku: sku, name: '', sales: {}, toShip: 0, blPlanned: 0, total: 0, daily: 0, stock: null, inProd: 0, next: 0, nextJobs: [], onOrder: 0, orders: [], plan: { planned: 0, put: 0, left: 0 },
     cover: null, suggest: 0, jaipur: jp, source: jp ? 'JAIPUR' : 'VENDOR', manMinutes: null, extra: true });
   S.find = S.find || {}; S.find.proj = val('findQ'); // keep the search: the new row shows by itself
   preload('projectionView', r); go('proj', S.arg);
 }
+/* Projections columns Jaipur, Next and Vendors: only the quantities; the details (PO, due date, received …) show on hover, or in a window on a tap. */
+function pjQ(x, kind, vendor, html) {
+  var arg = '\'' + q(x.sku) + '\',\'' + kind + '\',\'' + q(vendor || '') + '\'';
+  return '<a class="pjq" onpointerenter="pjTip(event,this,' + arg + ')" onpointerleave="pjTipLeave()" onclick="pjDetail(' + arg + ')">' + html + '</a>';
+}
+function pjDash() { return '<span class="muted">–</span>'; }
+function pjJaipur(x) { return x.plan.left ? pjQ(x, 'J', '', '<b>' + num(x.plan.left) + '</b>') + pjGap(x) : pjDash(); }
+function pjNext(x) { return x.next ? pjQ(x, 'N', '', num(x.next)) : pjDash(); }
+function pjVKey(v) { return String(v || '').trim().toLowerCase(); }
+function pjVendors(x) {
+  var by = {}, keys = [];
+  x.orders.forEach(function (o) {
+    var k = pjVKey(o.vendor); if (!by[k]) { by[k] = { name: o.vendor, qty: 0, came: 0, left: 0, late: 0 }; keys.push(k); }
+    var v = by[k]; v.qty += o.qty; v.came += o.received || 0; v.left += Math.max(0, o.qty - (o.received || 0)); v.late = Math.max(v.late, o.late || 0);
+  });
+  return keys.map(function (k) {
+    var v = by[k];
+    return '<div class="pjv">' + esc(v.name) + ' ' + pjQ(x, 'V', k, '<b' + (v.late ? ' class="neg"' : '') + '>' + num(v.qty) + '</b>') +
+      (v.came ? ' <span class="muted">(' + num(v.left) + ' to come)</span>' : '') + '</div>';
+  }).join('') || pjDash();
+}
+function pjDetailHtml(sku, kind, vendor) {
+  var x = pjItem(sku), r = S.data.pj;
+  if (kind === 'J') return '<div class="pjd">Planned in Jaipur <b>' + num(x.plan.planned) + '</b> pcs' + (x.plan.at ? '<div class="muted">' + d(x.plan.at.slice(0, 10)) + (x.plan.byName ? ' by ' + esc(x.plan.byName) : '') + '</div>' : '') +
+    '<div>Given to machines since: <b>' + num(x.plan.put) + '</b></div><div>Not on a machine yet: <b>' + num(x.plan.left) + '</b></div>' + (r.canEdit ? '<a class="lnk" onclick="pjPlanEdit(\'' + q(sku) + '\')">change</a>' : '') + '</div>';
+  if (kind === 'N') return x.nextJobs.map(function (j) { return '<div class="pjd">' + esc(j.id) + (j.machine ? ' · ' + esc(j.machine) : '') + ' × <b>' + num(j.qty) + '</b>' + (j.target ? ' · by ' + d(j.target) : '') + '</div>'; }).join('');
+  return x.orders.filter(function (o) { return pjVKey(o.vendor) === vendor; }).map(function (o) {
+    return '<div class="pjd"><b>' + (o.poNo ? 'PO ' + esc(o.poNo) : 'No PO yet') + '</b> · ' + num(o.qty) + ' pcs · ' + d(o.date) + ' <span class="muted">(' + esc(o.id) + ')</span>' +
+      '<div>' + (o.received ? num(o.received) + ' came, ' + num(Math.max(0, o.qty - o.received)) + ' to come' : 'nothing came yet') + '</div><div>' + dueHtml(o, r.canEdit) + '</div>' + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') +
+      '<div>' + [o.poNo ? poLink(o.poNo) : r.canEdit && r.poApp ? '<a class="lnk" title="Make its PO, or link it to a PO already in the PO App" onclick="pjLinkPo(\'' + o.id + '\')">🔗 PO</a>' : '',
+        r.canEdit ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' : '',
+        r.canEdit && !o.received ? '<a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>' : ''].filter(String).join(' · ') + '</div></div>';
+  }).join('');
+}
+function pjDetailTitle(sku, kind, vendor) {
+  var o = kind === 'V' ? pjItem(sku).orders.filter(function (y) { return pjVKey(y.vendor) === vendor; })[0] : null;
+  return sku + ' · ' + (o ? o.vendor : kind === 'J' ? 'Jaipur' : 'Next jobs');
+}
+function pjDetail(sku, kind, vendor) { pjTipHide(); modal(pjDetailTitle(sku, kind, vendor), pjDetailHtml(sku, kind, vendor)); }
+var PJT = null, PJA = null; // the timer that closes the details, and the quantity they belong to
+function pjTip(ev, el, sku, kind, vendor) {
+  if (ev.pointerType === 'touch') return; // a phone: the tap opens the window
+  pjTipHide();
+  var t = document.createElement('div'); t.className = 'pjtip'; t.id = 'pjTip';
+  t.innerHTML = '<b>' + esc(pjDetailTitle(sku, kind, vendor)) + '</b>' + pjDetailHtml(sku, kind, vendor);
+  t.onmouseenter = function () { clearTimeout(PJT); }; t.onmouseleave = pjTipLeave;
+  document.body.appendChild(t); PJA = el; pjTipPlace();
+}
+function pjTipPlace() {
+  var t = $('pjTip'); if (!t) return;
+  if (!document.body.contains(PJA)) return pjTipHide();
+  var b = PJA.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(8, Math.min(b.left, window.innerWidth - w - 8)) + 'px';
+  t.style.top = (b.bottom + h + 8 > window.innerHeight && b.top > h + 8 ? b.top - h - 4 : b.bottom + 4) + 'px';
+}
+function pjTipLeave() { clearTimeout(PJT); PJT = setTimeout(pjTipHide, 250); }
+function pjTipHide() { clearTimeout(PJT); var t = $('pjTip'); if (t) t.remove(); }
+window.addEventListener('scroll', pjTipPlace, true);
 function pjTable(list, r) {
-  var src = function (x, desk) {
-    if (!r.canEdit) return x.source === 'JAIPUR' ? pjGap(x) + ' Jaipur Factory' : 'Other vendor';
-    return pjGap(x) + (pjGap(x) ? ' ' : '') + '<select onchange="pjSource(\'' + q(x.sku) + '\',this)" style="width:auto;margin:0"><option value="JAIPUR"' + (x.source === 'JAIPUR' ? ' selected' : '') + '>' + (desk ? 'Jaipur' : 'Jaipur Factory') + '</option><option value="VENDOR"' + (x.source === 'VENDOR' ? ' selected' : '') + '>' + (desk ? 'Vendor' : 'Other vendor') + '</option></select>' +
-      (x.source === 'JAIPUR' && !x.jaipur && !desk ? '<div class="muted" style="font-size:11.5px;white-space:nowrap">not in Items & rates</div>' : '');
-  };
-  var act = function (x, desk) {
-    if (!r.canEdit) return '';
-    return '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')" title="Plan in Jaipur (several karigars) and / or order from vendors">' + (desk ? 'Plan' : 'Plan / Order') + '</button>';
-  };
-  var pipe = function (x) {
-    return x.nextJobs.map(function (j) { return '<div class="muted" style="font-size:12px">next ' + esc(j.id) + (j.machine ? ' ' + esc(j.machine) : '') + ' × ' + j.qty + (j.target ? ' · by ' + d(j.target) : '') + '</div>'; }).join('') +
-      x.orders.map(function (o) { return '<div class="muted" style="font-size:12px;white-space:normal">' + esc(o.id) + ' ' + esc(o.vendor) + ' × ' + o.qty + (o.received ? ' (' + o.received + ' came)' : '') + ' · ' + d(o.date) + ' · ' + dueHtml(o, r.canEdit) +
-        (o.poNo ? ' · ' + poLink(o.poNo) : r.canEdit && r.poApp ? ' · <a class="lnk" title="Make its PO, or add it to a PO already in the PO App" onclick="pjLinkPo(\'' + o.id + '\')">🔗 PO</a>' : '') + (r.canEdit ? ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'RECEIVED\',this)">' + (o.received ? 'complete' : 'received') + '</a>' + (o.received ? '' : ' · <a class="lnk" onclick="pjClose(\'' + o.id + '\',\'CANCELLED\',this)">remove</a>') : '') + '</div>'; }).join('');
-  };
+  var act = function (x) { return r.canEdit ? '<button class="btn sm" onclick="pjPlan(\'' + q(x.sku) + '\')" title="Plan in the Jaipur factory or order from a vendor">Plan</button>' : ''; };
   var cov = function (x) { return x.cover === null ? '<span class="muted">–</span>' : '<b class="' + (x.cover < S.data.pj.projDays / 2 ? 'neg' : '') + '">' + x.cover + ' d</b>'; };
   var phone = '<div class="only-phone">' + list.map(function (x) {
-    return '<div class="mcard"><div class="mtop"><b>' + esc(x.sku) + '</b>' + (x.suggest ? '<span class="pill warn">reorder ' + x.suggest + '</span>' : '<span class="pill ok">OK</span>') + '</div>' +
+    return '<div class="mcard"><div class="mtop"><b>' + esc(x.sku) + '</b>' + (x.suggest ? '<span class="pill warn">to plan ' + num(x.suggest) + '</span>' : '<span class="pill ok">OK</span>') + '</div>' +
       '<div class="muted" style="font-size:12px">' + pjSplit(x, r) + '</div>' +
-      '<div class="mrk"><div>Needed (30 d) · a day</div><div><b>' + num(x.total) + '</b> · ' + num(x.daily) + '</div><div>Stock</div><div>' + pjNum(x.stock) + '</div><div>In production + next</div><div>' + x.inProd + ' + ' + x.next + '</div>' +
-      '<div>On order</div><div>' + x.onOrder + '</div><div>Cover</div><div>' + cov(x) + '</div></div>' + pipe(x) +
-      '<div style="display:flex;gap:8px;align-items:center;margin-top:6px">' + src(x) + act(x) + '</div></div>';
+      '<div class="mrk"><div>Needed (30 d) · a day</div><div><b>' + num(x.total) + '</b> · ' + num(x.daily) + '</div><div>Stock</div><div>' + pjNum(x.stock) + '</div><div>In production</div><div>' + num(x.inProd) + '</div><div>Next</div><div>' + pjNext(x) + '</div>' +
+      '<div>Jaipur</div><div>' + pjJaipur(x) + '</div><div>Vendors</div><div>' + pjVendors(x) + '</div><div>On order</div><div>' + x.onOrder + '</div><div>Cover</div><div>' + cov(x) + '</div></div>' +
+      '<div style="margin-top:6px">' + act(x) + '</div></div>';
   }).join('') + '</div>';
   return phone + '<div class="only-desk scroll"><table class="tbl pjt"><tr><th>Product</th>' +
-    '<th class="r" title="B Blinkit · S Swiggy · Z Zepto · M Manual plans · RO Blinkit ROs not shipped">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next</th><th class="r">Ordered</th><th class="r">Cover</th><th class="r">Suggest</th><th>Source</th></tr>' + list.map(function (x) {
-      return '<tr><td style="max-width:190px;overflow-wrap:anywhere"><b>' + esc(x.sku) + '</b>' + pipe(x) + '</td>' +
-        '<td class="r" title="' + esc(pjSplit(x, r)) + '"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11px;white-space:nowrap">' + pjSplit(x, r, true) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + (x.next || '<span class="muted">–</span>') + '</td>' +
+    '<th class="r" title="B Blinkit · S Swiggy · Z Zepto · M Manual plans · RO Blinkit ROs not shipped">Needed 30 d</th><th class="r">A day</th><th class="r">Stock</th><th class="r">In prod.</th><th class="r">Next</th><th class="r" title="Planned in the Jaipur factory, not on a machine yet">Jaipur</th><th class="pjvc" title="Ordered from vendors (open orders): hover for the PO">Vendors</th><th class="r" title="Still to come from the vendors">Ordered</th><th class="r">Cover</th><th class="r">To Plan</th>' + (r.canEdit ? '<th>Plan</th>' : '') + '</tr>' + list.map(function (x) {
+      return '<tr><td style="max-width:190px;overflow-wrap:anywhere"><b>' + esc(x.sku) + '</b></td>' +
+        '<td class="r" title="' + esc(pjSplit(x, r)) + '"><b>' + num(x.total) + '</b><div class="muted" style="font-size:11px;white-space:nowrap">' + pjSplit(x, r, true) + '</div></td><td class="r">' + num(x.daily) + '</td><td class="r">' + pjNum(x.stock) + '</td><td class="r">' + (x.inProd || '<span class="muted">–</span>') + '</td><td class="r">' + pjNext(x) + '</td><td class="r" style="white-space:nowrap">' + pjJaipur(x) + '</td><td class="pjvc">' + pjVendors(x) + '</td>' +
         '<td class="r">' + (x.onOrder || '<span class="muted">–</span>') + '</td><td class="r">' + cov(x) + '</td><td class="r">' + (x.suggest ? '<b style="color:var(--warn)">' + x.suggest + '</b>' : '<span class="muted">0</span>') + '</td>' +
-        '<td><div style="display:flex;gap:6px;align-items:center;white-space:nowrap">' + src(x, true) + act(x, true) + '</div></td></tr>';
+        (r.canEdit ? '<td>' + act(x) + '</td>' : '') + '</tr>';
     }).join('') + '</table></div>';
 }
 /* Needed, split: each platform's To ship and Blinkit ROs not shipped yet (short: B, S, Z, M and RO, for the table). */
@@ -2061,13 +2108,6 @@ function pjSplit(x, r, short) {
 }
 function pjItem(sku) { return S.data.pj.list.filter(function (x) { return x.sku === sku; })[0]; }
 function pjReload(r) { preload('projectionView', r); closeModal(); go('proj', S.arg); }
-/* Source changed: shown at once (the page is drawn again from what it has), saved in the background. */
-function pjSource(sku, sel) {
-  var x = pjItem(sku), was = x.source, v = sel.value;
-  x.source = v; preload('projectionView', S.data.pj); go('proj', S.arg);
-  api('setProduct', S.token, sku, { source: v, quick: true }).then(function () { toast(sku + ': ' + (v === 'JAIPUR' ? 'Jaipur Factory' : 'other vendor') + ' ✓'); })
-    .catch(function (e) { x.source = was; toast(e.message); preload('projectionView', S.data.pj); go('proj', S.arg); });
-}
 function pjMap(i, btn) {
   var x = S.data.pj.unmapped[i], v = val('pjm' + i).trim();
   if (!v) return toast('Type our SKU.');
@@ -2091,121 +2131,75 @@ function pjClose(id, st, el) {
   el.style.pointerEvents = 'none';
   api('closeProductOrder', S.token, id, st).then(function (r) { toast(id + (st === 'RECEIVED' ? ' received' : ' removed')); pjReload(r); }).catch(function (e) { el.style.pointerEvents = ''; toast(e.message); });
 }
-/* ---------- Plan a product (Projections): several karigars in Jaipur and / or several vendor orders ----------
-   Jaipur lines become Next jobs (one per machine). Vendor lines (pieces, deliver by) are then placed one at a time:
-   📄 New PO (the PO form, laid out like the PO: vendor and its details, terms, tax … with a preview), 🔗 Existing PO
-   (a PO of that vendor already in the PO App) or Without PO. */
+/* ---------- Plan a product (Projections) ----------
+   Two choices. Jaipur Factory: only the total quantity (no machine: the jobs are given on the Machine Dashboard and use it
+   up). Vendors: 🔗 Link Existing PO (a PO of the vendor already in the PO App: its line gives the quantity) or 📄 Create New PO (the
+   PO form, laid out like the PO: vendor and its details, quantity, terms, tax … with a preview). */
 function pjPlan(sku) {
-  var x = pjItem(sku), r = S.data.pj, jp = x.jaipur && r.canPlan;
-  S.data.pl = { sku: sku, need: x.suggest };
-  modal('Plan · ' + sku,
-    '<div class="mrk"><div>Needed (30 d)</div><div><b>' + num(x.total) + '</b> pcs</div><div>Have / coming</div><div>' + pjNum(x.stock) + ' stock + ' + x.inProd + ' in production + ' + x.next + ' next + ' + x.onOrder + ' on order</div>' +
-    '<div>Still to plan</div><div><b>' + num(x.suggest) + '</b> pcs</div></div>' +
-    (jp ? '<h3 class="plh">🏭 Jaipur factory <small>next job on each machine</small></h3>' +
-      '<label class="f">Man minutes per piece</label><input id="plM" type="number" step="any" inputmode="decimal" value="' + (x.manMinutes || '') + '" placeholder="e.g. 25" oninput="plCalc()">' +
-      '<div id="plJ"></div><button class="btn sm sec" onclick="plAddJ()">+ Add a karigar</button><div class="msg info" id="plR" style="margin-top:8px"></div>'
-      : x.jaipur ? '' : '<div class="msg warn" style="margin-top:8px"><span class="bomgap">⚠</span> ' + esc(sku) + ' is not in Items & rates yet, so it cannot be planned on the machines. ' +
-        '<a class="lnk" onclick="closeModal();pjAddItem(\'' + q(sku) + '\')">Add it now</a>, or order it from vendors below.</div>') +
-    '<h3 class="plh">🚚 Vendors <small>vendor, rate and PO come next</small></h3><div id="plV"></div><button class="btn sm sec" onclick="plAddV()">+ Add a vendor order</button>' +
-    '<div class="plsum" id="plS"></div><div class="row"><div><button class="btn block ok" onclick="plSave(this,\'new\')" title="Vendor orders then get a 📄 New PO">✔ Save plan</button></div>' +
-    '<div><button class="btn block" onclick="plSave(this,\'map\')" title="Vendor orders are mapped to a PO already in the PO App, or placed without a PO">🔗 Link existing PO</button></div></div>');
-  if (jp && x.source === 'JAIPUR') plAddJ(); else plAddV();
-  plCalc();
+  modal('Plan · ' + sku, '<div class="muted">To plan: <b>' + num(pjItem(sku).suggest) + '</b> pcs</div><div class="plpick">' +
+    '<button class="btn" onclick="pjPlanJ(\'' + q(sku) + '\')">🏭 Jaipur Factory</button><button class="btn" onclick="pjPlanV(\'' + q(sku) + '\')">🚚 Vendors</button></div>');
 }
-function plRows(cls) { return Array.prototype.slice.call(document.querySelectorAll('#modal .' + cls)); }
-function plPlanned() { return plRows('plq').reduce(function (n, i) { return n + (Number(i.value) || 0); }, 0); }
-function plAddJ() {
-  var r = S.data.pj, left = Math.max(0, S.data.pl.need - plPlanned());
-  var div = document.createElement('div'); div.className = 'plrow plj';
-  div.innerHTML = '<div class="plm"><label class="f">Machine</label><select class="plMa" onchange="plMachine(this)"><option value="">Choose machine…</option>' + r.machines.filter(function (m) { return !m.next; }).map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.name) + (m.job ? ' · running ' + esc(m.job.item) + ' (' + esc(m.job.karigar) + ', ' + m.job.remaining + ' to make)' : m.idle && !m.nextCount ? ' · idle: starts at once' : '') + (m.nextCount ? ' · ' + m.nextCount + ' next waiting' : '') + '</option>';
-    }).join('') + '</select></div>' +
-    '<div class="plk"><label class="f">Karigar</label><select class="plK"><option value="">Karigar…</option>' + r.karigars.map(function (k) { return '<option value="' + k.id + '">' + esc(k.name) + '</option>'; }).join('') + '</select></div>' +
-    '<div><label class="f">Pieces</label><input class="plq" type="number" inputmode="numeric" value="' + (left || '') + '" oninput="plCalc()"></div>' +
-    '<div><label class="f">Target date</label><input class="plT" type="date" onchange="this.dataset.touched=1"></div>' +
-    '<button class="x" title="Remove this line" onclick="plDel(this)">×</button>';
-  $('plJ').appendChild(div); plCalc();
+function pjPlanJ(sku) {
+  var x = pjItem(sku);
+  modal('Jaipur Factory · ' + sku, (x.plan.left ? '<div class="msg info">' + num(x.plan.left) + ' pcs are already planned in Jaipur. This is added to them.</div>' : '') +
+    '<label class="f">Total Qty</label><input id="plQ" type="number" inputmode="numeric" value="' + (x.suggest || '') + '"><button class="btn block ok" onclick="pjPlanSave(\'' + q(sku) + '\',false,this)">✔ Save Plan</button>');
+  modalBack(function () { pjPlan(sku); });
+  $('plQ').focus(); $('plQ').select();
 }
-function plAddV() {
-  var left = Math.max(0, S.data.pl.need - plPlanned());
-  var div = document.createElement('div'); div.className = 'plrow plv';
-  div.innerHTML = '<div class="plvn"></div><div><label class="f">Pieces</label><input class="plq" type="number" inputmode="numeric" value="' + (left || '') + '" oninput="plCalc()"></div>' +
-    '<div><label class="f">Deliver by</label><input class="plE" type="date" value="' + plusDays(todayIso(), 7) + '"></div>' +
-    '<button class="x" title="Remove this line" onclick="plDel(this)">×</button>';
-  $('plV').appendChild(div); plCalc();
+/* The Jaipur quantity → change: what is left to put on machines. */
+function pjPlanEdit(sku) {
+  pjTipHide();
+  modal('Jaipur Factory · ' + sku, '<label class="f">Planned and not on a machine yet (0 removes it)</label><input id="plQ" type="number" inputmode="numeric" value="' + pjItem(sku).plan.left + '">' +
+    '<button class="btn block ok" onclick="pjPlanSave(\'' + q(sku) + '\',true,this)">✔ Save Plan</button>');
+  $('plQ').focus(); $('plQ').select();
 }
-function plDel(b) { b.closest('.plrow').remove(); plCalc(); }
-function plMachine(sel) { var m = S.data.pj.machines.filter(function (x) { return x.id === sel.value; })[0], k = sel.closest('.plrow').querySelector('.plK'); if (m && m.job && k) { k.value = m.job.karigarId; k.dispatchEvent(new Event('change')); } }
-function plCalc() {
-  if (!$('plS')) return;
-  var pl = S.data.pl, jq = 0, vq = 0;
-  plRows('plj').forEach(function (rw) { jq += Number(rw.querySelector('.plq').value) || 0; });
-  plRows('plv').forEach(function (rw, i) { vq += Number(rw.querySelector('.plq').value) || 0; rw.querySelector('.plvn').textContent = 'Vendor order ' + (i + 1); });
-  var left = pl.need - jq - vq;
-  $('plS').innerHTML = (jq ? 'Jaipur <b>' + num(jq) + '</b>' : '') + (jq && vq ? ' + ' : '') + (vq ? 'vendors <b>' + num(vq) + '</b>' : '') + (jq || vq ? ' = <b>' + num(jq + vq) + '</b> pcs · ' : '') +
-    (left > 0 ? '<span class="neg"><b>' + num(left) + '</b> still to plan</span>' : left < 0 ? '<b>' + num(-left) + '</b> more than suggested' : '<span style="color:var(--ok)">all ' + num(pl.need) + ' planned ✔</span>');
-  if (!$('plR')) return;
-  var mm = Number(val('plM')) || 0, c = S.data.pj.capacity;
-  if (!jq || !mm) { $('plR').innerHTML = 'Enter the pieces and the man minutes per piece to see when Jaipur can finish them.'; return; }
-  var h = Math.round(jq * mm / 60 * 10) / 10, fin = pjFinish(jq * mm / 60);
-  $('plR').innerHTML = num(jq) + ' pcs × ' + mm + ' min = <b>' + num(h) + ' man hours</b> (' + (c.dailyManHours ? Math.round(h / c.dailyManHours * 10) / 10 + ' factory days' : 'no man hours: set the teams in Karigars & rates') + ').' +
-    (fin ? ' After the ' + num(c.loadHours) + ' h already planned: done by about <b>' + d(fin) + '</b>.' : '');
-  if (fin) plRows('plT').forEach(function (t) { if (!t.dataset.touched) t.value = fin; });
-}
-/* ✔ Save plan: each vendor order then makes a 📄 New PO. 🔗 Link existing PO: each is mapped to a PO already in the
-   PO App, or placed Without PO (Dec 2026). */
-function plSave(btn, mode) {
-  var pl = S.data.pl;
-  pl.mode = mode === 'map' ? 'map' : 'new';
-  var jobs = [], vs = [], err = '', seenM = {}, seenK = {};
-  plRows('plj').forEach(function (rw, i) {
-    var j = { machine: rw.querySelector('.plMa').value, karigarId: rw.querySelector('.plK').value, qty: Number(rw.querySelector('.plq').value) || 0, target: rw.querySelector('.plT').value };
-    if (!j.machine && !j.karigarId && !j.qty) return;
-    var n = 'Jaipur line ' + (i + 1) + ': ';
-    if (!j.machine) err = err || n + 'choose the machine.'; else if (!j.karigarId) err = err || n + 'choose the karigar.'; else if (!(j.qty > 0) || j.qty % 1) err = err || n + 'enter the pieces.';
-    else if (seenM[j.machine]) err = err || 'The same machine is on two lines (one next job per machine).'; else if (seenK[j.karigarId]) err = err || 'The same karigar is on two lines.';
-    seenM[j.machine] = 1; seenK[j.karigarId] = 1; jobs.push(j);
-  });
-  plRows('plv').forEach(function (rw, i) {
-    var v = { qty: Number(rw.querySelector('.plq').value) || 0, expected: rw.querySelector('.plE').value };
-    if (!v.qty) return;
-    if (v.qty % 1 || v.qty < 0) err = err || 'Vendor order ' + (i + 1) + ': enter the pieces.';
-    vs.push(v);
-  });
-  if (err) return toast(err);
-  if (!jobs.length && !vs.length) return toast('Add a karigar or a vendor order with its pieces.');
-  if (jobs.length && $('plM') && val('plM') !== '' && !(Number(val('plM')) > 0)) return toast('Enter the man minutes per piece.');
+function pjPlanSave(sku, set, btn) {
+  var v = val('plQ'), n = Number(v);
+  if (v === '' || n % 1 || n < (set ? 0 : 1)) return toast('Enter the total quantity.');
   busy(btn, true);
-  (jobs.length ? api('planProduct', S.token, { sku: pl.sku, manMinutes: $('plM') ? val('plM') : '', jobs: jobs }) : Promise.resolve(null)).then(function (r) {
-    pl.planned = r ? r.planned : []; pl.vrows = vs; pl.i = 0;
-    if (r) { S.data.pjLast = r; S.data.pj = r; }
-    if (!vs.length) { toast('Next jobs saved: ' + pl.planned.map(function (x) { return x.machine + ' × ' + x.qty; }).join(', ')); return pjReload(r); }
-    plStep();
-  }).catch(function (e) { fail(e, btn); });
+  api('planJaipur', S.token, { sku: sku, qty: n, set: set }).then(function (r) { toast(set && !n ? sku + ': Jaipur plan removed' : sku + ' × ' + num(n) + ' planned in Jaipur ✓'); pjReload(r); }).catch(function (e) { fail(e, btn); });
 }
-/* One vendor order of the plan, or 🔗 PO for an order placed without one (ctx.orderId). */
-function plStep() {
-  var pl = S.data.pl, v = pl.vrows[pl.i];
-  plCtx({ sku: pl.sku, qty: v.qty, expected: v.expected, title: 'Vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' · ' + pl.sku,
-    tabs: pl.mode === 'map' ? ['map', 'none'] : ['new'],
-    head: (pl.i === 0 && pl.planned && pl.planned.length ? '<div class="msg ok">Jaipur next jobs saved: ' + pl.planned.map(function (x) { return esc(x.id) + ' ' + esc(x.machine) + ' (' + esc(x.karigar) + ') × ' + x.qty; }).join(', ') + '</div>' : '') });
+function pjPlanV(sku) {
+  if (!S.data.pj.poApp) return pjPlanPo(sku, 'none');
+  modal('Vendors · ' + sku, '<div class="plpick"><button class="btn" onclick="pjPlanPo(\'' + q(sku) + '\',\'map\')">🔗 Link Existing PO</button>' +
+    '<button class="btn" onclick="pjPlanPo(\'' + q(sku) + '\',\'new\')">📄 Create New PO</button></div>');
+  modalBack(function () { pjPlan(sku); });
 }
+function pjPlanPo(sku, how) {
+  plCtx({ sku: sku, fill: pjItem(sku).suggest || '', title: (how === 'map' ? 'Link Existing PO · ' : how === 'new' ? 'Create New PO · ' : 'Vendor order · ') + sku, tabs: [how],
+    back: function () { if (S.data.pj.poApp) pjPlanV(sku); else pjPlan(sku); } });
+}
+/* Man minutes per piece (Jaipur factory capacity). */
+function pjMinutes(sku) {
+  modal('Man minutes per piece', '<label class="f">Product</label><input id="pmS" list="pmSk" data-sku value="' + esc(sku) + '" onchange="pjMinFill()"><datalist id="pmSk">' + S.data.pj.list.map(function (x) { return '<option value="' + esc(x.sku) + '">'; }).join('') + '</datalist>' +
+    '<label class="f">Man minutes per piece</label><input id="pmM" type="number" step="any" inputmode="decimal" placeholder="e.g. 25"><button class="btn block" onclick="pjMinSave(this)">Save</button>');
+  pjMinFill();
+}
+function pjMinItem() { var k = val('pmS').trim().toUpperCase(); return S.data.pj.list.filter(function (x) { return x.sku.toUpperCase() === k; })[0]; }
+function pjMinFill() { var x = pjMinItem(); $('pmM').value = x && x.manMinutes || ''; }
+function pjMinSave(btn) {
+  var x = pjMinItem();
+  if (!x) return toast('Choose the product.');
+  if (!(Number(val('pmM')) > 0)) return toast('Enter the man minutes per piece.');
+  busy(btn, true);
+  api('setProduct', S.token, x.sku, { manMinutes: val('pmM') }).then(function (r) { toast(x.sku + ': ' + val('pmM') + ' min ✓'); pjReload(r); }).catch(function (e) { fail(e, btn); });
+}
+/* The PO of a vendor order: a new one from Plan, or 🔗 PO for an order placed without one (ctx.orderId). */
 function pjLinkPo(id) {
   var o = null;
   S.data.pj.list.forEach(function (x) { x.orders.forEach(function (y) { if (y.id === id) o = Object.assign({ sku: x.sku }, y); }); });
   if (!o) return;
-  S.data.pl = null;
   plCtx({ orderId: o.id, sku: o.sku, qty: o.qty, expected: o.expected, vendor: o.vendor, title: 'PO for ' + o.id + ' · ' + o.sku + ' × ' + o.qty });
 }
 function plCtx(ctx) {
   S.data.pc = ctx;
-  var poApp = S.data.pj.poApp, tabs = ctx.tabs || (ctx.orderId ? ['new', 'map'] : ['new', 'map', 'none']);
+  var poApp = S.data.pj.poApp, tabs = ctx.tabs || ['new', 'map'];
   var t = function (k, l) { return tabs.indexOf(k) < 0 ? '' : '<a data-k="' + k + '" onclick="plTab(\'' + k + '\')">' + l + '</a>'; };
-  modal(ctx.title, (ctx.head || '') + '<div class="muted" style="margin-bottom:8px">' + esc(ctx.sku) + ' × <b>' + num(ctx.qty) + '</b> pcs' + (ctx.expected ? ' · deliver by ' + d(ctx.expected) : '') + (ctx.vendor ? ' · ' + esc(ctx.vendor) : '') + '</div>' +
-    (poApp ? '<div class="tabs" id="plTabs">' + t('new', '📄 New PO') + t('map', '🔗 Existing PO') + (ctx.orderId ? '' : t('none', 'Without PO')) + '</div>'
+  modal(ctx.title, (ctx.orderId ? '<div class="muted" style="margin-bottom:8px">' + esc(ctx.sku) + ' × <b>' + num(ctx.qty) + '</b> pcs' + (ctx.expected ? ' · deliver by ' + d(ctx.expected) : '') + (ctx.vendor ? ' · ' + esc(ctx.vendor) : '') + '</div>' : '') +
+    (poApp ? (tabs.length > 1 ? '<div class="tabs" id="plTabs">' + t('new', '📄 New PO') + t('map', '🔗 Existing PO') + '</div>' : '')
       : '<div class="msg warn">The PO App is not connected (Stock &amp; bills → Orders → connect): the order is placed without a PO.</div>') + '<div id="plBody"></div>');
   $('modal').querySelector('.sheet').classList.add('wide');
-  if (S.data.pl) modalBack(function () { pjReload(S.data.pjLast || S.data.pj); });
+  if (ctx.back) modalBack(ctx.back);
   plTab(poApp ? tabs[0] : 'none');
 }
 function plTab(k) {
@@ -2214,6 +2208,7 @@ function plTab(k) {
   if (k === 'none') {
     body.innerHTML = '<label class="f">Vendor</label><select id="poS" onchange="mrVendor()"><option value="">Choose vendor…</option>' + S.data.pj.suppliers.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '<option value="__new">+ Add a new vendor…</option></select>' +
       '<input id="poSN" style="display:none;margin-top:6px" placeholder="New vendor name">' +
+      '<label class="f">Total Qty</label><input id="pjOQ" type="number" inputmode="numeric" value="' + ctx.fill + '">' + '<label class="f">Deliver by</label><input id="plE" type="date" value="' + plusDays(todayIso(), 7) + '">' +
       '<label class="f">Order date</label><input id="pjOD" type="date" value="' + todayIso() + '"><label class="f">Note (optional)</label><input id="pjN">' +
       '<button class="btn block ok" onclick="plNoPo(this)">✔ Place order</button><div class="muted" style="margin-top:6px">Its PO can be made later: 🔗 PO next to the order, or Stock &amp; bills → Orders → Create PO.</div>';
     return;
@@ -2259,11 +2254,11 @@ function pfRender() {
     '<div class="pof4"><div><div class="pofb">REQUISITIONER</div>' + inp('pfR', 'Production App') + '</div><div><div class="pofb">SHIP VIA</div>' + inp('pfSV', '', ' placeholder="Transport / By hand"') + '</div>' +
     '<div><div class="pofb">F.O.B.</div>' + inp('pfF', '') + '</div><div><div class="pofb">SHIPPING TERMS</div>' + inp('pfST', '') + '</div></div>' +
     '<div class="scroll" style="margin-top:12px"><table class="tbl pofi"><tr><th>Item # (HSN)</th><th>Description</th><th class="r">Qty (pcs)</th><th class="r">Unit price ₹</th><th class="r">Total</th></tr>' +
-    '<tr><td>' + inp('pfH', '', ' placeholder="HSN"') + '</td><td><b>' + esc(ctx.sku) + '</b></td><td class="r">' + inp('pfQ', ctx.qty, ' type="number" inputmode="numeric" oninput="pfCalc()"' + (ctx.orderId ? ' disabled' : '')) + '</td>' +
+    '<tr><td>' + inp('pfH', '', ' placeholder="HSN"') + '</td><td><b>' + esc(ctx.sku) + '</b></td><td class="r">' + inp('pfQ', ctx.orderId ? ctx.qty : ctx.fill, ' type="number" inputmode="numeric" oninput="pfCalc()"' + (ctx.orderId ? ' disabled' : '')) + '</td>' +
     '<td class="r">' + inp('pfP', '', ' type="number" step="any" inputmode="decimal" oninput="this.dataset.touched=1;pfCalc()"') + '</td><td class="r" id="pfLT">–</td></tr></table></div>' +
     '<div class="muted" id="pfRn" style="font-size:12px"></div>' +
     '<div class="pof2" style="margin-top:10px"><div><label class="f">Comments or special instructions</label><textarea id="pfCm" rows="3">' + esc(f.comments || '') + '</textarea>' +
-    (ctx.orderId ? '' : '<label class="f">Note on the order (optional, not on the PO)</label><input id="pfNo">') + '</div>' +
+    (ctx.orderId ? '' : '<label class="f">Deliver by</label><input id="plE" type="date" value="' + plusDays(todayIso(), 7) + '">' + '<label class="f">Note on the order (optional, not on the PO)</label><input id="pfNo">') + '</div>' +
     '<div class="poftot"><div><span>Subtotal</span><b id="pfSub">0</b></div><div><span>Tax %</span>' + inp('pfTx', f.taxPct, ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
     '<div><span>Tax</span><span id="pfTxA">0</span></div><div><span>Shipping</span>' + inp('pfSh', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
     '<div><span>Other</span>' + inp('pfOt', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div><div class="grand"><span>Total</span><b id="pfTot">0</b></div></div></div></div>' +
@@ -2335,7 +2330,7 @@ function pfSave(btn) {
   if (e) return toast(e);
   busy(btn, true);
   var p = ctx.orderId ? api('linkOrderPo', S.token, ctx.orderId, { form: f })
-    : api('productOrder', S.token, { sku: ctx.sku, vendor: f.vendor.name, qty: f.qty, date: f.date, expected: ctx.expected, note: $('pfNo') ? val('pfNo') : '', poForm: f });
+    : api('productOrder', S.token, { sku: ctx.sku, vendor: f.vendor.name, qty: f.qty, date: f.date, expected: val('plE'), note: $('pfNo') ? val('pfNo') : '', poForm: f });
   p.then(function (r) { S.data.pf = null; plAfter(r); }).catch(function (er) { fail(er, btn); });
 }
 /* 🔗 Existing PO: the vendor's POs in the PO App; the order is only mapped to the line of this SKU you pick (the PO is not changed). */
@@ -2387,8 +2382,8 @@ function pmPick(i) {
   else if (typeof L === 'number') {
     var x = p.items[L];
     h += '<div class="msg info" style="margin-top:8px">' + esc(ctx.sku) + ' = <b>' + esc(poLineName(x)) + ' × ' + num(x.qty) + ' @ ₹' + num(x.price) + '</b>, already ordered on PO ' + esc(p.poNumber) + '. ' +
-      (ctx.orderId ? esc(ctx.orderId) + ' becomes <b>' + num(x.qty) + ' pcs</b>' : 'The order is placed for <b>' + num(x.qty) + ' pcs</b>') + (x.qty !== ctx.qty ? ' (not ' + num(ctx.qty) + ')' : '') +
-      '. Only mapped here: nothing is changed on the PO.</div>' +
+      (ctx.orderId ? esc(ctx.orderId) + ' becomes <b>' + num(x.qty) + ' pcs</b>' : 'The order is placed for <b>' + num(x.qty) + ' pcs</b>') + (ctx.orderId && x.qty !== ctx.qty ? ' (not ' + num(ctx.qty) + ')' : '') +
+      '. Only mapped here: nothing is changed on the PO.</div>' + (ctx.orderId ? '' : '<label class="f">Deliver by</label><input id="plE" type="date" value="' + plusDays(todayIso(), 7) + '">') +
       '<button class="btn block ok" onclick="pmSave(' + i + ',this)">🔗 Map to PO ' + esc(p.poNumber) + '</button>';
   } else h += '<div class="muted" style="margin-top:8px">Choose the line of ' + esc(ctx.sku) + ' on PO ' + esc(p.poNumber) + '. Not on this PO? Use 📄 New PO.</div>';
   $('pmD').innerHTML = h;
@@ -2399,26 +2394,25 @@ function pmSave(i, btn) {
   var m = { poNumber: p.poNumber, line: { item: x.item, description: x.description, qty: x.qty, price: x.price } };
   busy(btn, true);
   var pr = ctx.orderId ? api('linkOrderPo', S.token, ctx.orderId, { map: m })
-    : api('productOrder', S.token, { sku: ctx.sku, vendor: val('pmV'), qty: x.qty, date: todayIso(), expected: ctx.expected, note: '', poMap: m });
+    : api('productOrder', S.token, { sku: ctx.sku, vendor: val('pmV'), qty: x.qty, date: todayIso(), expected: val('plE'), note: '', poMap: m });
   pr.then(plAfter).catch(function (e) { fail(e, btn); });
 }
 function plNoPo(btn) {
   var ctx = S.data.pc, v = val('poS') === '__new' ? val('poSN').trim() : val('poS');
   if (!v) return toast('Choose or add the vendor.');
+  if (!(Number(val('pjOQ')) > 0) || Number(val('pjOQ')) % 1) return toast('Enter the total quantity.');
   busy(btn, true);
-  api('productOrder', S.token, { sku: ctx.sku, vendor: v, qty: ctx.qty, date: val('pjOD'), expected: ctx.expected, note: val('pjN') }).then(plAfter).catch(function (e) { fail(e, btn); });
+  api('productOrder', S.token, { sku: ctx.sku, vendor: v, qty: Number(val('pjOQ')), date: val('pjOD'), expected: val('plE'), note: val('pjN') }).then(plAfter).catch(function (e) { fail(e, btn); });
 }
-/* After a vendor order (or its PO): the PO's PDF and WhatsApp, then the next vendor order of the plan, or back to Projections. */
+/* After a vendor order (or its PO): the PO's PDF and WhatsApp, then back to Projections. */
 function plAfter(r) {
-  S.data.pjLast = r; S.data.pj = r;
-  var pl = S.data.pl, more = pl && pl.vrows && pl.i + 1 < pl.vrows.length;
-  if (pl && pl.vrows) pl.i++;
-  var next = more ? function () { plStep(); } : function () { pjReload(r); };
+  S.data.pj = r;
+  var next = function () { pjReload(r); };
   if (r.poError) { alert(r.poError); return next(); }
   if (r.po && r.po.mapped) { toast((r.orderId ? r.orderId + ' placed, ' : 'Order ') + 'mapped to PO ' + r.po.poNumber); return next(); }
   if (r.po) {
     preload('projectionView', r);
-    return poDone(r.po, (r.orderId ? r.orderId + ' placed' : 'Order linked') + (r.po.how ? ': ' + r.po.how : ''), more ? { label: 'Next: vendor order ' + (pl.i + 1) + ' of ' + pl.vrows.length + ' →', fn: next } : { label: 'Done', fn: next });
+    return poDone(r.po, (r.orderId ? r.orderId + ' placed' : 'Order linked') + (r.po.how ? ': ' + r.po.how : ''), { label: 'Done', fn: next });
   }
   toast('Order placed'); next();
 }

@@ -45,6 +45,7 @@ const SHEET = {
   SKU_MAP: 'SKU Map',
   PRODUCTS: 'Products',
   PROD_ORDERS: 'Product Orders',
+  JP_PLANS: 'Jaipur Plans',
   QTY_REQS: 'Qty Change Requests',
   REPAIRS: 'Repairs',
 };
@@ -100,6 +101,9 @@ HEADERS[SHEET.PRODUCTS] = ['SKU', 'Source', 'Man Minutes', 'Note', 'By', 'At'];
 // (oldest first); RECEIVED by hand = completed (with what came). PO App No / Rate / Expected / Closed Bill as above.
 HEADERS[SHEET.PROD_ORDERS] = ['ID', 'SKU', 'Vendor', 'Order Date', 'Qty', 'Status', 'Note', 'By', 'At', 'Closed By', 'Closed At',
   'PO App No', 'Rate', 'Expected', 'Closed Bill', 'PO Line'];
+// Pieces planned in the Jaipur factory without a machine (Projections → Plan). Type ADD = that many more, SET = what is
+// left was changed to Qty. After Order = the last work order number then: later work orders of the SKU use up the plan.
+HEADERS[SHEET.JP_PLANS] = ['ID', 'SKU', 'Type', 'Qty', 'After Order', 'By', 'At'];
 // A running job's quantity changed (more / fewer pieces given): requested, approved by a different person, then applied.
 HEADERS[SHEET.QTY_REQS] = ['ID', 'Work Order', 'Karigar ID', 'Item Code', 'Old Qty', 'New Qty', 'Reason', 'Status', 'By', 'At', 'Decided By', 'Decided At', 'New Item'];
 // Machines (M1, M2 …): a work order on a machine has its ID in 'Machine'. 'Off Machine' = when 'Complete job' (count 1)
@@ -211,7 +215,7 @@ const API_FUNCTIONS = {
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, projectionSkus, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, deleteJobs, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
-  projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
+  projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, planJaipur, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
   setAdvanceStatus, saveAdjustment, removeAdjustment, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
   materialList, addUnit, saveMaterial, setMaterialPrice, changeToMeters, setMaterialCheck, saveBom, staffList, saveStaff, changeLog,
@@ -1128,7 +1132,7 @@ function syncInventory() {
 
 /**
  * Per inventory SKU, what is still to come into Travalate Inventory: Karigar jobs (open, on hold and Next work orders:
- * pieces still to make) and vendor orders (finished goods orders not done: ordered − what their bills brought).
+ * pieces still to make; and what is planned in Jaipur without a machine yet) and vendor orders (finished goods orders not done: ordered − what their bills brought).
  * The shipment planner shows them under TI in its TI hover card.
  */
 function pipelineForPlanner_() {
@@ -1137,6 +1141,8 @@ function pipelineForPlanner_() {
     const q = o.next ? Math.max(0, o.qty - (o.received || 0) - (o.half || 0)) : o.remaining;
     if (q > 0) jobs[o.item] = (jobs[o.item] || 0) + q;
   });
+  const plans = jaipurPlans_(); // planned in Jaipur, not on a machine yet
+  Object.keys(plans).forEach(k => { const p = plans[k]; if (p.left > 0) jobs[p.sku] = (jobs[p.sku] || 0) + p.left; });
   fgState_().filter(o => !o.done).forEach(o => { const q = Math.max(0, o.qty - o.received); if (q > 0 && o.sku) vendor[o.sku] = (vendor[o.sku] || 0) + q; });
   return { jobs: jobs, vendor: vendor };
 }
@@ -2557,16 +2563,19 @@ function vendorReport(token) {
 
 /**
  * Material Room → Suggest: how much raw material to order for what the projections say to make in Jaipur. Per material:
- * Σ (suggested pieces of each Jaipur SKU × its BOM) + Reserved (Next jobs) − Available − still to come on open orders,
+ * Σ (pieces planned in Jaipur + still to plan of each Jaipur SKU, × its BOM) + Reserved (Next jobs) − Available − still to come on open orders,
  * rounded up to whole purchase units (rolls, packs …). Also the vendor it was last ordered from.
  */
 function materialSuggest(token) {
   const u = authStaff_(token, 'cutting|reports|machines|store');
   const pj = projectionData_(u), bom = bomMap_(), need = {}, from = {};
-  pj.list.filter(x => x.source === 'JAIPUR' && x.suggest > 0).forEach(x => (bom[x.sku] || []).forEach(b => {
-    need[b.material] = (need[b.material] || 0) + b.qty * x.suggest;
-    (from[b.material] = from[b.material] || []).push({ sku: x.sku, pcs: x.suggest });
-  }));
+  pj.list.forEach(x => {
+    const pcs = x.plan.left + (x.source === 'JAIPUR' ? x.suggest : 0); // planned in Jaipur without a machine yet + still to plan
+    if (pcs > 0) (bom[x.sku] || []).forEach(b => {
+      need[b.material] = (need[b.material] || 0) + b.qty * pcs;
+      (from[b.material] = from[b.material] || []).push({ sku: x.sku, pcs: pcs });
+    });
+  });
   const mr = materialRoom(token), lastSup = {};
   readPOrders_().forEach(o => { lastSup[o.material] = o.supplier; });
   const list = mr.cr.concat(mr.other).filter(x => need[x.code] || (x.tracked && x.projected < -1e-9)).map(x => {
@@ -3019,6 +3028,59 @@ function readProdOrders_() {
     .filter(o => o.id).map(o => Object.assign(o, { expected: o.expected || (o.date ? plusDaysStr_(o.date, 7) : '') })));
 }
 
+/**
+ * Pieces planned in Jaipur per SKU (by its upper case): { sku, planned, put (on machines since), left, by, at }. Every
+ * work order of the SKU made after the plan (next, running, on hold or finished) uses it up; a removed one gives it back.
+ * Old entries (backdated) were made before the plan and do not count.
+ */
+function jaipurPlans_() {
+  return memo_('jplans', () => {
+    const num = id => Number(String(id).replace(/\D/g, '')) || 0, out = {}, jobs = {};
+    const plans = rows_(SHEET.JP_PLANS).filter(r => String(r[0]) && String(r[1]).trim());
+    if (!plans.length) return out;
+    readOrders_().filter(o => o.status !== 'CANCELLED' && !/^Old entry/.test(o.note)).forEach(o => {
+      const k = o.item.toUpperCase(); (jobs[k] = jobs[k] || []).push({ n: num(o.id), qty: o.qty });
+    });
+    const use = (p, k, upTo) => { while ((jobs[k] || []).length && jobs[k][0].n <= upTo) { const q = Math.min(p.left, jobs[k].shift().qty); p.left -= q; p.put += q; } };
+    Object.keys(jobs).forEach(k => jobs[k].sort((a, b) => a.n - b.n));
+    plans.forEach(r => {
+      const sku = String(r[1]).trim(), k = sku.toUpperCase(), q = Number(r[3]) || 0;
+      const p = out[k] = out[k] || { sku: sku, planned: 0, put: 0, left: 0 };
+      use(p, k, Number(r[4]) || 0);
+      if (String(r[2]) === 'SET' || !p.left) { p.planned = p.left = q; p.put = 0; } else { p.planned += q; p.left += q; }
+      p.by = String(r[5] || ''); p.at = String(r[6] || '');
+    });
+    Object.keys(out).forEach(k => use(out[k], k, Infinity));
+    return out;
+  });
+}
+
+/**
+ * Projections → Plan → Jaipur Factory: data = { sku, qty } plans that many more pieces in Jaipur; no machine is chosen
+ * (the jobs are given on the Machine Dashboard). { sku, qty, set: true } changes what is left to that (0 = removed).
+ */
+function planJaipur(token, data) {
+  const u = authStaff_(token, 'projections');
+  data = data || {};
+  const sku = String(data.sku || '').trim(), q = data.qty === '' || data.qty === null || data.qty === undefined ? NaN : Number(data.qty);
+  if (!sku) throw new Error('Product not found.');
+  if (!(q >= (data.set ? 0 : 1)) || q % 1) throw new Error('Enter the total quantity.');
+  const id = withLock_(() => {
+    const id = nextId_(SHEET.JP_PLANS, 'JP-');
+    sheet_(SHEET.JP_PLANS).appendRow([id, sku, data.set ? 'SET' : 'ADD', q, Number(nextId_(SHEET.ORDERS, 'W-').slice(2)) - 1, u.id, nowStr_()]);
+    forget_('jplans');
+    return id;
+  });
+  log_(u, 'JAIPUR_PLAN', id, sku + (data.set ? ': left to make changed to ' : ' × ') + q);
+  if (!data.set) sourceIs_(token, sku, 'JAIPUR');
+  return projectionView(token);
+}
+
+/** Where a product was planned last is its source (the filters of Projections and the suggested raw material use it). */
+function sourceIs_(token, sku, source) {
+  if ((readProducts_()[sku.toUpperCase()] || {}).source !== source) setProduct(token, sku, { source: source, quick: true });
+}
+
 /** Finished-goods stock per SKU from the Inventory App (latest value), kept 10 minutes; {} with a note if it cannot be reached. */
 function finishedStock_() {
   const hit = cGet_('fg_stock');
@@ -3033,7 +3095,7 @@ function finishedStock_() {
   return out;
 }
 
-/** Jaipur factory capacity: man hours a day (active karigars' teams) and the work already planned (running + next jobs). */
+/** Jaipur factory capacity: man hours a day (active karigars' teams) and the work already planned (running + next jobs + planned without a machine). */
 function factoryLoad_() {
   const s = getSettings_(), prods = readProducts_();
   const teamF = readKarigars_().filter(k => k.active).reduce((n, k) => n + (k.team.main || 0) + k.team.helpers.reduce((a, h) => a + h, 0), 0);
@@ -3042,6 +3104,11 @@ function factoryLoad_() {
     const p = prods[o.item.toUpperCase()], mm = p && p.manMinutes;
     const pcs = o.next ? o.qty : o.remaining;
     if (mm) load += pcs * mm / 60; else if (pcs) missing[o.item] = (missing[o.item] || 0) + pcs;
+  });
+  const plans = jaipurPlans_();
+  Object.keys(plans).forEach(k => {
+    const p = plans[k], mm = (prods[k] || {}).manMinutes;
+    if (mm) load += p.left * mm / 60; else if (p.left) missing[p.sku] = (missing[p.sku] || 0) + p.left;
   });
   return { dailyManHours: round2_(s.shiftHours * teamF), monthManHours: round2_(s.shiftHours * s.workDays * teamF), workDays: s.workDays,
     shiftHours: s.shiftHours, loadHours: round2_(load), missing: Object.keys(missing).map(k => ({ item: k, pcs: missing[k] })) };
@@ -3086,15 +3153,18 @@ function projectionData_(u) {
   // On order = still to come on the open vendor orders (what their finished goods bills brought is in the stock already).
   fgState_().filter(o => !o.done).forEach(o => { onOrder[o.sku] = (onOrder[o.sku] || 0) + Math.max(0, o.qty - o.received); (orders[o.sku] = orders[o.sku] || []).push(o); });
   Object.keys(prods).forEach(k => row(prods[k].sku));
+  const plans = jaipurPlans_(), noPlan = { planned: 0, put: 0, left: 0 };
   Object.keys(inProd).concat(Object.keys(next), Object.keys(onOrder)).forEach(k => { if (items[k] && items[k].type === 'PART') return; row(k); });
   const list = Object.keys(by).map(sku => {
     const r = by[sku], p = prods[sku.toUpperCase()] || {}, jaipur = !!items[sku];
     const stock = Object.prototype.hasOwnProperty.call(fg.stock, sku.toUpperCase()) ? fg.stock[sku.toUpperCase()] : null;
-    const nx = (next[sku] || []).reduce((n, j) => n + j.qty, 0), pipe = (stock || 0) + (inProd[sku] || 0) + nx + (onOrder[sku] || 0);
+    const nx = (next[sku] || []).reduce((n, j) => n + j.qty, 0), pl = plans[sku.toUpperCase()] || noPlan;
+    const pipe = (stock || 0) + (inProd[sku] || 0) + nx + pl.left + (onOrder[sku] || 0);
     const daily = round2_(r.daily), need = (r.toShip || 0) + (r.blPlanned || 0);
     // Needed = what the planner says to ship in the next 30 days + Blinkit ROs made but not shipped yet (still in our stock).
     return { sku: sku, name: (items[sku] || {}).name || '', sales: r.sales, toShip: r.toShip || 0, blPlanned: r.blPlanned || 0, total: need, daily: daily,
       stock: stock, inProd: inProd[sku] || 0, next: nx, nextJobs: next[sku] || [], onOrder: onOrder[sku] || 0,
+      plan: { planned: pl.planned, put: pl.put, left: pl.left, at: pl.at || '', byName: pl.by ? staffName_(pl.by) : '' },
       orders: (orders[sku] || []).map(o => ({ id: o.id, vendor: o.vendor, date: o.date, qty: o.qty, note: o.note, received: o.received, poNo: o.poNo || '', mapped: !!o.poLine,
         expected: o.expected, late: lateDays_(o) })),
       cover: daily > 0 ? Math.floor(pipe / daily) : null, suggest: Math.max(0, Math.ceil(need - pipe)),
@@ -3175,6 +3245,7 @@ function productOrder(token, data) {
     return id;
   });
   log_(u, 'PRODUCT_ORDER', id, sku + ' × ' + q + ' from ' + name + ' on ' + day + ', expected by ' + exp);
+  sourceIs_(token, sku, 'VENDOR');
   if (data.poForm || data.poMap) { // the PO form (a new PO) or a PO that is already there
     try {
       const po = data.poForm ? createPoForOrders_(u, { supplier: name, date: day, form: data.poForm, lines: [{ orderId: id, hsn: data.poForm.hsn, rate: data.poForm.rate }] })
@@ -3310,7 +3381,7 @@ function vendorPos(token, vendor) {
 /**
  * Plan a product in the Jaipur factory on several machines / karigars at once: data = { sku, manMinutes,
  * jobs: [{ machine, karigarId, qty, target }] }. Every line becomes that machine's Next job (an idle machine starts
- * it at once). All lines are checked before any is saved.
+ * it at once). All lines are checked before any is saved. Not on the page any more (see planJaipur): kept for pages opened before.
  */
 function planProduct(token, data) {
   const u = authStaff_(token, 'projections');
@@ -5537,7 +5608,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['payadj', 'itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'jobgiven', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
+  ['payadj', 'itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'jobgiven', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'jplans', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 
