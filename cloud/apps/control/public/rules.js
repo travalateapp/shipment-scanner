@@ -51,20 +51,20 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
     const fresh = o.launched && daysBetween(o.launched, today) >= 0 && daysBetween(o.launched, today) < 30 && o.loss > 0, loss = f.spend - inSales(f.sales) * e.be, learning = fresh && loss < o.loss; // a new SKU may cost money for 30 days, up to a fixed amount
     const usual = f.orders >= 3 ? f.clicks / f.orders : usualAll, a = acos(f);
     if (!hold && left !== null && left > 45 && f.orders >= 3 && a !== null && a <= target) add({ key, kind: 'budget', campaign, sku, title: 'Raise the daily budget of ' + campaign, why: `ACOS ${pct(a)}%, target ${pct(target)}%. Stock lasts ${left} days.`, was: 'as it is', to: '+15%', pct: 15, money: inSales(f.sales) });
-    for (const r of rows) {
-      const [, group, tgt, match, term, , , clicks, spend, sales, orders] = r, name = term || tgt; if (!name || !(clicks > 0) || !(spend > 0)) continue;
-      const k = ['ad', platform, campaign, sku, group, tgt, term].join('|'), cpc = spend / clicks, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
+    for (const r of report.level === 'campaign' ? [[campaign, '', '', '', '', '', 0, f.clicks, f.spend, f.sales, f.orders]] : rows) {
+      const [, group, tgt, match, term, , , clicks, spend, sales, orders] = r, name = term || tgt || (report.level === 'campaign' ? campaign : ''), bidOf = term || tgt ? 'bid of' : 'bids of campaign'; if (!name || !(clicks > 0) || !(spend > 0)) continue;
+      const k = ['ad', platform, campaign, sku, group, tgt, term || (tgt ? '' : 'bids')].join('|'), cpc = spend / clicks, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
       if (!(orders > 0)) {
         if (learning || clicks < Math.max(10, usual ? 2 * usual : 30)) continue; const why = `${Math.round(clicks)} clicks, ${inr(spend)} spent, no order.` + (usual ? ` Usually one order takes ${Math.round(usual)} clicks.` : '');
-        if (term && !exact) add({ ...base, kind: 'block', title: `Block the search "${term}"`, why, was: 'shown', to: 'negative exact', money: spend }); else add({ ...base, kind: 'lower', title: `Lower the bid of "${name}"`, why, was: r2(cpc), to: r2(cpc * (1 - step)), pct: -pct(step), money: spend }); continue;
+        if (term && !exact) add({ ...base, kind: 'block', title: `Block the search "${term}"`, why, was: 'shown', to: 'negative exact', money: spend }); else add({ ...base, kind: 'lower', title: `Lower the ${bidOf} "${name}"`, why, was: r2(cpc), to: r2(cpc * (1 - step)), pct: -pct(step), money: spend }); continue;
       }
       const x = spend / inSales(sales), top = inSales(sales) / clicks * target; // the highest bid that still keeps the wanted profit = price × conversion × target ACOS
       if (x > target) {
         if (learning || clicks < Math.max(10, usual || 0)) continue; const cut = Math.min(step, 1 - top / cpc); if (cut < 0.03) continue;
-        add({ ...base, kind: 'lower', title: `Lower the bid of "${name}"`, why: `ACOS ${pct(x)}%, target ${pct(target)}%.`, was: r2(cpc), to: r2(cpc * (1 - cut)), pct: -pct(cut), money: spend - inSales(sales) * target });
+        add({ ...base, kind: 'lower', title: `Lower the ${bidOf} "${name}"`, why: `ACOS ${pct(x)}%, target ${pct(target)}%.`, was: r2(cpc), to: r2(cpc * (1 - cut)), pct: -pct(cut), money: spend - inSales(sales) * target });
       } else if (orders >= 3 && !hold) {
         const to = Math.min(cpc * (1 + Math.min(0.1, step)), top); if (to < cpc * 1.02) continue; const why = `${Math.round(orders)} orders at ACOS ${pct(x)}%, target ${pct(target)}%.`;
-        if (term && !exact) add({ ...base, kind: 'exact', title: `Make "${term}" its own exact keyword`, why, was: 'no own keyword', to: r2(to), money: inSales(sales) }); else if (x <= target * 0.8) add({ ...base, kind: 'raise', title: `Raise the bid of "${name}"`, why, was: r2(cpc), to: r2(to), pct: pct(to / cpc - 1), money: inSales(sales) });
+        if (term && !exact) add({ ...base, kind: 'exact', title: `Make "${term}" its own exact keyword`, why, was: 'no own keyword', to: r2(to), money: inSales(sales) }); else if (x <= target * 0.8 && report.level !== 'campaign') add({ ...base, kind: 'raise', title: `Raise the ${bidOf} "${name}"`, why, was: r2(cpc), to: r2(to), pct: pct(to / cpc - 1), money: inSales(sales) });
       }
     }
   }

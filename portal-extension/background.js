@@ -1,6 +1,8 @@
 // The Shipment Manager's button starts a reader (reader.html) in a tab beside it; the reader reports back to that page and closes itself.
 // The Control Room (control.travalate.workers.dev) says when the daily reading is due; daily.html does it in a background tab.
 import { control, CONTROL } from './home.js';
+import { HOSTS, START, look as listsIn, patterns } from './ads.js';
+import { deaf, listen } from './link.js';
 const HOME = 'https://shipment.travalate.workers.dev/', PORTALS = /^https:\/\/(partner\.instamart\.in|seller\.blinkit\.com|brands\.zepto\.co\.in)\//;
 const page = async name => { const url = chrome.runtime.getURL(name); return { url, open: await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] }) }; };
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: HOME }));
@@ -21,11 +23,22 @@ async function act(m, tab) {
 
 /* ── The daily reading ── */
 /** From the Control Room's page: which computer this is, the key for it, "forget it", "look now". */
-async function forControl({ what, id, key }) {
+async function forControl({ what, id, key, portal }) {
+  if (what === 'teach' && HOSTS[portal]) { await listen('teach', patterns()); await chrome.tabs.create({ url: START[portal], active: true }); return {}; }
+  if (what === 'found' && HOSTS[portal]) return found(portal);
+  if (what === 'taught') { await deaf('teach'); return {}; }
   if (what === 'connect' && /^[0-9a-f]{64}$/.test(key) && /^[0-9a-f]{12}$/.test(id)) { await chrome.storage.local.set({ control: { id, key } }); await timer(); ask(); }
   if (what === 'forget' && (await chrome.storage.local.get('control')).control?.id === id) await chrome.storage.local.remove('control');
   if (what === 'look') await ask();
   return { id: (await chrome.storage.local.get('control')).control?.id || '' };
+}
+/** What the open pages of this portal show: every list of campaigns or keywords, with its figures. Only looking, nothing is asked. */
+async function found(portal) {
+  const tabs = await chrome.tabs.query({ url: patterns(portal) }), out = [];
+  for (const t of tabs) try {
+    const r = (await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: () => (window.__tvl ? { calls: window.__tvl.list(), table: window.__tvl.table() } : null) }))[0]?.result; if (r) out.push(...listsIn(t.url, r.calls, r.table));
+  } catch (e) { console.warn('teach: ' + e.message); }
+  return { found: out.slice(0, 6), open: tabs.length };
 }
 /** Every 15 minutes: is it time? The Control Room decides, so the timer is switched on and off there, from any phone. */
 let asking = null;
