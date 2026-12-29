@@ -113,6 +113,11 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   Available, **Next-1, Next-2, Next-3**: the SKU's Next jobs in order (date, then ID; "+N more" after 3), each with
   its pieces, work order, karigar and machine; green ✔ = covered by the available cut (after the ones before it),
   amber = partly, red = still to cut. SKUs with any cutting show even without CR materials.
+- **Started jobs take their cutting (Dec 2026):** a job takes completed cutting when it starts. When its cutting is
+  completed (or entered as opening stock) after the start, the running jobs take it then: oldest first, up to their
+  quantity (jobs on hold too, Old entries never). The 5-minute job does the same for anything missed. Column
+  **Cut Late** (Work Orders) = the part taken after the start; undoing that cutting gives it back. **Cutting Available**
+  shows under the number what the started jobs already took. Logged as CUTTING_USED.
 - **Simple New cutting; rolls on completion (Cutting Room, Dec 2026):** New cutting asks only the SKU, the pieces and
   the date (the calculation per CR material is still saved). The rolls / actual cut are entered when the cutting is
   marked **Completed** in the Cutting priority: choosing Completed opens a window with the completed date and, per CR
