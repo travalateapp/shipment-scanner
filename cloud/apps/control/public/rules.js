@@ -1,0 +1,97 @@
+// The rules of the growth plan: what a SKU may spend on ads, what to change in the ads, and the morning list. Only suggestions come out of here:
+// nothing is changed anywhere until Pramil approves it. Used by the page, and by the tests in Node.
+export const PLATFORMS = ['Amazon', 'Flipkart', 'Myntra', 'Blinkit', 'Zepto', 'Swiggy', 'Meta', 'Google'];
+export const LIMITS = { net: null, step: 15, capDay: null, capMonth: null, stop: false };
+const pct = x => Math.round(x * 1000) / 10, r2 = x => Math.round(x * 100) / 100, inr = n => '₹' + Math.round(n).toLocaleString('en-IN'), DAY = 864e5, dm = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
+
+/** Everything about one SKU on one platform. All prices and costs are without GST; percentages are of the price. */
+export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = {}, limits = {} }) {
+  const has = v => typeof v === 'number' && Number.isFinite(v), first = (...a) => a.find(has) ?? null;
+  const p = first(price.price, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, plat.freight), fees = first(price.fees, plat.fees), gst = first(plat.gst), net = first(limits.net);
+  const missing = [[p, 'selling price'], [cost, 'cost'], [packing, 'packing'], [freight, 'delivery cost'], [fees, 'platform fees'], [gst, 'GST in the report'], [net, 'profit to keep']].filter(x => x[0] === null || (x[1] === 'selling price' && !(x[0] > 0))).map(x => x[1]);
+  const out = { platform, sku, price: p, cost, packing, freight, fees, gst, net, missing, fromProduction: !has(price.price) && has(prod.selling), costFromProduction: !has(own.cost) && has(prod.cost) };
+  if (missing.length) return out;
+  const before = p - cost - packing - freight - p * fees / 100; // profit before ads
+  return { ...out, before: r2(before), be: before / p, limit: before / p - net / 100 }; // break-even ACOS, TACOS limit
+}
+
+/** Days that the stock at Travalate lasts, and what is still coming. */
+export const cover = s => (s && s.stock !== null && s.stock !== undefined && s.daily > 0 ? Math.floor(s.stock / s.daily) : null);
+export const coming = s => (s ? (s.inProd || 0) + (s.next || 0) + (s.onOrder || 0) : 0);
+
+/** Which SKU a campaign belongs to, when its name says so. The longest SKU wins (TR-100-BLACK before TR-100). */
+export function guess(campaign, skus) { const l = s => String(s).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(), c = ' ' + l(campaign) + ' '; return skus.filter(s => l(s).length > 2 && c.includes(' ' + l(s) + ' ')).sort((a, b) => b.length - a.length)[0] || ''; }
+
+/** The report to work with: the newest one, with keywords or search terms where there is one; and the one before it for comparing. */
+export function choose(reports) {
+  const l = [...reports].sort((a, b) => b.to.localeCompare(a.to) || b.id - a.id), rank = { term: 2, target: 1, campaign: 0 }; if (!l.length) return {};
+  const main = l.filter(r => daysBetween(r.to, l[0].to) <= 3).sort((a, b) => rank[b.level] - rank[a.level] || b.id - a.id)[0]; return { main, prev: l.find(r => r.to < main.from) };
+}
+
+/**
+ * Suggestions for one platform. report = { from, to, total, rows }, econ(sku) → profit(), stock(sku) → line of Production, skuOf(campaign, sku) → our SKU,
+ * own(sku) → { launched, loss }, waiting(key) → was this decided in the last 7 days?
+ */
+export function ads({ platform, report, prev, today, limits: L, econ, stock, skuOf, own = () => null, waiting = () => false, over = false }) {
+  const out = [], gaps = { noSku: new Map(), noCost: new Map() }, step = Math.min(15, Math.max(1, Number(L.step) || 15)) / 100; let note = '';
+  if (!report) return { list: out, gaps, note: 'No ad report yet.' };
+  const days = daysBetween(report.from, report.to) + 1, sum = (l, i) => l.reduce((n, r) => n + r[i], 0), figs = l => ({ clicks: sum(l, 7), spend: sum(l, 8), sales: sum(l, 9), orders: sum(l, 10) });
+  if (L.stop) return { list: out, gaps, note: 'Ad suggestions are stopped.' }; if (daysBetween(report.to, today) > 7) return { list: out, gaps, note: 'The last report ends on ' + dm(report.to) + '. Upload a newer one.' }; if (days < 7) return { list: out, gaps, note: 'The report covers only ' + days + (days === 1 ? ' day' : ' days') + '. Upload at least 7 days.' };
+  const all = figs(report.rows), usualAll = all.orders >= 3 ? all.clicks / all.orders : null, groups = new Map();
+  const add = x => { if (!waiting(x.key)) out.push({ platform, ...x }); };
+  report.rows.forEach(r => { const sku = skuOf(r[0], r[5]) || '', k = r[0] + '\u0000' + sku, g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { campaign: r[0], sku, rows: [r] }); });
+  for (const { campaign, sku, rows } of groups.values()) {
+    const f = figs(rows); if (!(f.spend > 0)) continue; if (!sku) { gaps.noSku.set(campaign, (gaps.noSku.get(campaign) || 0) + f.spend); continue; }
+    const s = stock(sku), left = cover(s), more = coming(s), key = ['ad', platform, campaign, sku].join('|');
+    if (left !== null && left < 7 && !more) { add({ key, kind: 'pause', campaign, sku, title: 'Pause ' + campaign, why: `Your stock of ${sku} lasts ${left} days and nothing is coming. Check the stock at ${platform} first.`, was: 'running', to: 'paused', money: f.spend }); continue; }
+    const e = econ(sku); if (e.missing.length) { gaps.noCost.set(sku, e.missing); continue; }
+    const target = e.limit, hold = over || (left !== null && left <= 15), o = own(sku) || {}, inSales = v => v / (1 + e.gst / 100), acos = x => (x.sales > 0 ? x.spend / inSales(x.sales) : null);
+    if (target <= 0) { add({ key, kind: 'check', campaign, sku, title: 'No room for ads: ' + sku, why: `${sku} earns ${pct(e.be)}% before ads on ${platform}, and you want to keep ${e.net}%. Pause ${campaign}, or check the price and the costs.`, was: 'running', to: 'paused', money: f.spend }); continue; }
+    const fresh = o.launched && daysBetween(o.launched, today) >= 0 && daysBetween(o.launched, today) < 30 && o.loss > 0, loss = f.spend - inSales(f.sales) * e.be, learning = fresh && loss < o.loss; // a new SKU may cost money for 30 days, up to a fixed amount
+    const usual = f.orders >= 3 ? f.clicks / f.orders : usualAll, a = acos(f);
+    if (!hold && left !== null && left > 45 && f.orders >= 3 && a !== null && a <= target) add({ key, kind: 'budget', campaign, sku, title: 'Raise the daily budget of ' + campaign, why: `ACOS ${pct(a)}%, target ${pct(target)}%. Stock lasts ${left} days.`, was: 'as it is', to: '+15%', pct: 15, money: inSales(f.sales) });
+    for (const r of rows) {
+      const [, group, tgt, match, term, , , clicks, spend, sales, orders] = r, name = term || tgt; if (!name || !(clicks > 0) || !(spend > 0)) continue;
+      const k = ['ad', platform, campaign, sku, group, tgt, term].join('|'), cpc = spend / clicks, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
+      if (!(orders > 0)) {
+        if (learning || clicks < Math.max(10, usual ? 2 * usual : 30)) continue; const why = `${Math.round(clicks)} clicks, ${inr(spend)} spent, no order.` + (usual ? ` Usually one order takes ${Math.round(usual)} clicks.` : '');
+        if (term && !exact) add({ ...base, kind: 'block', title: `Block the search "${term}"`, why, was: 'shown', to: 'negative exact', money: spend }); else add({ ...base, kind: 'lower', title: `Lower the bid of "${name}"`, why, was: r2(cpc), to: r2(cpc * (1 - step)), pct: -pct(step), money: spend }); continue;
+      }
+      const x = spend / inSales(sales), top = inSales(sales) / clicks * target; // the highest bid that still keeps the wanted profit = price × conversion × target ACOS
+      if (x > target) {
+        if (learning || clicks < Math.max(10, usual || 0)) continue; const cut = Math.min(step, 1 - top / cpc); if (cut < 0.03) continue;
+        add({ ...base, kind: 'lower', title: `Lower the bid of "${name}"`, why: `ACOS ${pct(x)}%, target ${pct(target)}%.`, was: r2(cpc), to: r2(cpc * (1 - cut)), pct: -pct(cut), money: spend - inSales(sales) * target });
+      } else if (orders >= 3 && !hold) {
+        const to = Math.min(cpc * (1 + Math.min(0.1, step)), top); if (to < cpc * 1.02) continue; const why = `${Math.round(orders)} orders at ACOS ${pct(x)}%, target ${pct(target)}%.`;
+        if (term && !exact) add({ ...base, kind: 'exact', title: `Make "${term}" its own exact keyword`, why, was: 'no own keyword', to: r2(to), money: inSales(sales) }); else if (x <= target * 0.8) add({ ...base, kind: 'raise', title: `Raise the bid of "${name}"`, why, was: r2(cpc), to: r2(to), pct: pct(to / cpc - 1), money: inSales(sales) });
+      }
+    }
+  }
+  // TACOS up while all sales together stand still: the ads only take the place of sales that came anyway.
+  if (prev && prev.total > 0 && report.total > 0 && days + daysBetween(prev.from, prev.to) + 1 >= 14) {
+    const d0 = daysBetween(prev.from, prev.to) + 1, was = prev.spend / prev.total, now = all.spend / report.total, grow = report.total / days / (prev.total / d0) - 1;
+    if (now > was * 1.1 && grow <= 0.02) add({ key: ['ad', platform, 'tacos'].join('|'), kind: 'budget', campaign: 'All campaigns', sku: '', title: `Cut the ad budget on ${platform} by 10%`, why: `TACOS went from ${pct(was)}% to ${pct(now)}%, but total sales did not grow (${pct(grow)}% a day).`, was: 'as it is', to: '-10%', pct: -10, money: all.spend * 0.1 });
+  }
+  const order = { pause: 0, check: 1, block: 2, lower: 3, budget: 4, exact: 5, raise: 6 }; out.sort((a, b) => order[a.kind] - order[b.kind] || b.money - a.money);
+  return { list: out, gaps, note, days, ...all, total: report.total || null };
+}
+
+/** The morning list from Production (which has the Planner's figures) and from the POs that the extension read. */
+export function morning({ prod, waiting = () => false }) {
+  const list = (prod && prod.list) || [], out = [];
+  for (const s of list) {
+    const make = s.source === 'JAIPUR', key = (make ? 'make|' : 'buy|') + s.sku, days = cover(s);
+    if (s.suggest > 0 && !waiting(key)) {
+      const have = [['in stock', s.stock], ['being made', (s.inProd || 0) + (s.next || 0)], ['planned', s.planLeft], ['ordered', s.onOrder]].filter(x => x[1] > 0).map(x => x[1] + ' ' + x[0]).join(', ');
+      out.push({ key, kind: make ? 'make' : 'buy', sku: s.sku, qty: s.suggest, days, title: (make ? 'Make ' : 'Order ') + s.sku, why: `${s.need} needed in the next 30 days. ${have || 'Nothing in stock or coming'}.` + (days !== null ? ` Stock lasts ${days} days.` : '') });
+    }
+    (s.late || []).forEach(o => { const key = 'late|' + o.id; if (o.left > 0 && !waiting(key)) out.push({ key, kind: 'late', sku: s.sku, qty: o.left, days: -o.late, title: `Ask ${o.vendor} for ${o.left} × ${s.sku}`, why: `${o.id} was expected on ${dm(o.expected)}, ${o.late} ${o.late === 1 ? 'day' : 'days'} ago.` }); });
+  }
+  const rank = { late: 0, make: 1, buy: 1 }, d = x => (x.days === null ? 9999 : x.days); return out.sort((a, b) => rank[a.kind] - rank[b.kind] || d(a) - d(b) || b.qty - a.qty);
+}
+/** What to send in the next 30 days, per platform (from the Planner), and whether our stock is enough. */
+export function shipping(prod) {
+  const by = {}; ((prod && prod.list) || []).forEach(s => Object.entries(s.ship || {}).forEach(([p, q]) => { if (q > 0) (by[p] ||= []).push({ sku: s.sku, qty: q, stock: s.stock }); }));
+  return Object.entries(by).map(([platform, l]) => ({ platform, total: l.reduce((n, x) => n + x.qty, 0), list: l.sort((a, b) => b.qty - a.qty) })).sort((a, b) => b.total - a.total);
+}

@@ -1,16 +1,42 @@
 // The Shipment Manager's button starts a reader (reader.html) in a tab beside it; the reader reports back to that page and closes itself.
+// The Control Room (control.travalate.workers.dev) says when the daily reading is due; daily.html does it in a background tab.
+import { control, CONTROL } from './home.js';
 const HOME = 'https://shipment.travalate.workers.dev/', PORTALS = /^https:\/\/(partner\.instamart\.in|seller\.blinkit\.com|brands\.zepto\.co\.in)\//;
+const page = async name => { const url = chrome.runtime.getURL(name); return { url, open: await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] }) }; };
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: HOME }));
 chrome.runtime.onMessage.addListener((m, from, answer) => {
-  if (!m || m.to !== 'bg' || !from.tab || from.frameId !== 0 || from.origin !== new URL(HOME).origin) return;
-  act(m.msg || {}, from.tab).then(() => answer(true), e => { console.error(e); answer(false); }); return true;
+  if (!m || m.to !== 'bg' || !from.tab || from.frameId !== 0) return;
+  const job = from.origin === new URL(HOME).origin ? act(m.msg || {}, from.tab).then(() => true) : from.origin === CONTROL && m.msg?.do === 'control' ? forControl(m.msg) : null; if (!job) return;
+  job.then(answer, e => { console.error(e); answer(false); }); return true;
 });
 async function act(m, tab) {
   if (m.do === 'show') { const t = await chrome.tabs.get(Number(m.tab)); if (!PORTALS.test(t.url || '')) return; await chrome.tabs.update(t.id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); }
   if (m.do === 'start') {
-    const url = chrome.runtime.getURL('reader.html'), open = await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] });
+    const { url, open } = await page('reader.html');
     if (open.length) await chrome.tabs.remove(open.map(c => c.tabId)).catch(() => {});
     await chrome.storage.session.set({ job: { tab: tab.id, run: m.run, only: m.only, reuse: m.reuse || {}, tracker: m.tracker } });
     await chrome.tabs.create({ url, active: false, index: tab.index + 1, windowId: tab.windowId });
   }
 }
+
+/* ── The daily reading ── */
+/** From the Control Room's page: which computer this is, the key for it, "forget it", "look now". */
+async function forControl({ what, id, key }) {
+  if (what === 'connect' && /^[0-9a-f]{64}$/.test(key) && /^[0-9a-f]{12}$/.test(id)) { await chrome.storage.local.set({ control: { id, key } }); await timer(); ask(); }
+  if (what === 'forget' && (await chrome.storage.local.get('control')).control?.id === id) await chrome.storage.local.remove('control');
+  if (what === 'look') await ask();
+  return { id: (await chrome.storage.local.get('control')).control?.id || '' };
+}
+/** Every 15 minutes: is it time? The Control Room decides, so the timer is switched on and off there, from any phone. */
+let asking = null;
+const ask = () => asking ||= look().catch(e => console.warn('Control Room: ' + e.message)).finally(() => { asking = null; });
+async function look() {
+  if (!(await chrome.storage.local.get('control')).control) return;
+  const r = await control({ do: 'hello', version: chrome.runtime.getManifest().version }); if (!r.due) return;
+  const d = await page('daily.html'); if (d.open.length || (await page('reader.html')).open.length) return; // somebody is reading by hand: next time
+  const win = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter(w => !w.incognito);
+  if (win.length) await chrome.tabs.create({ url: d.url, active: false, windowId: win[0].id }); else await chrome.windows.create({ url: d.url, focused: false });
+}
+const timer = async () => { if (!(await chrome.alarms.get('daily'))) await chrome.alarms.create('daily', { delayInMinutes: 1, periodInMinutes: 15 }); };
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'daily') return ask(); });
+chrome.runtime.onInstalled.addListener(timer); chrome.runtime.onStartup.addListener(timer);

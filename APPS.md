@@ -11,11 +11,13 @@
 | 7 | Blinkit Shipment Planner (live on Cloudflare since 26 Dec 2026: `cloud/apps/planner/`) | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |
 | 8 | Travalate Cash Book, on Cloudflare: https://cashbook.travalate.workers.dev | `cloud/apps/cashbook/`, page `cashbook-app/Index.html` (+ Android app `cashbook-android/`) | Yes (`deploy-cashbook-cloud.yml`); Android APK: `cashbook-apk.yml` |
 | 9 | Portals: one sign-in for all apps, on Cloudflare: https://portals.travalate.workers.dev | `cloud/apps/portals/` | Yes (`deploy-portals-cloud.yml`) |
+| 10 | Control Room, only for Pramil (opened from Portals): https://control.travalate.workers.dev | `cloud/apps/control/` | Yes (`deploy-control-cloud.yml`) |
 
 How the apps talk to each other: Portals → every app (opens it signed in, `cloud/shared/portal.js`), Shipment Manager → Inventory (shipped stock), Production → Inventory
 (`productionIn`, `setInProduction`); both use the same shared secret (kept only in Apps Script, `XXXX` here).
 Box Scanner page → Shipment Manager web app.
-Chrome extension `portal-extension/` (Blinkit, Zepto, Swiggy) → Shipment Manager page → QC Issues Tracker.
+Chrome extension `portal-extension/` (Blinkit, Zepto, Swiggy) → Shipment Manager page → QC Issues Tracker; and, once a day, → Control Room.
+Control Room → Production (what to make and order; approved Jaipur plans), inside Cloudflare.
 
 Setup for the four new apps: `_new-app-template/AUTO-DEPLOY.md`. Until it is set up: after a change is merged, copy the changed file into the Apps Script editor and use
 Deploy → Manage deployments → Edit → New version (same link).

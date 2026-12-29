@@ -44,7 +44,7 @@ jobs:
       - name: Wait until every app can be opened from Portals
         # A merge that changes the apps too installs them at the same moment. Portals needs all of them first.
         run: |
-          for app in travalbook cashbook attendance inventory shipment planner production; do
+          for app in travalbook cashbook attendance inventory shipment planner production control; do
             for i in $(seq 1 60); do
               if curl -s -m 15 "https://$app.travalate.workers.dev/health" | grep -q '"portal":true'; then echo "$app is ready"; continue 2; fi
               sleep 15

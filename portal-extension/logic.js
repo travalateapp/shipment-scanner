@@ -32,21 +32,23 @@ export function flat(o, p = '', out = {}, d = 0) { if (o && typeof o === 'object
 export function pick(row, names, ok = v => v != null && v !== '' && typeof v !== 'object') { const f = flat(row), ks = Object.keys(f); for (const re of names) { const k = ks.find(k => re.test(k.replace(/[_\s.]/g, '').toLowerCase()) && ok(f[k])); if (k) return f[k]; } return undefined; }
 
 // ── Swiggy ──────────────────────────────────────────────
+/** Asks Swiggy for every row of a list, 100 at a time. */
+const swiggyAll = (ctx, T) => async (url, body, key) => {
+  const rows = [], seen = new Set();
+  for (let p = 1; p <= 20; p++) {
+    const r = await ctx.ask(T.i, url, JSON.stringify({ ...body, pagination: { page_number: p, size: 100 } }));
+    const d = r.json?.data; if (r.error || r.status !== 200 || !d) throw new Error(`Swiggy did not answer (${r.error || r.status})`);
+    const got = Object.values(d).find(Array.isArray) || []; let fresh = 0;
+    got.forEach(x => { const k = key(x); const had = seen.has(k); seen.add(k); if (!had) { fresh++; rows.push(x); } });
+    if (got.length < 100 || !fresh) return rows;
+  }
+  throw new Error('Swiggy has more than 2,000 rows. The list would be cut short.');
+};
 export async function swiggy(ctx) {
   const T = await ctx.wait('https://partner.instamart.in/im-vendor/po-dashboard', c => c.json?.data?.purchase_orders && c.body.includes('brand_company_id'));
   const base = T.url.slice(0, T.url.indexOf('/v1/') + 4), brand = JSON.parse(T.body).filters.brand_company_id;
   const now = Date.now(), since = start(LOOKBACK), old = start(2 * LOOKBACK);
-  const all = async (url, body, key) => {
-    const rows = [], seen = new Set();
-    for (let p = 1; p <= 20; p++) {
-      const r = await ctx.ask(T.i, url, JSON.stringify({ ...body, pagination: { page_number: p, size: 100 } }));
-      const d = r.json?.data; if (r.error || r.status !== 200 || !d) throw new Error(`Swiggy did not answer (${r.error || r.status})`);
-      const got = Object.values(d).find(Array.isArray) || []; let fresh = 0;
-      got.forEach(x => { const k = key(x); const had = seen.has(k); seen.add(k); if (!had) { fresh++; rows.push(x); } });
-      if (got.length < 100 || !fresh) return rows;
-    }
-    throw new Error('Swiggy has more than 2,000 rows. The list would be cut short.');
-  };
+  const all = swiggyAll(ctx, T);
   const f = { brand_company_id: brand };
   ctx.say('Reading POs, GRNs and debit notes');
   const [pos, gr, pr, rtv] = await Promise.all([
@@ -348,3 +350,55 @@ export function shape(o, d = 0) {
   return typeof o === 'string' ? 'text ' + o.slice(0, 24).replace(/\d/g, '9').replace(/[a-z]/g, 'a').replace(/[A-Z]/g, 'A') : typeof o;
 }
 export const address = c => { const u = new URL(c.url); return `${c.method} ${u.host}${u.pathname.replace(/\d{5,}/g, '#').replace(/[A-Za-z0-9_-]{25,}/g, '(id)')} [${[...u.searchParams.keys()].join(', ')}]`; };
+
+// ── The daily reading (daily.js): every RO / PO with its items ──
+// known: the POs whose items the Control Room already has. A PO that is still open is always read again.
+const DONE = /^(?!.*(INCOMPLET|UNFULFIL|PARTIAL)).*(COMPLET|FULFIL|CLOSED|CANCEL|EXPIR|REJECT)/i;
+/** Reads the items of the POs that need it, a few at a time. A PO whose items fail is still given, without them. */
+async function withItems(ctx, list, known, read) {
+  const want = list.filter(p => p.open || !known.has(p.po)), failed = []; let n = 0;
+  await pool(want, 4, async p => { try { const l = await read(p); if (!l.length) throw 0; p.lines = l; if (p.ordered == null) p.ordered = l.reduce((a, i) => a + i.qty, 0); } catch { failed.push(p); } ctx.say(`Reading POs: ${++n} of ${want.length}`); });
+  return failed;
+}
+/** Only an open PO without its items makes the reading incomplete: a portal may refuse an old one for ever. */
+const outcome = (list, failed, notes) => { const partial = notes.length > 0 || failed.some(p => p.open); if (failed.length) notes.push(`The items of ${failed.length} ${failed.length === 1 ? 'PO' : 'POs'} could not be read: ${failed.slice(0, 5).map(p => p.po).join(', ')}`); return { rows: list, notes, partial }; };
+const RELEASED = [/releasedate$/, /releasedat$/], EXPIRES = [/expir(y|ation)?(date|at|time)?$/, /expir/];
+
+export async function swiggyPos(ctx, known = new Set()) {
+  const T = await ctx.wait('https://partner.instamart.in/im-vendor/po-dashboard', c => c.json?.data?.purchase_orders && c.body.includes('brand_company_id'));
+  const base = T.url.slice(0, T.url.indexOf('/v1/') + 4), all = swiggyAll(ctx, T), brand = JSON.parse(T.body).filters.brand_company_id;
+  ctx.say('Reading the PO list');
+  const pos = await all(T.url, { filters: { 'order_dates.release_date': start(LOOKBACK), brand_company_id: brand, 'selling_party.id': '' }, sort: [{ sort_by: 'pending_qty', sort_order: 'DESC' }], query: { id: '', 'ship_to_party.name': '' } }, x => x.purchase_order_id);
+  const list = pos.filter(x => x.purchase_order_id).map(x => {
+    const status = String(x.status || '').replace('STATUS_', ''), ordered = x.total_quantity == null ? null : num(x.total_quantity), left = pick(x, [/^pending(qty|quantity)$/]);
+    return { po: String(x.purchase_order_id), status, open: !DONE.test(status), location: String(pick(x, [/^shiptopartyname$/]) || ''), ordered, received: ordered != null && left != null ? ordered - num(left) : null, released: day(pick(x, RELEASED, v => day(v))), expires: day(pick(x, EXPIRES, v => day(v))), lines: null };
+  });
+  const money = m => m ? num(m.units) + num(m.nanos) / 1e9 : 0;
+  const failed = await withItems(ctx, list, known, async p => (await all(base + 'listPurchaseOrderLines', { filters: { purchase_order_id: p.po } }, l => l.external_item_code)).map(l => ({ code: String(l.external_item_code), upc: '', name: l.description || '', qty: num(l.qty), price: Math.round(money(l.unit_cost_price_excluding_tax)) / 100 || null })));
+  return outcome(list, failed, []);
+}
+
+export async function blinkitPos(ctx, known = new Set()) {
+  const roOf = x => String(pick(x, [/^stonumber$/, /^ronumber$/, /^ponumber$/, /(sto|ro|po|order)(number|no|id)$/], isRo) ?? ''), find = c => lists(c.json).find(l => l.rows.some(roOf));
+  const T = await ctx.wait('https://seller.blinkit.com/dashboard/inventory?inventory=scheduled_inventory', c => /\/inventories\/shipment-view(\?|$)/.test(c.url) && find(c));
+  const made = x => day(pick(x, [/^createdat$/, /creat/, /raised/])), oldest = day(start(LOOKBACK)), notes = [];
+  ctx.say('Reading the RO list');
+  const W = await whole(ctx, T, find(T).path, roOf, 0, got => got.length > 0 && got.every(x => made(x) && made(x) < oldest), true);
+  if (!W.complete) notes.push(`Only ${W.rows.length}${W.total ? ' of ' + W.total : ''} ROs could be listed.`);
+  const list = W.rows.filter(x => !(made(x) && made(x) < oldest)).map(x => {
+    const status = String(pick(x, [/^stostate$/, /^(ro)?(state|status)$/, /state$|status$/]) ?? '').toUpperCase(), got = pick(x, [/^totalgrnquantity$/, /grn(qty|quantity)$/]), expires = day(x.expiry_date);
+    return { po: roOf(x), status, open: !DONE.test(status) && !(expires && expires < day(Date.now())), location: String(pick(x, [/^facilityname$/, /(facility|warehouse|outlet)name$/]) || '').replace(/ - Feeder.*$/i, ''), ordered: null, received: got == null ? null : num(got), released: made(x), expires, lines: null };
+  });
+  const again = async href => { let r; for (const ms of [0, 1500, 4000, 8000]) { if (ms) await ctx.rest(ms); r = await ctx.ask(T.i, href); if (r.status === 200 && r.json?.data || r.status === 401 || r.status === 404) return r; } return r; };
+  const failed = await withItems(ctx, list, known, async p => {
+    const items = []; for (let off = 0; off < 2000;) {
+      const u = new URL(T.url); u.pathname = u.pathname.replace(/shipment-view$/, 'shipment-items-details'); u.search = new URLSearchParams({ sto_number: p.po, offset: off, limit: 100 });
+      const r = await again(u.href), d = r.json?.data; if (r.status !== 200 || !d) throw 0;
+      const s = d.shipment_details || {}; p.location ||= String(s.facility_name || '').replace(/ - Feeder.*$/i, ''); const got = (d.items_details?.data || []).filter(Boolean); items.push(...got); off += got.length;
+      if (items.length >= (d.items_details?.total_count ?? 0)) return items.map(i => ({ code: String(i.item_id || ''), upc: String(i.upc || ''), name: i.name || '', qty: num(i.units_ordered), price: null }));
+      if (!got.length) throw 0; // the list was cut short
+    }
+    throw 0;
+  });
+  return outcome(list, failed, notes);
+}

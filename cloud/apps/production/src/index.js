@@ -4,6 +4,8 @@ import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
 const yes = v => !/^(false|no|0)$/i.test(v); // as bool_ in Code.gs
+/** What the Control Room (apps/control) may ask, functions of Code.gs. */
+const CONTROL = { data: { fn: 'controlData_' }, plan: { fn: 'controlPlan_' } };
 const every5 = Array.from({ length: 288 }, (_, i) => String(Math.floor(i / 12)).padStart(2, '0') + ':' + String(i % 12 * 5 + 3).padStart(2, '0'));
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Production', app: 'production', code, india: true, ping: true,
@@ -17,7 +19,9 @@ export const { worker, Book, PortalLink } = gasApp({
       const set = Object.fromEntries(people(book.eng, 'Settings').map(c => [c(0), c(1)])), link = set['PO App URL'], secret = set['PO App Secret']; if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(link || '')) throw new Error('The PO App is not connected (Production → Stock & bills → Orders → connect).');
       const a = await book.outside({ url: link, o: { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ secret, action: 'portalPass' }) } }); let r = null; try { r = JSON.parse(a.text); } catch { /* not reachable, or an older PO App: it asks for its PIN */ }
       return { url: r && r.success && r.pass ? link + '?portal=' + encodeURIComponent(r.pass) : link };
-    } },
+    },
+    control: book => book.run(c => c[CONTROL.data.fn]()),
+    controlPlan(book, b) { if (!book.live) throw new Error('Production is not live here.'); return book.alone(() => book.run(c => c[CONTROL.plan.fn](b.sku, b.qty, b.ref, b.undo === true))); } },
   },
   // Code.gs keeps a copy of every tab for speed. Here the tabs are in memory anyway: these copies are never saved.
   memoryOnly: /^(d\||ver\||maint_(on|img)|pl_proj|inv_skus|inv_old)/,

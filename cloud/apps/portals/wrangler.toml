@@ -41,5 +41,9 @@ entrypoint = "PortalLink"
 binding = "CASHBOOK"
 service = "cashbook"
 entrypoint = "PortalLink"
+[[services]]
+binding = "CONTROL"
+service = "control"
+entrypoint = "PortalLink"
 
 # Secret, made by the workflow the first time and never written here: SETTINGS_KEY (part of every password's fingerprint; without it nobody can sign in)
