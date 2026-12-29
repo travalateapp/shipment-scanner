@@ -2000,8 +2000,10 @@ function releaseLateCutting_(u, item, need) {
  */
 function nextJobsBlock_() {
   const avail = cutAvailable_(), prog = ordersWithProgress_(), names = karigarNames_(), mn = machineNames_(), by = {};
-  const row = item => (by[item] = by[item] || { item: item, available: Math.max(0, avail[item] || 0), next: 0, nextJobs: [], planned: [], running: 0, runningCut: 0 });
-  prog.filter(o => o.live).forEach(o => { const r = row(o.item); if (o.cutUsed) { r.running++; r.runningCut += o.cutUsed; } }); // already taken off "available"
+  const row = item => (by[item] = by[item] || { item: item, available: Math.max(0, avail[item] || 0), next: 0, nextJobs: [], planned: [], current: [] });
+  // Current jobs (running or on hold): cut = the pieces they took, already off "available"; null = an old entry, which uses none.
+  prog.filter(o => o.live).sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id))
+    .forEach(o => row(o.item).current.push({ id: o.id, qty: o.qty, cut: /^Old entry/.test(o.note) ? null : o.cutUsed, hold: o.hold, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '' }));
   prog.filter(o => o.next).sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id))
     .forEach(o => { const r = row(o.item); r.next += o.qty; r.nextJobs.push({ id: o.id, qty: o.qty, date: o.date, karigar: names[o.karigarId] || o.karigarId, machine: o.machine ? mn[o.machine] || o.machine : '' }); });
   Object.keys(avail).forEach(i => { if (avail[i] > 0) row(i); });

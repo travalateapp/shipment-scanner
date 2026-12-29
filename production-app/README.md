@@ -58,7 +58,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   and pieces chosen for today; its **+ Add to cutting today** adds any SKU straight into Cutting today (not from Cutting
   Required), and each line has **✔ Complete**. Completing asks the pieces cut: more than planned raises the cutting; fewer
   puts the balance back in Cutting Required as a Draft (always; Remove it there if it is not needed). "Cutting priority" is now **Cutting Required**; "Available" is now **Cutting Available**.
-- **Available and Planned: no empty rows (Dec 2026):** a SKU with 0 available and no Next-1/2/3 job is not listed.
+- **Available and Planned: no empty rows (Dec 2026):** a SKU with 0 available, no Current job and no Next-1/2/3 job is not listed.
 - **Count 2 hidden from employees (Dec 2026):** only a super admin sees count 2 in a batch (the Count 2 row, count 1 vs
   count 2, earlier counts) and its log lines (random picks, count 2, "count 1 is final"). Staff and karigars see one
   **Counted** row and a plain COUNT line. The Count page does not explain random count 2 to staff, and a picked count only says
@@ -116,8 +116,9 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
 - **Started jobs take their cutting (Dec 2026):** a job takes completed cutting when it starts. When its cutting is
   completed (or entered as opening stock) after the start, the running jobs take it then: oldest first, up to their
   quantity (jobs on hold too, Old entries never). The 5-minute job does the same for anything missed. Column
-  **Cut Late** (Work Orders) = the part taken after the start; undoing that cutting gives it back. **Cutting Available**
-  shows under the number what the started jobs already took. Logged as CUTTING_USED.
+  **Cut Late** (Work Orders) = the part taken after the start; undoing that cutting gives it back. **Available and
+  Planned** has a **Current Jobs** column before Next-1: every started job of the SKU with its pieces, work order, karigar
+  and machine; green ✔ = its cutting is deducted, amber / red = "N not deducted" (no completed cutting for it). Logged as CUTTING_USED.
 - **Simple New cutting; rolls on completion (Cutting Room, Dec 2026):** New cutting asks only the SKU, the pieces and
   the date (the calculation per CR material is still saved). The rolls / actual cut are entered when the cutting is
   marked **Completed** in the Cutting priority: choosing Completed opens a window with the completed date and, per CR
