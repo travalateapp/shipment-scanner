@@ -2074,14 +2074,17 @@ function adminDeleteGroup(token, name) {
 
 /**
  * The ID for the next new employee: the last one created + 1 (E015 → E016), same letters and zeros.
- * Goes on from the highest number with those letters, so an ID is never given twice. '' = no ID ends in a number yet.
+ * Goes on from the highest number with those letters, so an ID is never given twice. Guards are not counted (their
+ * IDs are a series of their own, e.g. E500), but an ID a guard already has is stepped over. '' = no ID ends in a number yet.
  */
 function nextEmpId_() {
-  const ids = getPeople_().map(e => /^(.*?)(\d+)$/.exec(e.id)).filter(Boolean); // in the order they were added
+  const people = getPeople_(); // in the order they were added
+  const ids = people.filter(e => e.role !== 'GUARD').map(e => /^(.*?)(\d+)$/.exec(e.id)).filter(Boolean);
   if (!ids.length) return '';
-  const last = ids[ids.length - 1];
-  const top = Math.max.apply(null, ids.filter(m => m[1] === last[1]).map(m => Number(m[2])));
-  return last[1] + String(top + 1).padStart(last[2].length, '0');
+  const last = ids[ids.length - 1], taken = new Set(people.map(e => e.id));
+  let n = Math.max.apply(null, ids.filter(m => m[1] === last[1]).map(m => Number(m[2]))), id;
+  do id = last[1] + String(++n).padStart(last[2].length, '0'); while (taken.has(id));
+  return id;
 }
 
 function adminStaff(token) {
