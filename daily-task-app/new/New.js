@@ -421,30 +421,39 @@ function poMount() {
 }
 /** SKU (3 letters, then the Inventory's suggestions), then its order from Projections, or quantity and date by hand. */
 function openPoForm() {
-  const o = document.createElement('div'); let sku = '', orders = null, pick = '', note = '', seq = 0; o.className = 'overlay show nform';
-  o.innerHTML = `<div class="modal"><div class="modal-header"><h2>Add PO</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body"><label class="nl">SKU<input id="pfSku" autocomplete="off" maxlength="120" placeholder="Type 3 letters"></label><div id="pfList"></div><div id="pfOrd"></div></div><div class="nform-f"><button type="button" class="nb1" id="pfOk" disabled>Add to the PO tracker</button></div></div>`;
+  const o = document.createElement('div'); let sku = '', orders = null, pick = '', note = '', seq = 0, at = 0; o.className = 'overlay show nform';
+  o.innerHTML = `<div class="modal"><div class="modal-header"><h2>Add PO</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body"><label class="nl">SKU<input id="pfSku" autocomplete="off" maxlength="120" placeholder="Type 3 letters" role="combobox" aria-expanded="false" aria-controls="pfList"></label><div id="pfList" role="listbox" aria-label="SKUs"></div><div id="pfOrd"></div></div><div class="nform-f"><button type="button" class="nb1" id="pfOk" disabled>Add to the PO tracker</button></div></div>`;
   document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(), gone = () => !o.isConnected;
+  /** The highlighted SKU: moved with the arrow keys, taken with Enter. */
+  const mark = n => {
+    const all = o.querySelectorAll('#pfList [data-sku]'), inp = q('#pfSku'); at = all.length && n >= 0 ? (n + all.length) % all.length : 0;
+    all.forEach((b, i) => { b.classList.toggle('sel', i === at); b.setAttribute('aria-selected', i === at); });
+    inp.setAttribute('aria-expanded', n >= 0 && !!all.length); if (n >= 0 && all[at]) { inp.setAttribute('aria-activedescendant', all[at].id); all[at].scrollIntoView({ block: 'nearest' }); } else inp.removeAttribute('aria-activedescendant');
+  };
+  const about = x => [x.vendor, x.due && !x.done ? 'Due ' + poDay(x.due) : '', x.received ? poNum(x.received) + ' received' + (x.qty > x.received && !x.done ? ', ' + poNum(x.qty - x.received) + ' to come' : '') : x.received === 0 && !x.done ? 'Nothing received yet' : '', x.note].filter(Boolean);
   const list = () => {
-    const s = q('#pfSku').value.trim().toLowerCase(), box = q('#pfList'), say = t => { box.innerHTML = t ? `<p class="mut">${escapeHtml(t)}</p>` : ''; };
+    const s = q('#pfSku').value.trim().toLowerCase(), box = q('#pfList'), say = t => { mark(-1); box.innerHTML = t ? `<p class="mut">${escapeHtml(t)}</p>` : ''; };
     if (sku) return say(''); if (s.length < 3) return say(s ? 'Type at least 3 letters.' : ''); if (!PO.skus) return say(note || 'Loading the SKUs…');
     const words = s.split(/\s+/), hit = PO.skus.filter(x => words.every(w => x.toLowerCase().includes(w))).sort((a, b) => b.toLowerCase().startsWith(s) - a.toLowerCase().startsWith(s) || a.localeCompare(b)), more = hit.length - 30;
     if (!hit.length) return say('No SKU in the Inventory matches.');
-    box.innerHTML = hit.slice(0, 30).map(x => `<button type="button" class="pf-o" data-sku="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('') + (more > 0 ? `<p class="mut">${more} more. Type more letters.</p>` : '');
+    box.innerHTML = hit.slice(0, 30).map((x, i) => `<button type="button" class="pf-o" id="pfo_${i}" role="option" tabindex="-1" data-sku="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('') + (more > 0 ? `<p class="mut">${more} more. Type more letters.</p>` : ''); mark(0);
   };
   const ord = () => {
     const box = q('#pfOrd'); q('#pfOk').disabled = !sku || !orders; if (!sku) { box.innerHTML = ''; return; }
     if (!orders) { box.innerHTML = '<p class="mut">Looking for its orders in Projections…</p>'; return; }
-    box.innerHTML = `${orders.length ? '<h3>Order from Projections</h3>' : `<p class="mut">${escapeHtml(note || 'No order for this SKU in Projections. Enter it by hand.')}</p>`}${orders.map(x => `<label class="pf-o${x.here ? ' off' : ''}"><input type="radio" name="pfo" value="${escapeHtml(x.id)}" ${x.here ? 'disabled' : ''} ${pick === x.id ? 'checked' : ''}><span><b>${poNum(x.qty)} pieces</b>, ${poDay(x.date)}${x.poNo ? ', ' + escapeHtml(poNoText(x.poNo)) : ''}</span>${x.here ? '<small>Already added</small>' : x.done ? '<small>Completed</small>' : ''}</label>`).join('')}
+    box.innerHTML = `${orders.length ? '<h3>Order from Projections</h3>' : `<p class="mut">${escapeHtml(note || 'No order for this SKU in Projections. Enter it by hand.')}</p>`}${orders.map(x => `<label class="pf-o${x.here ? ' off' : ''}"><input type="radio" name="pfo" value="${escapeHtml(x.id)}" ${x.here ? 'disabled' : ''} ${pick === x.id ? 'checked' : ''}><span><b>${poNum(x.qty)} pieces</b>, ${poDay(x.date)}${x.poNo ? ', ' + escapeHtml(poNoText(x.poNo)) : ''}${about(x).map(t => `<em${/^Due/.test(t) && x.due < todayStr() ? ' class="late"' : ''}>${escapeHtml(t)}</em>`).join('')}</span>${x.here ? '<small>Already added</small>' : x.done ? '<small>Completed</small>' : ''}</label>`).join('')}
       ${orders.length ? `<label class="pf-o"><input type="radio" name="pfo" value="" ${pick ? '' : 'checked'}><span>Another order, by hand</span></label>` : ''}<div id="pfHand"${pick ? ' hidden' : ''}><label class="nf"><span>PO quantity</span><input type="number" id="pfQty" inputmode="numeric" min="1" step="1"></label><label class="nf"><span>PO date</span><input type="date" id="pfDate" value="${todayStr()}" min="2020-01-01" max="2099-12-31"></label></div>`;
     box.querySelectorAll('[name=pfo]').forEach(i => { i.onchange = () => { pick = i.value; q('#pfHand').hidden = !!pick; }; });
   };
   const choose = x => {
     sku = x; orders = null; pick = ''; note = ''; const n = ++seq; q('#pfSku').value = x; list(); ord();
-    srv('poOrders', token, x).then(r => { if (gone() || n !== seq) return; orders = r; const f = r.find(y => !y.here && !y.done) || r.find(y => !y.here); pick = f ? f.id : ''; ord(); })
+    srv('poOrders', token, x).then(r => { if (gone() || n !== seq) return; orders = r; const f = r.find(y => !y.here && !y.done); pick = f ? f.id : ''; ord(); if (document.activeElement === q('#pfSku') || document.activeElement === document.body) { const i = q('#pfOrd [name=pfo]:checked') || q('#pfQty'); if (i) i.focus(); } })
       .catch(e => { if (gone() || n !== seq) return; orders = []; note = 'The orders could not be read (' + e.message + '). You can enter it by hand.'; ord(); });
   };
   q('#pfSku').oninput = () => { if (sku) { sku = ''; seq++; ord(); } list(); };
-  q('#pfSku').onkeydown = e => { const f = q('#pfList [data-sku]'); if (e.key === 'Enter' && f) { e.preventDefault(); choose(f.getAttribute('data-sku')); } };
+  q('#pfSku').onkeydown = e => { const all = o.querySelectorAll('#pfList [data-sku]'); if (!all.length || e.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(at + (e.key === 'ArrowDown' ? 1 : -1) + (at === 0 && e.key === 'ArrowUp' ? all.length : 0)); } else if (e.key === 'Enter') { e.preventDefault(); choose(all[at].getAttribute('data-sku')); } };
+  q('#pfOrd').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!q('#pfOk').disabled) q('#pfOk').click(); } };
   q('#pfList').onclick = e => { const b = e.target.closest('[data-sku]'); if (b) choose(b.getAttribute('data-sku')); };
   q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#pfSku').value.trim()) shut(); });
   q('#pfOk').onclick = async () => {

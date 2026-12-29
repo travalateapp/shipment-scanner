@@ -606,5 +606,5 @@ Do not edit locked data in the Sheet by hand. Use the app, so that the change lo
 
 The Daily Task Sheet's Whiteboard can add Cutting Room lines (`/` SKU + pieces). It calls `doPost` with
 `{dt: 1, secret, action}`; `action: 'skus'` lists SKUs and `action: 'addCuttings'` adds TODO cuttings, last in
-priority. `inventorySkus` and `vendorOrders` (a SKU's orders from Projections, without rates or vendors) only read, for its PO tracker. The call is refused unless the **Daily Task Secret** row in Settings matches the secret saved in the
+priority. `inventorySkus` and `vendorOrders` (a SKU's orders from Projections, with vendor, due date and pieces received, without rates) only read, for its PO tracker. The call is refused unless the **Daily Task Secret** row in Settings matches the secret saved in the
 Daily Task Sheet's Admin → Production app. Never put the real secret in this repo.
