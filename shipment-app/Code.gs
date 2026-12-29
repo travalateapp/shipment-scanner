@@ -7448,6 +7448,13 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
     const shipped = shippedByPoItem_(want);
 
     const look = qcSkuLookup_(), skuFor = look.skuFor;
+    // Zepto's GRN names an item by its barcode only, but its PO lines carry only Zepto's Item Code: SKU_MASTER
+    // links the two. {platform: {barcode: Item Code}}, from rows that have both.
+    const itemByBarcode = {};
+    skuRowsList_().forEach(s => Object.keys(PO_PLATFORM_CONFIG).forEach(p => {
+      const code = String(s[p] || "").trim(), item = String(s[PO_PLATFORM_CONFIG[p].itemIdField] || "").trim();
+      if (code && item) (itemByBarcode[p] || (itemByBarcode[p] = {}))[code] = item;
+    }));
     const pdfs = dnPdfIndex_();
     const dnNotes = dnNotesIndex_();
     const dnReturns = dnReturnsIndex_();
@@ -7469,7 +7476,8 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
       const extra = [];
       (grnLines[k] || []).forEach(g => {
         const ic = String(g.ItemCode || "").trim(), upc = String(g.UPC || "").trim();
-        const line = (ic && byItem[ic]) || (upc && byUpc[upc]) || (upc && byItem[upc]);
+        const line = (ic && byItem[ic]) || (upc && byUpc[upc]) || (upc && byItem[upc])
+          || (upc && byItem[(itemByBarcode[w.platform] || {})[upc]]);
         if (line) {
           line.grn = (line.listed ? line.grn : 0) + qcNum_(g.GRNQty);
           line.listed = true;

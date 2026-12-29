@@ -148,7 +148,8 @@ an **Increase By** box, which takes back a reduction made earlier for that SKU.
 For admins and selected employees the check is always on: no button to start or end it. On the Shipments tab every
 Blinkit, Zepto and Swiggy shipment shows two chips:
 - **📦 GRN**: received vs shipped for the PO (red when the platform received less). Click it for a table laid out
-  like the Balance card: Item Code | SKU | PO Qty | Shipped | GRN Qty | Short at GRN.
+  like the Balance card: Item Code | SKU | PO Qty | Shipped | GRN Qty | Short at GRN. Zepto's GRN names items by barcode
+  and its PO by Zepto's Item Code; `SKU_MASTER` (`ZEPTO` + `ZEPTO_ITEM_ID`) links them. A SKU missing there shows twice.
   - **Shipped:** what was packed in all of the PO's shipments, minus Adjustments.
   - **Missing lines:** a line the portal does not list as short was received in full (✓).
 - **🧾 DN**: the debit notes raised for the PO, with each note's lines and a **📥 DN PDF** download. Blinkit notes
