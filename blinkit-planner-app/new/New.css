@@ -1,6 +1,6 @@
 /* The simpler Planner's looks, on top of Index.html's own. */
 :root{--bg:#f6f8fb;--hi:#ffcf33;--hiink:#14213d;--soft:#fff7da;--head:'Space Grotesk','Segoe UI',system-ui,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1320;--soft:#33301c}}
+@media screen{html.dark{--bg:#0f1320;--soft:#33301c}}
 body.nv{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;line-height:1.45;-webkit-tap-highlight-color:transparent}
 .nv h1,.nv h2{font-family:var(--head);letter-spacing:-.01em;text-wrap:balance}.nv h1{font-size:26px;line-height:1.2;margin:0}.nv h2{font-size:18px;margin:0 0 6px}.nv p{margin:4px 0}
 .nv .small{font-size:13px}.nv .pill{font-size:12px;padding:3px 9px}

@@ -171,6 +171,7 @@
   .side-menu.collapsed { width: 60px; }
   .side-menu.collapsed .side-menu-label, .side-menu.collapsed .side-menu-header { display: none; }
   .side-menu-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; }
+  .side-menu .dkSw { display: none !important; }
   .side-menu-header .title { font-weight: 700; font-size: 11px; letter-spacing: .6px; color: #94a3b8; text-transform: uppercase; }
   .side-menu-items { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 10px; }
   .side-menu-item {
@@ -725,6 +726,7 @@
   @media (max-width: 600px) {
     /* The name moves into the menu header (set in showApp) so it can't overlap the title. */
     .topbar-user { display: none; }
+    .topbar .dkSw { display: none !important; } .side-menu .dkSw { display: inline-block !important; } /* on phones the dark mode switch is in the menu */
     .topbar { padding-left: 12px; padding-right: 12px; }
     .topbar-right { gap: 6px; }
     .btn-topbar { padding: 6px 10px; }
@@ -748,6 +750,134 @@
 </style>
 </head>
 <body>
+<!-- ═══ Dark mode (the same block in every Travalate app; made from dark-mode/block.html, do not edit here) ═══ -->
+<script>
+/* A switch in the top bar. Off at first; what was chosen is kept on this device, per app. The dark colours are worked out from the
+   page's own: every colour of its styles gets a dark twin, in one extra style sheet that is there only while dark mode is on and
+   only for the screen. So prints, PDFs, labels and invoices stay light, and new screens need no dark colours of their own.
+   A page with its own dark palette says so with data-dark="own" on its html tag; its colours are then under html.dark. */
+(function () {
+  'use strict';
+  var KEY = 'dark_mode', root = document.documentElement, own = root.getAttribute('data-dark') === 'own', on = false;
+  // Where the switch goes: [the element next to it, before or after it]. Only the ones a page has are used.
+  var PLACES = [['#nbSetB', 'beforebegin'], ['#actBell', 'beforebegin'], ['#nvSet', 'beforebegin'], ['.top>.who:not(#who)', 'beforebegin'], ['#dtop .duser', 'beforebegin'], ['#btnPin', 'beforebegin'],
+    ['.out-btn', 'beforebegin'], ['header>.bar>h1', 'afterend'], ['#topbarUser', 'afterend'], ['#sideMenu .side-menu-header>button', 'beforebegin'], ['#tPw', 'beforebegin'], ['#shipmentLabel', 'beforebegin'], ['#btnRecon', 'afterend']];
+  var FAMILY = /^(--|color$|background|border|outline|box-shadow|text-shadow|fill$|stroke$|text-decoration|caret-color|accent-color|column-rule|-webkit-text-fill-color|-webkit-tap)/;
+  var PLAIN = /^border(-\w+)*-(radius|spacing|collapse)$/, NAMES = { white: '#ffffff', black: '#000000', red: '#ff0000', green: '#008000', blue: '#0000ff', gray: '#808080', grey: '#808080', orange: '#ffa500', yellow: '#ffff00', silver: '#c0c0c0', whitesmoke: '#f5f5f5', crimson: '#dc143c', navy: '#000080' };
+  var COLOR = /url\((?:"[^"]*"|'[^']*'|[^)]*)\)|"[^"]*"|'[^']*'|#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^()]*\)|var\(\s*(--[\w-]+)|(^|[\s,(])(white|black|red|green|blue|gray|grey|orange|yellow|silver|whitesmoke|crimson|navy)(?=$|[\s,)])/gi;
+  function read(s) { // a colour → [r, g, b, alpha]
+    s = s.toLowerCase(); if (NAMES[s]) s = NAMES[s]; var m, n;
+    if (s.charAt(0) === '#') { m = s.slice(1); if (m.length < 5) m = m.replace(/./g, '$&$&'); return m.length === 6 || m.length === 8 ? [0, 2, 4].map(function (i) { return parseInt(m.substr(i, 2), 16); }).concat(m.length === 8 ? parseInt(m.slice(6), 16) / 255 : 1) : null; }
+    n = (s.match(/-?[\d.]+%?/g) || []).map(function (x, i) { return /%$/.test(x) ? parseFloat(x) / 100 * (i < 3 && s.charAt(0) === 'r' ? 255 : 1) : parseFloat(x); }); if (n.length < 3 || /var|calc/.test(s)) return null;
+    if (s.charAt(0) === 'h') n = rgb(n[0], n[1], n[2]).concat(n.length > 3 ? n[3] : 1); return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+  }
+  function hsl(c) { var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, a = Math.max(r, g, b), i = Math.min(r, g, b), d = a - i, l = (a + i) / 2; return [d ? 60 * (a === r ? ((g - b) / d + 6) % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4) : 0, d ? d / (1 - Math.abs(2 * l - 1)) : 0, l]; }
+  function rgb(h, s, l) { function f(n) { var k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); } return [f(0), f(8), f(4)]; }
+  function lum(c) { return [0.2126, 0.7152, 0.0722].reduce(function (t, w, i) { var v = c[i] / 255; return t + w * (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); }, 0); }
+  function text(c) { return 'rgba(' + c.slice(0, 3).join(',') + ',' + Math.round(c[3] * 1000) / 1000 + ')'; }
+  /** The dark twin of a colour, by what it is used for: b background, t text, l line, s shadow. */
+  function twin(c, use) {
+    var x = hsl(c), h = x[0], s = x[1], l = x[2], grey = c[0] === c[1] && c[1] === c[2] || Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 26, a = c[3];
+    if (use === 's') { if (l < 0.6) return c; use = 'l'; }
+    if (use === 'b') {
+      if (a < 0.5 && (l > 0.9 || l < 0.2)) return c; // a veil over something
+      if (l > 0.72) { if (grey) { h = 222; s = 0.34; l = 0.115 + Math.min(1 - l, 0.1) * 1.1 + Math.max(0, 0.9 - l) * 0.5; } else if (l > 0.8 || s < 0.6) { s = Math.min(s, 0.5) * 0.9; l = 0.15 + (1 - l) * 0.3; } else return c; }
+      else if (l > 0.5) { if (!grey) return c; h = 222; s = 0.2; l = 0.36; }
+      else if (grey || l < 0.16) { h = 222; s = 0.28; l = Math.max(0.21, Math.min(l, 0.4)); }
+      else l = Math.max(l, 0.3);
+    } else if (use === 't') {
+      if (l > 0.66) return c;
+      if (grey || l < 0.16) { if (l < 0.35) { h = 222; s = Math.min(s, 0.3); } else s = Math.min(s, 0.25); l = Math.max(0.65, 0.95 - l * 0.68); } else { l = Math.max(0.68, 0.86 - l * 0.32); s = Math.min(s, 0.85); }
+    } else {
+      if (a < 0.5 && l > 0.9) return c;
+      if (l > 0.72) { if (grey) { h = 222; s = 0.28; } else s = Math.min(s, 0.45); l = 0.22 + (1 - l) * 0.5; } else if (l > 0.5) { if (grey) { h = 222; s = 0.2; l = 0.4; } } else l = Math.max(l, 0.5);
+    }
+    return rgb(h, s, l).concat(a);
+  }
+  function useOf(p, v) { return p === 'color' || /^(fill|stroke|caret|text-dec|-webkit-text)/.test(p) ? 't' : /shadow/.test(p) ? 's' : /^(border|outline|column)/.test(p) ? 'l' : 'b'; }
+  function change(v, use) {
+    return v.replace(COLOR, function (m, name, before, word) {
+      if (/^url/i.test(m)) return /svg/.test(m) ? m.replace(/%23([0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (q, x) { var d = twin(read('#' + x), 't'); return '%23' + d.slice(0, 3).map(function (n) { return ('0' + n.toString(16)).slice(-2); }).join(''); }) : m;
+      if (/^["']/.test(m)) return m;
+      if (name) return 'var(' + name + '-dk' + use; // closed below
+      var c = read(word || m); return c ? (before || '') + text(twin(c, use)) : m;
+    }).replace(/var\((--[\w-]+)-dk([btls])\s*/g, function (m, name, u) { return 'var(' + name + '-dk' + u + ',var(' + name + ')'; });
+  }
+  function hasColor(v) { COLOR.lastIndex = 0; var m; while ((m = COLOR.exec(v))) if (!/^(url|["'])/i.test(m[0]) || /svg/.test(m[0])) return true; return false; }
+  /** "a:b;c:url(x;y)" → [[a, b], …] */
+  function split(css) { var out = [], q = '', d = 0, at = 0, i, ch, put = function (s) { var k = s.indexOf(':'); if (k > 0) out.push([s.slice(0, k).trim(), s.slice(k + 1).trim()]); }; for (i = 0; i < css.length; i++) { ch = css.charAt(i); if (q) { if (ch === '\\') i++; else if (ch === q) q = ''; } else if (ch === '"' || ch === "'") q = ch; else if (ch === '(') d++; else if (ch === ')') d--; else if (ch === ';' && !d) { put(css.slice(at, i)); at = i + 1; } } put(css.slice(at)); return out; }
+  var VARS = {};
+  function solid(v) { var i = 0, m, c; while (i++ < 6 && (m = /^\s*var\(\s*(--[\w-]+)/.exec(v))) v = VARS[m[1]] || ''; if (/gradient/.test(v)) { m = v.match(/#[0-9a-f]{3,8}\b|rgba?\([^()]*\)|var\(\s*--[\w-]+/i); return m ? solid(m[0]) : null; } m = /^\s*(#[0-9a-f]{3,8}|rgba?\([^()]*\)|[a-z]+)/i.exec(v); if (m && (NAMES[m[1].toLowerCase()] || /[#(]/.test(m[1]))) c = read(m[1]); return c; }
+  /** One rule's colours, dark. All of a colour family is copied, so that which rule wins stays the same as in the light page. */
+  function dress(css, inline) {
+    var list = split(css), out = [], any = false, bg = null, fg = false, end = inline ? '!important' : '';
+    list.forEach(function (d) {
+      var p = d[0], v = d[1], w = /!important$/.test(v) ? '!important' : end; if (!FAMILY.test(p) || PLAIN.test(p)) return; v = v.replace(/\s*!important$/, '');
+      var has = hasColor(v); if (p.slice(0, 2) === '--') { if (has) { any = true; 'btls'.split('').forEach(function (u) { out.push(p + '-dk' + u + ':' + change(v, u) + w); }); } return; }
+      if (has) any = true; else if (inline) return;
+      if (/^background(-color|-image)?$/.test(p) && has) bg = solid(v) || bg; if (p === 'color') { fg = d; return; }
+      out.push(p + ':' + change(v, useOf(p)) + w);
+    });
+    var t = bg && bg[3] > 0.5 ? twin(bg, 'b') : null, bright = t && lum(t) > 0.3;
+    if (fg) { var c = solid(fg[1]), w = /!important$/.test(fg[1]) ? '!important' : end, v = fg[1].replace(/\s*!important$/, ''); // dark words on a colour that stays bright stay dark
+      if (!inline || hasColor(v)) { out.push('color:' + (bright && c && lum(c) < 0.3 ? text(c) : change(v, 't')) + w); any = any || hasColor(v); } }
+    else if (bright && lum(t) > 0.42) out.push('color:#14202e' + end);
+    return any || !inline ? out.join(';') : '';
+  }
+  function rules(list) {
+    var out = ''; Array.prototype.forEach.call(list, function (r) {
+      if (r.type === 1) { if (/maintX|dkSw/.test(r.selectorText)) return; var d = dress(r.style.cssText); if (d) out += r.selectorText + '{' + d + '}\n'; if (r.cssRules && r.cssRules.length) out += rules(r.cssRules); }
+      else if (r.type === 4) { if (!/print/.test(r.media.mediaText)) { var m = rules(r.cssRules); if (m) out += '@media ' + r.media.mediaText + '{' + m + '}\n'; } }
+      else if (r.type === 12) { var s = rules(r.cssRules); if (s) out += '@supports ' + r.conditionText + '{' + s + '}\n'; }
+      else if (r.type === 7 && !/^mx/.test(r.name) && hasColor(Array.prototype.map.call(r.cssRules, function (k) { return k.style.cssText; }).join(';'))) out += '@keyframes ' + r.name + '{' + Array.prototype.map.call(r.cssRules, function (k) { return k.keyText + '{' + k.style.cssText.split(';').filter(function (x) { return !FAMILY.test(x.trim().split(':')[0]); }).join(';') + ';' + dress(k.style.cssText) + '}'; }).join('') + '}\n';
+    }); return out;
+  }
+  function vars(list) { Array.prototype.forEach.call(list, function (r) { if (r.type === 1 && /(^|,)\s*(:root|html|body)\b/.test(r.selectorText)) split(r.style.cssText).forEach(function (d) { if (d[0].slice(0, 2) === '--') VARS[d[0]] = d[1]; }); }); }
+  function sheets() { return Array.prototype.filter.call(document.styleSheets, function (s) { var o = s.ownerNode; if (!o || o === big || o === small || /^print$/.test(s.media.mediaText)) return false; try { return !!s.cssRules; } catch (e) { return false; } }); }
+  var big, small, made = '', seen = {}, count = 0, BASE = 'html{color-scheme:dark;color:#e6ebf5}body,input,textarea,select{background-color:#141a29}\n';
+  function sheet() { var s = document.createElement('style'); s.media = 'screen'; s.setAttribute('data-html2canvas-ignore', ''); return s; } // pictures and PDFs of a part of the page leave it out
+  function whole() {
+    var all = sheets(), sign = all.map(function (s) { return s.cssRules.length + ':' + ((s.ownerNode.textContent || s.href || '').length); }).join(); 
+    if (sign !== made) { made = sign; VARS = {}; all.forEach(function (s) { vars(s.cssRules); }); big.textContent = BASE + all.map(function (s) { var m = s.media.mediaText, t = rules(s.cssRules); return m && m !== 'all' && m !== 'screen' ? '@media ' + m + '{' + t + '}' : t; }).join('\n'); }
+    if (root.lastElementChild !== small) { root.appendChild(big); root.appendChild(small); seen = {}; count = 0; small.textContent = ''; inline(root); }
+  }
+  function add(rule) { try { small.sheet.insertRule(rule, small.sheet.cssRules.length); } catch (e) { /* a selector this browser does not know */ } }
+  function quote(s) { return '"' + s.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ').replace(/\r/g, '\\d ') + '"'; }
+  function one(el) {
+    var s = el.getAttribute('style'), k;
+    if (s && !seen['s' + s] && /#|rgb|hsl|var\(|white|black|red|green|blue|gr[ae]y|orange|yellow|silver|crimson|navy/i.test(s)) { seen['s' + s] = 1; if (el.closest('#maintX')) return; k = dress(s, true); if (k) { count++; add('[style=' + quote(s) + ']{' + k + '}'); } }
+    ['fill', 'stroke'].forEach(function (a) { var v = el.getAttribute(a), c; if (!v || seen[a + v] || el.closest('#maintX')) return; seen[a + v] = 1; c = solid(v); if (c && (hsl(c)[1] < 0.4 || hsl(c)[2] < 0.35 || hsl(c)[2] > 0.72)) add('[' + a + '=' + quote(v) + ']{' + a + ':' + text(twin(c, a === 'fill' && hsl(c)[2] > 0.72 ? 'b' : hsl(c)[2] > 0.72 ? 'l' : 't')) + '}'); });
+  }
+  function inline(el) { if (el.nodeType !== 1) return; one(el); Array.prototype.forEach.call(el.querySelectorAll('[style],[fill],[stroke]'), one); }
+  function place() {
+    PLACES.forEach(function (p) { Array.prototype.forEach.call(document.querySelectorAll(p[0]), function (el) {
+      if (Array.prototype.some.call(el.parentNode.children, function (x) { return x.classList.contains('dkSw'); })) return;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'dkSw'; b.title = 'Dark mode'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', 'Dark mode'); b.setAttribute('aria-checked', String(on)); b.innerHTML = '<i></i>';
+      b.onclick = function (e) { e.stopPropagation(); set(!on, true); }; el.insertAdjacentElement(p[1], b);
+    }); });
+  }
+  var watch = new MutationObserver(function (list) {
+    place(); if (!on || own) return; if (count > 2500) { seen = {}; count = 0; small.textContent = ''; inline(root); }
+    var styles = false; list.forEach(function (m) { if (m.type === 'attributes') one(m.target); else Array.prototype.forEach.call(m.addedNodes, function (n) { if (n.nodeType !== 1 || n === big || n === small) return; if (/^(STYLE|LINK)$/.test(n.nodeName) || n.querySelector('style')) styles = true; inline(n); }); });
+    if (styles) whole();
+  });
+  function set(v, keep) {
+    on = v; if (keep) try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (e) { /* not kept on this device */ }
+    root.classList.toggle('dark', on); Array.prototype.forEach.call(document.querySelectorAll('.dkSw'), function (b) { b.setAttribute('aria-checked', String(on)); });
+    if (own) return; if (!on) { if (big) { big.remove(); small.remove(); } return; }
+    big = big || sheet(); small = small || sheet(); made = ''; whole();
+  }
+  window.darkMode = function (v) { if (v !== undefined) set(!!v, true); return on; };
+  var css = document.createElement('style'); css.textContent = '.dkSw{all:unset!important;box-sizing:border-box!important;position:relative!important;flex:none!important;display:inline-block!important;vertical-align:middle;width:52px!important;height:44px!important;align-self:center!important;cursor:pointer!important;-webkit-tap-highlight-color:transparent!important}.dkSw:before{content:"";position:absolute;left:2px;right:2px;top:9px;height:26px;box-sizing:border-box;border-radius:13px;background:#8a97a8;border:1px solid #ffffff59;transition:background .2s}.dkSw i{position:absolute;left:5px;top:12px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s;overflow:hidden}.dkSw i:before{content:"";position:absolute;left:5px;top:5px;width:10px;height:10px;border-radius:50%;background:#f0a800}.dkSw[aria-checked=true]:before{background:#3b6fd4}.dkSw[aria-checked=true] i{transform:translateX(22px)}.dkSw[aria-checked=true] i:before{left:4px;top:3px;width:13px;height:13px;background:none;box-shadow:-3px 3px 0 0 #1d2b4d;transform:translate(3px,-2px)}.dkSw:focus-visible{outline:3px solid #ffcf33!important;outline-offset:-2px!important;border-radius:12px!important}@media (prefers-reduced-motion:reduce){.dkSw *,.dkSw:before{transition:none}}@media print{.dkSw{display:none!important}}';
+  document.head.appendChild(css);
+  var was = null; try { was = localStorage.getItem(KEY); } catch (e) { /* no storage */ }
+  set(was === '1'); place(); watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'fill', 'stroke'] });
+  document.addEventListener('DOMContentLoaded', function () { place(); if (on && !own) whole(); });
+  window.addEventListener('load', function () { if (on && !own) whole(); });
+  window.addEventListener('storage', function (e) { if (e.key === KEY && (e.newValue === '1') !== on) set(e.newValue === '1'); });
+})();
+</script>
+<!-- ═══ End of dark mode ═══ -->
 
 <!-- ══════ LOGIN ══════ -->
 <div id="loginPage">
