@@ -20,12 +20,15 @@
 //   most            with replay: so many questions to the outside in one request; the rest gets an error and comes later
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
+//   portal          signing in from portals.travalate.workers.dev (portal.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
 //   secretColumns   { Tab: ['Header'] } and privateTabs: never in the nightly copy
 import { sameSecret } from '../lib.js';
 import { Engine, shown } from './engine.js';
 import { Gate } from './gate.js';
 import { Follow } from './follow.js';
+import { Portal } from './portal.js';
+import { answerLink, failPage, openPage } from '../portal.js';
 
 const HOUR = 3600000, IST = 19800000, DAY = 86400000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
 async function allow(env, request, name) {
@@ -44,7 +47,7 @@ export function gasApp(app) {
   class Book {
     constructor(ctx, env) {
       this.ctx = ctx; this.env = env; this.maintAt = 0;
-      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null; this.follow = app.follow ? new Follow(this, app.follow) : null; this.turn = Promise.resolve();
+      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null; this.follow = app.follow ? new Follow(this, app.follow) : null; this.turn = Promise.resolve(); this.signIn = app.portal ? new Portal(this, app) : null;
       ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(nextTime(jobs, Date.now())); });
     }
     get live() { return this.eng.meta.get('live') === '1'; }
@@ -148,6 +151,7 @@ export function gasApp(app) {
     }
     async exec(contents, ip) {
       let b = null; try { b = JSON.parse(contents); } catch { /* Code.gs answers */ }
+      if (b && this.signIn) contents = this.signIn.withPin(b, contents);
       if (this.eng.meta.get('back') === '1') return JSON.stringify({ ok: false, success: false, error: app.name + ' has moved back. Please open the app again.' });
       const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
       await this.readMaint(fn === 'maintImage');
@@ -191,6 +195,8 @@ export function gasApp(app) {
       const url = new URL(request.url), path = url.pathname, q = k => url.searchParams.get(k) || '', json = x => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
       try {
         if (path === '/live') return json({ ok: true, app: app.name, live: this.live }); // the other apps ask when to change over
+        if (path === '/portal/use' && this.signIn) return json({ ok: true, result: this.signIn.use(q('code')) }); // the front door lets only these two pass
+        if (path === '/portal/ask' && this.signIn) { const { step, b } = await request.json(); return json({ ok: true, result: app.portal.more && step in app.portal.more ? await app.portal.more[step](this, b) : this.signIn.ask(step, b) }); }
         if (path === '/sync') return json({ ok: true, ...(this.follow ? this.follow.waiting() : { on: false }) });
         if (path === '/exec') {
           if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
@@ -259,16 +265,20 @@ export function gasApp(app) {
       throw new Error('Unknown step.');
     }
   }
+  const book = env => env.BOOK.get(env.BOOK.idFromName(app.app), { locationHint: 'apac' });
+  /** Only for our own Workers (service binding with entrypoint = "PortalLink"); not reachable from the internet. */
+  const PortalLink = { fetch: (request, env) => answerLink(request, async (step, b) => { const a = await (await book(env).fetch('https://book/portal/ask', { method: 'POST', body: JSON.stringify({ step, b }) })).json(); if (!a.ok) throw new Error(a.error); return a.result; }) };
   const worker = {
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname, origin = request.headers.get('Origin') || '', allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
       const h = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
       if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
-      if (path === '/health') return Response.json({ ok: true, app: app.name }, { headers: h });
+      if (path === '/health') return Response.json({ ok: true, app: app.name, portal: !!app.portal }, { headers: h });
+      if (path === '/portal' && request.method === 'GET' && app.portal) { const a = await (await book(env).fetch('https://book/portal/use?code=' + encodeURIComponent(url.searchParams.get('code') || ''))).json(); return a.ok ? openPage(a.result) : failPage(a.error); }
       if (path !== '/exec' && path !== '/live' && path !== '/sync' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
-      const r = await env.BOOK.get(env.BOOK.idFromName(app.app), { locationHint: 'apac' }).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;
+      const r = await book(env).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;
     },
   };
-  return { worker, Book };
+  return { worker, Book, PortalLink };
 }

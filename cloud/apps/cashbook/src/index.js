@@ -1,7 +1,7 @@
 // Travalate Cash Book: the same functions, rules and messages as cashbook-app/Code.gs, on a database.
 // Amounts are added up in whole paise inside the database, so a balance can never drift by a rounding error.
 import { createHash } from 'node:crypto';
-import { pick, server } from '../../../shared/server.js';
+import { pick, portalLink, server } from '../../../shared/server.js';
 import { change, countTry, kvDel, kvGet, nowIso, parseArray, parseJson, row, rows, today, uuid, write } from '../../../shared/lib.js';
 import { MAINT_MSG, maintOn, maintPicture } from '../../../shared/maintenance.js';
 
@@ -263,7 +263,15 @@ async function findFile(cx, token, id) {
   return { fileId: f.id, name: f.name, mime: f.mime };
 }
 
-export default server({
+const app = {
+  /** Signing in from portals.travalate.workers.dev (shared/portal.js). */
+  portal: {
+    list: async cx => (await allUsers(cx)).filter(u => u.active).map(u => ({ id: u.id, name: u.name, role: u.role === 'OWNER' ? 'Owner' : 'Staff' })),
+    async login(cx, id, token) {
+      await cx.db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(token, id, nowIso(), new Date(Date.now() + SESSION_MS).toISOString()).run();
+      return { local: { cashbook_token: token, cb_last: null } }; // cb_last: whose name the page shows before the server answers
+    },
+  },
   name: 'Cash Book', user: auth, file: (cx, token, q) => findFile(cx, token, q('id')),
   api: pick(actions, 'maintStatus maintImage getBootstrap setupOwner login logout resume getBook saveEntry deleteEntry uploadAttachment createEditRequest listEditRequests reviewEditRequest listUsers saveUser changeMyPin saveBusinessName'),
   reads: 'maintStatus maintImage getBootstrap resume getBook uploadAttachment listEditRequests listUsers login logout',
@@ -275,4 +283,6 @@ export default server({
     EditRequests: { table: 'edit_requests', key: 'ID', files: ['Changes'], cols: { ID: 'id', EntryId: 'entry_id', Action: 'action', Changes: ['changes', 'json', '{}'], Reason: 'reason', RequestedBy: 'requested_by', RequestedByName: 'requested_by_name', Status: 'status', ReviewedByName: 'reviewed_by_name', ReviewNote: 'review_note', CreatedAt: 'created_at', ReviewedAt: 'reviewed_at' } },
     Settings: { table: 'settings', key: 'Key', cols: { Key: 'key', Value: 'value' } },
   },
-});
+};
+export default server(app);
+export const PortalLink = portalLink(app);

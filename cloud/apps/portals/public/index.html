@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Travalate Portals</title>
+<meta name="theme-color" content="#0f3460">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<style>
+:root{--navy:#0f3460;--hi:#ffcf33;--ink:#14202e;--mut:#55606c;--line:#dfe3e6;--fill:#f3f5f6;--soft:#fff6d6;--head:'Space Grotesk','Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.45 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:var(--ink);background:#fff;-webkit-tap-highlight-color:transparent}
+h1,h2{font-family:var(--head);letter-spacing:-.01em;font-weight:600;margin:0;text-wrap:balance}h1{font-size:30px;line-height:1.15}h2{font-size:21px;line-height:1.2}p{margin:0}.mut{color:var(--mut)}.sm{font-size:14px}
+:is(button,a,input,select,summary):focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+button{font:inherit;color:inherit;cursor:pointer}
+.b1,.b2{min-height:44px;border-radius:9px;padding:0 16px;font-size:15px;font-weight:600;white-space:nowrap;transition:transform .1s,background .15s}.b1{border:0;background:var(--navy);color:#fff}.b1:hover{background:#0c2a4e}.b2{border:1px solid #b9c1c8;background:#fff}.b2:hover{background:var(--fill)}.b2.red{color:#8f1d13}:is(.b1,.b2):active{transform:scale(.97)}:is(.b1,.b2):disabled{opacity:.5;cursor:default}
+input:not([type=checkbox]),select{min-height:46px;width:100%;border:1px solid #8a949d;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-weight:400;padding:0 12px}
+label{display:block;font-size:15px;font-weight:600}label>:is(input,select){margin-top:5px;font-weight:400}label .mut{font-weight:400}
+.err{background:#fbdcd8;color:#8f1d13;border-radius:9px;padding:10px 12px;font-size:15px}
+.np{display:inline-block;padding:2px 9px;border-radius:6px;font-size:13.5px;line-height:20px;font-weight:600;background:#e9ecee;color:#3b454e}.np.warn{background:#ffe9b3;color:#6b4500}.np.off{background:#fbdcd8;color:#8f1d13}
+/* Frame */
+#top{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;display:flex;align-items:center;gap:4px 10px;padding:0 28px;min-height:60px}#top b{font:600 20px var(--head);margin-right:12px}
+#top button{border:0;background:none;color:#fff;font-weight:600;min-height:60px;padding:0 14px;border-bottom:4px solid transparent}#top button:hover{background:#ffffff14}#top [aria-current]{border-color:var(--hi)}#top .r{margin-left:auto;display:flex}
+main{max-width:1240px;margin:0 auto;padding:30px 28px 70px}
+/* Signing in */
+#in{max-width:400px;margin:9vh auto 0;padding:0 22px 40px}#in img{width:64px;height:64px;display:block;margin:0 0 14px -8px}#in form{display:grid;gap:14px;margin-top:22px}#in .b1{min-height:50px;font-size:16px}#in .lk{border:0;background:none;color:var(--navy);font-weight:600;font-size:15px;padding:12px 0;text-align:left}
+/* Blocks */
+#blocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:24px}
+.bk{position:relative;border:1px solid var(--line);border-radius:16px;background:#fff;transition:box-shadow .15s,border-color .15s}.bk:hover{border-color:#aab4bd;box-shadow:0 6px 18px #14202e17}
+.bk>a{display:block;padding:22px 20px 20px;color:inherit;text-decoration:none;border-radius:16px;min-height:178px;-webkit-user-drag:none;user-select:none;-webkit-touch-callout:none}.bk h2{margin-top:18px}.bk p{color:var(--mut);font-size:15px;margin-top:3px}
+.ic{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;background:var(--navy);color:#fff}.ic svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mv{position:absolute;top:12px;right:10px;width:44px;height:44px;border:0;background:none;border-radius:9px;color:#8a949d;cursor:grab;touch-action:none;display:grid;place-items:center}.mv:hover{background:var(--fill);color:var(--ink)}.mv svg{width:20px;height:20px;fill:currentColor}
+.bk.up{z-index:4;box-shadow:0 16px 40px #14202e38;border-color:var(--navy);transition:none;cursor:grabbing}.bk.up a{pointer-events:none}body.moving{cursor:grabbing;user-select:none}
+/* People */
+.sec{margin-top:36px}.sh{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}.sh>div:first-child{flex:1 1 320px}.sh input{width:260px}
+.row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.row .n{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.row .a{flex:3 1 300px;display:flex;flex-wrap:wrap;gap:6px}.list{margin-top:10px;border-top:1px solid var(--line)}.list>p{padding:14px 0}
+dialog{border:0;border-radius:16px;padding:0;width:min(600px,calc(100vw - 24px));max-height:calc(100dvh - 24px);color:var(--ink);box-shadow:0 30px 80px #14202e55}dialog::backdrop{background:#14202e80}dialog form{padding:24px 24px 0;display:grid;gap:16px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.ap{display:grid;grid-template-columns:160px 1fr;gap:8px 14px;align-items:center}.ap span{font-weight:600;font-size:15px}.ck{display:flex;gap:10px;align-items:center;font-weight:400;min-height:44px}.ck input{width:20px;height:20px;margin:0;flex:none}.foot{display:flex;flex-wrap:wrap;gap:10px;position:sticky;bottom:0;background:#fff;padding:14px 0 20px;border-top:1px solid var(--line)}.foot i{flex:1}.pw{display:flex;gap:8px;margin-top:5px}.pw input{margin:0!important}
+#say{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:12px 18px;z-index:9;max-width:calc(100vw - 32px)}
+pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:14px;margin:0}
+@media (max-width:640px){h1{font-size:26px}#top{padding:0 8px 0 16px;flex-wrap:wrap}#top b{margin-right:auto}#top button{padding:0 9px;min-height:52px;font-size:15px}#top .r{margin:0}main{padding:22px 16px 60px}#blocks{grid-template-columns:1fr 1fr;gap:12px}.bk>a{padding:16px 14px;min-height:158px}.bk h2{font-size:18px;margin-top:14px}.bk p{font-size:14px}.ic{width:48px;height:48px}.mv{top:6px;right:4px}.two{grid-template-columns:1fr}.ap{grid-template-columns:1fr;gap:4px}.ap select{margin-bottom:8px}.sh input{width:100%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="in" hidden></div>
+<div id="app" hidden>
+  <header id="top"><b>Travalate</b><button id="tApps">My apps</button><button id="tPeople" hidden>People</button><span class="r"><button id="tPw">Password</button><button id="tOut">Sign out</button></span></header>
+  <main id="main"></main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="say" role="status" hidden></div>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  let ME = null, AD = null, LG = null, all = false, find = '';
+  const ICON = {
+    travalbook: '<path d="M9 5h10a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h1"/><path d="M8 13l3 3 6-7"/>',
+    inventory: '<path d="M3 8l9-5 9 5v9l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v9M7.5 5.5l9 4.3"/>',
+    shipment: '<path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+    planner: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M14 14h3M7 17.5h3"/>',
+    production: '<path d="M3 21V11l6 4v-4l6 4V5h4l2 16z"/><path d="M8 18h2M14 18h2"/>',
+    attendance: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    po: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
+    cashbook: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16" cy="14.5" r="1.3"/>',
+    link: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
+  const COLOR = { travalbook: '#0f3460', inventory: '#1b6b4a', shipment: '#a34a12', planner: '#5b3a94', production: '#8f1d3a', attendance: '#0b6a86', po: '#5a5312', cashbook: '#2b5d1e', link: '#4a5560' };
+
+  async function api(fn, ...args) {
+    let j; try { j = await (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn, args }) })).json(); } catch (e) { throw new Error('No internet connection, or the server could not be reached.'); }
+    if (!j.ok) { if (j.out) { ME = null; if ($('dlg').open) $('dlg').close(); signIn(j.error); } throw new Error(j.error); } return j.result;
+  }
+  let sayT; function say(t) { $('say').textContent = t; $('say').hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $('say').hidden = true; }, 4500); }
+  const val = (f, n) => f.elements[n].value.trim();
+  /** Runs a form's work: the button waits, a mistake is shown in the form. */
+  function form(f, work) {
+    f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('.b1'), m = f.querySelector('.err'); m.hidden = true; b.disabled = true; try { await work(f); } catch (x) { m.textContent = x.message; m.hidden = false; m.scrollIntoView({ block: 'nearest' }); } b.disabled = false; };
+  }
+  const ask = (title, text, yes) => new Promise(done => {
+    const d = $('dlg'); d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot"><button class="b1" value="yes">${esc(yes)}</button><button class="b2" value="">Cancel</button></div></form>`; d.returnValue = ''; d.onclose = () => { d.onclose = null; done(d.returnValue === 'yes'); }; d.showModal();
+  });
+
+  /* ── Signing in ── */
+  function signIn(note, setup) {
+    $('app').hidden = true; $('in').hidden = false;
+    $('in').innerHTML = setup ? `<img src="/apple-touch-icon.png" alt=""><h1>${setup === 'first' ? 'Set up Portals' : 'New password for Pramil'}</h1><p class="mut" style="margin-top:6px">Only for Pramil. Use your TravalBook email and password once, then choose how you sign in here.</p>
+      <form><p class="err" ${note ? '' : 'hidden'}>${esc(note)}</p><label>TravalBook email<input name="email" type="email" autocomplete="off" required></label><label>TravalBook password<input name="tb" type="password" autocomplete="off" required></label><label>User ID for Portals<input name="user" value="pramil" autocapitalize="none" autocomplete="username" required></label><label>New password for Portals <span class="mut">(at least 6 characters)</span><input name="pw" type="password" autocomplete="new-password" minlength="6" required></label><button class="b1">Save and open Portals</button></form>${setup === 'first' ? '' : '<button class="lk" id="lk">Back to sign in</button>'}`
+      : `<img src="/apple-touch-icon.png" alt=""><h1>Travalate Portals</h1><p class="mut" style="margin-top:6px">Sign in once to open all your apps.</p>
+      <form><p class="err" ${note ? '' : 'hidden'}>${esc(note)}</p><label>User ID<input name="user" autocapitalize="none" autocomplete="username" spellcheck="false" required></label><label>Password<input name="pw" type="password" autocomplete="current-password" required></label><button class="b1">Sign in</button></form><details style="margin-top:14px"><summary class="lk" style="cursor:pointer">Forgot your password?</summary><p class="mut">Ask Pramil for a new one. Pramil: <button class="lk" id="lk" style="padding:0">set a new password here</button></p></details>`;
+    const f = $('in').querySelector('form'); form(f, async () => { ME = setup ? await api('owner', val(f, 'email'), f.elements.tb.value, val(f, 'user'), f.elements.pw.value) : await api('login', val(f, 'user'), f.elements.pw.value); AD = LG = null; open(); });
+    if ($('lk')) $('lk').onclick = () => signIn('', setup ? '' : 'again'); f.elements[0].focus();
+  }
+  function open() { $('in').hidden = true; $('app').hidden = false; $('tPeople').hidden = !ME.admin; apps(); }
+  const tab = id => ['tApps', 'tPeople'].forEach(t => { if (t === id) $(t).setAttribute('aria-current', 'page'); else $(t).removeAttribute('aria-current'); });
+
+  /* ── The blocks ── */
+  function apps() {
+    tab('tApps'); const k = a => (a.link ? 'link' : a.id);
+    $('main').innerHTML = `<h1>Hello ${esc(ME.name.split(' ')[0])}</h1><p class="mut" style="margin-top:6px">${ME.apps.length ? 'Press a block to open the app in a new tab. Drag a block to move it.' : 'No apps yet. Please ask Pramil to give you your apps.'}</p><div id="blocks">` + ME.apps.map(a =>
+      `<div class="bk" data-id="${esc(a.id)}"><a href="/go/${encodeURIComponent(a.id)}" target="_blank" rel="noopener" draggable="false"><span class="ic" style="background:${COLOR[k(a)]}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k(a)]}</svg></span><h2>${esc(a.name)}</h2><p>${esc(a.what)}</p></a><button class="mv" aria-label="Move ${esc(a.name)}: drag, or use the arrow keys" title="Drag to move"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="4" r="1.7"/><circle cx="13" cy="4" r="1.7"/><circle cx="7" cy="10" r="1.7"/><circle cx="13" cy="10" r="1.7"/><circle cx="7" cy="16" r="1.7"/><circle cx="13" cy="16" r="1.7"/></svg></button></div>`).join('') + '</div>';
+  }
+  const blocks = () => [...document.querySelectorAll('.bk')];
+  let saveT; function keepOrder() {
+    const ids = blocks().map(b => b.dataset.id); ME.apps.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    clearTimeout(saveT); saveT = setTimeout(() => api('saveBlocks', ids).catch(e => say('The new order was not saved: ' + e.message)), 500);
+  }
+  /** Moves a block to another place; the others slide. */
+  function place(b, to) {
+    const list = blocks(), from = list.indexOf(b); if (to < 0 || to >= list.length || to === from) return false;
+    const was = new Map(list.map(x => [x, x.getBoundingClientRect()])); b.parentNode.insertBefore(b, to > from ? list[to].nextSibling : list[to]);
+    if (!matchMedia('(prefers-reduced-motion:reduce)').matches) list.forEach(x => { if (x === b && x.classList.contains('up')) return; const o = was.get(x), n = x.getBoundingClientRect(); if (o.left !== n.left || o.top !== n.top) x.animate([{ transform: `translate(${o.left - n.left}px,${o.top - n.top}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' }); });
+    return true;
+  }
+  let drag = null, dragged = 0;
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.bk'), handle = e.target.closest('.mv'); if (!b || e.button || (e.pointerType !== 'mouse' && !handle)) return; // with a finger: only at the dots, so the page can still scroll
+    drag = { b, id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+  });
+  document.addEventListener('pointermove', e => {
+    const d = drag; if (!d || e.pointerId !== d.id) return;
+    if (!d.on) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return; d.on = true; const r = d.b.getBoundingClientRect(); d.dx = d.x - r.left; d.dy = d.y - r.top; d.b.classList.add('up'); document.body.classList.add('moving'); }
+    e.preventDefault(); d.cx = e.clientX; d.cy = e.clientY; follow();
+  });
+  function follow() {
+    const d = drag, list = blocks(); d.b.style.transform = '';
+    // The place whose middle is nearest to the middle of the held block.
+    const w = d.b.offsetWidth, h = d.b.offsetHeight, mx = d.cx - d.dx + w / 2, my = d.cy - d.dy + h / 2; let best = 0, near = 1e9;
+    const box = $('blocks').getBoundingClientRect(); list.forEach((x, i) => { const q = Math.hypot(box.left + x.offsetLeft - $('blocks').offsetLeft + x.offsetWidth / 2 - mx, box.top + x.offsetTop - $('blocks').offsetTop + x.offsetHeight / 2 - my); if (q < near) { near = q; best = i; } });
+    if (place(d.b, best)) d.moved = true;
+    const r = d.b.getBoundingClientRect(); d.b.style.transform = `translate(${d.cx - d.dx - r.left}px,${d.cy - d.dy - r.top}px)`;
+  }
+  function drop() { const d = drag; drag = null; if (!d || !d.on) return; d.b.classList.remove('up'); d.b.style.transform = ''; document.body.classList.remove('moving'); dragged = Date.now(); if (d.moved) keepOrder(); }
+  document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+  document.addEventListener('scroll', () => { if (drag && drag.on) follow(); }, true);
+  document.addEventListener('click', e => { if (Date.now() - dragged < 300 && e.target.closest('.bk')) { e.preventDefault(); e.stopPropagation(); } }, true); // letting go is not a press
+  document.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.bk')) e.preventDefault(); });
+  document.addEventListener('keydown', e => {
+    const m = e.target.closest && e.target.closest('.mv'), step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!m || !step) return; e.preventDefault();
+    const b = m.closest('.bk'), to = blocks().indexOf(b) + step; if (place(b, to)) { m.focus(); keepOrder(); say(b.querySelector('h2').textContent + ': place ' + (to + 1) + ' of ' + blocks().length); }
+  });
+
+  /* ── People (admin) ── */
+  const appName = id => ((AD.apps.find(a => a.id === id) || AD.links.map(l => ({ id: 'link:' + l.id, name: l.name })).find(l => l.id === id)) || {}).name;
+  const inOrder = id => { const i = AD.apps.findIndex(a => a.id === id); return i < 0 ? 99 : i; }, pills = ids => ids.slice().sort((a, b) => inOrder(a) - inOrder(b)).map(appName).filter(Boolean).map(n => `<span class="np">${esc(n)}</span>`).join('');
+  async function people() {
+    tab('tPeople'); if (!AD) { $('main').innerHTML = '<p class="mut">Loading…</p>'; try { AD = await api('people'); } catch (e) { $('main').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; } }
+    if (!$('tPeople').hasAttribute('aria-current')) return; draw(); if (!LG) loadLogins();
+  }
+  async function loadLogins() { try { LG = await api('logins'); } catch (e) { LG = { logins: {}, away: [], suggestions: [], error: e.message }; } if ($('sug')) drawSug(); }
+  function draw() {
+    $('main').innerHTML = `<div class="sh"><div><h1>People</h1><p class="mut" style="margin-top:6px">Who can sign in here, and which apps they see.</p></div><button class="b1" id="add">Add a person</button></div>
+      <div class="list" id="ppl">${AD.people.map(p => `<div class="row"><div class="n"><b>${esc(p.name)}</b> ${p.admin ? '<span class="np warn">Admin</span>' : ''} ${p.active ? '' : '<span class="np off">Switched off</span>'}<div class="mut sm">User ID: ${esc(p.user)}</div></div><div class="a">${pills(Object.keys(p.access)) || '<span class="mut">No apps</span>'}</div><button class="b2" data-edit="${esc(p.id)}">Change</button></div>`).join('')}</div>
+      <section class="sec"><div class="sh"><div><h2>Suggested people</h2><p class="mut">They already have a login in your apps, but not here yet.</p></div><input id="find" type="search" placeholder="Find a name" aria-label="Find a name" value="${esc(find)}"></div><div class="list" id="sug"></div></section>
+      <section class="sec"><div class="sh"><div><h2>Other links</h2><p class="mut">Pages outside these apps, such as the QC Issues Tracker. They get a block too, but their own sign-in stays.</p></div><button class="b2" id="addL">Add a link</button></div><div class="list">${AD.links.map(l => `<div class="row"><div class="n"><b>${esc(l.name)}</b></div><div class="a mut sm" style="overflow-wrap:anywhere">${esc(l.url.slice(0, 90))}</div><button class="b2" data-link="${esc(l.id)}">Change</button></div>`).join('') || '<p class="mut">No links yet.</p>'}</div></section>`;
+    $('add').onclick = () => edit({ access: {} }); $('addL').onclick = () => editLink({}); $('find').oninput = e => { find = e.target.value; drawSug(); };
+    document.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => edit(AD.people.find(p => p.id === b.dataset.edit)); }); document.querySelectorAll('[data-link]').forEach(b => { b.onclick = () => editLink(AD.links.find(l => l.id === b.dataset.link)); }); drawSug();
+  }
+  /** Workers who only check in, or are only paid as a karigar, are listed on request. */
+  const office = s => Object.entries(s.logins).some(([a, l]) => a !== 'attendance' && !(a === 'production' && l.every(x => x.role === 'Karigar')));
+  function drawSug() {
+    const el = $('sug'); if (!LG) { el.innerHTML = '<p class="mut">Looking through your apps…</p>'; return; } if (LG.error) { el.innerHTML = `<p class="err">${esc(LG.error)}</p>`; return; }
+    const q = find.trim().toLowerCase(), hit = LG.suggestions.filter(s => (q ? s.name.toLowerCase().includes(q) : all || office(s))), rest = LG.suggestions.filter(s => !office(s)).length;
+    el.innerHTML = (LG.away.length ? `<p class="err" style="margin-top:12px">No answer from: ${esc(LG.away.join(', '))}. Reload the page to try again.</p>` : '') + (hit.map(s => `<div class="row"><div class="n"><b>${esc(s.name)}</b></div><div class="a">${pills(Object.keys(s.logins))}</div><button class="b2" data-s="${LG.suggestions.indexOf(s)}">Create login</button></div>`).join('') || '<p class="mut">Nobody.</p>') + (!q && rest ? `<p><button class="b2" id="more">${all ? 'Hide' : 'Show'} ${rest} more who only use Attendance or are karigars</button></p>` : '');
+    if ($('more')) $('more').onclick = () => { all = !all; drawSug(); };
+    el.querySelectorAll('[data-s]').forEach(b => { b.onclick = () => { const s = LG.suggestions[b.dataset.s], access = {}; Object.entries(s.logins).forEach(([a, l]) => { if (l.length === 1) access[a] = l[0].id; }); edit({ name: s.name, access, many: Object.keys(s.logins).filter(a => s.logins[a].length > 1) }); }; });
+  }
+  const freeUser = name => { const w = name.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim().split(/\s+/), base = w[0] || 'user', has = u => AD.people.some(p => p.user === u); if (!has(base) && base.length > 1) return base; const b2 = base + (w[1] ? '.' + w[1] : '1'); let u = b2, i = 2; while (has(u)) u = b2 + i++; return u; };
+  const newPw = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(8)); return [...r].map(x => c[x % c.length]).join(''); };
+  async function edit(p) {
+    if (!LG) { say('Looking through your apps, one moment…'); await loadLogins(); } if (!AD) return;
+    const d = $('dlg'), isNew = !p.id, mine = !isNew && p.user === ME.user, others = AD.people.filter(x => x.id !== p.id);
+    const pick = a => { if (!a.login) return `<label class="ck"><input type="checkbox" name="a:${esc(a.id)}" ${p.access[a.id] ? 'checked' : ''}>Can open it</label>`;
+      const list = (LG.logins[a.id] || []).slice().sort((x, y) => x.name.localeCompare(y.name)), cur = p.access[a.id] || '', known = !cur || list.some(x => x.id === cur);
+      return `<select name="a:${esc(a.id)}" aria-label="${esc(a.name)}"><option value="">${(p.many || []).includes(a.id) ? 'Several with this name: choose one' : 'No access'}</option>${known ? '' : `<option value="${esc(cur)}" selected>${LG.logins[a.id] ? 'Login no longer active there' : 'As it is (app not reachable)'}</option>`}${list.map(x => { const by = others.find(o => o.access[a.id] === x.id); return `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)} · ${esc(x.role)}${by ? ' (used by ' + esc(by.name) + ')' : ''}</option>`; }).join('')}</select>`; };
+    const list = AD.apps.concat(AD.links.map(l => ({ id: 'link:' + l.id, name: l.name, login: false }))), locked = p.owner && !mine;
+    d.onclose = null; d.innerHTML = `<form autocomplete="off"><h2>${isNew ? 'New login' : esc(p.name)}</h2><p class="err" hidden></p>
+      <div class="two"><label>Name<input name="name" value="${esc(p.name)}" required></label><label>User ID<input name="user" value="${esc(isNew ? (p.name ? freeUser(p.name) : '') : p.user)}" autocapitalize="none" spellcheck="false" required></label></div>
+      <label>${isNew ? 'Password' : 'New password'} <span class="mut">${isNew ? '(at least 6 characters)' : '(leave empty to keep the old one)'}</span><span class="pw"><input name="pw" value="${isNew ? newPw() : ''}" autocapitalize="none" spellcheck="false" ${isNew ? 'required' : ''}><button type="button" class="b2" id="mk">Make one</button></span></label>
+      <div><h2 style="font-size:18px">Apps</h2><p class="mut sm" style="margin:2px 0 10px">Choose which login of each app opens. The person gets the rights of that login.</p><div class="ap">${list.map(a => `<span>${esc(a.name)}</span>${pick(a)}`).join('')}</div></div>
+      <div><label class="ck"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''} ${mine ? 'disabled' : ''}>Admin: can manage people here, and so open any app as anybody</label>${isNew ? '' : `<label class="ck"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${mine ? 'disabled' : ''}>Can sign in</label>`}</div>
+      <div class="foot"><button class="b1" ${locked ? 'disabled' : ''}>${isNew ? 'Create login' : 'Save'}</button><button type="button" class="b2" id="no">Cancel</button><i></i>${isNew || mine || p.owner ? '' : '<button type="button" class="b2 red" id="del">Remove login</button>'}</div></form>`;
+    const f = d.querySelector('form'); $('mk').onclick = () => { f.elements.pw.value = newPw(); }; $('no').onclick = () => d.close();
+    const after = async (r, note) => { AD.people = r.people; LG = null; if (r.away.length) note = 'Saved. Not reachable just now: ' + r.away.join(', ') + '. An open tab there may still work.'; if (mine) ME = await api('home'); draw(); loadLogins(); return note; };
+    if ($('del')) $('del').onclick = async () => { if (!(await ask('Remove the login of ' + p.name + '?', 'They can no longer sign in to Portals, and the apps they opened from here are signed out. Their logins inside the apps stay.', 'Remove login'))) return edit(p); try { say(await after(await api('removePerson', p.id), 'Login removed.')); } catch (e) { say(e.message); } };
+    form(f, async () => {
+      const access = {}; list.forEach(a => { const x = f.elements['a:' + a.id]; if (a.login ? x.value : x.checked) access[a.id] = a.login ? x.value : '1'; });
+      const pw = f.elements.pw.value.trim(), x = { id: p.id, name: val(f, 'name'), user: val(f, 'user').toLowerCase(), password: pw, admin: f.elements.admin.checked, active: isNew || f.elements.active.checked, access }, note = await after(await api('savePerson', x), 'Saved.');
+      if (pw && !mine) handOver(x); else d.close(); say(note);
+    });
+    if (!d.open) d.showModal();
+  }
+  function handOver(x) {
+    const d = $('dlg'), t = `Travalate Portals\n${location.origin}\nUser ID: ${x.user}\nPassword: ${x.password}`;
+    d.innerHTML = `<form method="dialog"><h2>Give this to ${esc(x.name)}</h2><pre>${esc(t)}</pre><p class="mut sm">The password is not shown again. They can change it under Password.</p><div class="foot"><button type="button" class="b1" id="cp">Copy</button><button class="b2">Done</button></div></form>`;
+    $('cp').onclick = () => navigator.clipboard.writeText(t).then(() => say('Copied.'), () => say('Copying did not work: please select the text.')); if (!d.open) d.showModal();
+  }
+  function editLink(l) {
+    const d = $('dlg'); d.onclose = null; d.innerHTML = `<form autocomplete="off"><h2>${l.id ? esc(l.name) : 'New link'}</h2><p class="err" hidden></p><label>Name<input name="name" value="${esc(l.name || (AD.links.length ? '' : 'QC Issues Tracker'))}" required></label><label>Link<input name="url" type="url" placeholder="https://" value="${esc(l.url)}" required></label><p class="mut sm">Then open a person and tick it for them.</p><div class="foot"><button class="b1">Save</button><button type="button" class="b2" id="no">Cancel</button><i></i>${l.id ? '<button type="button" class="b2 red" id="del">Remove link</button>' : ''}</div></form>`;
+    const f = d.querySelector('form'), done = async r => { AD.links = r; ME = await api('home'); draw(); }; $('no').onclick = () => d.close();
+    if ($('del')) $('del').onclick = async () => { if (!(await ask('Remove the link ' + l.name + '?', 'Its block disappears for everyone who has it.', 'Remove link'))) return editLink(l); try { await done(await api('removeLink', l.id)); say('Link removed.'); } catch (e) { say(e.message); } };
+    form(f, async () => { await done(await api('saveLink', { id: l.id, name: val(f, 'name'), url: val(f, 'url') })); d.close(); say('Saved.'); }); if (!d.open) d.showModal();
+  }
+
+  $('tApps').onclick = apps; $('tPeople').onclick = people;
+  $('tPw').onclick = () => {
+    const d = $('dlg'); d.onclose = null; d.innerHTML = '<form><h2>Change your password</h2><p class="err" hidden></p><input name="u" autocomplete="username" hidden><label>Current password<input name="old" type="password" autocomplete="current-password" required></label><label>New password <span class="mut">(at least 6 characters)</span><input name="pw" type="password" autocomplete="new-password" minlength="6" required></label><div class="foot"><button class="b1">Save</button><button type="button" class="b2" id="no">Cancel</button></div></form>';
+    const f = d.querySelector('form'); f.elements.u.value = ME.user; $('no').onclick = () => d.close(); form(f, async () => { await api('changePassword', f.elements.old.value, f.elements.pw.value); d.close(); say('Password changed. Your other devices are signed out.'); }); d.showModal();
+  };
+  $('tOut').onclick = async () => { if (!(await ask('Sign out?', 'The apps you opened from here are signed out too.', 'Sign out'))) return; try { await api('logout'); ME = AD = LG = null; signIn(''); } catch (e) { say(e.message); } };
+  api('home').then(r => { if (r.signedIn) { ME = r; open(); } else signIn('', r.setup ? 'first' : ''); }, e => signIn(e.message));
+})();
+</script>
+</body>
+</html>

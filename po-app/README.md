@@ -18,6 +18,8 @@ read them back. A PO edited here (quantity, rate) changes its orders there too, 
 - It talks to `doPost` (the same web-app link) with a shared secret: Settings tab → **API Secret** (add the row if it is
   not there; any long password). Put the same value in the Production App (Stock & bills → Orders → connect). Empty =
   no other app can use it. Never put the value in GitHub.
+- Portals (`cloud/apps/portals`) opens this app without the PIN: action `portalPass` gives a pass for the link
+  (`?portal=…`), good for 6 hours after its last use. No new setting: it goes through the Production App.
 - Actions: `vendorInfo` (a vendor's products: Item # = HSN, and rate), `createPO` (next PO #; a new vendor is added by
   name, fill in its details on the Vendors screen), `getPdf`, `poStatus`, `poReceipt` (the Production App sends each
   PO's status: Open, Part received, Received, Closed).

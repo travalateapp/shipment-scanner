@@ -1,0 +1,45 @@
+name = "portals"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "portals"
+database_id = "FILLED-IN-BY-THE-DEPLOY"
+migrations_dir = "migrations"
+
+# The apps. "PortalLink" (shared/portal.js) can only be reached this way, never from the internet.
+[[services]]
+binding = "TRAVALBOOK"
+service = "travalbook"
+entrypoint = "PortalLink"
+[[services]]
+binding = "INVENTORY"
+service = "inventory"
+entrypoint = "PortalLink"
+[[services]]
+binding = "SHIPMENT"
+service = "shipment"
+entrypoint = "PortalLink"
+[[services]]
+binding = "PLANNER"
+service = "planner"
+entrypoint = "PortalLink"
+[[services]]
+binding = "PRODUCTION"
+service = "production"
+entrypoint = "PortalLink"
+[[services]]
+binding = "ATTENDANCE"
+service = "attendance"
+entrypoint = "PortalLink"
+[[services]]
+binding = "CASHBOOK"
+service = "cashbook"
+entrypoint = "PortalLink"
+
+# Secret, made by the workflow the first time and never written here: SETTINGS_KEY (part of every password's fingerprint; without it nobody can sign in)

@@ -2,9 +2,23 @@
 // Until the switch (tools/move.mjs production live) a test copy: it changes nothing in the Inventory, the Planner and the PO App.
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
+import { people } from '../../../shared/gas/portal.js';
+const yes = v => !/^(false|no|0)$/i.test(v); // as bool_ in Code.gs
 const every5 = Array.from({ length: 288 }, (_, i) => String(Math.floor(i / 12)).padStart(2, '0') + ':' + String(i % 12 * 5 + 3).padStart(2, '0'));
-export const { worker, Book } = gasApp({
+export const { worker, Book, PortalLink } = gasApp({
   name: 'Production', app: 'production', code, india: true, ping: true,
+  /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
+  portal: {
+    list: E => [...people(E, 'Staff').filter(c => c(0) && yes(c(6))).map(c => ({ id: 'S:' + c(0).toUpperCase(), name: c(1), role: c(4).toUpperCase() === 'SUPER' ? 'Super admin' : 'Staff' })),
+      ...people(E, 'Karigars').filter(c => c(0) && yes(c(4))).map(c => ({ id: 'K:' + c(0).toUpperCase(), name: c(1), role: 'Karigar' }))],
+    token: (who, token, until) => [JSON.stringify({ w: who.id, x: until }), { local: { prod_token: token, prod_lastId: who.id.slice(2), prod_screens: null }, tab: { prod_lastView: null } }],
+    /** The PO App (on Google) has one PIN and no names. This app knows its link and secret, so it asks for the pass. */
+    more: { async po(book) {
+      const set = Object.fromEntries(people(book.eng, 'Settings').map(c => [c(0), c(1)])), link = set['PO App URL'], secret = set['PO App Secret']; if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(link || '')) throw new Error('The PO App is not connected (Production → Stock & bills → Orders → connect).');
+      const a = await book.outside({ url: link, o: { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ secret, action: 'portalPass' }) } }); let r = null; try { r = JSON.parse(a.text); } catch { /* not reachable, or an older PO App: it asks for its PIN */ }
+      return { url: r && r.success && r.pass ? link + '?portal=' + encodeURIComponent(r.pass) : link };
+    } },
+  },
   // Code.gs keeps a copy of every tab for speed. Here the tabs are in memory anyway: these copies are never saved.
   memoryOnly: /^(d\||ver\||maint_(on|img)|pl_proj|inv_skus|inv_old)/,
   replay: true, // saves first and asks the other apps afterwards: see runReplay. Everything it sends there can come twice without harm (batch, bill, repair and PO numbers go along).

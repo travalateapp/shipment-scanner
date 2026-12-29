@@ -2,11 +2,17 @@
 // Until the switch (tools/move.mjs shipment live) a test copy: it writes to no Sheet and changes no stock. From then on its Sheet follows it: the Planner reads there.
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
+import { people } from '../../../shared/gas/portal.js';
 import { play } from '../play.js';
 const admin = (E, name) => { const t = E.tabs.get('EMPLOYEES'); return !!t && t.rows.slice(1).some(r => String(r[0] || '').trim() === name && String(r[2] || '').trim().toLowerCase() === 'admin' && String(r[3] || 'enabled').trim().toLowerCase() !== 'disabled'); };
-export const { worker, Book } = gasApp({
+export const { worker, Book, PortalLink } = gasApp({
   name: 'Shipment Manager', app: 'shipment', code, india: true, other: 'QC/', wide: /^(PO_POD|DN_PDFS)$/,
   replay: true, // saves first and asks the Inventory afterwards: see runReplay
+  /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
+  portal: {
+    list: E => people(E, 'EMPLOYEES').filter(c => c(0) && (c(3) || 'enabled').toLowerCase() !== 'disabled').map(c => ({ id: c(0), name: c(0), role: c(2).toLowerCase() === 'admin' ? 'Admin' : 'Employee' })),
+    pass: (who, pass) => ({ local: { sm_pass: pass }, tab: { tsm_session_v1: JSON.stringify({ success: true, name: who.name }), tsm_last_activity_v1: null } }), // the page then asks the server for the rights
+  },
   memoryOnly: /^(maint_(on|img)|QC_PORTAL_V1)/, bind: { 'inventory.travalate.workers.dev': 'INVENTORY' },
   // Until the switch no stock may change: anything but a question to the Inventory is answered here.
   testCopy(url, o) { if (!o.payload || new URL(url).hostname !== 'inventory.travalate.workers.dev') return null; let a = ''; try { a = JSON.parse(o.payload).action; } catch { /* not a question */ } return /^get[A-Z]/.test(a) ? null : { success: true, applied: [], skipped: [] }; },

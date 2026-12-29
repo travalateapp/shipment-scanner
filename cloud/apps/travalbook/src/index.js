@@ -1,5 +1,5 @@
 // TravalBook: what this app can do. Everything around it (requests, files, copying, backup) is in shared/.
-import { base64File, pick, server } from '../../../shared/server.js';
+import { base64File, pick, portalLink, server } from '../../../shared/server.js';
 import * as people from './people.js';
 import * as tasks from './tasks.js';
 import * as lists from './lists.js';
@@ -12,8 +12,8 @@ import * as sop from './sop.js';
 import * as po from './po.js';
 import { afterImport, backupInfo, sheets } from './sheets.js';
 
-export default server({
-  name: 'TravalBook',
+const app = {
+  name: 'TravalBook', portal: people.portal,
   /** Only these can be called from outside: the same 68 names as in Code.gs, the Tasks board's own lists, SOP and the PO tracker. */
   api: {
     ...pick(people, 'needsBootstrap bootstrapFirstAdmin login logout validateSession listDepartments listAllDepartmentsForAdmin createDepartment renameDepartment listEmployees addEmployee updateEmployee setEmployeePassword changeOwnPassword listTaggableEmployees requestPasswordReset resetPasswordWithCode appStart setMyStatus setMeetLink'),
@@ -35,4 +35,6 @@ export default server({
   file: (cx, token, q) => (q('task') ? tasks.findTaskPhoto(cx, token, q('task'), q('at'), q('i')) : chat.findChatFile(cx, token, q('msg'), q('i'))),
   sheets, afterImport, backupInfo,
   tick: timed.tick,
-});
+};
+export default server(app);
+export const PortalLink = portalLink(app);

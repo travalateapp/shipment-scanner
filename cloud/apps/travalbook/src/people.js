@@ -94,6 +94,19 @@ export async function login(cx, email, password) {
   await cx.db.batch([cx.db.prepare(SESSION_INSERT).bind(s.token, emp.id, s.created, s.expires), cx.db.prepare('DELETE FROM kv WHERE key = ?').bind(failKey)]);
   return { token: s.token, employee: publicEmployee(emp, (await directory(cx)).deptIds) };
 }
+/** Signing in from portals.travalate.workers.dev (shared/portal.js). */
+export const portal = {
+  list: async cx => (await rows(cx, 'SELECT id, name, role FROM employees WHERE active = 1 ORDER BY n')).map(r => ({ id: r.id, name: r.name, role: r.role === 'admin' ? 'Admin' : 'Employee' })),
+  async login(cx, id, token) {
+    const s = newSession(); await cx.db.prepare(SESSION_INSERT).bind(token, id, s.created, s.expires).run();
+    return { local: { dtt_session_token: token } };
+  },
+  /** Is this Pramil's email and password? Portals has no logins of its own until he has signed in there once this way. */
+  async check(cx, { email, password }) {
+    const r = await login(cx, email, password); await logout(cx, r.token);
+    return isPramil(cx, r.employee.id) ? { id: r.employee.id, name: r.employee.name } : null;
+  },
+};
 export async function logout(cx, token) {
   await cx.db.prepare('DELETE FROM sessions WHERE token = ?').bind(String(token || '')).run();
   return { success: true };

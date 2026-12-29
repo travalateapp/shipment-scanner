@@ -97,6 +97,6 @@ Rules that keep all apps inside the free plan (the limits are shared by the whol
 - Stock and other totals: keep a running total table, updated in the same `write()` as the entry.
 - One timer per app at most (5 for the account). Several jobs can share it, as in `apps/travalbook/src/timed.js`.
 - 10 ms of computing per request on the free plan. Measure an app's heaviest screens before moving it; if some stay over 10 ms, the $5 plan solves it.
-- Logins stay per app for now. A shared login can come later as its own database (8 apps + 1 = 9 of the 10 free databases).
+- Every app keeps its own logins. `apps/portals` opens the apps signed in (`shared/portal.js`).
 
 Order: TravalBook, Cash Book, PO app, Attendance, Inventory, Production, Blinkit Planner, Shipment Manager. One at a time, each with a few days of testing.
