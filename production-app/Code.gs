@@ -5443,7 +5443,8 @@ function staffName_(id) {
  * Called by the Daily Task Sheet's server (doPost with dt: 1), checked with Settings → Daily Task Secret.
  * action 'skus': the SKUs that can be cut. action 'addCuttings': lines [{ sku, qty }] typed with "/" on its
  * whiteboard become cuttings to do in the Cutting Room (TODO, last in the priority), like Cutting Room → New
- * cutting; by = the Daily Task user's name (shown as "Daily Task: <name>").
+ * cutting; by = the Daily Task user's name (shown as "Daily Task: <name>"). actions 'inventorySkus' and 'vendorOrders'
+ * only read: for the PO tracker on its Whiteboard.
  */
 function dailyTaskApi_(req) {
   const secret = getSettings_().dailyTaskSecret;
@@ -5454,6 +5455,12 @@ function dailyTaskApi_(req) {
   }
   if (String(req.secret || '') !== secret) throw new Error('Wrong Daily Task Secret.');
   if (req.action === 'skus') return { skus: cutSkus_() };
+  if (req.action === 'inventorySkus') return { skus: invSkuList_() };
+  if (req.action === 'vendorOrders') { // the PO tracker: a SKU's orders with vendors (Projections → Order), newest first; no rates or vendors
+    const k = String(req.sku || '').trim().toUpperCase();
+    return { orders: readProdOrders_().filter(o => k && o.sku.toUpperCase() === k && o.status !== 'CANCELLED').reverse()
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(o => ({ id: o.id, sku: o.sku, qty: o.qty, date: o.date, poNo: o.poNo, status: o.status })) };
+  }
   if (req.action !== 'addCuttings') throw new Error('Unknown action.');
   const by = 'Daily Task: ' + String(req.by || '').trim().slice(0, 60);
   const note = String(req.note || '').trim().slice(0, 200);

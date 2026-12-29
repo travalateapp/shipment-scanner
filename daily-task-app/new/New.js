@@ -90,7 +90,7 @@ setPinUnlocked = function (on) {
   document.querySelectorAll('.pin-tab').forEach(b => { b.style.display = on ? '' : 'none'; });
   nb$('lockedTab').style.display = on || !me || me.role !== 'admin' ? 'none' : '';
 };
-returnToLogin = function () { nbShut(); sopReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
+returnToLogin = function () { nbShut(); sopReset(); poReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
 applySplit = function () { SPLIT = false; };
 tasksOnScreen = function () { return currentView !== 'feed'; }; // the Whiteboard asks for the tasks itself (loadWbTasks)
 switchView = function (view) {
@@ -99,7 +99,7 @@ switchView = function (view) {
   if (view !== 'table' && (SEARCH.q || NB.find.value)) { SEARCH.q = ''; SEARCH.rid++; searchQuery = ''; NB.find.value = ''; NB.hits = null; document.body.classList.remove('finding'); tasks = []; NB.seen.tasks = ''; }
   if (view === 'sop' && currentView !== 'sop') { SOP.day = ''; SOP.all = false; }
   if (view !== 'table') BOARD.date = null;
-  if (view !== currentView) nbShut();
+  if (view !== currentView) nbShut(); if (view === 'feed') poTab(false); // a notification opens its post
   currentView = view; document.body.setAttribute('data-view', view); document.body.classList.remove('conv');
   document.querySelectorAll('#viewTabs .tab').forEach(b => { const on = b.getAttribute('data-view') === view; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   [['homeView', 'home'], ['tableView', 'table'], ['feedView', 'feed'], ['chatsView', 'chats'], ['sopView', 'sop']].forEach(([id, v]) => { nb$(id).style.display = view === v ? 'block' : 'none'; });
@@ -330,14 +330,16 @@ renderFeed = function (keep) {
   const rootOf = m => { let r = m, n = 0; while (r.replyTo && byId[r.replyTo] && n++ < 20) r = byId[r.replyTo]; return r; };
   FEED_THREADS = {}; all.slice().reverse().forEach(m => { if (m.replyTo && byId[m.replyTo]) { const r = rootOf(m); (FEED_THREADS[r.id] = FEED_THREADS[r.id] || []).push(m); } });
   if (!wrap.querySelector('.nfeed')) {
-    wrap.innerHTML = `<div class="nw nfeed"><div class="nh"><h1>Whiteboard</h1><select id="nbPosts" aria-label="Which posts"></select></div><div class="n2"><div><div id="feedComposer"></div><div id="feedList"></div></div><aside id="feedPinned"></aside></div></div>`;
+    wrap.innerHTML = `<div class="nw nfeed"><div class="bv-tabs po-t"><button type="button" class="on" data-w="">Posts</button><button type="button" data-w="po">PO tracker</button></div><div class="nh"><h1>Whiteboard</h1><select id="nbPosts" aria-label="Which posts"></select></div><div class="n2"><div><div id="feedComposer"></div><div id="feedList"></div></div><aside><div id="feedPinned"></div><section id="poBox"></section></aside></div></div>`;
     mountComposer('feed', nb$('feedComposer')); nb$('nbPosts').onchange = e => { NB.wb = e.target.value; renderFeed(); };
+    wrap.querySelector('.po-t').onclick = e => { const w = e.target.getAttribute('data-w'); if (w !== null) { poTab(!!w); content.scrollTop = 0; } };
+    poMount(); renderPo();
   }
   const sel = nb$('nbPosts'), opt = '<option value="">All posts</option><option value="me">Posts that name me</option><option value="task">Posts with tasks</option>' + quickPeople().sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${escapeHtml(p.id)}">From or for ${escapeHtml(p.id === me.id ? 'me' : p.name)}</option>`).join('');
   if (sel._h !== opt && document.activeElement !== sel) { sel.innerHTML = opt; sel._h = opt; } sel.value = NB.wb;
   const says = (m, id) => String(m.from) === id || ((m.mentions || {}).people || []).includes(id), pick = m => !NB.wb || (NB.wb === 'task' ? (m.taskIds || []).length : NB.wb === 'me' ? [m].concat(FEED_THREADS[m.id] || []).some(x => ((x.mentions || {}).people || []).includes(me.id) || ((x.mentions || {}).depts || []).some(d => (me.departments || []).includes(d))) : [m].concat(FEED_THREADS[m.id] || []).some(x => says(x, NB.wb)));
   const roots = all.filter(m => !(m.replyTo && byId[m.replyTo])), posts = roots.filter(pick), pinned = roots.filter(m => m.pinned && !m.deleted), shown = posts.slice(0, CH.feedLimit);
-  if (Date.now() - wbTasksAt > 60000) loadWbTasks();
+  if (Date.now() - wbTasksAt > 60000) loadWbTasks(); if (Date.now() - PO.at > 60000) poLoad();
   const pin = (list, title, cls) => (list.length ? `<section class="${cls}"><h2>${title}</h2>${list.slice(0, 5).map(m => `<button type="button" class="nt" data-jump="${m.id}"><b>${escapeHtml(personName(m.from))}</b><span>${escapeHtml((m.text || previewText(m)).slice(0, 200))}</span></button>`).join('')}</section>` : '');
   nb$('feedPinned').innerHTML = pin(pinned.filter(m => m.kind === 'announcement'), 'Announcements', 'npin ann') + pin(pinned.filter(m => m.kind !== 'announcement'), 'Pinned', 'npin');
   const fa = document.activeElement, rin = fa && fa.getAttribute && fa.getAttribute('data-rin');
@@ -355,6 +357,104 @@ mountComposer = function (conv, host) {
   b('photo').innerHTML = nbIcon('clip'); b('photo').setAttribute('aria-label', 'Photo or file'); b('voice').innerHTML = nbIcon('mic'); b('voice').setAttribute('aria-label', 'Voice note'); b('poll').textContent = 'Poll'; if (b('ann')) b('ann').textContent = 'Announce';
   if (f) host.querySelector('textarea').placeholder = 'Tell everyone something. Type @ and a name to give a task' + (me.canCut ? ', / to send cuttings.' : '.');
 };
+
+/* ---- PO tracker: beside the posts on a computer, its own tab of the Whiteboard on smaller screens (server: cloud/apps/travalbook/src/po.js) ---- */
+var PO; function poReset() { PO = { at: 0, page: 0, data: null, skus: null, err: '', n: 0 }; const v = nb$('poBox'); if (v) { v.innerHTML = ''; v._h = ''; } } poReset();
+const PO_ST = { ordered: 'Ordered', dispatched: 'Dispatched', received: 'Received' }, poNum = n => Number(n).toLocaleString('en-IN'), poNoText = s => (/^po/i.test(s) ? s : 'PO ' + s);
+const poDay = s => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(s.slice(0, 4) === todayStr().slice(0, 4) ? {} : { year: '2-digit' }) });
+/** Where both do not fit: the PO tracker or the posts. */
+function poTab(on) { const v = document.querySelector('.nfeed'); if (!v) return; v.classList.toggle('po-on', on); v.querySelectorAll('.po-t button').forEach(b => { b.classList.toggle('on', !!b.getAttribute('data-w') === on); }); }
+function poLoad() {
+  if (!me) return; PO.at = Date.now(); const u = token, n = ++PO.n;
+  srv('poList', token, PO.page).then(r => { if (u !== token || n !== PO.n) return; PO.err = ''; PO.data = r; PO.page = r.page; renderPo(); })
+    .catch(e => { if (u !== token || n !== PO.n) return; if (/session has expired|not logged in|no longer active/i.test(e.message)) return handleServerError(e); PO.err = e.message; renderPo(); });
+}
+function poRow(r) {
+  const c = (label, html, cls) => `<td data-l="${label}"${cls ? ` class="${cls}"` : ''}>${html}</td>`, name = escapeHtml(r.sku);
+  return `<tr data-po="${r.id}">${c('SKU', `<b>${name}</b>${r.poNo ? `<small>${escapeHtml(poNoText(r.poNo))}</small>` : ''}`, 'po-s')}${c('PO Qty', poNum(r.poQty), 'po-n')}${c('PO Date', poDay(r.poDate))}
+    ${c('Dispatch Date', `<input type="date" id="pd_${r.id}" value="${r.dispatchDate}" min="2020-01-01" max="2099-12-31" aria-label="Dispatch date of ${name}">`)}${c('Delivery Qty', `<input type="number" id="pq_${r.id}" inputmode="numeric" min="1" step="1" value="${r.deliveryQty || ''}" placeholder="Qty" aria-label="Delivery quantity of ${name}">`)}
+    ${c('Status', `<select id="ps_${r.id}" class="${r.status}" aria-label="Status of ${name}">${Object.keys(PO_ST).map(k => `<option value="${k}"${k === r.status ? ' selected' : ''}>${PO_ST[k]}</option>`).join('')}</select>`)}
+    ${c('Received Qty', r.status === 'received' ? `<button type="button" class="po-r" data-p="qty" title="Change the received quantity">${poNum(r.receivedQty)}</button>` : '<span class="mut">–</span>', 'po-n')}
+    <td class="po-x">${me.role === 'admin' || r.by === me.id ? `<button type="button" data-p="del" aria-label="Remove ${name}">${nbIcon('x', 16)}</button>` : ''}</td></tr>`;
+}
+/** force: also while a cell has the cursor (after its own saving). Otherwise what is being typed is left alone. */
+function renderPo(force) {
+  const v = nb$('poBox'); if (!v || !me) return; const d = PO.data, a = document.activeElement, inside = a && v.contains(a);
+  if (!force && inside && /^(INPUT|SELECT)$/.test(a.tagName)) return;
+  const body = !d ? (PO.err ? `<p class="mut">${escapeHtml(PO.err)}</p><button type="button" class="nb2" data-p="again">Try again</button>` : Array(4).fill('<div class="nsk"><i></i><i></i></div>').join(''))
+    : !d.total ? '<p class="mut">Nothing here yet. Add the first order with Add PO.</p>'
+    : `<table><thead><tr>${['SKU', 'PO Qty', 'PO Date', 'Dispatch Date', 'Delivery Qty', 'Status', 'Received Qty'].map(x => `<th scope="col">${x}</th>`).join('')}<th></th></tr></thead><tbody>${d.list.map(poRow).join('')}</tbody></table>${d.pages > 1 ? `<div class="po-f"><span class="mut">${d.page * 10 + 1} to ${d.page * 10 + d.list.length} of ${d.total}</span><button type="button" class="nb2" data-p="new" ${d.page ? '' : 'disabled'}>Newer</button><button type="button" class="nb2" data-p="old" ${d.page < d.pages - 1 ? '' : 'disabled'}>Older</button></div>` : ''}`;
+  const html = `<div class="po-h"><h2>PO tracker</h2><button type="button" class="nb1" data-p="add">Add PO</button></div>${body}`;
+  if (!force && v._h === html && v.firstChild) return;
+  const id = inside ? a.id : ''; v.innerHTML = html; v._h = html; if (id && nb$(id)) nb$(id).focus({ preventScroll: true });
+}
+async function poSave(id, x) {
+  const u = token; setSyncStatus('Saving…', 'saving');
+  try { const r = await srv('poSet', token, id, x); if (u !== token) return; PO.n++; setSyncStatus('Saved'); if (PO.data) PO.data.list = PO.data.list.map(y => (y.id === id ? r : y)); const a = document.activeElement; renderPo(!(a && /^p[dq]_/.test(a.id))); }
+  catch (e) { if (u !== token) return; renderPo(true); handleServerError(e); poLoad(); }
+}
+async function poReceived(r) {
+  const v = await showDialog({ title: 'How many pieces were received?', message: r.sku + '\nPO quantity ' + poNum(r.poQty) + (r.deliveryQty ? ', delivery quantity ' + poNum(r.deliveryQty) : ''), showInput: true, inputType: 'number', inputValue: String(r.receivedQty || r.deliveryQty || r.poQty), inputPlaceholder: 'Received quantity', confirmLabel: 'Received' });
+  if (v === null) return renderPo(true);
+  if (!/^\d+$/.test(v.trim()) || !Number(v)) { showToast('Enter the received quantity in whole pieces.', 'error'); return poReceived(r); }
+  return poSave(r.id, { status: 'received', receivedQty: Number(v) });
+}
+function poMount() {
+  const v = nb$('poBox'), rowOf = t => { const x = t.closest('[data-po]'); return x && PO.data && PO.data.list.find(r => r.id === x.getAttribute('data-po')); };
+  // A date is saved once it is complete; an emptied one only when the cursor has left it (a half-typed date also reads as empty).
+  const date = (t, r, left) => { const d = t.value; if (d === r.dispatchDate) return; if (d ? d < '2020' || d > '2100' : !left || t.validity.badInput) { if (left) t.value = r.dispatchDate; return; } poSave(r.id, { dispatchDate: d }); r.dispatchDate = d; };
+  v.addEventListener('change', e => {
+    const t = e.target, r = rowOf(t), k = t.id.slice(0, 3); if (!r) return;
+    if (k === 'pd_') return date(t, r, document.activeElement !== t);
+    if (k === 'ps_') return t.value === 'received' ? poReceived(r) : poSave(r.id, { status: t.value });
+    if (t.validity.badInput || (t.value && !/^[1-9]\d*$/.test(t.value))) { t.value = r.deliveryQty || ''; nbShake(t); return showToast('Enter the delivery quantity in whole pieces.', 'error'); }
+    poSave(r.id, { deliveryQty: t.value });
+  });
+  v.addEventListener('focusout', e => { const r = rowOf(e.target); if (r && /^pd_/.test(e.target.id)) date(e.target, r, true); });
+  v.addEventListener('click', async e => {
+    const b = e.target.closest('button'), p = b && b.getAttribute('data-p'), r = b && rowOf(b); if (!p) return;
+    if (p === 'add') return openPoForm(); if (p === 'again') { PO.err = ''; renderPo(); return poLoad(); }
+    if (p === 'new' || p === 'old') { PO.page += p === 'old' ? 1 : -1; b.disabled = true; return poLoad(); }
+    if (p === 'qty') return poReceived(r);
+    if (p === 'del' && await showDialog({ title: 'Remove this line?', message: r.sku + ', ' + poNum(r.poQty) + ' pieces of ' + poDay(r.poDate) + '. The order itself stays in Projections.', confirmLabel: 'Remove', danger: true })) { try { await srv('poRemove', token, r.id); poLoad(); } catch (err) { handleServerError(err); } }
+  });
+}
+/** SKU (3 letters, then the Inventory's suggestions), then its order from Projections, or quantity and date by hand. */
+function openPoForm() {
+  const o = document.createElement('div'); let sku = '', orders = null, pick = '', note = '', seq = 0; o.className = 'overlay show nform';
+  o.innerHTML = `<div class="modal"><div class="modal-header"><h2>Add PO</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body"><label class="nl">SKU<input id="pfSku" autocomplete="off" maxlength="120" placeholder="Type 3 letters"></label><div id="pfList"></div><div id="pfOrd"></div></div><div class="nform-f"><button type="button" class="nb1" id="pfOk" disabled>Add to the PO tracker</button></div></div>`;
+  document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(), gone = () => !o.isConnected;
+  const list = () => {
+    const s = q('#pfSku').value.trim().toLowerCase(), box = q('#pfList'), say = t => { box.innerHTML = t ? `<p class="mut">${escapeHtml(t)}</p>` : ''; };
+    if (sku) return say(''); if (s.length < 3) return say(s ? 'Type at least 3 letters.' : ''); if (!PO.skus) return say(note || 'Loading the SKUs…');
+    const words = s.split(/\s+/), hit = PO.skus.filter(x => words.every(w => x.toLowerCase().includes(w))).sort((a, b) => b.toLowerCase().startsWith(s) - a.toLowerCase().startsWith(s) || a.localeCompare(b)), more = hit.length - 30;
+    if (!hit.length) return say('No SKU in the Inventory matches.');
+    box.innerHTML = hit.slice(0, 30).map(x => `<button type="button" class="pf-o" data-sku="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('') + (more > 0 ? `<p class="mut">${more} more. Type more letters.</p>` : '');
+  };
+  const ord = () => {
+    const box = q('#pfOrd'); q('#pfOk').disabled = !sku || !orders; if (!sku) { box.innerHTML = ''; return; }
+    if (!orders) { box.innerHTML = '<p class="mut">Looking for its orders in Projections…</p>'; return; }
+    box.innerHTML = `${orders.length ? '<h3>Order from Projections</h3>' : `<p class="mut">${escapeHtml(note || 'No order for this SKU in Projections. Enter it by hand.')}</p>`}${orders.map(x => `<label class="pf-o${x.here ? ' off' : ''}"><input type="radio" name="pfo" value="${escapeHtml(x.id)}" ${x.here ? 'disabled' : ''} ${pick === x.id ? 'checked' : ''}><span><b>${poNum(x.qty)} pieces</b>, ${poDay(x.date)}${x.poNo ? ', ' + escapeHtml(poNoText(x.poNo)) : ''}</span>${x.here ? '<small>Already added</small>' : x.done ? '<small>Completed</small>' : ''}</label>`).join('')}
+      ${orders.length ? `<label class="pf-o"><input type="radio" name="pfo" value="" ${pick ? '' : 'checked'}><span>Another order, by hand</span></label>` : ''}<div id="pfHand"${pick ? ' hidden' : ''}><label class="nf"><span>PO quantity</span><input type="number" id="pfQty" inputmode="numeric" min="1" step="1"></label><label class="nf"><span>PO date</span><input type="date" id="pfDate" value="${todayStr()}" min="2020-01-01" max="2099-12-31"></label></div>`;
+    box.querySelectorAll('[name=pfo]').forEach(i => { i.onchange = () => { pick = i.value; q('#pfHand').hidden = !!pick; }; });
+  };
+  const choose = x => {
+    sku = x; orders = null; pick = ''; note = ''; const n = ++seq; q('#pfSku').value = x; list(); ord();
+    srv('poOrders', token, x).then(r => { if (gone() || n !== seq) return; orders = r; const f = r.find(y => !y.here && !y.done) || r.find(y => !y.here); pick = f ? f.id : ''; ord(); })
+      .catch(e => { if (gone() || n !== seq) return; orders = []; note = 'The orders could not be read (' + e.message + '). You can enter it by hand.'; ord(); });
+  };
+  q('#pfSku').oninput = () => { if (sku) { sku = ''; seq++; ord(); } list(); };
+  q('#pfSku').onkeydown = e => { const f = q('#pfList [data-sku]'); if (e.key === 'Enter' && f) { e.preventDefault(); choose(f.getAttribute('data-sku')); } };
+  q('#pfList').onclick = e => { const b = e.target.closest('[data-sku]'); if (b) choose(b.getAttribute('data-sku')); };
+  q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#pfSku').value.trim()) shut(); });
+  q('#pfOk').onclick = async () => {
+    const x = { sku }; if (pick) x.orderId = pick; else { x.qty = q('#pfQty').value; x.date = q('#pfDate').value; if (!/^[1-9]\d*$/.test(x.qty)) { nbShake(q('#pfQty')); return showToast('Enter the PO quantity in whole pieces.', 'error'); } if (!x.date) { nbShake(q('#pfDate')); return showToast('Choose the PO date.', 'error'); } }
+    const done = startButtonBusy(q('#pfOk'), 'Adding…'); try { await srv('poAdd', token, x); shut(); boardToast('Added to the PO tracker'); PO.page = 0; poLoad(); } catch (err) { done(); handleServerError(err); }
+  };
+  srv('poSkus', token).then(l => { PO.skus = l; }).catch(e => { note = 'The SKUs could not be read: ' + e.message; }).then(() => { if (!gone()) list(); });
+  setTimeout(() => q('#pfSku').focus(), 50);
+}
+setInterval(() => { if (me && token && !document.hidden && currentView === 'feed' && Date.now() - PO.at > 60000) poLoad(); }, 20000);
 
 /* ---- Chats ---- */
 renderChats = function () { NB_OLD.renderChats(); nb$('newChatBtn').textContent = 'New chat'; const g = nb$('newGroupBtn'); if (g) g.textContent = 'New group'; nb$('chatSearch').placeholder = 'Find in chats'; nb$('chatSearch').previousSibling.textContent = ''; };

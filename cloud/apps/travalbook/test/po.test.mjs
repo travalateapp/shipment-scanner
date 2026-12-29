@@ -1,0 +1,24 @@
+// PO tracker: SKUs from the Inventory, quantity and date from Projections' orders, 10 a page, received asks for its quantity.
+import assert from 'node:assert/strict';
+import { worker } from '../../../test/worker.mjs';
+const ok = s => console.log('ok  ' + s), w = await worker('travalbook', { ALLOW_BOOTSTRAP: '1' });
+const N = async (fn, ...args) => { const r = await w.call({ fn, args }); if (!r.ok) throw new Error(r.error); return r.result; };
+const no = (re, fn, ...args) => assert.rejects(N(fn, ...args), re, fn);
+const B = (await N('bootstrapFirstAdmin', 'Boss', 'b@t.in', 'pass123')).token;
+for (const n of ['asha', 'ravi']) await N('addEmployee', B, { name: n, email: n + '@t.in', password: 'pass123' });
+const [A, R] = await Promise.all(['asha', 'ravi'].map(n => N('login', n + '@t.in', 'pass123').then(x => x.token)));
+await no(/not connected/, 'poSkus', A); await no(/not connected/, 'poOrders', A, 'BELT-01'); await no(/./, 'poList', 'nobody'); ok('without the Production app: a clear message; not signed in: nothing');
+await N('setSettingsPin', B, '', '1234'); await N('setProductionLink', B, 'https://script.google.com/macros/s/AK/exec', 'secret-secret-1');
+assert.deepEqual(await N('poSkus', A), ['BELT-01', 'KIT-02', 'TRAVEL BAG 3']); await N('poSkus', R); assert.equal(w.out.filter(o => /inventorySkus/.test(o.text)).length, 1); ok('SKUs of the Inventory, asked once');
+const o = await N('poOrders', A, 'BELT-01'); assert.deepEqual(o.map(x => [x.id, x.qty, x.date, x.poNo, x.done, x.here]), [['FO-2', 300, '2026-12-20', 'PO-7', false, false], ['FO-1', 100, '2026-11-02', '', true, false]]);
+const { id } = await N('poAdd', A, { sku: 'BELT-01', orderId: 'FO-2', qty: 5, date: '2020-01-01' }); let l = await N('poList', R);
+assert.deepEqual(l.list.map(x => [x.sku, x.poNo, x.poQty, x.poDate, x.dispatchDate, x.deliveryQty, x.status, x.receivedQty]), [['BELT-01', 'PO-7', 300, '2026-12-20', '', 0, 'ordered', 0]]); ok('quantity and date come from the order; Ordered by default');
+await no(/already/, 'poAdd', R, { sku: 'BELT-01', orderId: 'FO-2' }); assert.equal((await N('poOrders', A, 'belt-01'))[0].here, true); await no(/no longer/, 'poAdd', A, { sku: 'BELT-01', orderId: 'FO-9' });
+for (const x of [{ sku: '', qty: 1, date: '2026-12-01' }, { sku: 'X', qty: 0, date: '2026-12-01' }, { sku: 'X', qty: 1.5, date: '2026-12-01' }, { sku: 'X', qty: 1, date: '2026-02-31' }, { sku: 'X', qty: 1, date: '' }]) await no(/Choose|Enter/, 'poAdd', A, x); ok('the same order only once; wrong entries are refused');
+await N('poSet', R, id, { dispatchDate: '2026-12-26' }); await N('poSet', R, id, { deliveryQty: '280' }); let r = await N('poSet', R, id, { status: 'dispatched' }); assert.deepEqual([r.dispatchDate, r.deliveryQty, r.status], ['2026-12-26', 280, 'dispatched']);
+await no(/received quantity/, 'poSet', R, id, { status: 'received' }); await no(/Unknown/, 'poSet', R, id, { status: 'lost' }); await no(/dispatch date/, 'poSet', R, id, { dispatchDate: '0002-01-01' }); await no(/delivery/, 'poSet', R, id, { deliveryQty: '-4' });
+r = await N('poSet', R, id, { status: 'received', receivedQty: 275 }); assert.deepEqual([r.status, r.receivedQty], ['received', 275]); r = await N('poSet', A, id, { status: 'dispatched' }); assert.equal(r.receivedQty, 0); r = await N('poSet', A, id, { dispatchDate: '', deliveryQty: '' }); assert.deepEqual([r.dispatchDate, r.deliveryQty], ['', 0]); ok('date, delivery and status; Received needs its quantity');
+for (let i = 1; i <= 11; i++) await N('poAdd', A, { sku: 'KIT-02', qty: i, date: '2026-12-' + String(i).padStart(2, '0') });
+l = await N('poList', A, 0); assert.deepEqual([l.total, l.pages, l.list.length, l.list[0].sku, l.list[1].poQty], [12, 2, 10, 'BELT-01', 11]); assert.deepEqual((await N('poList', A, 1)).list.map(x => x.poQty), [2, 1]); assert.equal((await N('poList', A, 99)).page, 1); ok('10 on a page, the order placed last on top');
+await no(/Only an admin/, 'poRemove', R, id); await N('poRemove', A, id); await N('poRemove', B, l.list[1].id); assert.equal((await N('poList', A)).total, 10); await no(/removed/, 'poSet', A, id, { status: 'ordered' }); await N('poAdd', R, { sku: 'BELT-01', orderId: 'FO-2' }); ok('removed by an admin or who added it; the order can then be added again');
+await w.mf.dispose();

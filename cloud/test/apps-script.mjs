@@ -37,4 +37,9 @@ export function oldBackend(codePath, drive = '') {
   const pushes = []; g.__push = q => pushes.push(...JSON.parse(JSON.stringify(q)));
   return { call: req => JSON.parse(vm.runInContext('doPost', g)({ postData: { contents: JSON.stringify(req) } })), pushes, maint, sheets, props, cache, fetches, run: s => vm.runInContext(s, g) };
 }
-export function production(b) { return b.action === 'skus' ? { ok: true, result: { skus: ['BELT-01', 'KIT-02'] } } : { ok: true, result: { added: b.lines.map((l, i) => ({ item: l.sku, qty: l.qty, id: 'C' + i })) } }; }
+const ORDERS = [{ id: 'FO-2', sku: 'BELT-01', qty: 300, date: '2026-12-20', poNo: 'PO-7', status: 'OPEN' }, { id: 'FO-1', sku: 'BELT-01', qty: 100, date: '2026-11-02', poNo: '', status: 'RECEIVED' }];
+export function production(b) {
+  if (b.action === 'inventorySkus') return { ok: true, result: { skus: ['BELT-01', 'KIT-02', 'TRAVEL BAG 3'] } };
+  if (b.action === 'vendorOrders') return { ok: true, result: { orders: ORDERS.filter(o => o.sku === String(b.sku).toUpperCase()) } };
+  return b.action === 'skus' ? { ok: true, result: { skus: ['BELT-01', 'KIT-02'] } } : { ok: true, result: { added: b.lines.map((l, i) => ({ item: l.sku, qty: l.qty, id: 'C' + i })) } };
+}

@@ -776,7 +776,16 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
 .tdp .tcmt-new{display:flex;gap:8px;align-items:flex-start;margin:0}.tdp .tcmt-new textarea{flex:1;min-height:44px}.tdp .tcmt-new button{min-height:44px;border:1px solid #b9c1c8;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:15px;font-weight:600;padding:0 16px;cursor:pointer}
 .tdp h3{font-size:17px;margin-bottom:-8px}.tdp .tl li{font-size:15px;padding-bottom:14px}.tdp .tl .when{font-size:13.5px;color:var(--mut)}.tdp .tl li.note .txt{background:var(--fill)}.nfoot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:14px}.nfoot label{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}.nfoot select{height:44px;border:1px solid #b9c1c8;border-radius:9px;background:#fff;font:inherit;padding:0 8px;max-width:170px}
 /* Whiteboard */
-.nfeed{max-width:1160px}.nfeed .n2{grid-template-columns:minmax(0,720px) minmax(240px,320px);justify-content:center}.nfeed .nh{max-width:1084px;margin-left:auto;margin-right:auto}
+.nfeed{max-width:1720px}.nfeed .n2{grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:32px}.nfeed .nh{justify-content:flex-start}.po-t{display:none}
+/* PO tracker */
+#poBox{border:1px solid var(--line);border-radius:14px;padding:16px 18px;container-type:inline-size}.po-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}.po-h h2{font-size:20px;font-weight:600}#poBox table{width:100%;border-collapse:collapse;font-size:15px}#poBox th{font-size:13.5px;font-weight:600;color:var(--mut);text-align:left;padding:8px 6px;vertical-align:bottom}#poBox td{border-top:1px solid var(--line);padding:8px 6px}#poBox td:not(.po-s){white-space:nowrap}.po-s b{font-weight:600;overflow-wrap:anywhere}.po-s small{display:block;color:var(--mut);font-size:13.5px}.po-n{font-variant-numeric:tabular-nums}
+#app #poBox :is(input,select){height:40px;font:inherit;font-size:15px;border:1px solid #b9c1c8;border-radius:8px;background:#fff;color:var(--ink);padding:0 7px;max-width:none}#poBox [type=date]{width:134px}#poBox [type=number]{width:76px}#poBox select{width:118px;font-weight:600!important}#app #poBox select.dispatched{background:#ffe9b3;border-color:#e3c06a;color:#6b4500}#app #poBox select.received{background:#d8f0e0;border-color:#9fd3b1;color:#125c30}
+.po-r{min-height:40px;border:0;background:none;font:inherit;font-weight:600;color:var(--navy);text-decoration:underline;cursor:pointer;padding:0 4px}.po-x button{width:32px;height:40px;border:0;border-radius:8px;background:none;color:var(--mut);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.po-x button:hover{background:var(--fill);color:#8f1d13}.po-f{display:flex;align-items:center;gap:10px;margin-top:12px}.po-f span{margin-right:auto}.po-f .nb2:disabled{opacity:.4;cursor:default}
+.nl input{height:46px;font-weight:400}.pf-o{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:8px 4px;border:0;border-top:1px solid var(--line);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;overflow-wrap:anywhere}button.pf-o:hover{background:var(--fill)}.pf-o input[type=radio]{width:20px!important;height:20px!important;flex:none;accent-color:var(--navy)}.pf-o small{margin-left:auto;color:var(--mut);flex:none}.pf-o.off{color:var(--mut);cursor:default}#pfOrd h3{font-size:16px;margin:18px 0 6px}#pfList .mut,#pfOrd .mut{margin:10px 0}.nform-f .nb1:disabled{opacity:.45;cursor:default}#pfHand[hidden]{display:none}
+/* Not enough room for the table: every order is a card. */
+@container (max-width:700px){#poBox :is(table,tbody){display:block}#poBox thead{display:none}#poBox tr{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;padding:14px 0;border-top:1px solid var(--line);position:relative}#poBox td{border:0;padding:0}#poBox td:not(.po-s,.po-x)::before{content:attr(data-l);display:block;font-size:13.5px;color:var(--mut);margin-bottom:2px}#poBox .po-s{grid-column:1/-1;padding-right:44px;font-size:16.5px}#app #poBox :is(input,select){width:100%;height:44px;font-size:16px}#poBox .po-x{position:absolute;top:6px;right:0}.po-x button{width:44px;height:44px}}
+/* Not enough room for both: Posts and PO tracker take turns. */
+@media (max-width:1239px){.nfeed .po-t{display:flex;width:max-content;margin-bottom:16px}.nfeed .n2{grid-template-columns:minmax(0,1fr)}.nfeed .n2>*{width:100%;max-width:820px;margin:0 auto}.nfeed:not(.po-on) #poBox,.nfeed.po-on :is(#feedPinned,.nh,.n2>div){display:none}.nfeed.po-on .n2>*{max-width:none}.nfeed aside{order:-1}}
 .composer{border:1px solid #8a949d;border-radius:14px;padding:14px 16px;box-shadow:none}.composer textarea{font-size:17px}.composer .c-row{gap:8px}.c-btn{min-height:44px;min-width:44px;border-radius:9px;font-size:15px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;color:var(--ink)}.composer .c-btn{border:1px solid #b9c1c8}.c-send{border-radius:9px;min-height:44px;padding:0 20px;font-size:16px;font-weight:600}.c-hint{font-size:13.5px;color:var(--mut)}
 .post{border-color:var(--line);padding:16px 18px 8px;margin-top:16px}.post-head{gap:12px}.post-head .avatar-badge{width:40px;height:40px;font-size:15px}.post-head .nmoney{font-size:16px;font-weight:600}.post-head .tm{font-size:14px;color:var(--mut)}.post-body{font-size:17px;margin:12px 0}.post-actions{border:0;gap:4px;margin:4px 0 0 -12px;padding:0}.post-actions button{flex:none;min-height:44px;font-size:15px;padding:0 12px;color:var(--mut)}.mention{background:none;color:var(--navy);padding:0}.mention.me{background:var(--soft);color:var(--ink);padding:0 4px}
 .ntl .np{white-space:nowrap}#boardMoney:not(:empty)::before{content:' · '}.ntl{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:10px;background:var(--fill);padding:11px 14px;margin:8px 0;text-align:left;font:inherit;color:var(--ink)}button.ntl:hover{background:#e6eaed}.npin{padding:18px;border-radius:14px;margin-bottom:20px;border:1px solid var(--line)}.npin.ann{background:var(--soft);border:0}.npin .nt{padding:10px 0;width:100%}.npin .nt+.nt{border-top:1px solid #0000001a}.npin .nt span{color:var(--ink)}
@@ -801,15 +810,15 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
 .nsk{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:18px 0;border-top:1px solid var(--line)}.nsk i{height:15px;border-radius:7px;background:linear-gradient(90deg,#eef1f3 30%,#dfe3e6 50%,#eef1f3 70%) 0/300% 100%;animation:nbWait 1.3s linear infinite}.nfl{animation:nbFlash .9s ease-out}.nsh{animation:nbShake .32s}
 @keyframes nbIn{from{opacity:0;transform:translateX(24px)}}@keyframes nbPop{from{opacity:0;transform:scale(.96)}}@keyframes nbUp{from{opacity:0;transform:translate(-50%,16px)}}@keyframes nbSheet{from{transform:translateY(40%);opacity:0}}@keyframes nbWait{from{background-position:100% 0}to{background-position:-50% 0}}@keyframes nbFlash{0%,35%{background:#d8f0e0}}@keyframes nbShake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 @media (max-width:1180px){.n2{grid-template-columns:minmax(0,1fr) 320px;gap:28px}.topbar .tab{padding:0 12px}.nb-name{margin-right:4px}.search-box{flex-basis:200px}}
-@media (max-width:980px) and (min-width:769px){.n2,.nfeed .n2{grid-template-columns:minmax(0,1fr)}.nb-name{display:none}.chat-list{width:300px}}
+@media (max-width:980px) and (min-width:769px){.n2{grid-template-columns:minmax(0,1fr)}.nb-name{display:none}.chat-list{width:300px}}
 @media (max-width:768px){
  #app :is(input,select,textarea),.modal :is(input,select,textarea){font-size:16px}#app h1{font-size:23px}
  .topbar{padding:0 8px 0 16px;min-height:58px;gap:0}.nb-name{display:none}#app .nb-title{display:block;font-size:21px;color:#fff;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.search-box{display:none}.nb-find{display:inline-flex}.sync-status{font-size:0}.sync-status.err{font-size:13px}#topAvatar{width:36px;height:36px;margin-left:4px}.meet-btn,.meet-btn.empty{display:none;font-size:14px;padding:0 8px}body[data-view=home] .meet-btn{display:inline-flex}
  body.finding .nb-title,body.finding .meet-btn{display:none!important}body.finding .search-box{display:block;flex:1;margin:0}
  .main>.tabs{order:9;flex:none;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}.main>.tabs .tab{position:relative;flex-direction:column;gap:2px;justify-content:center;min-height:60px;padding:0;font-size:13px;font-weight:500;color:var(--mut);background:none;border-radius:0}.main>.tabs .tab.active{color:var(--navy);font-weight:700}.main>.tabs .tbadge{position:absolute;top:5px;left:calc(50% + 6px);background:#c92a1e;color:#fff;font-size:12px;padding:0 6px}#nbPill{top:-1px;bottom:auto;height:3px}body.typing .main>.tabs,body.typing #nbPlus{display:none}
  #nbPlus{display:flex;position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:20;width:58px;height:58px;border:0;border-radius:29px;background:var(--hi);color:var(--ink);align-items:center;justify-content:center;box-shadow:0 6px 20px #14202e55;cursor:pointer}body[data-view=feed] #nbPlus,body[data-view=chats] #nbPlus,body[data-view=sop] #nbPlus{display:none}
- .nw{padding:14px 16px 90px}.n2,.nfeed .n2{display:flex;flex-direction:column;gap:0}.n2>*{width:100%}.nfeed aside{order:-1}#homeView .nh h1{display:none}#homeView .nh{margin-bottom:10px}#homeView .nh p{color:var(--ink);font-size:17px;margin:0}#nbWrite{display:none}.ns h2{font-size:19px}.ns{margin-bottom:24px}.nr .nt{flex:1 1 60%}.nr .nb2{min-width:130px}
- .nfeed .nh h1{display:none}#feedComposer .c-row{gap:5px}#feedComposer .c-row button{padding:0 9px;font-size:14.5px;min-width:40px}#feedComposer .c-row .spacer{flex:1 1 0}.nfeed .nh select{width:100%}.nfeed .nh{margin-bottom:12px}.npin{padding:12px 14px;margin-bottom:12px}.npin h2{font-size:17px}.post{padding:14px 14px 6px}
+ .nw{padding:14px 16px 90px}.n2,.nfeed .n2{display:flex;flex-direction:column;gap:0}.n2>*{width:100%}#homeView .nh h1{display:none}#homeView .nh{margin-bottom:10px}#homeView .nh p{color:var(--ink);font-size:17px;margin:0}#nbWrite{display:none}.ns h2{font-size:19px}.ns{margin-bottom:24px}.nr .nt{flex:1 1 60%}.nr .nb2{min-width:130px}
+ #app .nfeed .po-t{width:100%;margin-bottom:12px}#poBox{border:0;padding:0}.nfeed .nh h1{display:none}#feedComposer .c-row{gap:5px}#feedComposer .c-row button{padding:0 9px;font-size:14.5px;min-width:40px}#feedComposer .c-row .spacer{flex:1 1 0}.nfeed .nh select{width:100%}.nfeed .nh{margin-bottom:12px}.npin{padding:12px 14px;margin-bottom:12px}.npin h2{font-size:17px}.post{padding:14px 14px 6px}
  .tasks-bar{padding:12px 16px 0}.tasks-bar .nh{margin-bottom:10px;gap:10px}.nb-who{width:100%}.nb-who h1{display:none}#nbWho{width:100%}.nb-views{width:100%;flex-wrap:wrap}.bv-tabs{flex:1 1 100%}.bv-tabs button{flex:1;padding:0 6px}#nbList{display:none!important}#nbSum{margin:0 0 6px;font-size:15px}
  #boardView,#boardView.narrow{padding:4px 16px 100px}.bcol{max-width:none;background:none;padding:0}.bcol-h,.bcol-add{display:none}.bcol-tabs{gap:0;border-bottom:1px solid var(--line)}.bcol-tabs button{background:none;color:var(--mut);border-radius:0;font-weight:600;font-size:15px;border-bottom:4px solid transparent;min-height:46px}.bcol-tabs button.on{background:none;color:var(--ink);border-color:var(--hi)}.narrow .bday{padding:4px 6px;min-height:54px}.narrow .bday i{color:#8f1d13;font-weight:700}
  #taskDetail{padding:0;background:rgba(15,20,30,.45);pointer-events:auto;align-items:flex-end}.tdp{width:100%!important;max-width:none!important;max-height:92%!important;border-radius:18px 18px 0 0;border:0;padding:20px 18px calc(22px + env(safe-area-inset-bottom));animation:nbSheet .22s ease-out!important}
@@ -5107,7 +5116,7 @@ setPinUnlocked = function (on) {
   document.querySelectorAll('.pin-tab').forEach(b => { b.style.display = on ? '' : 'none'; });
   nb$('lockedTab').style.display = on || !me || me.role !== 'admin' ? 'none' : '';
 };
-returnToLogin = function () { nbShut(); sopReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
+returnToLogin = function () { nbShut(); sopReset(); poReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
 applySplit = function () { SPLIT = false; };
 tasksOnScreen = function () { return currentView !== 'feed'; }; // the Whiteboard asks for the tasks itself (loadWbTasks)
 switchView = function (view) {
@@ -5116,7 +5125,7 @@ switchView = function (view) {
   if (view !== 'table' && (SEARCH.q || NB.find.value)) { SEARCH.q = ''; SEARCH.rid++; searchQuery = ''; NB.find.value = ''; NB.hits = null; document.body.classList.remove('finding'); tasks = []; NB.seen.tasks = ''; }
   if (view === 'sop' && currentView !== 'sop') { SOP.day = ''; SOP.all = false; }
   if (view !== 'table') BOARD.date = null;
-  if (view !== currentView) nbShut();
+  if (view !== currentView) nbShut(); if (view === 'feed') poTab(false); // a notification opens its post
   currentView = view; document.body.setAttribute('data-view', view); document.body.classList.remove('conv');
   document.querySelectorAll('#viewTabs .tab').forEach(b => { const on = b.getAttribute('data-view') === view; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   [['homeView', 'home'], ['tableView', 'table'], ['feedView', 'feed'], ['chatsView', 'chats'], ['sopView', 'sop']].forEach(([id, v]) => { nb$(id).style.display = view === v ? 'block' : 'none'; });
@@ -5347,14 +5356,16 @@ renderFeed = function (keep) {
   const rootOf = m => { let r = m, n = 0; while (r.replyTo && byId[r.replyTo] && n++ < 20) r = byId[r.replyTo]; return r; };
   FEED_THREADS = {}; all.slice().reverse().forEach(m => { if (m.replyTo && byId[m.replyTo]) { const r = rootOf(m); (FEED_THREADS[r.id] = FEED_THREADS[r.id] || []).push(m); } });
   if (!wrap.querySelector('.nfeed')) {
-    wrap.innerHTML = `<div class="nw nfeed"><div class="nh"><h1>Whiteboard</h1><select id="nbPosts" aria-label="Which posts"></select></div><div class="n2"><div><div id="feedComposer"></div><div id="feedList"></div></div><aside id="feedPinned"></aside></div></div>`;
+    wrap.innerHTML = `<div class="nw nfeed"><div class="bv-tabs po-t"><button type="button" class="on" data-w="">Posts</button><button type="button" data-w="po">PO tracker</button></div><div class="nh"><h1>Whiteboard</h1><select id="nbPosts" aria-label="Which posts"></select></div><div class="n2"><div><div id="feedComposer"></div><div id="feedList"></div></div><aside><div id="feedPinned"></div><section id="poBox"></section></aside></div></div>`;
     mountComposer('feed', nb$('feedComposer')); nb$('nbPosts').onchange = e => { NB.wb = e.target.value; renderFeed(); };
+    wrap.querySelector('.po-t').onclick = e => { const w = e.target.getAttribute('data-w'); if (w !== null) { poTab(!!w); content.scrollTop = 0; } };
+    poMount(); renderPo();
   }
   const sel = nb$('nbPosts'), opt = '<option value="">All posts</option><option value="me">Posts that name me</option><option value="task">Posts with tasks</option>' + quickPeople().sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${escapeHtml(p.id)}">From or for ${escapeHtml(p.id === me.id ? 'me' : p.name)}</option>`).join('');
   if (sel._h !== opt && document.activeElement !== sel) { sel.innerHTML = opt; sel._h = opt; } sel.value = NB.wb;
   const says = (m, id) => String(m.from) === id || ((m.mentions || {}).people || []).includes(id), pick = m => !NB.wb || (NB.wb === 'task' ? (m.taskIds || []).length : NB.wb === 'me' ? [m].concat(FEED_THREADS[m.id] || []).some(x => ((x.mentions || {}).people || []).includes(me.id) || ((x.mentions || {}).depts || []).some(d => (me.departments || []).includes(d))) : [m].concat(FEED_THREADS[m.id] || []).some(x => says(x, NB.wb)));
   const roots = all.filter(m => !(m.replyTo && byId[m.replyTo])), posts = roots.filter(pick), pinned = roots.filter(m => m.pinned && !m.deleted), shown = posts.slice(0, CH.feedLimit);
-  if (Date.now() - wbTasksAt > 60000) loadWbTasks();
+  if (Date.now() - wbTasksAt > 60000) loadWbTasks(); if (Date.now() - PO.at > 60000) poLoad();
   const pin = (list, title, cls) => (list.length ? `<section class="${cls}"><h2>${title}</h2>${list.slice(0, 5).map(m => `<button type="button" class="nt" data-jump="${m.id}"><b>${escapeHtml(personName(m.from))}</b><span>${escapeHtml((m.text || previewText(m)).slice(0, 200))}</span></button>`).join('')}</section>` : '');
   nb$('feedPinned').innerHTML = pin(pinned.filter(m => m.kind === 'announcement'), 'Announcements', 'npin ann') + pin(pinned.filter(m => m.kind !== 'announcement'), 'Pinned', 'npin');
   const fa = document.activeElement, rin = fa && fa.getAttribute && fa.getAttribute('data-rin');
@@ -5372,6 +5383,104 @@ mountComposer = function (conv, host) {
   b('photo').innerHTML = nbIcon('clip'); b('photo').setAttribute('aria-label', 'Photo or file'); b('voice').innerHTML = nbIcon('mic'); b('voice').setAttribute('aria-label', 'Voice note'); b('poll').textContent = 'Poll'; if (b('ann')) b('ann').textContent = 'Announce';
   if (f) host.querySelector('textarea').placeholder = 'Tell everyone something. Type @ and a name to give a task' + (me.canCut ? ', / to send cuttings.' : '.');
 };
+
+/* ---- PO tracker: beside the posts on a computer, its own tab of the Whiteboard on smaller screens (server: cloud/apps/travalbook/src/po.js) ---- */
+var PO; function poReset() { PO = { at: 0, page: 0, data: null, skus: null, err: '', n: 0 }; const v = nb$('poBox'); if (v) { v.innerHTML = ''; v._h = ''; } } poReset();
+const PO_ST = { ordered: 'Ordered', dispatched: 'Dispatched', received: 'Received' }, poNum = n => Number(n).toLocaleString('en-IN'), poNoText = s => (/^po/i.test(s) ? s : 'PO ' + s);
+const poDay = s => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(s.slice(0, 4) === todayStr().slice(0, 4) ? {} : { year: '2-digit' }) });
+/** Where both do not fit: the PO tracker or the posts. */
+function poTab(on) { const v = document.querySelector('.nfeed'); if (!v) return; v.classList.toggle('po-on', on); v.querySelectorAll('.po-t button').forEach(b => { b.classList.toggle('on', !!b.getAttribute('data-w') === on); }); }
+function poLoad() {
+  if (!me) return; PO.at = Date.now(); const u = token, n = ++PO.n;
+  srv('poList', token, PO.page).then(r => { if (u !== token || n !== PO.n) return; PO.err = ''; PO.data = r; PO.page = r.page; renderPo(); })
+    .catch(e => { if (u !== token || n !== PO.n) return; if (/session has expired|not logged in|no longer active/i.test(e.message)) return handleServerError(e); PO.err = e.message; renderPo(); });
+}
+function poRow(r) {
+  const c = (label, html, cls) => `<td data-l="${label}"${cls ? ` class="${cls}"` : ''}>${html}</td>`, name = escapeHtml(r.sku);
+  return `<tr data-po="${r.id}">${c('SKU', `<b>${name}</b>${r.poNo ? `<small>${escapeHtml(poNoText(r.poNo))}</small>` : ''}`, 'po-s')}${c('PO Qty', poNum(r.poQty), 'po-n')}${c('PO Date', poDay(r.poDate))}
+    ${c('Dispatch Date', `<input type="date" id="pd_${r.id}" value="${r.dispatchDate}" min="2020-01-01" max="2099-12-31" aria-label="Dispatch date of ${name}">`)}${c('Delivery Qty', `<input type="number" id="pq_${r.id}" inputmode="numeric" min="1" step="1" value="${r.deliveryQty || ''}" placeholder="Qty" aria-label="Delivery quantity of ${name}">`)}
+    ${c('Status', `<select id="ps_${r.id}" class="${r.status}" aria-label="Status of ${name}">${Object.keys(PO_ST).map(k => `<option value="${k}"${k === r.status ? ' selected' : ''}>${PO_ST[k]}</option>`).join('')}</select>`)}
+    ${c('Received Qty', r.status === 'received' ? `<button type="button" class="po-r" data-p="qty" title="Change the received quantity">${poNum(r.receivedQty)}</button>` : '<span class="mut">–</span>', 'po-n')}
+    <td class="po-x">${me.role === 'admin' || r.by === me.id ? `<button type="button" data-p="del" aria-label="Remove ${name}">${nbIcon('x', 16)}</button>` : ''}</td></tr>`;
+}
+/** force: also while a cell has the cursor (after its own saving). Otherwise what is being typed is left alone. */
+function renderPo(force) {
+  const v = nb$('poBox'); if (!v || !me) return; const d = PO.data, a = document.activeElement, inside = a && v.contains(a);
+  if (!force && inside && /^(INPUT|SELECT)$/.test(a.tagName)) return;
+  const body = !d ? (PO.err ? `<p class="mut">${escapeHtml(PO.err)}</p><button type="button" class="nb2" data-p="again">Try again</button>` : Array(4).fill('<div class="nsk"><i></i><i></i></div>').join(''))
+    : !d.total ? '<p class="mut">Nothing here yet. Add the first order with Add PO.</p>'
+    : `<table><thead><tr>${['SKU', 'PO Qty', 'PO Date', 'Dispatch Date', 'Delivery Qty', 'Status', 'Received Qty'].map(x => `<th scope="col">${x}</th>`).join('')}<th></th></tr></thead><tbody>${d.list.map(poRow).join('')}</tbody></table>${d.pages > 1 ? `<div class="po-f"><span class="mut">${d.page * 10 + 1} to ${d.page * 10 + d.list.length} of ${d.total}</span><button type="button" class="nb2" data-p="new" ${d.page ? '' : 'disabled'}>Newer</button><button type="button" class="nb2" data-p="old" ${d.page < d.pages - 1 ? '' : 'disabled'}>Older</button></div>` : ''}`;
+  const html = `<div class="po-h"><h2>PO tracker</h2><button type="button" class="nb1" data-p="add">Add PO</button></div>${body}`;
+  if (!force && v._h === html && v.firstChild) return;
+  const id = inside ? a.id : ''; v.innerHTML = html; v._h = html; if (id && nb$(id)) nb$(id).focus({ preventScroll: true });
+}
+async function poSave(id, x) {
+  const u = token; setSyncStatus('Saving…', 'saving');
+  try { const r = await srv('poSet', token, id, x); if (u !== token) return; PO.n++; setSyncStatus('Saved'); if (PO.data) PO.data.list = PO.data.list.map(y => (y.id === id ? r : y)); const a = document.activeElement; renderPo(!(a && /^p[dq]_/.test(a.id))); }
+  catch (e) { if (u !== token) return; renderPo(true); handleServerError(e); poLoad(); }
+}
+async function poReceived(r) {
+  const v = await showDialog({ title: 'How many pieces were received?', message: r.sku + '\nPO quantity ' + poNum(r.poQty) + (r.deliveryQty ? ', delivery quantity ' + poNum(r.deliveryQty) : ''), showInput: true, inputType: 'number', inputValue: String(r.receivedQty || r.deliveryQty || r.poQty), inputPlaceholder: 'Received quantity', confirmLabel: 'Received' });
+  if (v === null) return renderPo(true);
+  if (!/^\d+$/.test(v.trim()) || !Number(v)) { showToast('Enter the received quantity in whole pieces.', 'error'); return poReceived(r); }
+  return poSave(r.id, { status: 'received', receivedQty: Number(v) });
+}
+function poMount() {
+  const v = nb$('poBox'), rowOf = t => { const x = t.closest('[data-po]'); return x && PO.data && PO.data.list.find(r => r.id === x.getAttribute('data-po')); };
+  // A date is saved once it is complete; an emptied one only when the cursor has left it (a half-typed date also reads as empty).
+  const date = (t, r, left) => { const d = t.value; if (d === r.dispatchDate) return; if (d ? d < '2020' || d > '2100' : !left || t.validity.badInput) { if (left) t.value = r.dispatchDate; return; } poSave(r.id, { dispatchDate: d }); r.dispatchDate = d; };
+  v.addEventListener('change', e => {
+    const t = e.target, r = rowOf(t), k = t.id.slice(0, 3); if (!r) return;
+    if (k === 'pd_') return date(t, r, document.activeElement !== t);
+    if (k === 'ps_') return t.value === 'received' ? poReceived(r) : poSave(r.id, { status: t.value });
+    if (t.validity.badInput || (t.value && !/^[1-9]\d*$/.test(t.value))) { t.value = r.deliveryQty || ''; nbShake(t); return showToast('Enter the delivery quantity in whole pieces.', 'error'); }
+    poSave(r.id, { deliveryQty: t.value });
+  });
+  v.addEventListener('focusout', e => { const r = rowOf(e.target); if (r && /^pd_/.test(e.target.id)) date(e.target, r, true); });
+  v.addEventListener('click', async e => {
+    const b = e.target.closest('button'), p = b && b.getAttribute('data-p'), r = b && rowOf(b); if (!p) return;
+    if (p === 'add') return openPoForm(); if (p === 'again') { PO.err = ''; renderPo(); return poLoad(); }
+    if (p === 'new' || p === 'old') { PO.page += p === 'old' ? 1 : -1; b.disabled = true; return poLoad(); }
+    if (p === 'qty') return poReceived(r);
+    if (p === 'del' && await showDialog({ title: 'Remove this line?', message: r.sku + ', ' + poNum(r.poQty) + ' pieces of ' + poDay(r.poDate) + '. The order itself stays in Projections.', confirmLabel: 'Remove', danger: true })) { try { await srv('poRemove', token, r.id); poLoad(); } catch (err) { handleServerError(err); } }
+  });
+}
+/** SKU (3 letters, then the Inventory's suggestions), then its order from Projections, or quantity and date by hand. */
+function openPoForm() {
+  const o = document.createElement('div'); let sku = '', orders = null, pick = '', note = '', seq = 0; o.className = 'overlay show nform';
+  o.innerHTML = `<div class="modal"><div class="modal-header"><h2>Add PO</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body"><label class="nl">SKU<input id="pfSku" autocomplete="off" maxlength="120" placeholder="Type 3 letters"></label><div id="pfList"></div><div id="pfOrd"></div></div><div class="nform-f"><button type="button" class="nb1" id="pfOk" disabled>Add to the PO tracker</button></div></div>`;
+  document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(), gone = () => !o.isConnected;
+  const list = () => {
+    const s = q('#pfSku').value.trim().toLowerCase(), box = q('#pfList'), say = t => { box.innerHTML = t ? `<p class="mut">${escapeHtml(t)}</p>` : ''; };
+    if (sku) return say(''); if (s.length < 3) return say(s ? 'Type at least 3 letters.' : ''); if (!PO.skus) return say(note || 'Loading the SKUs…');
+    const words = s.split(/\s+/), hit = PO.skus.filter(x => words.every(w => x.toLowerCase().includes(w))).sort((a, b) => b.toLowerCase().startsWith(s) - a.toLowerCase().startsWith(s) || a.localeCompare(b)), more = hit.length - 30;
+    if (!hit.length) return say('No SKU in the Inventory matches.');
+    box.innerHTML = hit.slice(0, 30).map(x => `<button type="button" class="pf-o" data-sku="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('') + (more > 0 ? `<p class="mut">${more} more. Type more letters.</p>` : '');
+  };
+  const ord = () => {
+    const box = q('#pfOrd'); q('#pfOk').disabled = !sku || !orders; if (!sku) { box.innerHTML = ''; return; }
+    if (!orders) { box.innerHTML = '<p class="mut">Looking for its orders in Projections…</p>'; return; }
+    box.innerHTML = `${orders.length ? '<h3>Order from Projections</h3>' : `<p class="mut">${escapeHtml(note || 'No order for this SKU in Projections. Enter it by hand.')}</p>`}${orders.map(x => `<label class="pf-o${x.here ? ' off' : ''}"><input type="radio" name="pfo" value="${escapeHtml(x.id)}" ${x.here ? 'disabled' : ''} ${pick === x.id ? 'checked' : ''}><span><b>${poNum(x.qty)} pieces</b>, ${poDay(x.date)}${x.poNo ? ', ' + escapeHtml(poNoText(x.poNo)) : ''}</span>${x.here ? '<small>Already added</small>' : x.done ? '<small>Completed</small>' : ''}</label>`).join('')}
+      ${orders.length ? `<label class="pf-o"><input type="radio" name="pfo" value="" ${pick ? '' : 'checked'}><span>Another order, by hand</span></label>` : ''}<div id="pfHand"${pick ? ' hidden' : ''}><label class="nf"><span>PO quantity</span><input type="number" id="pfQty" inputmode="numeric" min="1" step="1"></label><label class="nf"><span>PO date</span><input type="date" id="pfDate" value="${todayStr()}" min="2020-01-01" max="2099-12-31"></label></div>`;
+    box.querySelectorAll('[name=pfo]').forEach(i => { i.onchange = () => { pick = i.value; q('#pfHand').hidden = !!pick; }; });
+  };
+  const choose = x => {
+    sku = x; orders = null; pick = ''; note = ''; const n = ++seq; q('#pfSku').value = x; list(); ord();
+    srv('poOrders', token, x).then(r => { if (gone() || n !== seq) return; orders = r; const f = r.find(y => !y.here && !y.done) || r.find(y => !y.here); pick = f ? f.id : ''; ord(); })
+      .catch(e => { if (gone() || n !== seq) return; orders = []; note = 'The orders could not be read (' + e.message + '). You can enter it by hand.'; ord(); });
+  };
+  q('#pfSku').oninput = () => { if (sku) { sku = ''; seq++; ord(); } list(); };
+  q('#pfSku').onkeydown = e => { const f = q('#pfList [data-sku]'); if (e.key === 'Enter' && f) { e.preventDefault(); choose(f.getAttribute('data-sku')); } };
+  q('#pfList').onclick = e => { const b = e.target.closest('[data-sku]'); if (b) choose(b.getAttribute('data-sku')); };
+  q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#pfSku').value.trim()) shut(); });
+  q('#pfOk').onclick = async () => {
+    const x = { sku }; if (pick) x.orderId = pick; else { x.qty = q('#pfQty').value; x.date = q('#pfDate').value; if (!/^[1-9]\d*$/.test(x.qty)) { nbShake(q('#pfQty')); return showToast('Enter the PO quantity in whole pieces.', 'error'); } if (!x.date) { nbShake(q('#pfDate')); return showToast('Choose the PO date.', 'error'); } }
+    const done = startButtonBusy(q('#pfOk'), 'Adding…'); try { await srv('poAdd', token, x); shut(); boardToast('Added to the PO tracker'); PO.page = 0; poLoad(); } catch (err) { done(); handleServerError(err); }
+  };
+  srv('poSkus', token).then(l => { PO.skus = l; }).catch(e => { note = 'The SKUs could not be read: ' + e.message; }).then(() => { if (!gone()) list(); });
+  setTimeout(() => q('#pfSku').focus(), 50);
+}
+setInterval(() => { if (me && token && !document.hidden && currentView === 'feed' && Date.now() - PO.at > 60000) poLoad(); }, 20000);
 
 /* ---- Chats ---- */
 renderChats = function () { NB_OLD.renderChats(); nb$('newChatBtn').textContent = 'New chat'; const g = nb$('newGroupBtn'); if (g) g.textContent = 'New group'; nb$('chatSearch').placeholder = 'Find in chats'; nb$('chatSearch').previousSibling.textContent = ''; };
