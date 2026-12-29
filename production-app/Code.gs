@@ -209,7 +209,7 @@ const API_FUNCTIONS = {
   correctBatch, moveList, saveMove, decideMove, confirmLot, materialBalance, orderList, saveOrder, setOrderStatus,
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, projectionSkus, karigarLedger, setMachineKarigar, poAppSync,
-  completeShort, holdJob, resumeJob, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
+  completeShort, holdJob, resumeJob, deleteJobs, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
   cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
@@ -819,6 +819,7 @@ function cleanLines_(lines, claim, karigarId) {
     if (wo) { // counted against a work order: its item, and it must be this karigar's
       const o = orders[wo];
       if (!o) throw new Error('Unknown work order: ' + wo);
+      if (o.status === 'CANCELLED') throw new Error(wo + ' was deleted by an admin: it cannot be counted.');
       if (karigarId && o.karigarId !== karigarId) throw new Error(wo + ' is not this karigar\'s work order.');
       const good = Number(l.good) || 0, rej = Number(l.rejected) || 0, half = Number(l.half) || 0;
       if (good < 0 || rej < 0 || half < 0 || good % 1 || rej % 1 || half % 1) throw new Error('Counts must be whole numbers.');
@@ -1412,6 +1413,7 @@ function machineState_() {
       const w = waiting[o.id];
       const rq = readQtyReqs_().filter(x => x.wo === o.id && x.status === 'PENDING')[0];
       return { id: o.id, matShort: o.open ? orderMaterial_(o).filter(x => x.short > 0) : [],
+        counted: o.open && readLines_().some(l => l.workOrder === o.id), given: o.open && !o.offMachine ? jobGiven_(o.id) : [], cutUsed: o.cutUsed,
         qtyReq: rq ? { id: rq.id, newQty: rq.newQty, oldQty: rq.oldQty, newItem: rq.newItem && rq.newItem !== o.item ? rq.newItem : '', reason: rq.reason, by: rq.by, byName: staffName_(rq.by), at: rq.at,
           material: o.open && !(rq.newItem && rq.newItem !== o.item) ? qtyChangeMaterial_(o, rq.newQty) : [] } : null, karigarId: o.karigarId, karigar: names[o.karigarId] || o.karigarId, item: o.item, qty: o.qty, received: o.received,
         remaining: o.remaining, extra: o.extra, date: o.date, target: o.target, late: o.late, rate: o.rate, offMachine: o.offMachine,
@@ -1605,6 +1607,61 @@ function completeShort(token, id, reason) {
   return machineView(token);
 }
 
+/** All the material a job has now (given − come back), also what is no longer in its item's BOM. */
+function jobGiven_(wo) {
+  const by = memo_('jobgiven', () => {
+    const g = {};
+    readMoves_().forEach(m => {
+      if (!m.workOrder || m.status === 'REJECTED' || (m.type === 'RETURN' && m.status !== 'CONFIRMED')) return;
+      const x = g[m.workOrder] = g[m.workOrder] || {};
+      x[m.materialCode] = (x[m.materialCode] || 0) + (m.type === 'RETURN' ? -m.qty : m.qty);
+    });
+    return g;
+  })[wo] || {}, mats = materialMap_();
+  return Object.keys(by).map(c => ({ code: c, name: (mats[c] || {}).name || c, unit: (mats[c] || {}).unit || '', qty: round3_(by[c]) })).filter(x => x.qty > 0);
+}
+
+/**
+ * Super admin: deletes running jobs started by mistake (one or several SKUs of a machine; all of them or none). Everything
+ * comes back: the raw material to the store, the cut pieces to the Cutting Room. Not once pieces were counted (they are in
+ * pay and inventory). The row stays as CANCELLED (numbers are never used twice), which no list or total shows.
+ */
+function deleteJobs(token, ids, reason) {
+  const u = authStaff_(token, 'machines');
+  if (u.role !== 'SUPER') throw new Error('Only an admin (super admin) can delete a running job.');
+  ids = (Array.isArray(ids) ? ids : [ids]).map(x => String(x || '').toUpperCase()).filter((x, i, a) => x && a.indexOf(x) === i);
+  if (!ids.length) throw new Error('Choose the job to delete.');
+  reason = String(reason || '').trim();
+  if (reason.length < 3) throw new Error('Write the reason.');
+  const jobs = withLock_(() => {
+    const list = ids.map(id => {
+      const o = runningMachineJob_(id);
+      if (readLines_().some(l => l.workOrder === o.id)) throw new Error(o.id + ' already has pieces counted, so it cannot be deleted. Change its quantity to the pieces received instead: the material of the rest comes back.');
+      return Object.assign({}, o, { back: jobGiven_(o.id) });
+    });
+    const sh = sheet_(SHEET.ORDERS);
+    list.forEach(o => {
+      sh.getRange(o.row, 6).setValue('CANCELLED');
+      sh.getRange(o.row, 12).setValue("'" + todayStr_());
+      if (o.cutUsed) sh.getRange(o.row, 16).setValue(0);
+      if (o.cutLate) sh.getRange(o.row, 17).setValue(0);
+      addOrderNote_(o, 'Deleted ' + todayStr_() + ' (' + reason.slice(0, 150) + ')');
+    });
+    forget_('orders');
+    return list;
+  });
+  jobs.forEach(o => {
+    const k = readKarigars_().filter(x => x.id === o.karigarId)[0] || { id: o.karigarId, name: o.karigarId };
+    returnMoves_(u, k, o.back.map(x => ({ material: x.code, qty: x.qty })), 'Work order ' + o.id + ' deleted', o.id, todayStr_(), 'job deleted');
+    log_(u, 'JOB_DELETED', o.id, o.item + ' × ' + o.qty + ' on ' + o.machine + ' with ' + k.id + ' ' + k.name + ': ' + (o.back.length ? 'all its material came back' : 'no material had been given') +
+      (o.cutUsed ? ', ' + o.cutUsed + ' cut pieces back to the Cutting Room' : '') + ' | ' + reason);
+  });
+  forget_('givenbywo');
+  machineAdvance_(u);
+  pushInProduction_();
+  return machineView(token);
+}
+
 function holdJob(token, id, reason) {
   const u = authStaff_(token, 'machines');
   reason = String(reason || '').trim();
@@ -1711,13 +1768,13 @@ function applyJobChange_(u, wo, newQty, newItem, ref) {
 }
 
 /** Material taken back from a karigar for a work order (confirmed at once: the store gets it back). */
-function returnMoves_(u, k, lines, note, workOrder, date) {
+function returnMoves_(u, k, lines, note, workOrder, date, why) {
   if (!lines.length) return [];
   const ids = withLock_(() => {
     const sh = sheet_(SHEET.MOVES), mats = materialMap_();
     let n = sh.getLastRow();
     const rows = lines.map(l => ['M-' + ('000' + (n++)).slice(-4), "'" + (date || todayStr_()), 'RETURN', k.id, l.material, round3_(Number(l.qty)), note,
-      u.id, nowStr_(), 'CONFIRMED', u.id + ' (quantity change)', nowStr_(), workOrder || '', (mats[l.material] || {}).unitCost === null || !mats[l.material] ? '' : mats[l.material].unitCost]);
+      u.id, nowStr_(), 'CONFIRMED', u.id + ' (' + (why || 'quantity change') + ')', nowStr_(), workOrder || '', (mats[l.material] || {}).unitCost === null || !mats[l.material] ? '' : mats[l.material].unitCost]);
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
     forget_('moves');
     return rows.map(r => r[0]);
@@ -5480,7 +5537,7 @@ function forget_() {
     delete MEMO[arguments[i]];
     if (arguments[i] === 'lines') delete MEMO.batches; // batches carry their lines
   }
-  ['payadj', 'itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
+  ['payadj', 'itemmap', 'orderprog', 'balances', 'ordermap', 'mstate', 'cuttings', 'givenbywo', 'jobgiven', 'postate', 'chsales', 'skumap', 'products', 'prodorders', 'qtyreqs', 'pledger', 'storemap', 'fixedmap', 'repairs', 'allbills', 'fgbills', 'fgstate', 'porderlist'].forEach(k => { delete MEMO[k]; });
   Object.keys(MEMO).forEach(k => { if (k.indexOf('rows|') === 0) delete MEMO[k]; });
 }
 

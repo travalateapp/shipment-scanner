@@ -208,6 +208,12 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   will not come now. With a reason, the job is marked **completed** at what was received (Work orders "1 fewer"), the machine
   is free and the next job starts. No count, photo or material check. The missing pieces stay with the karigar as a
   **balance** in the Karigar ledger, with their material (settled as above). Note and Change log keep the reason.
+- **🗑 Delete job** (machine window, super admin only, Dec 2026): for a running job started by mistake. With several SKUs on the
+  machine each SKU has its own **Delete job**, and **Delete all N SKUs** removes them together. The window lists what goes
+  back: all the raw material given for the job returns to the store and the cut pieces it took return to the Cutting Room; a
+  reason is needed. The job leaves every list (its row stays in Work Orders as CANCELLED). Not possible once pieces are
+  counted (use Change quantity), while it waits for count 2, or with a change request open. The machine's next job then
+  starts by itself. Logged as JOB_DELETED.
 - **⏸ Put on hold / wait list** (machine window, staff with "machines"): the karigar has to switch to another product (a
   machine restriction …). With a reason, the job leaves the machine (status **HOLD**, Closed On = on hold since) and keeps
   its quantity, rate and material; what is still to make stays **in production** (Inventory, Projections, material with
