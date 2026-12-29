@@ -69,8 +69,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     **Jaipur Plans**). Every work order of the SKU made after the plan (Machine Dashboard) uses it up, oldest plan first; a removed job
     gives it back. Hover (or tap) the quantity: planned, given to machines, left, and **change** (0 removes it).
   - **🚚 Vendors**: **🔗 Link Existing PO** (the PO line gives the quantity) or **📄 Create New PO** (quantity and deliver by are in the form).
-    Without the PO App connected: a plain vendor order. The new column **Vendors** shows only the total quantity on
-    open vendor orders (red = late); hover (or tap) for the details: vendor, PO, date, received, due date, PDF, Send, 🔗 PO, and
+    Without the PO App connected: a plain vendor order. The new column **Vendors** shows only what is still to come on
+    open vendor orders (red = late; it replaced the column Ordered); hover (or tap) for the details: vendor, PO, date, received, due date, PDF, Send, 🔗 PO, and
     received / remove while nothing came (a partly received order is completed in Stock & bills → Orders).
   - **To Plan** (was Suggest) = Needed − (stock + in production + next jobs + planned in Jaipur + on order). Planned pieces also count in
     Cover, the factory's hours, Material Room → Suggest and what the shipment planner shows as coming from the karigars.
@@ -303,7 +303,7 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
     (ignoring spaces, dashes and capitals); the others, and Swiggy / Zepto codes not linked in the planner, are listed to
     map; "Mapped channel SKUs" (collapsed) to change one. Sheet **SKU Map**.
   - **Products:** **Needed 30 d** (split per platform + Blinkit ROs not shipped), **a day** (the planner's per day),
-    **stock** (Inventory App, latest value), in production, next jobs, **Jaipur** (planned), **Vendors**, on order, **cover** in days and
+    **stock** (Inventory App, latest value), in production, next jobs, **Jaipur** (planned), **Vendors** (still to come), **cover** in days and
     **To Plan**. Filters: All · To reorder · Jaipur Factory ·
     Other vendors.
   - **Plan** per product: see **Simple Plan** above. Sheet **Products** keeps the source (where it was planned last) and the **man
