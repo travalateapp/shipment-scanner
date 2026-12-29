@@ -3,6 +3,7 @@
 import { context, parseJson, row, SameRequest } from './lib.js';
 import { MAX_FILE, openStored, storeFile } from './files.js';
 import { backupStep, importStep } from './sheets.js';
+import { answerLink, tableLink, tableOpen } from './portal.js';
 
 export const pick = (from, names) => Object.fromEntries(names.trim().split(/\s+/).map(n => { if (typeof from[n] !== 'function') throw new Error('missing ' + n); return [n, from[n]]; }));
 /** For older pages that still ask for a file as text. */
@@ -46,6 +47,9 @@ async function answered(cx, rid, tries) {
   }
 }
 
+/** Only for our own Workers: export const PortalLink = portalLink(app). See portal.js. */
+export const portalLink = app => ({ fetch: (request, env, exec) => answerLink(request, (step, b) => tableLink(context(env, exec), app, step, b)) });
+
 export function server(app) {
   app.reads = new Set(app.reads.trim().split(/\s+/));
   return {
@@ -70,7 +74,8 @@ export function server(app) {
         if (path.startsWith('/import/') && post) return json({ ok: true, result: await importStep(cx, request, url, app) });
         if (path === '/backup/file' && get) { await backupStep(cx, request, new URL('/backup/tabs', url), app); return await send({ fileId: url.searchParams.get('id') || '-' }); }
         if (path.startsWith('/backup/') && get) return json({ ok: true, result: await backupStep(cx, request, url, app) });
-        if (path === '/health') return json({ ok: true, app: app.name });
+        if (path === '/health') return json({ ok: true, app: app.name, portal: !!app.portal });
+        if (path === '/portal' && get && app.portal) return await tableOpen(cx, app, url.searchParams.get('code') || '');
         return json({ ok: false, error: 'Not found.' }, 404);
       } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }); }
     },

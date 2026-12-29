@@ -27,8 +27,9 @@ if (step === 'prepare') {
   const own = readFileSync(toml, 'utf8').includes(`database_name = "${app}"`); // apps on shared/gas keep their data in a Durable Object
   let db = own ? must(await api('/d1/database?per_page=100&name=' + app), 'Database').find(d => d.name === app) : null;
   if (!own) say('Data: in the app itself (Durable Object)'); else if (!db) { db = must(await api('/d1/database', 'POST', { name: app, primary_location_hint: 'apac' }), 'New database'); say('Database made: ' + app); } else say('Database found: ' + app);
-  const bucket = app + '-files', has = await api('/r2/buckets/' + bucket);
-  if (has.ok) say('File storage found: ' + bucket);
+  const bucket = app + '-files', files = readFileSync(toml, 'utf8').includes('[[r2_buckets]]'), has = files ? await api('/r2/buckets/' + bucket) : null;
+  if (!files) say('File storage: not needed');
+  else if (has.ok) say('File storage found: ' + bucket);
   else if (has.status === 404) { must(await api('/r2/buckets', 'POST', { name: bucket, locationHint: 'apac' }), 'New file storage'); say('File storage made: ' + bucket); }
   else stop(`File storage: Cloudflare answered "${has.why}". Is R2 turned on?`);
   // Every [[d1_databases]] block gets the ID of the database it names (an app may also read another app's database).

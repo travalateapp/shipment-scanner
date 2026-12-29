@@ -87,9 +87,11 @@ function setup() {
   if (del && del.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(del);
 }
 
-function doGet() {
+function doGet(e) {
   const t = HtmlService.createTemplateFromFile('Index');
   t.company = getSettings_()['Company Name'] || 'Purchase Orders';
+  const pass = String((e && e.parameter && e.parameter.portal) || '');
+  t.portal = portalPassOk_(pass) ? pass : ''; // opened from portals.travalate.workers.dev: no PIN is asked
   return t.evaluate()
     .setTitle(t.company + ' – Purchase Orders')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -101,7 +103,26 @@ function doGet() {
 /** Throws PIN_REQUIRED (the page then asks for the PIN) when Settings has an App PIN and it doesn't match. */
 function checkPin_(pin) {
   const want = String(getSettings_()['App PIN'] || '').trim();
-  if (want && String(pin || '').trim() !== want) throw new Error('PIN_REQUIRED');
+  if (want && String(pin || '').trim() !== want && !portalPassOk_(pin)) throw new Error('PIN_REQUIRED');
+}
+
+/**
+ * Portals (portals.travalate.workers.dev) opens this app without asking for the PIN: the Production App, which has the API
+ * Secret, asks for a pass (doPost, action portalPass) and it comes back in the link as ?portal=. The page then sends it
+ * in the place of the PIN. A pass ends 6 hours after it was last used.
+ */
+function portalPass_() {
+  const pass = 'P' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  CacheService.getScriptCache().put('portal_' + pass, '1', 21600);
+  return pass;
+}
+function portalPassOk_(pass) {
+  pass = String(pass || '');
+  if (!/^P[0-9a-f]{64}$/.test(pass)) return false;
+  const cache = CacheService.getScriptCache();
+  if (!cache.get('portal_' + pass)) return false;
+  cache.put('portal_' + pass, '1', 21600);
+  return true;
 }
 
 function getInitData(pin) {
@@ -407,7 +428,8 @@ function doPost(e) {
     const want = String(getSettings_()['API Secret'] || '').trim();
     if (!want || String(req.secret || '') !== want) throw new Error('Unauthorized.');
     ensureSchema_();
-    if (req.action === 'vendorInfo') out = apiVendorInfo_(req.vendor);
+    if (req.action === 'portalPass') out = { pass: portalPass_() };
+    else if (req.action === 'vendorInfo') out = apiVendorInfo_(req.vendor);
     else if (req.action === 'createPO') out = apiCreatePo_(req.po || {});
     else if (req.action === 'getPdf') out = getPdf_(String(req.poNumber || ''));
     else if (req.action === 'poStatus') out = apiPoStatus_(req.poNumbers || []);

@@ -296,6 +296,8 @@
 
   let PIN = '';
   try { PIN = localStorage.getItem('poAppPin') || ''; } catch (e) { /* storage blocked */ }
+  const PORTAL_PASS = <?!= JSON.stringify(portal) ?>; // opened from Portals: used in the place of the PIN, never kept
+  if (PORTAL_PASS) PIN = PORTAL_PASS;
   let pinRetry = null; // call to repeat after the PIN is entered
 
 /** google.script.run for the whole page: shows the Maintenance Mode screen when the server answers with it, and sends

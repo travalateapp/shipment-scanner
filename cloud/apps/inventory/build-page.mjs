@@ -16,6 +16,18 @@ swap('request', 'JSON.stringify({ fn, args, rid:', 'JSON.stringify({ fn, args, p
 swap('answer', '      if (!res || !res.ok) throw new Error((res && res.error) || "Something went wrong.");\n', `      if (res && res.pass) keepPass(res.pass);
       if (res && !res.ok && /^Please sign in with your PIN first/.test(res.error)) { keepPass(""); if (currentUser) doLogout(); }
       if (!res || !res.ok) throw new Error((res && res.error) || "Something went wrong.");\n`);
+// Signed in from portals.travalate.workers.dev: the page opens as that person. Kept in this tab only, and only while it is open:
+// a reload stays signed in, a tab brought back later does not. '@portal-pin': see shared/gas/portal.js.
+swap('signed in from Portals', '      fillLoginEmployeeDropdown_(initData.employees);\n    })\n    .withFailureHandler(err => showStatus("Failed to load form data: "', `      fillLoginEmployeeDropdown_(initData.employees);
+      let p = null; try { p = JSON.parse(sessionStorage.getItem("ti_portal") || "null"); } catch (e) { p = null; }
+      if (p && !currentUser && initData.employees.includes(p.name) && (!p.at || Date.now() - p.at < 60000)) {
+        currentUser = { name: p.name, isAdmin: p.isAdmin === true, pin: "@portal-pin" };
+        const here = () => { if (!currentUser || currentUser.pin !== "@portal-pin") return clearInterval(beat); try { sessionStorage.setItem("ti_portal", JSON.stringify({ name: p.name, isAdmin: p.isAdmin, at: Date.now() })); } catch (e) { /* no storage */ } };
+        const beat = setInterval(here, 10000); here(); showApp();
+      }
+    })
+    .withFailureHandler(err => showStatus("Failed to load form data: "`);
+swap('signing out', 'function doLogout() {\n', 'function doLogout() {\n  try { sessionStorage.removeItem("ti_portal"); if (currentUser && currentUser.pin === "@portal-pin") localStorage.removeItem("ti_pass"); } catch (e) { /* no storage */ }\n');
 // The same as tools/build-page.mjs: the page says whether it opened properly; screens.json and screens.txt are for the Android app.
 const first = html.search(/<script/i); html = html.slice(0, first) + '<script>\n' + readFileSync(at('../../tools/screens-state.js'), 'utf8').trim() + '\n</script>\n' + html.slice(first);
 const v = Number(process.env.SCREENS_V) || Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: at('.').pathname, encoding: 'utf8' }));
