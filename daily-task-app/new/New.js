@@ -269,7 +269,8 @@ gotoTask = function (id) { const b = CH.briefs[id]; if (!b || b.gone || b.privat
 openTaskFromPush = function (ref) { if (currentView !== 'home' && currentView !== 'table') switchView('home'); NB.first = false; nbOpenTask(ref.split(':')[0]); };
 
 /* ---- New task ---- */
-openTaskForm = function (edit, who) {
+/** text: words taken over from somewhere else (a note of an SOP). They stay as written: “since friday” in them is not a deadline. */
+openTaskForm = function (edit, who, text) {
   if (edit) { NB_OLD.openTaskForm(edit); return; }
   const o = document.createElement('div'), people = quickPeople(), chosen = who && who.length ? who.slice() : [me.id]; o.className = 'overlay show nform';
   o.innerHTML = `<div class="modal"><div class="modal-header"><h2>New task</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body">
@@ -280,19 +281,19 @@ openTaskForm = function (edit, who) {
       <label class="nf"><span>Repeats</span><select id="nfRep"><option value="">Never</option><option value="week">Every week</option><option value="month">Every month</option></select></label><label class="nf"><span>Priority</span><select id="nfPri"><option value="">Normal</option><option value="urgent">Urgent</option><option value="high">High</option><option value="low">Low</option></select></label>
       <label class="nf" id="nfPrivL"><span>Only I can see it, not even admins</span><input type="checkbox" id="nfPriv"></label></details></div><div class="nform-f"><button type="button" class="nb1" id="nfOk">Add task</button></div></div>`;
   document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(), name = id => (id === me.id ? 'Me' : (people.find(p => p.id === id) || {}).name || id);
-  const parsed = () => parseQuick(q('#nfName').value, people, me.id, todayStr(), chosen[0]), named = p => /(^|\s)@/.test(q('#nfName').value) && !(p.people.length === 1 && p.people[0] === chosen[0]);
+  const parsed = () => text ? { name: q('#nfName').value.trim(), people: [chosen[0]], unknown: [], deadline: '', dueTime: '', repeat: '', amount: 0, money: '' } : parseQuick(q('#nfName').value, people, me.id, todayStr(), chosen[0]), named = p => /(^|\s)@/.test(q('#nfName').value) && !(p.people.length === 1 && p.people[0] === chosen[0]);
   const draw = () => {
     const p = parsed(), to = named(p) ? p.people : chosen, own = to.length === 1 && to[0] === me.id;
     q('#nfWho').innerHTML = to.map(id => `<span class="ct-chip">${escapeHtml(name(id))}${to === chosen && chosen.length > 1 ? `<b data-un="${id}">✕</b>` : ''}</span>`).join('');
     q('#nfAdd').innerHTML = '<option value="">Choose a person</option>' + people.filter(x => !to.includes(x.id)).map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(name(x.id))}</option>`).join(''); q('#nfAdd').style.display = to === chosen ? '' : 'none';
     q('#nfWho').querySelectorAll('[data-un]').forEach(x => { x.onclick = () => { chosen.splice(chosen.indexOf(x.getAttribute('data-un')), 1); draw(); }; });
     q('#nfPrivL').style.display = own ? '' : 'none'; if (!own) q('#nfPriv').checked = false;
-    const v = q('#nfName').value, at = v.match(/(?:^|\s)@([^@\n]{0,30})$/), s = at ? at[1].toLowerCase() : null, hit = s === null || /\s$/.test(s) ? [] : people.filter(x => x.name.toLowerCase().split(/\s+/).some(w => w.startsWith(s)) || x.name.toLowerCase().startsWith(s)).slice(0, 6), h = q('#nfHint');
+    const v = q('#nfName').value, at = !text && v.match(/(?:^|\s)@([^@\n]{0,30})$/), s = at ? at[1].toLowerCase() : null, hit = s === null || /\s$/.test(s) ? [] : people.filter(x => x.name.toLowerCase().split(/\s+/).some(w => w.startsWith(s)) || x.name.toLowerCase().startsWith(s)).slice(0, 6), h = q('#nfHint');
     if (hit.length) { h.innerHTML = hit.map(x => `<button type="button" class="qa-tag" data-n="${escapeHtml(x.name)}">@${escapeHtml(x.name)}</button>`).join(''); h.querySelectorAll('button').forEach(x => { x.onmousedown = e => e.preventDefault(); x.onclick = () => { q('#nfName').value = v.slice(0, v.length - at[1].length) + x.getAttribute('data-n') + ' '; q('#nfName').focus(); draw(); }; }); return; }
     const tags = [p.deadline ? 'By ' + dueLabel(p.deadline) + (p.dueTime ? ', ' + timeOfDay(p.dueTime) : '') : '', p.amount ? rupees(p.amount) + (p.money === 'get' ? ' to collect' : ' to pay') : '', repeatLabel(p.repeat)].filter(Boolean);
-    h.innerHTML = p.unknown.map(x => `<span class="qa-tag bad">Who is @${escapeHtml(x)}?</span>`).join('') + (tags.map(x => `<span class="qa-tag">${escapeHtml(x)}</span>`).join('') || (v.trim() ? '' : 'You can add @Name, tomorrow, 3pm, ₹2,700 or every week.'));
+    h.innerHTML = p.unknown.map(x => `<span class="qa-tag bad">Who is @${escapeHtml(x)}?</span>`).join('') + (tags.map(x => `<span class="qa-tag">${escapeHtml(x)}</span>`).join('') || (v.trim() || text ? '' : 'You can add @Name, tomorrow, 3pm, ₹2,700 or every week.'));
   };
-  q('#nfName').oninput = draw; q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#nfName').value.trim()) shut(); });
+  if (text) q('#nfName').value = text; q('#nfName').oninput = draw; q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && q('#nfName').value.trim() === (text || '')) shut(); });
   q('#nfAdd').onchange = e => { const id = e.target.value; if (!id) return; if (chosen.length === 1 && chosen[0] === me.id) chosen[0] = id; else chosen.push(id); draw(); };
   q('#nfBy').onchange = e => { q('#nfDate').hidden = e.target.value !== 'd'; if (e.target.value === 'd') q('#nfDate').focus(); };
   q('#nfOk').onclick = async () => {
@@ -399,7 +400,7 @@ function sopRow(r) {
   const pill = { later: '', now: own ? '' : nbPill('Not started yet', 'warn'), doing: nbPill('Doing', 'warn'), late: nbPill('Doing, past the end time', 'bad'), done: nbPill('Done', 'ok'), missed: nbPill('Missed', 'bad'), left: nbPill('Not finished', 'bad') }[st], open = work || SOP.open[r.id];
   return `<article class="sr" data-sop="${r.id}"><div class="sr-t">${sopTime(r)}</div><div class="nt"><b>${escapeHtml(r.name)}</b><span>${escapeHtml(sopWho(r))}</span></div>
     ${pill}${st === 'now' && own ? '<button type="button" class="nb1" data-s="start">Start</button>' : ''}${begin && !work ? `<button type="button" class="nb2" data-s="open" aria-expanded="${!!open}">${open ? 'Hide' : notes.length === 1 ? '1 note' : notes.length + ' notes'}</button>` : ''}
-    ${begin && open ? `<div class="sr-in"><ul>${[[begin, 'Started']].concat(notes.map(e => [e, e.text]), end ? [[end, 'Finished']] : []).map(([e, x]) => `<li><time>${at(e)}</time><span${e.type === 'note' ? '' : ' class="mut"'}>${escapeHtml(x)}${r.people.length > 1 || e.type === 'note' && !own ? `<small> ${escapeHtml(e.by === me.id ? 'You' : personLabel(e.by))}</small>` : ''}</span></li>`).join('')}</ul>
+    ${begin && open ? `<div class="sr-in"><ul>${[[begin, 'Started']].concat(notes.map(e => [e, e.text]), end ? [[end, 'Finished']] : []).map(([e, x]) => `<li><time>${at(e)}</time><span${e.type === 'note' ? '' : ' class="mut"'}>${escapeHtml(x)}${r.people.length > 1 || e.type === 'note' && !own ? `<small> ${escapeHtml(e.by === me.id ? 'You' : personLabel(e.by))}</small>` : ''}</span>${e.type === 'note' ? `<button type="button" class="nb2" data-s="task" data-n="${r.log.indexOf(e)}">Create Task</button>` : ''}</li>`).join('')}</ul>
       ${work ? `<div class="sr-w"><textarea id="sn_${r.id}" rows="1" maxlength="500" placeholder="What was done?" aria-label="What was done?"></textarea><button type="button" class="nb2" data-s="note">Add note</button><button type="button" class="nb1" data-s="done">Finish</button></div>` : ''}</div>` : ''}</article>`;
 }
 /** Set, but not for today: always shown, with the next day it comes up. */
@@ -428,6 +429,7 @@ nb$('sopView').addEventListener('click', async e => {
   if (s === 'day' || s === 'all') { SOP.all = s === 'all'; renderSop(); return sopLoad(); }
   if (s === 'open') { SOP.open[id] = !SOP.open[id]; return renderSop(); }
   const key = 'sn_' + id, text = (SOP.note[key] || '').trim(), r = (SOP.days[SOP.day] || []).find(x => x.id === id);
+  if (s === 'task') return openTaskForm(null, null, r.log[b.getAttribute('data-n')].text.trim());
   if ((s === 'note' && !text) || (s === 'done' && !text && !(r && r.log.some(x => x.type === 'note')))) { nbShake(nb$(key)); nb$(key).focus(); return showToast('Write what was done first.', 'error'); }
   const u = token, day = SOP.day, done = startButtonBusy(b, s === 'start' ? 'Starting…' : 'Saving…');
   try {
