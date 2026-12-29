@@ -1362,6 +1362,7 @@ function machWin(id) {
     h += machEndHtml(m, j);
     h = h0 + (multi ? '<div class="mwjob"><h2>SKU ' + (ix + 1) + ' of ' + js.length + ' · ' + esc(j.item) + '</h2>' + h + '</div>' : h);
   });
+  if (multi && js.every(machCanDel)) h += '<button class="btn err block" onclick="machDel(\'' + m.id + '\')">🗑 Delete all ' + js.length + ' SKUs from ' + esc(m.name) + '</button>';
   m.pending.forEach(function (p) {
     var can2 = r.canCount2 && p.batch && p.count1By !== r.me;
     h += '<div class="mstep wait"><div class="n">2</div><div class="grow"><b>' + esc(p.id) + '</b> · ' + esc(p.karigar) + ' · ' + esc(p.item) + ' × ' + p.qty +
@@ -2838,7 +2839,7 @@ function lotRate(id) {
 }
 /* Complete short / Put on hold (machine window) and the wait list (jobs on hold, resumed on the same machine). */
 function machEndHtml(m, j) {
-  if (j.batch) return '<div class="muted" style="margin-top:12px">Complete short / Put on hold: after count 2 of ' + esc(j.batch) + '.</div>';
+  if (j.batch) return '<div class="muted" style="margin-top:12px">Complete short / Put on hold' + (isSuper() ? ' / Delete' : '') + ': after count 2 of ' + esc(j.batch) + '.</div>';
   if (j.qtyReq) return '';
   var sh = j.qty - j.received;
   return '<h2 style="margin-top:14px">Can\'t finish this job now?</h2>' +
@@ -2846,7 +2847,39 @@ function machEndHtml(m, j) {
     '; the ' + sh + ' missing piece' + (sh === 1 ? ' stays' : 's stay') + ' with ' + esc(j.karigar) + ' as a balance (Karigar ledger). ' + esc(m.name) + ' is free for the next job.</div></div>' +
     (S.data.mv.canCount ? '<button class="btn sm sec" onclick="machShort(\'' + m.id + '\',\'' + j.id + '\')">Complete short</button>' : '<span class="pill" style="white-space:nowrap" title="Only staff with the Count 1 permission">Count 1 staff only</span>') + '</div>' +
     '<div class="mstep"><div class="n">⏸</div><div class="grow"><b>Put on hold</b> <span class="muted">(switch to another product)</span><div class="muted">The job goes on the wait list with its material; resume it later on ' + esc(m.name) + ' with ' + esc(j.karigar) + '.</div></div>' +
-    '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\',\'' + j.id + '\')">Put on hold</button></div>';
+    '<button class="btn sm sec" onclick="machHold(\'' + m.id + '\',\'' + j.id + '\')">Put on hold</button></div>' + machDelHtml(m, j);
+}
+/*
+ * Delete a running job started by mistake (super admin only): one SKU, or all SKUs of the machine at once. All its raw
+ * material and cut pieces come back. Not once pieces were counted.
+ */
+function machCanDel(j) { return isSuper() && !j.batch && !j.qtyReq && !j.received && !j.counted; }
+function machDelHtml(m, j) {
+  if (!isSuper()) return '';
+  var ok = machCanDel(j);
+  return '<div class="mstep"><div class="n">🗑</div><div class="grow"><b>Delete job</b> <span class="muted">(started by mistake, admins only)</span><div class="muted">' +
+    (ok ? 'Removes ' + esc(j.item) + ' × ' + j.qty + ' completely; all its raw material goes back.' : 'Pieces are already counted, so it cannot be deleted. Change the quantity to the pieces received: the material of the rest comes back.') + '</div></div>' +
+    (ok ? '<button class="btn sm err" onclick="machDel(\'' + m.id + '\',\'' + j.id + '\')">Delete job</button>' : '') + '</div>';
+}
+function machDel(id, wo) {
+  var m = machOf(id), all = mJobs(m), js = wo ? all.filter(function (x) { return x.id === wo; }) : all, sum = {}, order = [], cut = 0;
+  js.forEach(function (j) { cut += j.cutUsed || 0; (j.given || []).forEach(function (x) { if (!sum[x.code]) { sum[x.code] = { name: x.name, unit: x.unit, qty: 0 }; order.push(x.code); } sum[x.code].qty += x.qty; }); });
+  modal('Delete ' + (js.length > 1 ? 'all ' + js.length + ' SKUs' : 'job') + ' · ' + m.name,
+    js.map(function (j) { return '<div class="mstep"><div class="grow"><b>' + esc(j.item) + '</b> × ' + j.qty + '<div class="muted">' + esc(j.id) + ' · ' + esc(j.karigar) + ' · started ' + d(j.date) + '</div></div></div>'; }).join('') +
+    '<h2 style="margin-top:14px">Goes back</h2>' +
+    (order.length ? order.map(function (c) { var x = sum[c]; return '<div class="lotm"><span>' + esc(x.name) + '</span><b>' + num(Math.round(x.qty * 1000) / 1000) + ' ' + esc(x.unit) + '</b></div>'; }).join('') : '<div class="muted">No raw material was given.</div>') +
+    (cut ? '<div class="lotm"><span>Cut pieces (Cutting Room)</span><b>' + cut + ' pcs</b></div>' : '') +
+    '<label class="f">Reason</label><input id="mdR" placeholder="e.g. wrong SKU started">' +
+    '<div class="muted" style="margin-top:8px">This cannot be undone. ' + (js.length < all.length ? 'The other ' + (all.length - js.length === 1 ? 'SKU stays' : all.length - js.length + ' SKUs stay') + ' on ' + esc(m.name) + '.' :
+      m.next ? esc(m.name) + ' is free, so the next job (' + esc(m.next.item) + ' × ' + m.next.qty + ') can start by itself.' : esc(m.name) + ' is free then.') + '</div>' +
+    '<button class="btn err block" id="mdB">🗑 Delete ' + (js.length > 1 ? 'all ' + js.length + ' SKUs' : esc(js[0].item)) + '</button>');
+  modalBack(function () { machWin(id); });
+  $('mdB').onclick = function () {
+    var btn = this, why = val('mdR').trim();
+    if (why.length < 3) return toast('Write the reason.');
+    busy(btn, true);
+    api('deleteJobs', S.token, js.map(function (j) { return j.id; }), why).then(function (r) { toast((js.length > 1 ? js.length + ' jobs' : js[0].id) + ' deleted: the material is back'); machReload(r); }).catch(function (e) { fail(e, btn); });
+  };
 }
 function machHoldHtml(m, j) {
   if (!m.hold || !m.hold.length) return '';
