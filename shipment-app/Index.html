@@ -10172,6 +10172,7 @@ function savePoNote_(key, text, done) {
       const r = parseRoResponse_(raw);
       if (!r || !r.success) { alert((r && r.message) || 'Could not save the note.'); done(false); return; }
       if (grnDnSession_.pos[key]) grnDnSession_.pos[key].poNote = r.note || null;
+      refreshDnPopupPoNote_();
       if (currentTabName_ === 'shipments') renderShipmentsList();
       done(true);
     })
@@ -10239,6 +10240,7 @@ function applyGrnDnNotes_(r) {
   });
   (grnDnSession_.unlinked || []).forEach(touchDn);
   if (!changed) return;
+  refreshDnPopupPoNote_();
   const noteBoxOpen = document.getElementById('poNoteModal').style.display !== 'none';
   if (currentTabName_ === 'grndn' && !grnDnDash_.editKey) renderGrnDnDashboard_();
   else if (currentTabName_ === 'shipments' && !noteBoxOpen) renderShipmentsList();
@@ -10408,6 +10410,22 @@ function openGrnPopup_(i) {
   grnDnPopupOpen_('📦 GRN · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : ''), headerBg, body);
 }
 
+/** The PO's note (the Notes column of the GRN & DN table), at the top of its debit notes, and a button to write or change it. */
+function dnPopupPoNoteHtml_(d) {
+  const n = d.poNote;
+  return `<div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;padding:8px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;font-size:13px">
+      <div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>Note on this PO</b>
+        ${n ? `<div style="white-space:pre-wrap;margin-top:2px">${escHtmlShort_(n.text)}</div>
+        <div style="color:#64748b;font-size:11px;margin-top:2px">Written by ${escHtmlShort_(n.by)} · ${escHtmlShort_(grnDnWhen_(n.at))}</div>` : '<div style="color:#64748b;margin-top:2px">No note yet.</div>'}</div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="openPoNoteModal_(this.closest('#dnPopupPoNote').getAttribute('data-key'))">${n ? 'Change the note' : 'Write a note'}</button>
+    </div>`;
+}
+/** The note changed while the debit notes are open: only the note is drawn again, so nothing typed below it is lost. */
+function refreshDnPopupPoNote_() {
+  const el = document.getElementById('dnPopupPoNote'), d = el && grnDnSession_.pos[el.getAttribute('data-key')];
+  if (d) el.innerHTML = dnPopupPoNoteHtml_(d);
+}
+
 /** 🧾 DN chip: each debit note with its lines and a PDF download. */
 function openDnPopup_(i) {
   const { s, d } = grnDnPopupTarget_(i);
@@ -10416,7 +10434,8 @@ function openDnPopup_(i) {
   if (typeof i === 'string') grnDnDashOpenKey_ = i;
   const ci = typeof i === 'string' ? -2 : i; // -2: the dashboard's PO (grnDnDashOpenKey_)
   const x = grnDnPoDeduction_(d);
-  const body = (x.accepted || x.returned ? `<div style="font-size:12px;color:#334155;margin-bottom:8px">Open DN amount <b style="color:${x.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(x.open)}</b> of ${grnDnInr_(x.total)}${x.accepted ? ' · accepted −' + grnDnInr_(x.accepted) : ''}${x.returned ? ' · received back −' + grnDnInr_(x.returned) : ''}</div>` : '') +
+  const body = `<div id="dnPopupPoNote" data-key="${escAttr_(grnDnKey_(d.platform, d.poNumber))}">${dnPopupPoNoteHtml_(d)}</div>` +
+    (x.accepted || x.returned ? `<div style="font-size:12px;color:#334155;margin-bottom:8px">Open DN amount <b style="color:${x.open > 0 ? '#b91c1c' : '#166534'}">${grnDnInr_(x.open)}</b> of ${grnDnInr_(x.total)}${x.accepted ? ' · accepted −' + grnDnInr_(x.accepted) : ''}${x.returned ? ' · received back −' + grnDnInr_(x.returned) : ''}</div>` : '') +
     d.dns.map(dn => dnCardHtml_(d, dn, ci)).join('');
   grnDnPopupOpen_('🧾 Debit notes · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : '') + '  -  ' + grnDnInr_(x.open) + ' open' + (x.open !== x.total ? ' of ' + grnDnInr_(x.total) : ''),
     'linear-gradient(135deg,#991b1b,#b91c1c)', body || '<div style="color:#64748b;font-size:12px">No debit notes.</div>');
