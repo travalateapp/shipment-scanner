@@ -114,7 +114,7 @@ renderShipmentsList = function () {
   if (NB.m === 'home' || NB.m === 'ships' || NB.m === 'pack') nbSoon();
 };
 renderDashboardStats_ = (old => function (s) { NB.stats = s; old(s); if (NB.m === 'home') nbSoon(); })(renderDashboardStats_);
-renderGrnDnDashboard_ = (old => function () { old(); if (NB.m === 'dn' || NB.m === 'home') nbSoon(); else if (currentUser) nbBadges(); })(renderGrnDnDashboard_);
+renderGrnDnDashboard_ = (old => function () { old(); if (NB.m === 'dn' || NB.m === 'home' || (NB.m === 'ships' && NB.sub.retq)) nbSoon(); else if (currentUser) nbBadges(); })(renderGrnDnDashboard_);
 renderInventoryLiveSnapshot_ = (old => function () { old(); if (NB.m === 'stock') nbSoon(); })(renderInventoryLiveSnapshot_);
 
 /* ---- What the next step of a shipment is ---- */
@@ -338,6 +338,7 @@ function nbShips() {
   if (nb$('nbDayP')) nb$('nbDayP').onchange = e => { if (e.target.value) loadShipments(e.target.value); };
   box.querySelectorAll('[data-tick]').forEach(c => { c.onchange = () => { togglePicklistSelect_(+c.dataset.tick, c); nbDraw(); }; });
   box.querySelectorAll('details[data-keep]').forEach(d => { d.ontoggle = () => { NB.sub[d.dataset.keep] = d.open; }; });
+  const rq = nb$('nbRetQ'); if (rq) { rq.oninput = () => { NB.sub.retq = rq.value; if (!grnDnDash_.loadedAt) loadGrnDnDashboard_(false); nbDraw(); }; rq.onkeydown = e => { const l = box.querySelectorAll('[data-retn]'); if (e.key === 'Enter' && rq.value.trim() && (l.length === 1 || (l[0] && l[0].dataset.retn.toLowerCase() === rq.value.trim().toLowerCase()))) { e.preventDefault(); l[0].click(); } }; }
   prefetchShortLines_(list.slice(0, NB.more).map(x => x.s)); document.body.classList.toggle('nbone', !!sel);
 }
 function nbOne(s) {
@@ -352,8 +353,31 @@ function nbOne(s) {
     ${papers ? `<div><h3>Papers</h3><div class="nbtns">${papers}</div>${real && !s.invoiceNumber && H('SHIPMENT_LABELS') ? '<p class="mut nsm">Labels come with the invoice number.</p>' : ''}</div>` : ''}
     ${d && H('SHIPMENT_GRN_DN') ? `<div><h3>Note</h3><p>${pn ? nbE(pn.text) + ` <span class="mut nsm">${nbE(pn.by)}</span>` : '<span class="mut">No note yet.</span>'}</p>${b('note', pn ? 'Change the note' : 'Write a note')}</div>` : ''}
     <details${NB.sub.boxes ? ' open' : ''} data-keep="boxes"><summary>What is inside</summary>${(s.boxes || []).map((x, k) => `<div class="nin"><b>Box ${x.boxNumber || k + 1}</b>${(x.items || []).map(it => `<div><span>${nbE(it.sku)}</span><b>${nbN(it.qty)}</b></div>`).join('')}</div>`).join('')}</details>
-    ${chg ? `<details${NB.sub.chg ? ' open' : ''} data-keep="chg"><summary>Change something</summary><div class="nbtns">${chg}</div></details>` : ''}<p class="mut nsm">Packed by ${nbE(s.employee || '')} on ${nbDate(nbDay(s.date))}${s.dispatchDate ? ', sent ' + nbDate(nbDay(s.dispatchDate)) : ''}</p>`;
+    ${chg ? `<details${NB.sub.chg ? ' open' : ''} data-keep="chg"><summary>Change something</summary><div class="nbtns">${chg}</div></details>` : ''}${nbRet(s)}<p class="mut nsm">Packed by ${nbE(s.employee || '')} on ${nbDate(nbDay(s.date))}${s.dispatchDate ? ', sent ' + nbDate(nbDay(s.dispatchDate)) : ''}</p>`;
 }
+/** Return: find any debit note by its number, then its own "Record items received" opens (the same form, question and saving). */
+function nbRetFind(q) {
+  q = q.trim().toLowerCase(); const out = [];
+  Object.keys(grnDnSession_.pos).forEach(key => { const d = grnDnSession_.pos[key]; (d.dns || []).forEach(dn => out.push({ key, p: d.platform, po: d.poNumber, dn })); });
+  (grnDnSession_.unlinked || []).forEach(dn => out.push({ key: '', p: dn.platform, po: '', dn }));
+  const no = x => String(x.dn.dnNo).toLowerCase(), rank = x => no(x) === q ? 0 : no(x).endsWith(q) ? 1 : 2;
+  return out.filter(x => no(x).includes(q)).sort((a, b) => rank(a) - rank(b) || String(b.dn.date).localeCompare(String(a.dn.date)));
+}
+function nbRet(s) {
+  if (!hasModule_('SHIPMENT_GRN_DN')) return '';
+  const q = (NB.sub.retq || '').trim(), key = grnDnKey_(s.platform, s.poNumber), all = q ? nbRetFind(q) : nbRetFind('').filter(x => x.key === key), list = all.slice(0, 5);
+  const busy = grnDnDash_.loading || grnDnSession_.loading || grnDnSession_.unlinkedLoading, err = grnDnDash_.error || grnDnSession_.error;
+  return `<div class="nret"><h3><label for="nbRetQ">Return</label></h3><input type="search" id="nbRetQ" placeholder="Debit note number" autocomplete="off" value="${nbE(NB.sub.retq || '')}">
+    ${list.map(x => { const n = (x.dn.returns || []).length; return `<button type="button" class="nretb" data-ret="${nbE(x.key)}" data-retp="${nbE(x.p)}" data-retn="${nbE(x.dn.dnNo)}"><b>${nbE(x.dn.dnNo)}</b><span>${nbE(nbPl(x.p))} ${x.po ? nbE(x.po) : 'without a PO'}${n ? ', ' + nbMany(n, 'return') + ' recorded' : ''}</span><em>Record items received</em></button>`; }).join('')}
+    <p class="mut nsm" role="status">${!q ? (list.length ? '' : 'Write the debit note number to record what came back.') : all.length > 5 ? nbN(all.length - 5) + ' more. Write more of the number.' : all.length ? '' : busy ? 'Looking…' : err ? nbE(err) : 'No debit note with this number. Only POs shipped in the last ' + nbN(grnDnDash_.days) + ' days are searched, and debit notes without a PO.'}</p></div>`;
+}
+function nbRetOpen(key, p, no) {
+  NB.retNo = key ? '' : String(no).toLowerCase(); if (key) openDnPopup_(key); else openUnlinkedDnPopup_(no);
+  const save = [...nb$('grnDnPopupBody').querySelectorAll('.dn-ret-form [data-dn]')].find(x => x.dataset.dn === String(no) && x.dataset.p === p); if (!save) return;
+  openDnReturnForm_(save); save.closest('.dn-ret-wrap').scrollIntoView({ block: 'center' });
+}
+/** A debit note opened from Return is shown whatever platform the list is filtered to. */
+unlinkedDnMatches_ = (old => q => q && q === NB.retNo ? (grnDnSession_.unlinked || []).filter(dn => String(dn.dnNo || '').toLowerCase().includes(q)) : old(q))(unlinkedDnMatches_);
 /** The next invoice number: one more than the highest used in the shipments here. The server still refuses a used one. */
 function nbNextInv() { let n = 0, w = 3; savedShipments.forEach(s => { const m = /^SI\/2026-27\/(\d{1,5})$/.exec(String(s.invoiceNumber || '')); if (m && +m[1] > n) { n = +m[1]; w = m[1].length; } }); return n ? String(n + 1).padStart(w, '0') : ''; }
 renderRoInvoiceForm_ = (old => function (p) { old(p); if (!p && !roInvoiceEditMode) ['roFInvoiceDate', 'roFDeliveryDate'].forEach(id => { nb$(id).value = toYmd_(nbToday()); }); const e = nb$('roFInvoiceSuffix'), n = nbNextInv(); if (e && !e.value && !roInvoiceEditMode && n && !(savedShipments[roInvoiceShipmentIdx] || {}).isDummy) { e.value = n; e.closest('.form-group').insertAdjacentHTML('beforeend', '<p class="mut nsm">The next free number. Change it if you need another one.</p>'); } })(renderRoInvoiceForm_);
@@ -476,7 +500,7 @@ function nbClick(e) {
   if (b.id === 'nbSetB') return nbGo('set'); if (b.id === 'nbFindB') { document.body.classList.add('nbfind'); nb$('nbFind').focus(); return; }
   if (d.m) { off(); if (d.m === 'pack' && NB.m === 'pack') { PK = null; NB.fin = null; } nb$('nbFind').value = ''; if (NB.q) { NB.q = ''; nb$('shipmentsPoFilter').value = ''; nb$('shipmentsCityFilter').value = ''; } return nbGo(d.m, { sel: '', fin: null }); }
   if (d.stage) { off(); return nbGo('ships', { stage: d.stage, more: 12, sel: NB.m === 'ships' && !nbPhone() ? NB.sel : '' }); }
-  if (d.open) { off(); NB.sub.chg = false; return nbGo('ships', { sel: NB.m === 'ships' && NB.sel === d.open && !nbPhone() ? '' : d.open, stage: NB.m === 'ships' ? NB.stage : 'all', fin: null }); }
+  if (d.open) { off(); NB.sub.chg = false; NB.sub.retq = ''; return nbGo('ships', { sel: NB.m === 'ships' && NB.sel === d.open && !nbPhone() ? '' : d.open, stage: NB.m === 'ships' ? NB.stage : 'all', fin: null }); }
   if (d.pack) { off(); const [p, po] = d.pack.split('|'); return nbPackOpen(p, po); }
   if (d.put) { const k = d.put.lastIndexOf('|'), sku = d.put.slice(0, k); nbPut(sku, +d.put.slice(k + 1)); if (PK.free) nbPackStock(); return; }
   if (d.puts) return nbPutWant(d.puts);
@@ -485,6 +509,7 @@ function nbClick(e) {
   if (d.up) { nbSheetShut(); const x = nb$('selectedPlatform'); x.value = d.up; openPoUploadModal(); return; }
   if (d.ptin) return ptTell({ do: 'show', tab: PT.S[d.ptin].tab }); if (d.ptry) return ptStart([d.ptry]);
   if (d.dn) { NB.dnKey = d.dn; const x = grnDnSession_.pos[d.dn]; if (x && x.dns.length) openDnPopup_(d.dn); else openGrnPopup_(d.dn); nbDraw(); return bkSoon(); }
+  if (d.retn) { nbRetOpen(d.ret, d.retp, d.retn); return bkSoon(); }
   if (d.lab) return nbLabel(d.lab); if (d.set) { if (d.set === 'My account') return openSettingsModal_(); return nbGo('set', { set: d.set }); }
   if (d.id && NB_ONE[d.do]) { const i = nbIdx(d.id), s = savedShipments[i]; if (s) NB_ONE[d.do](i, s, b); return bkSoon(); }
   if (d.do && NB_DO[d.do]) NB_DO[d.do](b);
