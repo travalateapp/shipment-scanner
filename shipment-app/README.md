@@ -222,7 +222,7 @@ For admins and anyone with the **GRN & DN Check** module. It is a table laid out
 | Order Date | The PO's upload date |
 | Dispatch Date | Each shipment's 🚚 Dispatch Date, or *Not dispatched* |
 | GRN Date | From the portal |
-| Amount | The **DN amount still open** (click it for the debit notes) |
+| Amount | The **DN amount still open** (click it for the debit notes). Just below it, the newest note with who wrote it and when: the PO's own note, or a note / return tracking on one of its DNs |
 | Balance Card | PO · Shipped · GRN and how many are short (click it for the per-SKU card) |
 | SKU details | SKUs short at GRN, and SKUs on the debit notes |
 | Notes | The PO's note: click the cell to write it, Ctrl+Enter saves, Esc cancels |
