@@ -5398,8 +5398,8 @@ function poLoad() {
 function poRow(r) {
   const c = (label, html, cls) => `<td data-l="${label}"${cls ? ` class="${cls}"` : ''}>${html}</td>`, name = escapeHtml(r.sku);
   return `<tr data-po="${r.id}">${c('SKU', `<b>${name}</b>${r.poNo ? `<small>${escapeHtml(poNoText(r.poNo))}</small>` : ''}`, 'po-s')}${c('PO Qty', poNum(r.poQty), 'po-n')}${c('PO Date', poDay(r.poDate))}
-    ${c('Dispatch Date', `<input type="date" id="pd_${r.id}" value="${r.dispatchDate}" min="2020-01-01" max="2099-12-31" aria-label="Dispatch date of ${name}">`)}${c('Delivery Qty', `<input type="number" id="pq_${r.id}" inputmode="numeric" min="1" step="1" value="${r.deliveryQty || ''}" placeholder="Qty" aria-label="Delivery quantity of ${name}">`)}
-    ${c('Status', `<select id="ps_${r.id}" class="${r.status}" aria-label="Status of ${name}">${Object.keys(PO_ST).map(k => `<option value="${k}"${k === r.status ? ' selected' : ''}>${PO_ST[k]}</option>`).join('')}</select>`)}
+    ${c('Status', `<select id="ps_${r.id}" class="${r.status}" aria-label="Status of ${name}">${Object.keys(PO_ST).map(k => `<option value="${k}"${k === r.status ? ' selected' : ''}>${PO_ST[k]}</option>`).join('')}</select>`)}${c('Dispatch Date', r.status === 'ordered' ? '<span class="mut">–</span>' : `<input type="date" id="pd_${r.id}" value="${r.dispatchDate}" min="2020-01-01" max="2099-12-31" aria-label="Dispatch date of ${name}">`)}
+    ${c('Delivery Qty', `<input type="number" id="pq_${r.id}" inputmode="numeric" min="1" step="1" value="${r.deliveryQty || ''}" placeholder="Qty" aria-label="Delivery quantity of ${name}">`)}
     ${c('Received Qty', r.status === 'received' ? `<button type="button" class="po-r" data-p="qty" title="Change the received quantity">${poNum(r.receivedQty)}</button>` : '<span class="mut">–</span>', 'po-n')}
     <td class="po-x">${me.role === 'admin' || r.by === me.id ? `<button type="button" data-p="del" aria-label="Remove ${name}">${nbIcon('x', 16)}</button>` : ''}</td></tr>`;
 }
@@ -5409,7 +5409,7 @@ function renderPo(force) {
   if (!force && inside && /^(INPUT|SELECT)$/.test(a.tagName)) return;
   const body = !d ? (PO.err ? `<p class="mut">${escapeHtml(PO.err)}</p><button type="button" class="nb2" data-p="again">Try again</button>` : Array(4).fill('<div class="nsk"><i></i><i></i></div>').join(''))
     : !d.total ? '<p class="mut">Nothing here yet. Add the first order with Add PO.</p>'
-    : `<table><thead><tr>${['SKU', 'PO Qty', 'PO Date', 'Dispatch Date', 'Delivery Qty', 'Status', 'Received Qty'].map(x => `<th scope="col">${x}</th>`).join('')}<th></th></tr></thead><tbody>${d.list.map(poRow).join('')}</tbody></table>${d.pages > 1 ? `<div class="po-f"><span class="mut">${d.page * 10 + 1} to ${d.page * 10 + d.list.length} of ${d.total}</span><button type="button" class="nb2" data-p="new" ${d.page ? '' : 'disabled'}>Newer</button><button type="button" class="nb2" data-p="old" ${d.page < d.pages - 1 ? '' : 'disabled'}>Older</button></div>` : ''}`;
+    : `<table><thead><tr>${['SKU', 'PO Qty', 'PO Date', 'Status', 'Dispatch Date', 'Delivery Qty', 'Received Qty'].map(x => `<th scope="col">${x}</th>`).join('')}<th></th></tr></thead><tbody>${d.list.map(poRow).join('')}</tbody></table>${d.pages > 1 ? `<div class="po-f"><span class="mut">${d.page * 10 + 1} to ${d.page * 10 + d.list.length} of ${d.total}</span><button type="button" class="nb2" data-p="new" ${d.page ? '' : 'disabled'}>Newer</button><button type="button" class="nb2" data-p="old" ${d.page < d.pages - 1 ? '' : 'disabled'}>Older</button></div>` : ''}`;
   const html = `<div class="po-h"><h2>PO tracker</h2><button type="button" class="nb1" data-p="add">Add PO</button></div>${body}`;
   if (!force && v._h === html && v.firstChild) return;
   const id = inside ? a.id : ''; v.innerHTML = html; v._h = html; if (id && nb$(id)) nb$(id).focus({ preventScroll: true });
@@ -5432,7 +5432,7 @@ function poMount() {
   v.addEventListener('change', e => {
     const t = e.target, r = rowOf(t), k = t.id.slice(0, 3); if (!r) return;
     if (k === 'pd_') return date(t, r, document.activeElement !== t);
-    if (k === 'ps_') return t.value === 'received' ? poReceived(r) : poSave(r.id, { status: t.value });
+    if (k === 'ps_') return t.value === 'received' ? poReceived(r) : poSave(r.id, { status: t.value }).then(() => { const d = nb$('pd_' + r.id); const a = document.activeElement; if (d && !d.value && (!a || a === document.body || a.id === t.id)) d.focus(); }); // Dispatched: its date is next
     if (t.validity.badInput || (t.value && !/^[1-9]\d*$/.test(t.value))) { t.value = r.deliveryQty || ''; nbShake(t); return showToast('Enter the delivery quantity in whole pieces.', 'error'); }
     poSave(r.id, { deliveryQty: t.value });
   });

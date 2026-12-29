@@ -8,7 +8,7 @@
   Every note has a Create Task button: the New task window with the note's words, kept as written.
   Not started by the end time = missed. Rules: `cloud/apps/travalbook/src/sop.js`.
 - PO tracker, beside the posts (its own tab where there is no room): vendor orders from Projections → Order, 10 a page, the order placed last on top. SKUs come from the Inventory.
-  Everybody can fill in dispatch date, delivery quantity and status; Received asks for the quantity. It changes nothing in the Inventory or the Production app. Rules: `cloud/apps/travalbook/src/po.js`.
+  Everybody can change status, dispatch date (its box appears once the status is Dispatched) and delivery quantity; Received asks for the quantity. It changes nothing in the Inventory or the Production app. Rules: `cloud/apps/travalbook/src/po.js`.
 - Tasks open in one panel: beside the list on a computer, from the bottom on a phone.
 - Settings is one list, opened with your initials at the top right.
 
