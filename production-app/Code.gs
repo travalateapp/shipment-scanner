@@ -5456,10 +5456,11 @@ function dailyTaskApi_(req) {
   if (String(req.secret || '') !== secret) throw new Error('Wrong Daily Task Secret.');
   if (req.action === 'skus') return { skus: cutSkus_() };
   if (req.action === 'inventorySkus') return { skus: invSkuList_() };
-  if (req.action === 'vendorOrders') { // the PO tracker: a SKU's orders with vendors (Projections → Order), newest first; no rates or vendors
+  if (req.action === 'vendorOrders') { // the PO tracker: a SKU's orders with vendors (Projections → Order), newest first; no rates
     const k = String(req.sku || '').trim().toUpperCase();
-    return { orders: readProdOrders_().filter(o => k && o.sku.toUpperCase() === k && o.status !== 'CANCELLED').reverse()
-      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(o => ({ id: o.id, sku: o.sku, qty: o.qty, date: o.date, poNo: o.poNo, status: o.status })) };
+    return { orders: fgState_().filter(o => k && o.sku.toUpperCase() === k).reverse()
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(o => ({ id: o.id, sku: o.sku, qty: o.qty, date: o.date, poNo: o.poNo, status: o.done ? 'RECEIVED' : 'OPEN',
+        vendor: o.vendor, due: o.expected, received: o.received, note: o.note })) };
   }
   if (req.action !== 'addCuttings') throw new Error('Unknown action.');
   const by = 'Daily Task: ' + String(req.by || '').trim().slice(0, 60);

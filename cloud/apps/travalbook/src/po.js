@@ -39,7 +39,7 @@ const vendorOrders = async (cx, sku) => (await productionCall(cx, { action: 'ven
 export async function poOrders(cx, token, sku) {
   await requireSession(cx, token);
   const list = await vendorOrders(cx, clean(sku)), have = new Set((await rows(cx, "SELECT order_id FROM po_rows WHERE active = 1 AND order_id <> ''")).map(r => r.order_id));
-  return list.map(o => ({ id: String(o.id), poNo: String(o.poNo || ''), qty: Number(o.qty) || 0, date: String(o.date || ''), done: o.status === 'RECEIVED', here: have.has(String(o.id)) }));
+  return list.map(o => ({ id: String(o.id), poNo: String(o.poNo || ''), qty: Number(o.qty) || 0, date: String(o.date || ''), vendor: String(o.vendor || ''), due: String(o.due || ''), received: Number(o.received) || 0, note: String(o.note || ''), done: o.status === 'RECEIVED', here: have.has(String(o.id)) }));
 }
 /** x: { sku, orderId } takes the quantity and date of that order; { sku, qty, date } is typed by hand. */
 export async function poAdd(cx, token, x) {
