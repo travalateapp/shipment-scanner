@@ -4,8 +4,8 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export class SignIn extends Error {}
 const PAGES = ['https://seller.blinkit.com/*', 'https://brands.zepto.co.in/*', 'https://partner.instamart.in/*'];
 /** Puts capture.js into the portals' pages. id: one name for each reader, so one that ends does not stop the other. */
-export async function listen(id) {
-  await deaf(id); await chrome.scripting.registerContentScripts([{ id, matches: PAGES, js: ['capture.js'], runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false }]);
+export async function listen(id, more = []) {
+  await deaf(id); await chrome.scripting.registerContentScripts([{ id, matches: [...PAGES, ...more], js: ['capture.js'], runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false }]);
 }
 export const deaf = id => chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => {});
 
@@ -39,6 +39,17 @@ export function link(name, s, say, id = null) {
       }
       if (optional) return null;
       throw new Error('The page opened, but its list was not found.');
+    },
+    /** Opens a page and waits until f finds what it needs in the table that is shown. */
+    async watch(url, f) {
+      const path = new URL(url).pathname; if (id && await chrome.tabs.update(id, { url }).catch(() => null)) { /* the same tab */ } else id = (await chrome.tabs.create({ url, active: false })).id;
+      let away = 0, last = '', until = Date.now() + 40000;
+      while (Date.now() < until) {
+        await sleep(1000); const t = await chrome.tabs.get(id).catch(() => null); if (!t) throw new Error('The portal tab was closed.'); if (t.status !== 'complete' || !t.url) continue;
+        away = new URL(t.url).pathname.startsWith(path) ? 0 : away + 1; if (away > 6) throw new SignIn(); if (away) continue;
+        const x = await inPage(() => window.__tvl.table()).catch(() => null) || [], hit = f(x), now = JSON.stringify(x); if (hit && now === last) return hit; last = now; // the same twice: the page is ready
+      }
+      throw new Error('The page opened, but its table was not found.');
     },
     ask: (i, url, body) => inPage((i, u, b) => window.__tvl.ask(i, u, b), [i, url, body ?? null]).then(r => r || { error: 'no answer' }, e => ({ error: String(e?.message || e) })),
     table: () => inPage(() => window.__tvl.table()).then(r => r || [], () => []),

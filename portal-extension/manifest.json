@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Travalate portals",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Reads Blinkit, Zepto and Swiggy for the Shipment Manager and the Control Room. It never changes anything on a portal.",
   "minimum_chrome_version": "116",
   "action": {
@@ -37,9 +37,11 @@
     "alarms"
   ],
   "host_permissions": [
-    "https://partner.instamart.in/*",
-    "https://seller.blinkit.com/*",
-    "https://brands.zepto.co.in/*",
+    "https://*.instamart.in/*",
+    "https://*.swiggy.com/*",
+    "https://*.blinkit.com/*",
+    "https://*.zepto.co.in/*",
+    "https://*.zeptonow.com/*",
     "https://*.amazonaws.com/*",
     "https://control.travalate.workers.dev/*"
   ]
