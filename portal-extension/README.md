@@ -9,9 +9,12 @@ A web page may not look into other websites; this extension may, on the computer
 - **What it does:** `background.js` opens `reader.html` in a tab beside the Shipment Manager; `reader.js` opens the portals in background tabs; `capture.js` runs in
   those pages and repeats the page's own list requests (only addresses on its list, only reading). `logic.js` turns the answers into rows; `dnpdf.js` reads
   Blinkit's debit note PDFs with `pdf/` (pdf.js, Apache 2.0). `bridge.js` passes progress and rows to the Shipment Manager's page. Sign-ins stay in the portal's page.
+- **The daily reading** for the Control Room (`cloud/apps/control`): `background.js` asks it every 15 minutes whether it is time; then `daily.html` / `daily.js` reads the POs of Blinkit and Swiggy
+  in background tabs and sends them with this browser's own key (`home.js`). `daily-bridge.js` takes that key from the Control Room's page. `link.js` is the way into a portal, for both readers. Off until Pramil switches it on there.
 - **Saving** is done by the Shipment Manager: `savePortalData` in `shipment-app/Code.gs` says who may, `portal()` in `cloud/shared/gas/app.js` sends the rows to the
   Sheet's script, and `cloud/google-follow/PortalSave.gs` writes them into the QC Issues Tracker. Rules are at the top of that file.
 - **Not covered:** payments, adjusted amounts and balances (`PORTAL_PAYMENTS`, `PORTAL_FLAGS`).
 
 After a change here: raise `version` in `manifest.json`, put the same number in `PT_VERSION` in `shipment-app/new/New.js` if computers must get the new one,
-run `portal-extension/pack.sh`, and commit the zip.
+run `portal-extension/pack.sh`, and commit the zip. Try it: `node apps/control/test/extension.mjs` in `cloud/`.
+The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0.

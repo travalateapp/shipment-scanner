@@ -24,5 +24,6 @@ the app in a new tab, already signed in as that person, with the rights that log
 - **PO App** (still on Google, one PIN, no names): Portals asks the Production app, which knows its link and secret, for a pass; it ends 6 hours
   after its last use. An older PO App, or no answer: it opens and asks for its PIN.
 - **Other links** (QC Issues Tracker, …): a block that opens a page as it is.
+- **Only for Pramil**: an app with `owner: true` in `APPS` (the Control Room). It follows from being the owner, is never saved in a login and cannot be given to anybody.
 - **A new app**: `portal: {…}` in its `src/index.js` and `export … PortalLink`, a `[[services]]` block in `wrangler.toml`, a line in `APPS` in
   `src/index.js`, an icon in the page, and its name in the "Wait" step of `deploy-portals-cloud.yml`.

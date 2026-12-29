@@ -5508,6 +5508,41 @@ function staffName_(id) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Control Room (Dec 2026): cloud/apps/control asks these two, only    */
+/* from inside Cloudflare (PortalLink), never from the internet.       */
+/* ------------------------------------------------------------------ */
+
+const CONTROL_USER = { id: 'CONTROL', name: 'Control Room', kind: 'S', role: 'SUPER' };
+
+/** Projections (what to make and order), with what a piece costs and sells for. */
+function controlData_() {
+  const v = projectionData_(CONTROL_USER), items = itemMap_(), rate = {};
+  readProdOrders_().slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(o => { if (o.rate !== null) rate[o.sku] = o.rate; });
+  return { at: Date.now(), today: v.today, stockError: v.stockError, planner: v.planner, unmapped: v.unmapped.length, list: v.list.map(r => {
+    const i = items[r.sku], c = i ? pieceCost_(i.code) : null, own = c && !c.noBom && !c.missing.length && c.total !== null ? c.total : null;
+    return { sku: r.sku, name: r.name, ship: r.sales, need: r.total, daily: r.daily, stock: r.stock, inProd: r.inProd, next: r.next, planLeft: r.plan.left, onOrder: r.onOrder,
+      suggest: r.suggest, source: r.source, late: r.orders.filter(o => o.late > 0).map(o => ({ id: o.id, vendor: o.vendor, left: Math.max(0, o.qty - o.received), expected: o.expected, late: o.late })),
+      cost: r.source === 'VENDOR' ? (rate[r.sku] || null) : own, selling: i && i.selling ? i.selling : null };
+  }) };
+}
+
+/** Adds pieces to the Jaipur plan of a product, or takes them back (undo). ref: the same approval never counts twice. */
+function controlPlan_(sku, qty, ref, undo) {
+  sku = String(sku || '').trim(); qty = Number(qty); ref = 'ctl_' + (undo ? 'u' : 'p') + String(ref || '').slice(0, 60);
+  if (!(qty >= 1) || qty % 1 || qty > 100000) throw new Error('Enter the total quantity.');
+  if (!itemMap_()[sku]) throw new Error('Product not found in Production: ' + sku);
+  const id = withLock_(() => {
+    if (cGet_(ref)) return '';
+    const have = (jaipurPlans_()[sku.toUpperCase()] || { left: 0 }).left, id = nextId_(SHEET.JP_PLANS, 'JP-');
+    sheet_(SHEET.JP_PLANS).appendRow([id, sku, undo ? 'SET' : 'ADD', undo ? Math.max(0, have - qty) : qty, Number(nextId_(SHEET.ORDERS, 'W-').slice(2)) - 1, CONTROL_USER.id, nowStr_()]);
+    forget_('jplans'); cPut_(ref, id, 21600);
+    return id;
+  });
+  if (id) log_(CONTROL_USER, 'JAIPUR_PLAN', id, sku + (undo ? ': taken back ' : ' × ') + qty + ' from the Control Room');
+  return { left: (jaipurPlans_()[sku.toUpperCase()] || { left: 0 }).left };
+}
+
+/* ------------------------------------------------------------------ */
 /* Daily Task Sheet link (Dec 2026)                                    */
 /* ------------------------------------------------------------------ */
 /**

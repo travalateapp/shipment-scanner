@@ -1,12 +1,46 @@
 {
   "manifest_version": 3,
   "name": "Travalate portals",
-  "version": "0.5.2",
-  "description": "Reads GRNs and debit notes from Blinkit, Zepto and Swiggy for the Shipment Manager's button \"Update from portals\". It never changes anything on a portal.",
-  "minimum_chrome_version": "111",
-  "action": { "default_title": "Open the Shipment Manager" },
-  "background": { "service_worker": "background.js" },
-  "content_scripts": [{ "matches": ["https://shipment.travalate.workers.dev/*"], "js": ["bridge.js"], "run_at": "document_start" }],
-  "permissions": ["scripting", "storage"],
-  "host_permissions": ["https://partner.instamart.in/*", "https://seller.blinkit.com/*", "https://brands.zepto.co.in/*", "https://*.amazonaws.com/*"]
+  "version": "0.6.0",
+  "description": "Reads Blinkit, Zepto and Swiggy for the Shipment Manager and the Control Room. It never changes anything on a portal.",
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Open the Shipment Manager"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://shipment.travalate.workers.dev/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://control.travalate.workers.dev/*"
+      ],
+      "js": [
+        "daily-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": [
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://partner.instamart.in/*",
+    "https://seller.blinkit.com/*",
+    "https://brands.zepto.co.in/*",
+    "https://*.amazonaws.com/*",
+    "https://control.travalate.workers.dev/*"
+  ]
 }

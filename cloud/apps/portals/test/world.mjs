@@ -1,4 +1,4 @@
-// Portals and all seven apps together in Cloudflare's own local runtime, bound to each other as in wrangler.toml. Made-up people.
+// Portals and all eight apps together in Cloudflare's own local runtime, bound to each other as in wrangler.toml. Made-up people.
 import { Miniflare, Response as MfResponse } from 'miniflare';
 import { build } from 'esbuild';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,8 +21,8 @@ export async function world() {
   };
   const table = async (app, more = {}) => ({ ...opts, name: app, routes: [HOST(app).slice(8) + '/*'], script: await js(app), d1Databases: { DB: app, ...(app === 'cashbook' ? { MAINT_DB: 'travalbook' } : {}) }, r2Buckets: { FILES: app }, bindings: { TIMEZONE: 'Asia/Kolkata', ALLOWED_ORIGINS: '', SETTINGS_KEY: 'k'.repeat(32), MAINT_USER: PRAMIL }, ...(app === 'cashbook' ? { compatibilityFlags: ['nodejs_compat'] } : {}), ...more });
   const toml = readFileSync(at('apps/portals/wrangler.toml'), 'utf8'), bound = Object.fromEntries([...toml.matchAll(/binding = "(\w+)"\nservice = "(\w+)"\nentrypoint = "(\w+)"/g)].map(m => [m[1], { name: m[2], entrypoint: m[3] }]));
-  const mf = new Miniflare({ workers: await Promise.all([table('portals', { serviceBindings: bound }), table('travalbook'), table('cashbook'), ...Object.keys(SRC).map(gas)]) });
-  for (const app of ['portals', 'travalbook', 'cashbook']) { const db = await mf.getD1Database('DB', app), from = at(`apps/${app}/migrations/`), sql = readdirSync(from).sort().map(f => readFileSync(from + f, 'utf8')).join('\n').replace(/--.*$/gm, ''); await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s))); }
+  const mf = new Miniflare({ workers: await Promise.all([table('portals', { serviceBindings: bound }), table('travalbook'), table('cashbook'), table('control', { serviceBindings: { PRODUCTION: { name: 'production', entrypoint: 'PortalLink' } } }), ...Object.keys(SRC).map(gas)]) });
+  for (const app of ['portals', 'travalbook', 'cashbook', 'control']) { const db = await mf.getD1Database('DB', app), from = at(`apps/${app}/migrations/`), sql = readdirSync(from).sort().map(f => readFileSync(from + f, 'utf8')).join('\n').replace(/--.*$/gm, ''); await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s))); }
   const http = (url, o = {}) => mf.dispatchFetch(url, { redirect: 'manual', ...o });
   // The people of each app
   const tb = await mf.getD1Database('DB', 'travalbook'), cb = await mf.getD1Database('DB', 'cashbook'), emp = async (id, name, email, role) => tb.prepare('INSERT INTO employees (id, name, email, password_hash, salt, role, departments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, email, await hashPassword('book-pass', 'salt'), 'salt', role, '[]', '2026-01-01').run();
@@ -44,6 +44,6 @@ export async function world() {
     go: app => http(HOST('portals') + '/go/' + encodeURIComponent(app), { headers: { Cookie: cookie } }), use: c => { cookie = c; }, get cookie() { return cookie; },
     /** Presses a block; gives what the app then keeps in the browser. */
     async open(app) { const r = await p.go(app); if (r.status !== 302) throw new Error(/<p>(.*?)<\/p>/.exec(await r.text())[1]); const to = r.headers.get('Location'), t = await (await http(to)).text(), m = /\}\)\((\{.*\})\);/.exec(t); if (!m) throw new Error(t); return { to, ...JSON.parse(m[1]) }; } }; return p; };
-  const app = async (name, fn, args, more = {}) => (await http(HOST(name) + (/travalbook|cashbook/.test(name) ? '/api' : '/exec'), { method: 'POST', body: JSON.stringify({ fn, args, pv: '9', ...more }) })).json();
+  const app = async (name, fn, args, more = {}) => (await http(HOST(name) + (/travalbook|cashbook|control/.test(name) ? '/api' : '/exec'), { method: 'POST', body: JSON.stringify({ fn, args, pv: '9', ...more }) })).json();
   return { mf, http, visitor, app, po, tb, stop: () => mf.dispose() };
 }

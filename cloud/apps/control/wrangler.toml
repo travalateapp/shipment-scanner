@@ -1,0 +1,25 @@
+name = "control"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The page itself: static files, which do not count as requests.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "control"
+database_id = "FILLED-IN-BY-THE-DEPLOY"
+migrations_dir = "migrations"
+
+# Production gives the figures for the morning list and takes the approved Jaipur plans ("PortalLink": never reachable from the internet).
+[[services]]
+binding = "PRODUCTION"
+service = "production"
+entrypoint = "PortalLink"
+
+[vars]
+TIMEZONE = "Asia/Kolkata"
+
+# No timers here: the office computer asks every 15 minutes whether it should read (the free plan has only 5 timers).
+# No secrets: a computer's key is made on the page, and only its fingerprint is kept in the database.

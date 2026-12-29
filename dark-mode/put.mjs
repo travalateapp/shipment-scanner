@@ -2,7 +2,7 @@
 // Then make the hosted copies again, as for every page change (see CLAUDE.md).
 import { readFileSync, writeFileSync } from 'node:fs';
 const at = f => new URL('../' + f, import.meta.url), block = readFileSync(at('dark-mode/block.html'), 'utf8').trim(), START = '<!-- ═══ Dark mode (', END = '<!-- ═══ End of dark mode ═══ -->';
-export const PAGES = ['index.html', 'attendance-app/Index.html', 'production-app/Index.html', 'cashbook-app/Index.html', 'po-app/Index.html', 'inventory-app/InventoryForm.html', 'shipment-app/Index.html', 'daily-task-app/Index.html', 'blinkit-planner-app/Index.html', 'cloud/apps/portals/public/index.html'];
+export const PAGES = ['index.html', 'attendance-app/Index.html', 'production-app/Index.html', 'cashbook-app/Index.html', 'po-app/Index.html', 'inventory-app/InventoryForm.html', 'shipment-app/Index.html', 'daily-task-app/Index.html', 'blinkit-planner-app/Index.html', 'cloud/apps/portals/public/index.html', 'cloud/apps/control/public/index.html'];
 let old = 0;
 for (const f of process.argv.slice(2).filter(a => a !== 'check').concat(process.argv.slice(2).some(a => a !== 'check') ? [] : PAGES)) {
   const p = f.startsWith('/') ? f : at(f), html = readFileSync(p, 'utf8'), eol = html.includes('\r\n') ? '\r\n' : '\n', b = block.replace(/\r?\n/g, eol), i = html.indexOf(START); let out;
