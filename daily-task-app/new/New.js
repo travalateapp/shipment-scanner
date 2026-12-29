@@ -370,7 +370,14 @@ closeConv = function () { NB_OLD.closeConv(); document.body.classList.remove('co
 /* ---- SOP: what admins set for fixed days and times (server: cloud/apps/travalbook/src/sop.js) ---- */
 var SOP; function sopReset() { SOP = { at: 0, day: '', all: false, days: {}, next: [], list: null, open: {}, note: {}, n: 0 }; const v = nb$('sopView'); if (v) v.innerHTML = ''; } sopReset();
 const SOP_DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
-const sopDaysText = d => (d.length === 7 ? 'Every day' : SOP_DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join(', '));
+const SOP_LAST = 32, sopNth = n => (n === SOP_LAST ? 'last day' : n + (n > 10 && n < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'));
+/** [1, 2, 3, 15] = 1st to 3rd, 15th of every month. */
+function sopDatesText(list) {
+  const out = []; list.forEach(n => { const g = out[out.length - 1]; if (g && n === g[1] + 1 && n !== SOP_LAST) g[1] = n; else out.push([n, n]); });
+  return out.map(([a, b]) => (a === b ? sopNth(a) : sopNth(a) + (b - a > 1 ? ' to ' : ', ') + sopNth(b))).join(', ') + ' of every month';
+}
+const sopDaysText = s => (s.dates && s.dates.length ? sopDatesText(s.dates) : sopWeekText(s.days));
+const sopWeekText = d => (d.length === 7 ? 'Every day' : SOP_DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join(', '));
 const sopTime = r => { const a = timeOfDay(r.from), b = timeOfDay(r.to); return (a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a) + ' to ' + b; };
 const sopNow = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const sopWho = r => r.people.map(id => (id === me.id ? 'You' : personLabel(id))).join(', ');
@@ -397,14 +404,14 @@ function sopRow(r) {
 }
 /** Set, but not for today: always shown, with the next day it comes up. */
 function sopNext(s) {
-  return `<article class="sr"><div class="sr-t">${sopTime(s)}</div><div class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></div><span class="mut">${sopDaysText(s.days)}${s.on ? ', next ' + dueLabel(s.on).replace(/^To/, 'to') : ''}</span></article>`;
+  return `<article class="sr"><div class="sr-t">${sopTime(s)}</div><div class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></div><span class="mut">${sopDaysText(s)}${s.on ? ', next ' + dueLabel(s.on).replace(/^To/, 'to') : ''}</span></article>`;
 }
 function renderSop() {
   if (!me) return; sopBadge(); if (currentView !== 'sop') return;
   const v = nb$('sopView'), admin = me.role === 'admin', day = SOP.day || todayStr(), list = SOP.days[SOP.day], all = SOP.all && admin, wait = Array(5).fill('<div class="nsk"><i></i><i></i></div>').join('');
   const n = {}; (list || []).forEach(r => { const s = sopState(r); n[s] = (n[s] || 0) + 1; });
   const sum = all ? 'Everything that is set. Tap one to change it.' : !list ? '' : [[n.now, 'to start now'], [(n.doing || 0) + (n.late || 0), 'doing'], [n.later, 'later'], [n.done, 'done'], [n.left, 'not finished'], [n.missed, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
-  const body = all ? (!SOP.list ? wait : SOP.list.map(s => `<button type="button" class="sr" data-edit="${s.id}"><span class="sr-t">${sopTime(s)}</span><span class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></span><span class="mut">${sopDaysText(s.days)}</span></button>`).join('') || '<p class="mut">No SOP yet. Add the first one with New SOP.</p>')
+  const body = all ? (!SOP.list ? wait : SOP.list.map(s => `<button type="button" class="sr" data-edit="${s.id}"><span class="sr-t">${sopTime(s)}</span><span class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></span><span class="mut">${sopDaysText(s)}</span></button>`).join('') || '<p class="mut">No SOP yet. Add the first one with New SOP.</p>')
     : !list ? wait : (list.map(sopRow).join('') || (!SOP.day && SOP.next.length ? '<p class="mut">Nothing for today.</p>' : '')) + (!SOP.day && SOP.next.length ? '<h2 class="sr-h">Coming up</h2>' + SOP.next.map(sopNext).join('') : '') || `<p class="mut">${SOP.day ? 'Nothing was set for this day.' : admin ? 'Nothing is set for today. Add one with New SOP.' : 'Nothing is set for you today.'}</p>`;
   const html = `<div class="nw nsop"><div class="nh"><div><h1>SOP</h1><p>${sum}</p></div><div class="sr-top">${admin ? `<div class="bv-tabs"><button type="button" data-s="day" class="${all ? '' : 'on'}">By day</button><button type="button" data-s="all" class="${all ? 'on' : ''}">All SOPs</button></div>` : ''}
     ${all ? '' : `<div class="sr-d"><button type="button" class="nb2" data-s="prev" aria-label="Day before">${nbIcon('back', 18)}</button><b>${dueLabel(day)}</b><button type="button" class="nb2" data-s="next" aria-label="Next day" ${SOP.day ? '' : 'disabled'}>${nbIcon('back', 18)}</button></div>`}${admin ? '<button type="button" class="nb1" data-s="new">New SOP</button>' : ''}</div></div>${body}</div>`;
@@ -430,12 +437,13 @@ nb$('sopView').addEventListener('click', async e => {
   } catch (err) { done(); handleServerError(err); sopLoad(); }
 });
 function openSopForm(x) {
-  const o = document.createElement('div'), staff = quickPeople().filter(p => p.role !== 'admin').sort((a, b) => a.name.localeCompare(b.name)), chosen = x ? x.people.filter(id => staff.some(p => p.id === id)) : []; let days = x ? x.days : '0123456';
+  const o = document.createElement('div'), staff = quickPeople().filter(p => p.role !== 'admin').sort((a, b) => a.name.localeCompare(b.name)), chosen = x ? x.people.filter(id => staff.some(p => p.id === id)) : []; let dates = x && x.dates ? x.dates.slice() : [], monthly = dates.length > 0, days = x && !monthly ? x.days : '0123456';
   o.className = 'overlay show nform';
   o.innerHTML = `<div class="modal"><div class="modal-header"><h2>${x ? 'Change SOP' : 'New SOP'}</h2><button class="nb-x" data-x aria-label="Close">${nbIcon('x')}</button></div><div class="modal-body">
     <textarea id="sfName" rows="2" maxlength="200" placeholder="What has to be done?" aria-label="What has to be done?"></textarea>
     <div class="nf"><span>For</span><div><div class="ct-chips" id="sfWho"></div><select id="sfAdd" aria-label="Add an employee"></select></div></div>
-    <div class="sf-d"><span>Days</span><div id="sfDays">${SOP_DAYS.map(d => `<button type="button" data-d="${d[0]}">${d[1]}</button>`).join('')}</div></div>
+    <div class="sf-d"><div class="bv-tabs" id="sfKind"><button type="button" data-k="week">Days of the week</button><button type="button" data-k="month">Dates of the month</button></div><div id="sfDays" class="sf-g">${SOP_DAYS.map(d => `<button type="button" data-d="${d[0]}">${d[1]}</button>`).join('')}</div>
+      <div id="sfDates" class="sf-g">${Array.from({ length: SOP_LAST }, (_, i) => `<button type="button" data-m="${i + 1}">${i + 1 === SOP_LAST ? 'Last day' : i + 1}</button>`).join('')}</div><p class="mut" id="sfHint"></p></div>
     <label class="nf"><span>Start from</span><input type="time" id="sfFrom"></label><label class="nf"><span>End time</span><input type="time" id="sfTo"></label><p class="mut">Not started by the end time is marked as missed.</p></div>
     <div class="nform-f">${x ? '<button type="button" class="nb2 red" id="sfDel">Delete</button>' : ''}<button type="button" class="nb1" id="sfOk">${x ? 'Save' : 'Add SOP'}</button></div></div>`;
   document.body.append(o); const q = s => o.querySelector(s), shut = () => o.remove(); if (x) { q('#sfName').value = x.name; q('#sfFrom').value = x.from; q('#sfTo').value = x.to; }
@@ -444,16 +452,22 @@ function openSopForm(x) {
     q('#sfAdd').innerHTML = `<option value="">${chosen.length ? 'Add another' : 'Choose an employee'}</option>` + staff.filter(p => !chosen.includes(p.id)).map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
     q('#sfWho').querySelectorAll('[data-un]').forEach(b => { b.onclick = () => { chosen.splice(chosen.indexOf(b.getAttribute('data-un')), 1); draw(); }; });
     o.querySelectorAll('[data-d]').forEach(b => { b.setAttribute('aria-pressed', days.includes(b.getAttribute('data-d'))); });
+    o.querySelectorAll('[data-m]').forEach(b => { b.setAttribute('aria-pressed', dates.includes(Number(b.getAttribute('data-m')))); });
+    o.querySelectorAll('[data-k]').forEach(b => { const on = (b.getAttribute('data-k') === 'month') === monthly; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
+    q('#sfDays').style.display = monthly ? 'none' : ''; q('#sfDates').style.display = monthly ? '' : 'none'; const short = dates.filter(d => d > 28 && d < SOP_LAST).pop();
+    q('#sfHint').textContent = !monthly ? '' : !dates.length ? 'Choose one or more dates.' : 'Comes up on the ' + sopDatesText(dates) + '.' + (short ? ' Months without a ' + sopNth(short) + ' skip that date.' : '');
   };
   const saved = text => { shut(); boardToast(text); if (SOP.all) SOP.list = null; renderSop(); sopLoad(); };
   q('[data-x]').onclick = shut; o.addEventListener('click', e => { if (e.target === o && !q('#sfName').value.trim()) shut(); });
   q('#sfAdd').onchange = e => { if (e.target.value) chosen.push(e.target.value); draw(); };
   q('#sfDays').onclick = e => { const d = e.target.getAttribute('data-d'); if (d) { days = days.includes(d) ? days.replace(d, '') : days + d; draw(); } };
+  q('#sfKind').onclick = e => { const k = e.target.getAttribute('data-k'); if (k) { monthly = k === 'month'; draw(); } };
+  q('#sfDates').onclick = e => { const m = Number(e.target.getAttribute('data-m')); if (m) { dates = (dates.includes(m) ? dates.filter(d => d !== m) : dates.concat(m)).sort((a, b) => a - b); draw(); } };
   q('#sfOk').onclick = async () => {
     const no = (el, t) => { nbShake(q(el)); showToast(t, 'error'); }, name = q('#sfName').value.trim(), from = q('#sfFrom').value, to = q('#sfTo').value;
-    if (!name) return no('#sfName', 'Write what has to be done.'); if (!chosen.length) return no('#sfAdd', 'Choose at least one employee.'); if (!days) return no('#sfDays', 'Choose at least one day.');
+    if (!name) return no('#sfName', 'Write what has to be done.'); if (!chosen.length) return no('#sfAdd', 'Choose at least one employee.'); if (monthly ? !dates.length : !days) return no(monthly ? '#sfDates' : '#sfDays', monthly ? 'Choose at least one date.' : 'Choose at least one day.');
     if (!from) return no('#sfFrom', 'Choose the start time.'); if (!to || to <= from) return no('#sfTo', to ? 'The end time must be after the start time.' : 'Choose the end time.');
-    const done = startButtonBusy(q('#sfOk'), 'Saving…'); try { await srv('saveSop', token, { id: x ? x.id : '', name, people: chosen, days, from, to }); saved(x ? 'Saved' : 'SOP added'); } catch (err) { done(); handleServerError(err); }
+    const done = startButtonBusy(q('#sfOk'), 'Saving…'); try { await srv('saveSop', token, { id: x ? x.id : '', name, people: chosen, days: monthly ? '' : days, dates: monthly ? dates : [], from, to }); saved(x ? 'Saved' : 'SOP added'); } catch (err) { done(); handleServerError(err); }
   };
   if (x) q('#sfDel').onclick = async () => { if (!(await showDialog({ title: 'Delete this SOP?', message: '“' + x.name + '” will not come up any more. Days already done or missed stay.', confirmLabel: 'Delete', danger: true }))) return; try { await srv('deleteSop', token, x.id); saved('Deleted'); } catch (err) { handleServerError(err); } };
   draw(); if (!x) setTimeout(() => q('#sfName').focus(), 50);

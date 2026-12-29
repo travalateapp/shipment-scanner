@@ -4,7 +4,7 @@
 `Index.html` keeps the data, the saving and the rules; `New.js` replaces how the screens are drawn.
 
 - Five screens: Home (what waits for you), Tasks, Whiteboard (posts only), Chats, SOP. The app opens on Home.
-- SOP: admins set work for employees on fixed days and times; whoever is chosen starts it and writes notes (the server adds the time).
+- SOP: admins set work for employees on fixed weekdays or dates of the month, and times; whoever is chosen starts it and writes notes (the server adds the time).
   Not started by the end time = missed. Rules: `cloud/apps/travalbook/src/sop.js`.
 - Tasks open in one panel: beside the list on a computer, from the bottom on a phone.
 - Settings is one list, opened with your initials at the top right.

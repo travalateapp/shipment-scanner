@@ -13,10 +13,12 @@ function clock(cx) {
 }
 const ampm = t => { const [h, m] = t.split(':').map(Number); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' am' : ' pm'); };
 const back = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
-const toSop = r => ({ id: r.id, name: r.name, people: parseArray(r.people), days: r.days, from: r.from_time, to: r.to_time, since: r.since, told: r.told });
+const toSop = r => ({ id: r.id, name: r.name, people: parseArray(r.people), days: r.days, dates: parseArray(r.dates), from: r.from_time, to: r.to_time, since: r.since, told: r.told });
 const toRun = r => ({ id: r.sop_id, day: r.day, name: r.name, people: parseArray(r.people), from: r.from_time, to: r.to_time, state: r.state, log: parseArray(r.log) });
+/** Weekdays, or dates of the month when there are any (LAST = the last day; a month without a 31st has no 31st). */
+const LAST = 32, falls = (s, day) => (s.dates.length ? s.dates.includes(Number(day.slice(8))) || (s.dates.includes(LAST) && back(day, -1).slice(8) === '01') : s.days.includes(String(new Date(day + 'T00:00:00Z').getUTCDay())));
 /** Is this one to be done on that day? Not when its end time had passed before it was made or changed. */
-const isOn = (s, day) => s.days.includes(String(new Date(day + 'T00:00:00Z').getUTCDay())) && day + 'T' + s.to > s.since;
+const isOn = (s, day) => falls(s, day) && day + 'T' + s.to > s.since;
 const active = async cx => (await rows(cx, 'SELECT * FROM sops WHERE active = 1 ORDER BY from_time, n')).map(toSop);
 const addRun = (cx, s, day, state, log) => change(cx, 'INSERT INTO sop_runs (id, sop_id, day, name, people, from_time, to_time, state, log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
   s.id + '_' + day, s.id, day, s.name, JSON.stringify(s.people), s.from, s.to, state, JSON.stringify(log));
@@ -46,6 +48,7 @@ export async function sopTick(cx) {
   });
 }
 
+const AHEAD = Array.from({ length: 62 }, (_, i) => i + 1); // from one 31st to the next can be two months
 /** One day. Admins see everything, employees only their own. next: what is set, but not for today, with its next day. */
 export async function sopDay(cx, token, day) {
   const emp = await requireSession(cx, token), now = clock(cx), today = now.slice(0, 10);
@@ -55,7 +58,7 @@ export async function sopDay(cx, token, day) {
   const rest = sops.filter(s => !have.has(s.id) && isOn(s, day) && s.people.some(p => live.has(p)))
     .map(s => ({ id: s.id, day, name: s.name, people: s.people, from: s.from, to: s.to, state: day + 'T' + s.to <= now ? 'missed' : 'todo', log: [] }));
   const next = day !== today ? [] : sops.filter(s => sees(s) && !have.has(s.id) && !isOn(s, today))
-    .map(s => ({ id: s.id, name: s.name, people: s.people, days: s.days, from: s.from, to: s.to, on: [1, 2, 3, 4, 5, 6, 7].map(n => back(today, -n)).find(d => isOn(s, d)) || '' })).sort((a, b) => (a.on + a.from).localeCompare(b.on + b.from));
+    .map(s => ({ id: s.id, name: s.name, people: s.people, days: s.days, dates: s.dates, from: s.from, to: s.to, on: AHEAD.map(n => back(today, -n)).find(d => isOn(s, d)) || '' })).sort((a, b) => (a.on + a.from).localeCompare(b.on + b.from));
   return { day, today, next, list: runs.concat(rest).filter(sees).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.name.localeCompare(b.name)) };
 }
 /** act: start | note | done. Only the chosen people, only today. */
@@ -93,24 +96,25 @@ export async function sopList(cx, token) { await requireAdmin(cx, token); return
 export const saveSop = (cx, token, x) => write(cx, async () => {
   const emp = await requireAdmin(cx, token), now = clock(cx), { people: all } = await directory(cx); x = x || {};
   const name = String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 200), from = String(x.from || ''), to = String(x.to || '');
-  const days = uniq(String(x.days || '').split('').filter(d => /[0-6]/.test(d))).sort().join('');
+  const dates = uniq((Array.isArray(x.dates) ? x.dates : []).map(Number).filter(d => Number.isInteger(d) && d >= 1 && d <= LAST)).sort((p, q) => p - q);
+  const days = dates.length ? '' : uniq(String(x.days || '').split('').filter(d => /[0-6]/.test(d))).sort().join('');
   const people = uniq((Array.isArray(x.people) ? x.people : []).map(String)).filter(id => all.some(p => p.id === id && p.role !== 'admin'));
   if (!name) throw new Error('Write what has to be done.');
   if (!people.length) throw new Error('Choose at least one employee.');
-  if (!days) throw new Error('Choose at least one day.');
+  if (!days && !dates.length) throw new Error('Choose at least one day.');
   if (!TIME.test(from) || !TIME.test(to)) throw new Error('Choose the start and end time.');
   if (to <= from) throw new Error('The end time must be after the start time.');
   await settle(cx, 14); // what was missed until now stays missed under the old rule
   if (x.id) {
     const was = await row(cx, 'SELECT * FROM sops WHERE id = ? AND active = 1', String(x.id));
     if (!was) throw new Error('This SOP was deleted.');
-    const same = was.days === days && was.from_time === from && was.to_time === to;
-    change(cx, 'UPDATE sops SET name = ?, people = ?, days = ?, from_time = ?, to_time = ?, since = ?, told = ?, updated_at = ? WHERE id = ?', name, JSON.stringify(people), days, from, to, same ? was.since : now, same ? was.told : '', nowIso(), was.id);
-    return { id: was.id, name, people, days, from, to };
+    const same = was.days === days && was.dates === JSON.stringify(dates) && was.from_time === from && was.to_time === to;
+    change(cx, 'UPDATE sops SET name = ?, people = ?, days = ?, dates = ?, from_time = ?, to_time = ?, since = ?, told = ?, updated_at = ? WHERE id = ?', name, JSON.stringify(people), days, JSON.stringify(dates), from, to, same ? was.since : now, same ? was.told : '', nowIso(), was.id);
+    return { id: was.id, name, people, days, dates, from, to };
   }
   const id = uuid();
-  change(cx, 'INSERT INTO sops (id, name, people, days, from_time, to_time, since, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, name, JSON.stringify(people), days, from, to, now, emp.id, nowIso(), nowIso());
-  return { id, name, people, days, from, to };
+  change(cx, 'INSERT INTO sops (id, name, people, days, dates, from_time, to_time, since, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, name, JSON.stringify(people), days, JSON.stringify(dates), from, to, now, emp.id, nowIso(), nowIso());
+  return { id, name, people, days, dates, from, to };
 });
 /** The days that were done or missed stay visible. */
 export const deleteSop = (cx, token, id) => write(cx, async () => {
