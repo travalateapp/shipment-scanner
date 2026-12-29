@@ -33,5 +33,16 @@ if (ist().slice(11, 16) > '00:01') {
 }
 if (ist().slice(11, 16) < '23:57') { const later = await N('saveSop', B, { ...base, name: 'Later', people: [a], from: '23:58' }); await no(/starts at 11:58 pm/, 'sopStep', A, later.id, 'start'); ok('not before its time'); }
 const up = (await N('sopDay', A)).next.find(x => x.id === old.id); assert.equal(up.on, ago(-1)); assert.equal((await N('sopDay', K)).next.length, 0); assert.equal((await N('sopDay', A, ago(1))).next.length, 0); ok('what is not for today is still shown, with its next day');
+// Dates of the month
+const dom = d => Number(d.slice(8)), nextDay = f => { for (let n = 1; n < 63; n++) if (f(ago(-n), ago(-n - 1))) return ago(-n); }, coming = async id => (await N('sopDay', B)).next.find(x => x.id === id);
+const mon = await N('saveSop', B, { ...base, name: 'Monthly', people: [a], days: '', dates: [dom(today())] }); assert.deepEqual([mon.days, mon.dates], ['', [dom(today())]]); assert.ok((await N('sopDay', A)).list.some(x => x.id === mon.id && x.state === 'todo'));
+const other = dom(today()) === 5 ? 6 : 5; await N('saveSop', B, { ...mon, dates: [other, other, 0, 33, 'x'] }); assert.ok(!(await N('sopDay', A)).list.some(x => x.id === mon.id)); await no(/longer/, 'sopStep', A, mon.id, 'start');
+let c = await coming(mon.id); assert.deepEqual(c.dates, [other]); assert.equal(c.on, nextDay(d => dom(d) === other));
+await N('saveSop', B, { ...mon, dates: [31] }); c = await coming(mon.id); if (dom(today()) !== 31) assert.equal(c.on, nextDay(d => dom(d) === 31));
+await N('saveSop', B, { ...mon, dates: [32] }); c = await coming(mon.id); if (dom(ago(-1)) !== 1) assert.equal(c.on, nextDay((d, after) => dom(after) === 1));
+await no(/at least one day/, 'saveSop', B, { ...mon, dates: [] });
+await N('saveSop', B, { ...mon, dates: [dom(ago(1))] }); await sql('UPDATE sops SET since = ? WHERE id = ?', ago(3) + 'T00:00', mon.id); await tick();
+assert.deepEqual((await sql('SELECT day, state FROM sop_runs WHERE sop_id = ?', mon.id)), [{ day: ago(1), state: 'missed' }]);
+await N('saveSop', B, { ...mon, days: all, dates: [] }); assert.ok((await N('sopDay', A)).list.some(x => x.id === mon.id)); ok('dates of the month: only on those dates, 31st and last day, missed, and back to weekdays');
 await N('deleteSop', B, s.id); assert.ok(!(await N('sopList', B)).some(x => x.id === s.id)); assert.equal((await N('sopDay', B)).list.find(x => x.id === s.id).state, 'done'); ok('a deleted SOP keeps its history');
 await w.mf.dispose();
