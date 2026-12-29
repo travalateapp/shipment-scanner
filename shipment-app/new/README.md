@@ -8,6 +8,7 @@
   never more than what is left of it on the PO. Half-packed boxes stay on the device (`sm_pack`, 3 days).
 - Reasons for short quantities are asked while packing and saved with `saveBlinkitShortReasons`; Box details still asks when one is missing.
 - `nbStep(s)` decides the one next button of a shipment. "Taking too long": sent 7 to 45 days ago and no GRN on the portal.
+- **Return** (an open shipment, below "Change something"): finds any debit note by its number and opens its own "Record items received" (`nbRet`).
 - Saving a POD or a sent day: hold the button for a second (keyboard: the old question).
 - `appBack()` (Android) and the browser's Back go to the screen before, at the same place in the list.
 

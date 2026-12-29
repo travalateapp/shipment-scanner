@@ -10180,7 +10180,7 @@ function grnDnDnPopupBusy_() {
   const p = document.getElementById('grnDnPopup');
   if (!p || p.style.display === 'none') return false;
   // Something typed (a note, Tally / finance entry, accept quantities being changed) or an editor open.
-  const typed = [...p.querySelectorAll('.dn-note-text, .dn-fin-det')].some(el => el.value.trim())
+  const typed = [...p.querySelectorAll('.dn-note-text, .dn-fin-det, .dn-ret-form input')].some(el => el.value.trim())
     || [...p.querySelectorAll('.dn-fin-inv')].some(el => el.value.trim() !== (el.defaultValue || '').trim())
     || [...p.querySelectorAll('.dn-acc-editor')].some(el => el.style.display !== 'none')
     || !!p.querySelector('input:focus, textarea:focus, select:focus');
