@@ -65,7 +65,9 @@ export async function swiggy(ctx) {
   const grns = [...by.values()], dns = [], lines = [], dnLines = [], full = [], notes = [], known = ctx.known || new Map();
   // Ordered quantity and price per item, from the PO itself. An item that was not received at all is only listed there.
   const items = new Map(), money = m => m ? num(m.units) + num(m.nanos) / 1e9 : 0;
-  const poItems = async ref => { if (!items.has(ref)) items.set(ref, all(base + 'listPurchaseOrderLines', { filters: { purchase_order_id: ref } }, l => l.external_item_code).then(l => new Map(l.map(x => [String(x.external_item_code), { qty: num(x.qty), name: x.description || '', incl: money(x.unit_cost_price_including_tax) / 100, excl: money(x.unit_cost_price_excluding_tax) / 100 }])))); return items.get(ref); };
+  // Swiggy calls it "unit cost", but it is the amount of the whole line in rupees, so it is divided by the quantity.
+  const each = (x, m) => num(x.qty) > 0 ? money(m) / num(x.qty) : 0;
+  const poItems = async ref => { if (!items.has(ref)) items.set(ref, all(base + 'listPurchaseOrderLines', { filters: { purchase_order_id: ref } }, l => l.external_item_code).then(l => new Map(l.map(x => [String(x.external_item_code), { qty: num(x.qty), name: x.description || '', incl: each(x, x.unit_cost_price_including_tax), excl: each(x, x.unit_cost_price_excluding_tax) }])))); return items.get(ref); };
   const short = grns.filter(g => g.ordered != null && g.received < g.ordered);
   ctx.say(`Reading the items of ${short.length} short GRNs and ${pr.length} debit notes`);
   grns.filter(g => g.ordered != null && g.received === g.ordered).forEach(g => full.push(g.ref));
