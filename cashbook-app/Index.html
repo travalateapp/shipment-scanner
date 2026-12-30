@@ -627,6 +627,8 @@ function lsSet(v) { try { v ? localStorage.setItem(LS_KEY, v) : localStorage.rem
 async function boot() {
   const d = new Date();
   S.month = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+  // A reload stays on the same tab and month (this browser tab only; opening the Cash Book anew starts on the Book).
+  try { const at = JSON.parse(sessionStorage.getItem('cb_at') || 'null'); sessionStorage.removeItem('cb_at'); if (at && lsGet()) { S.startTab = at.t; if (/^\d{4}-\d{2}$/.test(at.m)) S.month = at.m; } } catch (e) { /* starts on the Book */ }
   if (!IN_APPS_SCRIPT && !serverUrl()) { showConnect(); return; }
   const saved = lsGet();
   if (saved) {
@@ -719,13 +721,14 @@ async function doLogout() {
   sessionGone();
   try { await api('logout', t); } catch (e) {}
 }
-function sessionGone() { S.token = null; S.user = null; S.book = null; lsSet(null); bookCacheClear(); closeModal(); showLogin(); }
+window.addEventListener('pagehide', () => { if (S.token && S.tab) try { sessionStorage.setItem('cb_at', JSON.stringify({ t: S.tab, m: (S.tab === 'reports' && $('rMonth').value) || S.month })); } catch (e) { /* no storage */ } });
+function sessionGone() { S.startTab = ''; S.token = null; S.user = null; S.book = null; lsSet(null); bookCacheClear(); closeModal(); showLogin(); }
 
 /* ═════════ app shell ═════════ */
 function enterApp(haveBook) {
   show('vApp');
   showUserBar();
-  switchTab('book');
+  switchTab(['reports', 'requests', 'settings'].includes(S.startTab) ? S.startTab : 'book'); S.startTab = '';
   if (haveBook) showBook(); else loadBook();
   // Entries left unsaved (app closed while saving, or no internet) are sent again — never twice (clientId).
   let again = false;

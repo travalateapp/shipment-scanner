@@ -6,6 +6,9 @@ const int = n => (n === null || n === undefined ? '–' : Math.round(n).toLocale
 const dm = d => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '–'), when = t => (t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'never');
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } } };
 let B = null, H = null, BODY = {}, AD = {}, view = 'today', plat = store.get('ctl_plat') || 'Amazon', find = '', all = {}, po = { portal: '', q: '', from: 0, all: false };
+/* A reload stays on the same page (this browser tab only; opened anew it starts on Today). */
+const AT = 'ctl_at'; try { const w = JSON.parse(sessionStorage.getItem(AT)); if (w) { view = w.view; find = w.find; Object.assign(po, w.po); } } catch { /* starts on Today */ }
+addEventListener('pagehide', () => { try { if (B) sessionStorage.setItem(AT, JSON.stringify({ view, find, po })); else sessionStorage.removeItem(AT); } catch { /* no storage */ } });
 
 /* ── Server ── */
 async function api(fn, ...args) {
@@ -49,7 +52,7 @@ const again = async text => { await load(); draw(); if (text) say(text); };
 
 /* ── Frame ── */
 const TABS = [['today', 'Today'], ['ads', 'Ads'], ['profit', 'Profit'], ['sales', 'Sales'], ['pos', 'POs'], ['set', 'Settings']], DRAW = { today, ads: adsView, profit: profitView, sales: salesView, pos: posView, set: setView };
-function draw() { $('nav').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); }
+function draw() { if (!DRAW[view]) view = 'today'; $('nav').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); }
 const more = (id, l, n, row) => l.slice(0, all[id] ? l.length : n).map(row).join('') + (l.length > n && !all[id] ? `<p style="padding:14px 0"><button class="b2" data-all="${id}">Show all ${l.length}</button></p>` : '');
 function wire(items = []) {
   const m = $('main'), item = b => items.find(x => x.key === b.closest('[data-k]').dataset.k); m.querySelectorAll('[data-all]').forEach(b => { b.onclick = () => { all[b.dataset.all] = true; draw(); }; }); m.querySelectorAll('[data-plat]').forEach(b => { b.onclick = () => { plat = b.dataset.plat; store.set('ctl_plat', plat); draw(); }; });

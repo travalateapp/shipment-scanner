@@ -88,7 +88,7 @@ function nbBadges() {
 function nbLoadPos(force) {
   if (!hasModule_('SHIPMENT_CREATION') || NB.posBusy || (!force && Date.now() - NB.posAt < 6e5) || Date.now() - NB.posAt < 15000) return;
   NB.posAt = Date.now(); NB.posBusy = 3;
-  PO_DRIVEN_PLATFORMS.forEach(p => { const end = l => { NB.posBusy--; if (l) { NB.pos[p] = l; openPosCache_[p] = l; } nbSoon(); };
+  PO_DRIVEN_PLATFORMS.forEach(p => { const end = l => { NB.posBusy--; if (l) { NB.pos[p] = l; openPosCache_[p] = l; } nbPackAgain(); nbSoon(); };
     srv_().withSuccessHandler(l => end(l || [])).withFailureHandler(() => { NB.posAt = 0; end(null); })[poRpc_(p).openPos](); });
 }
 /** Shipments that already hold a PO: one PO has one shipment, so it is not packed twice. */
@@ -96,7 +96,7 @@ const nbHeld = () => { const h = {}; savedShipments.forEach(s => { h[grnDnKey_(s
 function nbAllPos() { const l = []; PO_DRIVEN_PLATFORMS.forEach(p => (NB.pos[p] || []).forEach(o => l.push(Object.assign({ p }, o)))); const t = o => { const d = nbDay(o.expiryDate); return d ? +d : 9e15; }; return l.sort((a, b) => t(a) - t(b)); }
 function nbToPack() { const h = nbHeld(); return nbAllPos().filter(o => o.remainingQty > 0 && o.remainingQty >= o.totalQty && !h[grnDnKey_(o.p, o.poNumber)]); }
 loadShipments = (old => function (d, e, listOnly) { if (NB.boot) { d = ''; e = ''; NB.boot = false; nb$('shipmentsDateFilter').value = ''; } if (Date.now() - NB.mapsAt < 60000) listOnly = true; if (!listOnly) NB.mapsAt = Date.now(); return old(d, e, listOnly); })(loadShipments);
-showApp = (old => function () { NB.boot = hasModule_('SHIPMENTS_VIEW') || hasModule_('SHIPMENT_CREATION'); NB.dates = ''; NB.sel = ''; NB.stage = 'all'; NB.q = ''; nb$('nbFind').value = ''; BK.st = []; BK.cur = null; nbDraftLoad(); old(); })(showApp);
+showApp = (old => function () { NB.boot = hasModule_('SHIPMENTS_VIEW') || hasModule_('SHIPMENT_CREATION'); NB.dates = ''; NB.sel = ''; NB.stage = 'all'; NB.q = ''; nb$('nbFind').value = ''; BK.st = []; BK.cur = null; nbDraftLoad(); old(); nbWasOn(); })(showApp);
 refreshCurrentTab_ = (old => function (force) {
   if (!currentUser) return;
   const a = document.activeElement; if (!force && a && nb$('nbMain').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
@@ -561,5 +561,25 @@ window.appBack = function () {
   BK.off = true; try { PK = p.pk && p.pk !== PK && savedShipments.some(s => p.pk.po && String(s.poNumber) === p.pk.po) ? null : p.pk || null; nbGo(p.m, Object.assign({ sel: '', fin: null }, p.set)); } finally { BK.off = false; }
   BK.cur = bkLoc(); BK.cur.y = p.y; window.scrollTo(0, p.y); setTimeout(() => { if (BK.cur.y === p.y) window.scrollTo(0, p.y); }, 80); bkSoon(); return 'handled';
 };
-if (currentUser) { nbDraftLoad(); nbGo('home'); loadShipments(''); } // the login was already restored before these lines ran
+/* ---- A reload stays on the same screen (this browser tab only; opened anew it starts on Home). ---- */
+const NB_AT = 'sm_at', NB_KEEP = ['sel', 'stage', 'more', 'set', 'dnView', 'dnTable'];
+window.addEventListener('pagehide', () => {
+  if (!currentUser) return; const set = {}; NB_KEEP.forEach(k => { set[k] = NB[k]; });
+  try { sessionStorage.setItem(NB_AT, JSON.stringify({ u: currentUser.name, m: NB.m, set, y: window.scrollY, po: NB.m === 'pack' && !NB.fin && PK ? { p: PK.p, po: PK.po, free: !!PK.free } : null, st: BK.st.map(x => ({ key: x.key, m: x.m, y: x.y, set: Object.assign({}, x.set, { fin: null }) })) })); } catch (e) { /* no storage: it starts on Home */ }
+});
+function nbWasOn() {
+  let w = null; try { w = JSON.parse(sessionStorage.getItem(NB_AT) || 'null'); sessionStorage.removeItem(NB_AT); } catch (e) { return; }
+  if (!w || w.u !== currentUser.name || w.m === 'home' || !(w.m in NB_TAB) || !nbCan(w.m)) return;
+  nbGo(w.m, w.set); BK.st = Array.isArray(w.st) ? w.st : []; BK.cur = bkLoc(); NB.again = w.po; nbPackAgain();
+  // The same place in the list, once it is long enough again (not when the page was moved meanwhile).
+  let end = Date.now() + 8000; const stop = () => { end = 0; }; if (!w.y || w.po) return; ['wheel', 'touchstart', 'mousedown', 'keydown'].forEach(n => window.addEventListener(n, stop, { once: true, passive: true }));
+  (function go1() { if (Date.now() > end) return; if (document.documentElement.scrollHeight - window.innerHeight >= w.y - 2) window.scrollTo(0, w.y); else setTimeout(go1, 100); })();
+}
+/** The order that was being packed opens again when the orders and the items are loaded. Its boxes are in the draft on this device. */
+function nbPackAgain() {
+  const a = NB.again; if (!a) return; if (NB.m !== 'pack' || PK || NB.fin || !currentUser) { NB.again = null; return; }
+  if (!(skuData || []).length) { setTimeout(nbPackAgain, 300); return; }
+  if (a.free) { NB.again = null; nbPackFree(); } else if (NB.pos[a.p]) { NB.again = null; nbPackOpen(a.p, a.po); }
+}
+if (currentUser) { nbDraftLoad(); nbGo('home'); loadShipments(''); nbWasOn(); } // the login was already restored before these lines ran
 /* ======================= end of the simpler Shipment Manager ======================= */

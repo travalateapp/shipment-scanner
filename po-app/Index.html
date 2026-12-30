@@ -477,7 +477,7 @@ window.maintAsk = (fn, ...a) => new Promise((ok, no) => srv_().withSuccessHandle
     try { localStorage.setItem('poAppPin', PIN); } catch (e) { /* storage blocked: asked again next visit */ }
     $('view-pin').classList.add('hidden');
     document.querySelector('header nav').classList.remove('hidden');
-    showTab('new');
+    showTab(tabWas());
     if (pinRetry) pinRetry();
   }
 
@@ -507,7 +507,10 @@ window.maintAsk = (fn, ...a) => new Promise((ok, no) => srv_().withSuccessHandle
     }, fail);
   }
 
+  /** The tab before a reload (this browser tab only; opening the app anew starts on New PO). */
+  function tabWas() { let t = ''; try { t = sessionStorage.getItem('po_tab'); } catch (e) { /* no storage */ } return ['vendors', 'hist'].includes(t) ? t : 'new'; }
   function showTab(t) {
+    try { sessionStorage.setItem('po_tab', t); } catch (e) { /* no storage */ }
     ['new', 'vendors', 'hist'].forEach(x => $('view-' + x).classList.toggle('hidden', x !== t));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     if (t === 'vendors') closeVendorEditor();
@@ -528,6 +531,7 @@ window.maintAsk = (fn, ...a) => new Promise((ok, no) => srv_().withSuccessHandle
   function load() {
     $('vendorFields').innerHTML = fieldsHtml('v_');
     $('veFields').innerHTML = fieldsHtml('ve_');
+    if (tabWas() !== 'new') showTab(tabWas());
     api('getInitData').then(d => { applyData(d); resetForm(); }, fail);
   }
 

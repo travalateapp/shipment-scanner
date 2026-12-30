@@ -1695,6 +1695,7 @@ window.addEventListener("DOMContentLoaded", () => {
       allEmployeeNames = initData.employees;
       addSkuRow(); // start with one empty row
 
+      stayAfterReload_();
       // Populate the login screen's employee dropdown
       fillLoginEmployeeDropdown_(initData.employees);
     })
@@ -1708,6 +1709,34 @@ window.addEventListener("DOMContentLoaded", () => {
 // timeout (see below) replaces the old per-entry Employee+PIN re-entry
 // as the safeguard for a shared warehouse PC.
 let currentUser = null; // { name, isAdmin, pin }
+
+/* A reload keeps the person signed in and on the same screen. It is kept in this browser tab only, is gone when the tab is
+   closed or the person logs out, and counts only for a minute after the page was last open (so a tab that the browser brings
+   back later asks for the PIN again). The server checks the PIN again after every reload. */
+const STAY_KEY = "ti_stay", STAY_TAB = "ti_tab";
+function stayKeep_() {
+  if (!currentUser || currentUser.pin === "@portal-pin") return; // opened from Portals: kept by its own login
+  try { sessionStorage.setItem(STAY_KEY, JSON.stringify({ name: currentUser.name, isAdmin: currentUser.isAdmin, pin: currentUser.pin, at: Date.now() })); } catch (e) { /* no storage: the PIN is asked again */ }
+}
+function stayForget_() { try { sessionStorage.removeItem(STAY_KEY); sessionStorage.removeItem(STAY_TAB); } catch (e) { /* no storage */ } }
+setInterval(stayKeep_, 10000);
+window.addEventListener("pagehide", stayKeep_);
+function stayAfterReload_() {
+  let p = null;
+  try { p = JSON.parse(sessionStorage.getItem(STAY_KEY) || "null"); } catch (e) { p = null; }
+  if (!p || currentUser) return;
+  if (!allEmployeeNames.includes(p.name) || !(Date.now() - p.at < 60000)) { stayForget_(); return; }
+  const me = currentUser = { name: p.name, isAdmin: p.isAdmin === true, pin: p.pin };
+  showApp();
+  srv_()
+    .withSuccessHandler(res => {
+      if (currentUser !== me) return;
+      if (!res.success) doLogout();
+      else if (!!res.isAdmin !== me.isAdmin) { me.isAdmin = !!res.isAdmin; showApp(); }
+    })
+    .withFailureHandler(() => { /* no internet just now: every save checks the PIN itself */ })
+    .loginEmployeeSession(p.name, p.pin);
+}
 
 function doLogin() {
   const nameEl = document.getElementById("loginEmpSelect");
@@ -1755,11 +1784,16 @@ function showApp() {
   if (menuTitle) menuTitle.textContent = "👤 " + currentUser.name + (currentUser.isAdmin ? " (Admin)" : "");
   document.getElementById("side-nav-admin").classList.toggle("hidden", !currentUser.isAdmin);
   document.getElementById("side-nav-editany").classList.toggle("hidden", !currentUser.isAdmin);
-  showTab("dashboard");
+  let at = null;
+  try { at = JSON.parse(sessionStorage.getItem(STAY_TAB) || "null"); } catch (e) { at = null; }
+  const back = at && at.name === currentUser.name && TAB_IDS.includes(at.tab) && (currentUser.isAdmin || !["admin", "editany"].includes(at.tab));
+  showTab(back ? at.tab : "dashboard");
+  stayKeep_();
   resetIdleTimer();
 }
 
 function doLogout() {
+  stayForget_();
   closeSideMenu_();
   closeIdleWarning();
   clearTimeout(idleWarnTimer);
@@ -1796,6 +1830,7 @@ function toggleSidebarCollapse_() {
 //    My Entries / Edit Any Entry / Admin Panel) ─────────────────
 const TAB_IDS = ["dashboard", "snapshot", "entry", "addsku", "reports", "myentries", "editany", "admin"];
 function showTab(name, el) {
+  try { if (currentUser) sessionStorage.setItem(STAY_TAB, JSON.stringify({ name: currentUser.name, tab: name })); } catch (e) { /* no storage */ }
   TAB_IDS.forEach(id => {
     const content = document.getElementById("tab-" + id + "-content");
     if (content) content.classList.toggle("hidden", id !== name);
