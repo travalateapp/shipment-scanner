@@ -9,7 +9,7 @@ the Production App as a new single SKU with 0 stock, as the New SKU screen does)
 |---|---|
 | `Code.gs` | `Code.gs` |
 | `StockSnapshot.gs` | `StockSnapshot.gs` (daily Stock_Snapshot_Log for Looker Studio; run by a daily trigger on `dailyStockSnapshot`) |
-| HTML file `InventoryForm` | `InventoryForm.html` |
+| HTML file `InventoryForm` | `InventoryForm.html`, with the screens in [`new/`](new/README.md) put on top when the Cloudflare page is built |
 
 Deployed automatically on every merge to `main` that changes this folder (`.github/workflows/deploy-inventory.yml`,
 same `/exec` link). Phones: the Android app in [`inventory-android/`](../inventory-android/README.md) carries this same
