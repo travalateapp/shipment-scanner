@@ -34,15 +34,15 @@ export async function blinkitSales(ctx) {
   return { rows: both(week.map(f), month.map(f)), days: [...rs].filter(([d]) => d).map(([d, v]) => [d, pcs.get(d) || 0, v]), notes: rs.size ? [] : ['The sales of each day were not found.'], ids: [] };
 }
 export async function blinkitStock(ctx) {
-  const T = await ctx.wait('https://seller.blinkit.com/dashboard/inventory?inventory=stock_in_hand', c => /\/inventories\/v1\/view$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data?.data)), rows = [], seen = new Set(); let total = 0;
+  const T = await ctx.wait('https://seller.blinkit.com/dashboard/inventory?inventory=stock_in_hand', c => /\/inventories\/v1\/view$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data?.data)), rows = [], ids = [], seen = new Set(); let total = 0;
   for (let page = 0; page < 60; page++) {
     const u = new URL(T.url); u.searchParams.set('page', page); u.searchParams.set('page_size', 100); if (page) await ctx.rest(500);
     const d = await again(ctx, T.i, u.href, null, j => Array.isArray(j.data?.data) && j.data); if (!d) throw new Error('Blinkit did not give its stock.'); total = num(d.total_count);
-    d.data.forEach(x => { const i = x.item_details || {}, s = x.stock_on_hand || {}, c = x.platform_charges?.charge_per_unit_sold || {}, code = String(i.item_id || ''); if (!code || seen.has(code)) return; seen.add(code); rows.push({ code, upc: String(i.upc || ''), name: i.product_name || '', stock: num(s.sellable?.total), coming: num(s.incoming?.total), price: num(x.pricing?.selling_price) || null, fee: c.commission_percentage ? num(c.commission_percentage) : null, charge: c.fulfilment ? num(c.fulfilment) : null }); });
+    d.data.forEach(x => { const i = x.item_details || {}, s = x.stock_on_hand || {}, c = x.platform_charges?.charge_per_unit_sold || {}, code = String(i.item_id || ''); if (!code || seen.has(code)) return; seen.add(code); if (i.product_id) ids.push([String(i.product_id), code, String(i.upc || '')]); rows.push({ code, upc: String(i.upc || ''), name: i.product_name || '', stock: num(s.sellable?.total), coming: num(s.incoming?.total), price: num(x.pricing?.selling_price) || null, fee: c.commission_percentage ? num(c.commission_percentage) : null, charge: c.fulfilment ? num(c.fulfilment) : null }); });
     if (!d.data.length || seen.size >= total) break;
   }
   const notes = rows.length < total ? [`Only ${rows.length} of ${total} products could be read.`] : [], p = await blinkitPayouts(ctx); if (p.note) notes.push(p.note);
-  return { rows, notes, ids: [], payouts: p.rows };
+  return { rows, notes, ids, payouts: p.rows };
 }
 /** What Blinkit really paid out (Billing → Payout Details): the newest four closed periods. All charges are with 18% GST. The money for ads is not in there: it is paid beforehand. */
 export async function blinkitPayouts(ctx) {
@@ -114,7 +114,7 @@ export async function swiggySales(ctx) {
   if (!(await ctx.view(press, ['month']))) throw new Error('The date filter was not found on the sales page.');
   const D = await ctx.next(c => sales(c) && by(c, '_DAY') && span(c) === 30), month = await products(30, await ctx.next(c => sales(c) && by(c, '_PRODUCT_ID') && span(c) === 30 && off(c) === 0));
   const f = x => { const v = x.dimensions?.[0] || {}; return { code: ids.get(String(v.value)) || String(v.value || ''), name: v.metadata?.product_name, units: val(x, 'UNITS_SOLD'), amount: val(x, 'SALES') }; };
-  return { rows: both(week.map(f), month.map(f)), days: D.json.rows.map(x => [String(x.dimensions?.[0]?.value || ''), val(x, 'UNITS_SOLD'), val(x, 'SALES')]).filter(x => /^\d{4}-\d\d-\d\d$/.test(x[0])), notes, ids: [] };
+  return { rows: both(week.map(f), month.map(f)), days: D.json.rows.map(x => [String(x.dimensions?.[0]?.value || ''), val(x, 'UNITS_SOLD'), val(x, 'SALES')]).filter(x => /^\d{4}-\d\d-\d\d$/.test(x[0])), notes, ids: [...ids].map(([id, code]) => [id, code, '']) }; // the ads name the first number
 }
 export async function swiggyStock(ctx) {
   const T = await ctx.wait('https://partner.instamart.in/im-vendor/stock-on-hand', c => c.method === 'POST' && /\/search\/itemInventories$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data?.inventories)), by = new Map(), { pagination, ...body } = JSON.parse(T.body);
