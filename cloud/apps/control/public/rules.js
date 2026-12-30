@@ -5,16 +5,26 @@ export const LIMITS = { net: null, step: 15, capDay: null, capMonth: null, stop:
 const pct = x => Math.round(x * 1000) / 10, r2 = x => Math.round(x * 100) / 100, inr = n => '₹' + Math.round(n).toLocaleString('en-IN'), DAY = 864e5, dm = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
+/** These buy from us with POs: the price is the PO rate, and what they keep for themselves is already out of it. */
+export const BUYERS = ['Zepto', 'Swiggy'];
+/** What a portal itself says about one SKU: price with GST, commission and charge (Blinkit), the newest PO rate without GST (Zepto, Swiggy), and for how much a piece was sold there, with GST. */
+export function shopOf(portals, portal, sku) {
+  const l = ((portals && portals.list) || []).filter(x => x.portal === portal && x.sku === sku), own = l.find(x => x.price > 0), rate = ((portals && portals.rates) || []).filter(x => x.portal === portal && x.sku === sku).sort((a, b) => (a.day < b.day ? 1 : -1))[0], units = l.reduce((n, x) => n + (x.units30 || 0), 0), amount = l.reduce((n, x) => n + (x.amount30 || 0), 0), tax = (portals && portals.tax && portals.tax[sku]) ?? null;
+  return own || rate || units ? { price: own?.price ?? null, fee: own?.fee ?? null, charge: own?.charge ?? null, rate: rate?.price ?? null, po: rate?.po || '', day: rate?.day || '', sold: units > 0 && amount > 0 ? r2(amount / units) : null, tax } : null;
+}
 /** Everything about one SKU on one platform. All prices and costs are without GST; percentages are of the price. */
 export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = {}, shop = null, limits = {} }) {
-  const has = v => typeof v === 'number' && Number.isFinite(v), first = (...a) => a.find(has) ?? null;
-  // shop: what the portal itself says about this product (Blinkit): its price with GST, the commission in % and the fulfilment charge. Anything entered by hand comes first.
-  const gst = first(plat.gst), there = shop && has(gst) && shop.price > 0 ? r2(shop.price / (1 + gst / 100)) : null, p = first(price.price, there, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, shop?.charge, plat.freight), fees = first(price.fees, shop?.fee, plat.fees), net = first(limits.net);
-  const missing = [[p, 'selling price'], [cost, 'cost'], [packing, 'packing'], [freight, 'delivery cost'], [fees, 'platform fees'], [gst, 'GST in the report'], [net, 'profit to keep']].filter(x => x[0] === null || (x[1] === 'selling price' && !(x[0] > 0))).map(x => x[1]);
-  const out = { platform, sku, price: p, cost, packing, freight, fees, gst, net, missing, shop, fromPortal: !has(price.price) && has(there), fromProduction: !has(price.price) && !has(there) && has(prod.selling), costFromProduction: !has(own.cost) && has(prod.cost) };
+  const has = v => typeof v === 'number' && Number.isFinite(v), first = (...a) => a.find(has) ?? null, buyer = BUYERS.includes(platform);
+  // Anything entered by hand comes first, then what the portal says, then Production.
+  const tax = first(shop?.tax, plat.gst), there = buyer ? first(shop?.rate) : shop && has(tax) && shop.price > 0 ? r2(shop.price / (1 + tax / 100)) : null, p = first(price.price, there, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, shop?.charge, plat.freight), fees = first(price.fees, shop?.fee, plat.fees, buyer ? 0 : null), net = first(limits.net);
+  // A buyer's ad report counts what the customer paid, not our PO rate. So its percentages are of that, just as the portal shows the ACOS.
+  const sold = buyer ? first(shop?.sold) : null, gst = buyer ? 0 : first(plat.gst, shop?.tax);
+  const missing = [[p, buyer ? 'PO rate' : 'selling price'], [cost, 'cost'], [packing, 'packing'], [freight, 'delivery cost'], [fees, 'platform fees'], buyer ? [sold, 'sales on ' + platform] : [gst, 'GST in the report'], [net, 'profit to keep']].filter((x, i) => x[0] === null || (i === 0 && !(x[0] > 0))).map(x => x[1]);
+  const keeps = buyer && has(p) && has(sold) && has(shop?.tax) ? 1 - p / (sold / (1 + shop.tax / 100)) : null;
+  const out = { platform, sku, price: p, cost, packing, freight, fees, gst, net, missing, shop, buyer, sold, keeps, there, fromPortal: !has(price.price) && has(there), fromProduction: !has(price.price) && !has(there) && has(prod.selling), costFromProduction: !has(own.cost) && has(prod.cost) };
   if (missing.length) return out;
-  const before = p - cost - packing - freight - p * fees / 100; // profit before ads
-  return { ...out, before: r2(before), be: before / p, limit: before / p - net / 100 }; // break-even ACOS, TACOS limit
+  const before = p - cost - packing - freight - p * fees / 100, base = buyer ? sold : p; // profit before ads
+  return { ...out, before: r2(before), be: before / base, limit: (before - p * net / 100) / base }; // break-even ACOS, TACOS limit
 }
 
 /** Days that the stock at Travalate lasts, and what is still coming. */
