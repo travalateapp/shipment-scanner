@@ -81,18 +81,19 @@ const known = p => { if (!PLATFORMS.includes(p)) throw new Error('Choose a platf
 const limitsOf = async cx => ({ ...LIMITS, ...parseJson((await metas(cx, 'limits')).limits, {}) });
 /** What the portals sold and have, each product with our SKU. The numbers come from the SKU Master of the Shipment Manager. */
 async function figures(cx, day) {
-  const [list, days, ids, codes, at, newest, paid] = await Promise.all([
+  const [list, days, ids, codes, at, newest, paid, ads] = await Promise.all([
     rows(cx, 'SELECT * FROM figures f WHERE sales_run = (SELECT MAX(sales_run) FROM figures WHERE portal = f.portal) OR stock_run = (SELECT MAX(stock_run) FROM figures WHERE portal = f.portal)'),
     rows(cx, 'SELECT portal, day, units, amount FROM sales_days WHERE day >= ? ORDER BY day', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date),
     rows(cx, 'SELECT portal, id, code, upc FROM ids'), codesOf(cx),
     rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind"),
     // The newest PO rate of every item. SQLite takes the other columns from the line with the MAX. A PO without its release date goes by its expiry.
     rows(cx, "SELECT l.portal, l.code, l.upc, l.price, l.po, p.released AS day, MAX(COALESCE(NULLIF(p.released, ''), p.expires)) AS last FROM pos p JOIN po_lines l ON l.portal = p.portal AND l.po = p.po WHERE l.price > 0 AND COALESCE(NULLIF(p.released, ''), p.expires) >= ? AND p.status NOT LIKE '%cancel%' AND p.status NOT LIKE '%reject%' GROUP BY l.portal, l.code", localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 120 * 864e5)).date),
-    rows(cx, 'SELECT * FROM payouts WHERE to_day >= ? ORDER BY to_day DESC', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date)]);
+    rows(cx, 'SELECT * FROM payouts WHERE to_day >= ? ORDER BY to_day DESC', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date), rows(cx, 'SELECT * FROM campaign_products')]);
   const by = skuMap(codes), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
   list.forEach(x => { const l = last[x.portal] ||= { sales: 0, stock: 0 }; l.sales = Math.max(l.sales, x.sales_run); l.stock = Math.max(l.stock, x.stock_run); });
   const rates = newest.map(x => ({ portal: x.portal, sku: by.get(x.portal + '|' + x.code) || by.get(x.portal + '|' + x.upc) || '', price: x.price, po: x.po, day: x.day, last: x.last })).filter(x => x.sku), tax = Object.fromEntries(codes.list.filter(x => x.tax).map(x => [x.sku, x.tax]));
-  return { error: codes.error || '', days, at, rates, tax, payouts: paid.filter((x, i) => paid.slice(0, i).filter(y => y.portal === x.portal).length < 4), list: list.map(({ sales_run, stock_run, ...x }) => {
+  const campaigns = ads.map(x => { const o = other.get(x.portal + '|' + x.code); return { ...x, item: o?.code || '', sku: [x.code, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '' }; });
+  return { campaigns, error: codes.error || '', days, at, rates, tax, payouts: paid.filter((x, i) => paid.slice(0, i).filter(y => y.portal === x.portal).length < 4), list: list.map(({ sales_run, stock_run, ...x }) => {
     const o = other.get(x.portal + '|' + x.code), sku = [x.code, x.upc, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '', sold = sales_run > 0 && sales_run === last[x.portal].sales, there = stock_run > 0 && stock_run === last[x.portal].stock;
     // Not in the newest sales: it sold nothing. Not in the newest stock: nothing is known.
     return { ...x, upc: x.upc || o?.upc || '', sku, ...(sold ? {} : last[x.portal].sales ? { units7: 0, units30: 0, amount30: 0 } : { units7: null, units30: null, amount30: null }), ...(there ? {} : { stock: null, coming: null, price: null, fee: null, charge: null }) };
@@ -210,6 +211,10 @@ async function saveAds(cx, b, now) {
   const from = date(b.from), to = date(b.to); if (!from || !to || from > to || !LEVELS.includes(b.level) || !Array.isArray(b.rows) || !b.rows.length || b.rows.length > 4000) throw new Error('These ad figures are not complete.');
   const n = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0), l = b.rows.map(r => [...[0, 1, 2, 3, 4, 5].map(i => text(r[i], 120)), ...[6, 7, 8, 9, 10].map(i => n(r[i]))]).filter(r => r[0]), sum = i => Math.round(l.reduce((a, r) => a + r[i], 0) * 100) / 100, body = JSON.stringify(l); if (!l.length || body.length > 1.8e6) throw new Error('These ad figures cannot be saved.');
   const old = localTime(cx, new Date(now - 4 * 864e5)).date, gone = localTime(cx, new Date(now - 60 * 864e5)).date;
+  const real = new Set(l.map(r => r[0])), its = (Array.isArray(b.products) ? b.products.slice(0, 8000) : []).filter(Array.isArray).map(r => ({ campaign: text(r[0], 120), code: text(r[1], 60), name: text(r[2], 200), sales: n(r[3]) })).filter(x => real.has(x.campaign) && x.code), its$ = JSON.stringify(its);
+  // The products of a campaign are replaced as a whole, and only when they were read.
+  if (its.length) await cx.db.batch([cx.db.prepare("DELETE FROM campaign_products WHERE portal = ?1 AND campaign IN (SELECT value->>'campaign' FROM json_each(?2))").bind(b.portal, its$),
+    cx.db.prepare("INSERT INTO campaign_products (portal, campaign, code, name, sales) SELECT ?1, value->>'campaign', value->>'code', value->>'name', value->>'sales' FROM json_each(?2) WHERE true ON CONFLICT (portal, campaign, code) DO UPDATE SET sales = sales + excluded.sales").bind(b.portal, its$)]);
   await cx.db.batch([cx.db.prepare('DELETE FROM reports WHERE auto = 1 AND platform = ? AND level = ? AND to_day = ?').bind(b.portal, b.level, to),
     cx.db.prepare("INSERT INTO reports (platform, name, from_day, to_day, level, clicks, spend, sales, orders, total, lines, body, at, auto) VALUES (?, 'Read by the extension', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1)").bind(b.portal, from, to, b.level, sum(7), sum(8), sum(9), sum(10), l.length, body, now),
     cx.db.prepare("UPDATE reports SET body = '[]' WHERE auto = 1 AND platform = ? AND to_day < ? AND body <> '[]'").bind(b.portal, old), cx.db.prepare('DELETE FROM reports WHERE auto = 1 AND to_day < ?').bind(gone)]); // only the totals of older days are needed

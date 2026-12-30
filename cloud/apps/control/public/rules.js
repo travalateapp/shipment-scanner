@@ -49,6 +49,21 @@ export function onPortal(list, portal) {
   return [...by.values()].map(x => { const left = x.stock !== null && x.units7 > 0 ? Math.floor(x.stock / (x.units7 / 7)) : null; return { ...x, left, low: left !== null && left < 7 }; }).sort((a, b) => (b.amount30 || 0) - (a.amount30 || 0) || (b.stock || 0) - (a.stock || 0));
 }
 
+/** What each campaign of a platform advertises, as the portal says it: Map campaign → [{ sku, name, w }], w = its share of the sales.
+ *  Zepto says what each product sold through the campaign. The others do not, so there it goes by what each product sells on the portal in 30 days. */
+export function productsOf(portals, platform) {
+  const by = new Map(), out = new Map(), sold = new Map(((portals && portals.list) || []).filter(x => x.portal === platform).map(x => [x.code, x.amount30 || 0])); ((portals && portals.campaigns) || []).filter(x => x.portal === platform).forEach(x => { if (!by.has(x.campaign)) by.set(x.campaign, []); by.get(x.campaign).push(x); });
+  for (const [campaign, l] of by) {
+    const says = l.some(x => x.sales > 0), raw = l.map(x => (says ? x.sales : sold.get(x.item) ?? sold.get(x.code) ?? 0)), sum = raw.reduce((a, b) => a + b, 0), one = new Map();
+    l.forEach((x, i) => { const k = x.sku || '?' + x.code, w = sum ? raw[i] / sum : 1 / l.length, h = one.get(k); if (h) h.w += w; else one.set(k, { sku: x.sku, name: x.name || x.item || x.code, w }); }); out.set(campaign, [...one.values()].sort((a, b) => b.w - a.w));
+  }
+  return out;
+}
+/** Several SKUs in one campaign: what they earn together, each by its share of the sales. SKUs without costs may have a fifth of the sales at most; more is not enough to judge a bid. */
+export function together(list, econ) {
+  const l = list.map(x => ({ ...x, e: econ(x.sku) })), ok = l.filter(x => !x.e.missing.length), w = ok.reduce((n, x) => n + x.w, 0); if (!ok.length || w < 0.8) return { missing: ['costs'], who: l.filter(x => x.e.missing.length).map(x => [x.sku, x.e.missing]) };
+  const net = x => x.w / (1 + x.e.gst / 100), sum = ok.reduce((n, x) => n + net(x), 0), of = k => ok.reduce((n, x) => n + net(x) * x.e[k], 0) / sum; return { missing: [], who: [], be: of('be'), limit: of('limit'), net: ok[0].e.net, gst: (w / sum - 1) * 100 };
+}
 /** Which SKU a campaign belongs to, when its name says so. The longest SKU wins (TR-100-BLACK before TR-100). */
 const plain = s => ' ' + String(s).toUpperCase().replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, '$1$2 ').replace(/[^A-Z0-9]+/g, ' ').trim() + ' ';
 export function guess(campaign, skus) {
@@ -65,7 +80,7 @@ export function choose(reports) {
 }
 
 /**
- * Suggestions for one platform. report = { from, to, total, rows }, econ(sku) → profit(), stock(sku) → line of Production, skuOf(campaign, sku) → our SKU,
+ * Suggestions for one platform. report = { from, to, total, rows }, econ(sku) → profit(), stock(sku) → line of Production, skuOf(campaign, sku) → our SKU, or a list of productsOf() for a campaign with several,
  * own(sku) → { launched, loss }, waiting(key) → was this decided in the last 7 days?
  */
 export function ads({ platform, report, prev, today, limits: L, econ, stock, skuOf, own = () => null, waiting = () => false, over = false }) {
@@ -76,20 +91,23 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
   if (L.stop) return { list: out, gaps, note: 'Ad suggestions are stopped.' }; if (daysBetween(report.to, today) > 7) return { list: out, gaps, note: 'The last report ends on ' + dm(report.to) + '. Upload a newer one.' }; if (days < 7) return { list: out, gaps, note: 'The report covers only ' + days + (days === 1 ? ' day' : ' days') + '. Upload at least 7 days.' };
   const all = figs(report.rows), usualAll = all.orders >= 3 ? all.clicks / all.orders : null, groups = new Map();
   const add = x => { if (!waiting(x.key)) out.push({ platform, ...x, ...(report.level === 'campaign' && x.kind === 'lower' ? { was: 'as they are', to: x.pct + '%' } : {}) }); }; // a campaign has many bids: only by how much
-  report.rows.forEach(r => { const sku = skuOf(r[0], r[5]) || '', k = r[0] + '\u0000' + sku, g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { campaign: r[0], sku, rows: [r] }); });
-  for (const { campaign, sku, rows } of groups.values()) {
-    const f = figs(rows); if (!(f.spend > 0)) continue; if (!sku) { gaps.noSku.set(campaign, (gaps.noSku.get(campaign) || 0) + f.spend); continue; }
-    const s = stock(sku), left = cover(s), more = coming(s), key = ['ad', platform, campaign, sku].join('|');
-    if (left !== null && left < 7 && !more) { add({ key, kind: 'pause', campaign, sku, title: 'Pause ' + campaign, why: `Your stock of ${sku} lasts ${left} days and nothing is coming. Check the stock at ${platform} first.`, was: 'running', to: 'paused', money: f.spend }); continue; }
-    const e = econ(sku); if (e.missing.length) { gaps.noCost.set(sku, e.missing); continue; }
-    const target = e.limit, hold = over || (left !== null && left <= 15), o = own(sku) || {}, inSales = v => v / (1 + e.gst / 100), acos = x => (x.sales > 0 ? x.spend / inSales(x.sales) : null);
-    if (target <= 0) { add({ key, kind: 'check', campaign, sku, title: 'No room for ads: ' + sku, why: `${sku} earns ${pct(e.be)}% before ads on ${platform}, and you want to keep ${e.net}%. Pause ${campaign}, or check the price and the costs.`, was: 'running', to: 'paused', money: f.spend }); continue; }
+  report.rows.forEach(r => { const s = skuOf(r[0], r[5]) || '', set = typeof s === 'string' ? null : s, sku = set ? '*' : s, k = r[0] + '\u0000' + sku, g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { campaign: r[0], sku, set, rows: [r] }); });
+  for (const { campaign, sku: id, set, rows } of groups.values()) {
+    // "*" keeps the key the same when the shares of the SKUs change.
+    const known = set && set.filter(x => x.sku), sku = !set ? id : known.length < 2 ? known[0]?.sku || '' : `${known[0].sku} and ${known.length - 1} more`, group = known && known.length > 1, lost = set ? set.filter(x => !x.sku).reduce((n, x) => n + x.w, 0) : 0;
+    const f = figs(rows); if (!(f.spend > 0)) continue; if (!sku || lost > 0.2) { gaps.noSku.set(campaign, (gaps.noSku.get(campaign) || 0) + f.spend); continue; }
+    // Several SKUs: paused only when all of them run out; raised only when each important one (a fifth of the sales or more) has enough stock.
+    const all = (group ? known : [{ sku, w: 1 }]).map(x => ({ w: x.w, left: cover(stock(x.sku)), more: coming(stock(x.sku)) })), main = all.filter(x => x.w >= 0.2 || !group), lefts = (main.length ? main : all).map(x => x.left), left = lefts.includes(null) ? null : Math.min(...lefts), least = Math.min(...lefts.filter(x => x !== null)), key = ['ad', platform, campaign, id].join('|');
+    if (all.every(x => x.left !== null && x.left < 7 && !x.more)) { add({ key, kind: 'pause', campaign, sku, title: 'Pause ' + campaign, why: `Your stock of ${sku} lasts ${Math.max(...all.map(x => x.left))} days and nothing is coming. Check the stock at ${platform} first.`, was: 'running', to: 'paused', money: f.spend }); continue; }
+    const e = group ? together(known, econ) : econ(sku); if (e.missing.length) { (e.who || [[sku, e.missing]]).forEach(([s, m]) => gaps.noCost.set(s, m)); continue; }
+    const target = e.limit, hold = over || least <= 15, o = (group ? null : own(sku)) || {}, inSales = v => v / (1 + e.gst / 100), acos = x => (x.sales > 0 ? x.spend / inSales(x.sales) : null);
+    if (target <= 0) { add({ key, kind: 'check', campaign, sku, title: 'No room for ads: ' + (group ? campaign : sku), why: `${sku} ${group ? 'together earn' : 'earns'} ${pct(e.be)}% before ads on ${platform}, and you want to keep ${e.net}%. Pause ${campaign}, or check the price and the costs.`, was: 'running', to: 'paused', money: f.spend }); continue; }
     const fresh = o.launched && daysBetween(o.launched, today) >= 0 && daysBetween(o.launched, today) < 30 && o.loss > 0, loss = f.spend - inSales(f.sales) * e.be, learning = fresh && loss < o.loss; // a new SKU may cost money for 30 days, up to a fixed amount
     const usual = f.orders >= 3 ? f.clicks / f.orders : usualAll, a = acos(f);
     if (!hold && left !== null && left > 45 && f.orders >= 3 && a !== null && a <= target) add({ key, kind: 'budget', campaign, sku, title: 'Raise the daily budget of ' + campaign, why: `ACOS ${pct(a)}%, target ${pct(target)}%. Stock lasts ${left} days.`, was: 'as it is', to: '+15%', pct: 15, money: inSales(f.sales) });
     for (const r of report.level === 'campaign' ? [[campaign, '', '', '', '', '', f.clicks, f.clicks, f.spend, f.sales, f.orders]] : rows) {
-      const [, group, tgt, match, term, , , , spend, sales, orders] = r, clicks = r[C], name = term || tgt || (report.level === 'campaign' ? campaign : ''), bidOf = term || tgt ? 'bid of' : 'bids of campaign'; if (!name || !(clicks > 0) || !(spend > 0)) continue;
-      const k = ['ad', platform, campaign, sku, group, tgt, term || (tgt ? '' : 'bids'), ...(cpm && match ? [match] : [])].join('|'), cpc = spend / clicks * per, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
+      const [, grp, tgt, match, term, , , , spend, sales, orders] = r, clicks = r[C], name = term || tgt || (report.level === 'campaign' ? campaign : ''), bidOf = term || tgt ? 'bid of' : 'bids of campaign'; if (!name || !(clicks > 0) || !(spend > 0)) continue;
+      const k = ['ad', platform, campaign, id, grp, tgt, term || (tgt ? '' : 'bids'), ...(cpm && match ? [match] : [])].join('|'), cpc = spend / clicks * per, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group: grp, target: tgt, term, match };
       if (!(orders > 0)) {
         if (learning || clicks < Math.max(few, usual ? 2 * usual : many)) continue; const why = `${Math.round(clicks)} ${cpm ? 'views' : 'clicks'}, ${inr(spend)} spent, no order.` + (usual ? ` Usually one order takes ${Math.round(usual)} ${cpm ? 'views' : 'clicks'}.` : '');
         if (term && !exact) add({ ...base, kind: 'block', title: `Block the search "${term}"`, why, was: 'shown', to: 'negative exact', money: spend }); else add({ ...base, kind: 'lower', title: `Lower the ${bidOf} "${name}"`, why, was: r2(cpc), to: r2(cpc * (1 - step)), pct: -pct(step), money: spend }); continue;
