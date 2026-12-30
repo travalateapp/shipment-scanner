@@ -3758,7 +3758,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 /** A tapped notification that opened a new window carries ?open=task:<id>:<kind>. */
-const openOnStart = (() => { try { return new URLSearchParams(location.search).get('open'); } catch (e) { return null; } })();
+const openOnStart = (() => { try { const p = new URLSearchParams(location.search).get('open'); if (p) history.replaceState(history.state, '', location.pathname); return p; } catch (e) { return null; } })(); // once: a reload stays where you are by then
 
 let pushFocus = null;
 /** A tapped task notification ("task:<id>:<kind>"): the Whiteboard, scrolled to that task, its progress or comments open. */
@@ -5244,11 +5244,11 @@ setPinUnlocked = function (on) {
   document.querySelectorAll('.pin-tab').forEach(b => { b.style.display = on ? '' : 'none'; });
   nb$('lockedTab').style.display = on || !me || me.role !== 'admin' ? 'none' : '';
 };
-returnToLogin = function () { nbShut(); sopReset(); poReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
+returnToLogin = function () { try { sessionStorage.removeItem(NB_AT); } catch (e) { /* no storage */ } nbShut(); sopReset(); poReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
 applySplit = function () { SPLIT = false; };
 tasksOnScreen = function () { return currentView !== 'feed'; }; // the Whiteboard asks for the tasks itself (loadWbTasks)
 switchView = function (view) {
-  if (NB.first) { NB.first = false; if (view === 'feed') view = 'home'; }
+  if (NB.first) { NB.first = false; if (view === 'feed') { const w = nbWas(); if (w) return nbWasOn(w); view = 'home'; } }
   if (view === 'calendar') { BOARD.view = 'cal'; view = 'table'; }
   if (view !== 'table' && (SEARCH.q || NB.find.value)) { SEARCH.q = ''; SEARCH.rid++; searchQuery = ''; NB.find.value = ''; NB.hits = null; document.body.classList.remove('finding'); tasks = []; NB.seen.tasks = ''; }
   if (view === 'sop' && currentView !== 'sop') { SOP.day = ''; SOP.all = false; }
@@ -5754,6 +5754,22 @@ nb$('meetBtn').textContent = 'Join Meet'; Object.keys(LOG_ICON).forEach(k => { L
 drawQuickHint = (old => function () { old(); if (!nb$('quickAdd').value.trim()) nb$('quickHint').textContent = 'You can add @Name, tomorrow, 3pm, ₹2,700 or every week. Shift + Enter starts another task.'; })(drawQuickHint);
 // On a phone a tap on Chats always shows the list; a notification or the Home list still opens the chat itself.
 nb$('viewTabs').addEventListener('click', e => { if (e.target.closest('[data-view=chats]') && nbPhone() && CH.open) closeConv(); }, true);
+/* ---- A reload stays on the same screen (this browser tab only; opened anew it starts on Home). ---- */
+const NB_AT = 'tb_at', NB_SETS = ['employees', 'departments', 'meet', 'maint', 'account'];
+window.addEventListener('pagehide', () => {
+  if (!me || !token) return; const f = document.querySelector('.nfeed'), s = nb$('adminOverlay').classList.contains('show') && NB_SETS.includes(adminTab) ? adminTab : '';
+  try { sessionStorage.setItem(NB_AT, JSON.stringify({ u: me.id, v: currentView, conv: CH.open || '', date: BOARD.date, col: BOARD.col, wb: NB.wb, po: !!f && f.classList.contains('po-on'), day: SOP.day, all: SOP.all, set: s })); } catch (e) { /* no storage: it starts on Home */ }
+});
+function nbWas() {
+  let w = null; try { w = JSON.parse(sessionStorage.getItem(NB_AT) || 'null'); sessionStorage.removeItem(NB_AT); } catch (e) { return null; }
+  return w && w.u === me.id && ['home', 'table', 'feed', 'chats', 'sop'].includes(w.v) ? w : null;
+}
+function nbWasOn(w) {
+  if (w.v === 'chats') CH.open = w.conv || null; if (w.v === 'table') { BOARD.date = w.date || null; Object.assign(BOARD.col, w.col); } if (w.v === 'feed') NB.wb = w.wb || '';
+  if (w.v === 'sop') { currentView = 'sop'; SOP.day = w.day || ''; SOP.all = !!w.all; }
+  switchView(w.v); if (w.v === 'feed' && w.po) poTab(true);
+  const b = w.set && document.querySelector(`[data-admin-tab="${w.set}"]`); if (b && b.style.display !== 'none') openAdmin(w.set);
+}
 /* ---- Back ---- */
 window.appBack = (old => function () {
   const set = nb$('adminOverlay'), pop = document.querySelector('body > .overlay.show:not(#adminOverlay):not(#taskDetail)');

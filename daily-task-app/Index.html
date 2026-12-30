@@ -3518,7 +3518,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 /** A tapped notification that opened a new window carries ?open=task:<id>:<kind>. */
-const openOnStart = (() => { try { return new URLSearchParams(location.search).get('open'); } catch (e) { return null; } })();
+const openOnStart = (() => { try { const p = new URLSearchParams(location.search).get('open'); if (p) history.replaceState(history.state, '', location.pathname); return p; } catch (e) { return null; } })(); // once: a reload stays where you are by then
 
 let pushFocus = null;
 /** A tapped task notification ("task:<id>:<kind>"): the Whiteboard, scrolled to that task, its progress or comments open. */

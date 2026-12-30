@@ -11,6 +11,7 @@ the app in a new tab, already signed in as that person, with the rights that log
 | `../../shared/portal.js`, `../../shared/gas/portal.js` | The part inside every app: one-time code, login, closing |
 | `test/app.test.mjs` | Portals and all seven apps together (`npm run test:portals`) |
 | `test/browser.mjs` | The same in a real browser, with the real pages (by hand) |
+| `test/reload.mjs` | Every app in a real browser: a reload stays on the same page (by hand) |
 
 - **First time**: the page asks for Pramil's TravalBook email and password (`MAINT_USER`), then he chooses his own login. The same screen
   ("Forgot your password?") gives him a new password later. Nobody else can use it.

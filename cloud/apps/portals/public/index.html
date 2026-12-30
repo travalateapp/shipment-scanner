@@ -220,8 +220,8 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     const f = $('in').querySelector('form'); form(f, async () => { ME = setup ? await api('owner', val(f, 'email'), f.elements.tb.value, val(f, 'user'), f.elements.pw.value) : await api('login', val(f, 'user'), f.elements.pw.value); AD = LG = null; open(); });
     if ($('lk')) $('lk').onclick = () => signIn('', setup ? '' : 'again'); f.elements[0].focus();
   }
-  function open() { $('in').hidden = true; $('app').hidden = false; $('tPeople').hidden = !ME.admin; apps(); }
-  const tab = id => ['tApps', 'tPeople'].forEach(t => { if (t === id) $(t).setAttribute('aria-current', 'page'); else $(t).removeAttribute('aria-current'); });
+  function open() { $('in').hidden = true; $('app').hidden = false; $('tPeople').hidden = !ME.admin; let at = ''; try { at = sessionStorage.getItem('prt_tab'); } catch (e) { /* no storage */ } if (at === 'tPeople' && ME.admin) people(); else apps(); } // a reload stays on the same page
+  const tab = id => { try { sessionStorage.setItem('prt_tab', id); } catch (e) { /* no storage */ } ['tApps', 'tPeople'].forEach(t => { if (t === id) $(t).setAttribute('aria-current', 'page'); else $(t).removeAttribute('aria-current'); }); };
 
   /* ── The blocks ── */
   function apps() {
@@ -336,7 +336,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     const d = $('dlg'); d.onclose = null; d.innerHTML = '<form><h2>Change your password</h2><p class="err" hidden></p><input name="u" autocomplete="username" hidden><label>Current password<input name="old" type="password" autocomplete="current-password" required></label><label>New password <span class="mut">(at least 6 characters)</span><input name="pw" type="password" autocomplete="new-password" minlength="6" required></label><div class="foot"><button class="b1">Save</button><button type="button" class="b2" id="no">Cancel</button></div></form>';
     const f = d.querySelector('form'); f.elements.u.value = ME.user; $('no').onclick = () => d.close(); form(f, async () => { await api('changePassword', f.elements.old.value, f.elements.pw.value); d.close(); say('Password changed. Your other devices are signed out.'); }); d.showModal();
   };
-  $('tOut').onclick = async () => { if (!(await ask('Sign out?', 'The apps you opened from here are signed out too.', 'Sign out'))) return; try { await api('logout'); ME = AD = LG = null; signIn(''); } catch (e) { say(e.message); } };
+  $('tOut').onclick = async () => { if (!(await ask('Sign out?', 'The apps you opened from here are signed out too.', 'Sign out'))) return; try { await api('logout'); ME = AD = LG = null; tab('tApps'); signIn(''); } catch (e) { say(e.message); } };
   api('home').then(r => { if (r.signedIn) { ME = r; open(); } else signIn('', r.setup ? 'first' : ''); }, e => signIn(e.message));
 })();
 </script>
