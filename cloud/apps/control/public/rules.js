@@ -45,7 +45,7 @@ export function totalSales(days, platform, from, to) { const l = (days || []).fi
 /** The products of a portal: how long their stock lasts there at the pace of the last 7 days. Two numbers of one SKU are added up. */
 export function onPortal(list, portal) {
   const by = new Map(), add = (a, b) => (a === null && b === null ? null : (a || 0) + (b || 0));
-  (list || []).filter(x => x.portal === portal && (x.units30 || x.units7 || x.stock || x.coming)).forEach(x => { const k = x.sku || '?' + x.code, h = by.get(k); by.set(k, h ? { ...h, ...Object.fromEntries(['units7', 'units30', 'amount30', 'stock', 'coming'].map(f => [f, add(h[f], x[f])])) } : { ...x }); });
+  (list || []).filter(x => x.portal === portal && (x.units30 || x.units7 || x.stock || x.coming)).forEach(x => { const k = x.sku || '?' + x.code, h = by.get(k), id = x.item || (x.sku ? '' : x.code); by.set(k, h ? { ...h, items: id && !h.items.includes(id) ? [...h.items, id] : h.items, ...Object.fromEntries(['units7', 'units30', 'amount30', 'stock', 'coming'].map(f => [f, add(h[f], x[f])])) } : { ...x, items: id ? [id] : [] }); });
   return [...by.values()].map(x => { const left = x.stock !== null && x.units7 > 0 ? Math.floor(x.stock / (x.units7 / 7)) : null; return { ...x, left, low: left !== null && left < 7 }; }).sort((a, b) => (b.amount30 || 0) - (a.amount30 || 0) || (b.stock || 0) - (a.stock || 0));
 }
 
