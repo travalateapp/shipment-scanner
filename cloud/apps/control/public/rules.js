@@ -21,7 +21,7 @@ export const cover = s => (s && s.stock !== null && s.stock !== undefined && s.d
 export const coming = s => (s ? (s.inProd || 0) + (s.next || 0) + (s.onOrder || 0) : 0);
 
 /** Which SKU a campaign belongs to, when its name says so. The longest SKU wins (TR-100-BLACK before TR-100). */
-export function guess(campaign, skus) { const l = s => String(s).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(), c = ' ' + l(campaign) + ' '; return skus.filter(s => l(s).length > 2 && c.includes(' ' + l(s) + ' ')).sort((a, b) => b.length - a.length)[0] || ''; }
+export function guess(campaign, skus) { const l = s => String(s).toUpperCase().replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, '$1$2 ').replace(/[^A-Z0-9]+/g, ' ').trim(), c = ' ' + l(campaign) + ' '; return skus.filter(s => l(s).length > 2 && c.includes(' ' + l(s) + ' ')).sort((a, b) => b.length - a.length)[0] || ''; }
 
 /** The report to work with: the newest one, with keywords or search terms where there is one; and the one before it for comparing. */
 export function choose(reports) {
@@ -36,10 +36,11 @@ export function choose(reports) {
 export function ads({ platform, report, prev, today, limits: L, econ, stock, skuOf, own = () => null, waiting = () => false, over = false }) {
   const out = [], gaps = { noSku: new Map(), noCost: new Map() }, step = Math.min(15, Math.max(1, Number(L.step) || 15)) / 100; let note = '';
   if (!report) return { list: out, gaps, note: 'No ad report yet.' };
-  const days = daysBetween(report.from, report.to) + 1, sum = (l, i) => l.reduce((n, r) => n + r[i], 0), figs = l => ({ clicks: sum(l, 7), spend: sum(l, 8), sales: sum(l, 9), orders: sum(l, 10) });
+  const days = daysBetween(report.from, report.to) + 1, sum = (l, i) => l.reduce((n, r) => n + r[i], 0), cpm = sum(report ? report.rows : [], 7) === 0, per = cpm ? 1000 : 1, few = cpm ? 1000 : 10, many = cpm ? 5000 : 30, C = cpm ? 6 : 7, // no clicks in the report (Blinkit): paid per 1,000 views, so views take the place of clicks
+    figs = l => ({ clicks: sum(l, C), spend: sum(l, 8), sales: sum(l, 9), orders: sum(l, 10) });
   if (L.stop) return { list: out, gaps, note: 'Ad suggestions are stopped.' }; if (daysBetween(report.to, today) > 7) return { list: out, gaps, note: 'The last report ends on ' + dm(report.to) + '. Upload a newer one.' }; if (days < 7) return { list: out, gaps, note: 'The report covers only ' + days + (days === 1 ? ' day' : ' days') + '. Upload at least 7 days.' };
   const all = figs(report.rows), usualAll = all.orders >= 3 ? all.clicks / all.orders : null, groups = new Map();
-  const add = x => { if (!waiting(x.key)) out.push({ platform, ...x }); };
+  const add = x => { if (!waiting(x.key)) out.push({ platform, ...x, ...(report.level === 'campaign' && x.kind === 'lower' ? { was: 'as they are', to: x.pct + '%' } : {}) }); }; // a campaign has many bids: only by how much
   report.rows.forEach(r => { const sku = skuOf(r[0], r[5]) || '', k = r[0] + '\u0000' + sku, g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { campaign: r[0], sku, rows: [r] }); });
   for (const { campaign, sku, rows } of groups.values()) {
     const f = figs(rows); if (!(f.spend > 0)) continue; if (!sku) { gaps.noSku.set(campaign, (gaps.noSku.get(campaign) || 0) + f.spend); continue; }
@@ -51,16 +52,16 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
     const fresh = o.launched && daysBetween(o.launched, today) >= 0 && daysBetween(o.launched, today) < 30 && o.loss > 0, loss = f.spend - inSales(f.sales) * e.be, learning = fresh && loss < o.loss; // a new SKU may cost money for 30 days, up to a fixed amount
     const usual = f.orders >= 3 ? f.clicks / f.orders : usualAll, a = acos(f);
     if (!hold && left !== null && left > 45 && f.orders >= 3 && a !== null && a <= target) add({ key, kind: 'budget', campaign, sku, title: 'Raise the daily budget of ' + campaign, why: `ACOS ${pct(a)}%, target ${pct(target)}%. Stock lasts ${left} days.`, was: 'as it is', to: '+15%', pct: 15, money: inSales(f.sales) });
-    for (const r of report.level === 'campaign' ? [[campaign, '', '', '', '', '', 0, f.clicks, f.spend, f.sales, f.orders]] : rows) {
-      const [, group, tgt, match, term, , , clicks, spend, sales, orders] = r, name = term || tgt || (report.level === 'campaign' ? campaign : ''), bidOf = term || tgt ? 'bid of' : 'bids of campaign'; if (!name || !(clicks > 0) || !(spend > 0)) continue;
-      const k = ['ad', platform, campaign, sku, group, tgt, term || (tgt ? '' : 'bids')].join('|'), cpc = spend / clicks, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
+    for (const r of report.level === 'campaign' ? [[campaign, '', '', '', '', '', f.clicks, f.clicks, f.spend, f.sales, f.orders]] : rows) {
+      const [, group, tgt, match, term, , , , spend, sales, orders] = r, clicks = r[C], name = term || tgt || (report.level === 'campaign' ? campaign : ''), bidOf = term || tgt ? 'bid of' : 'bids of campaign'; if (!name || !(clicks > 0) || !(spend > 0)) continue;
+      const k = ['ad', platform, campaign, sku, group, tgt, term || (tgt ? '' : 'bids'), ...(cpm && match ? [match] : [])].join('|'), cpc = spend / clicks * per, exact = /exact/i.test(match) && (!term || term.toLowerCase() === tgt.toLowerCase()), base = { key: k, campaign, sku, group, target: tgt, term, match };
       if (!(orders > 0)) {
-        if (learning || clicks < Math.max(10, usual ? 2 * usual : 30)) continue; const why = `${Math.round(clicks)} clicks, ${inr(spend)} spent, no order.` + (usual ? ` Usually one order takes ${Math.round(usual)} clicks.` : '');
+        if (learning || clicks < Math.max(few, usual ? 2 * usual : many)) continue; const why = `${Math.round(clicks)} ${cpm ? 'views' : 'clicks'}, ${inr(spend)} spent, no order.` + (usual ? ` Usually one order takes ${Math.round(usual)} ${cpm ? 'views' : 'clicks'}.` : '');
         if (term && !exact) add({ ...base, kind: 'block', title: `Block the search "${term}"`, why, was: 'shown', to: 'negative exact', money: spend }); else add({ ...base, kind: 'lower', title: `Lower the ${bidOf} "${name}"`, why, was: r2(cpc), to: r2(cpc * (1 - step)), pct: -pct(step), money: spend }); continue;
       }
-      const x = spend / inSales(sales), top = inSales(sales) / clicks * target; // the highest bid that still keeps the wanted profit = price × conversion × target ACOS
+      const x = spend / inSales(sales), top = inSales(sales) / clicks * per * target; // the highest bid that still keeps the wanted profit = price × conversion × target ACOS
       if (x > target) {
-        if (learning || clicks < Math.max(10, usual || 0)) continue; const cut = Math.min(step, 1 - top / cpc); if (cut < 0.03) continue;
+        if (learning || clicks < Math.max(few, usual || 0)) continue; const cut = Math.min(step, 1 - top / cpc); if (cut < 0.03) continue;
         add({ ...base, kind: 'lower', title: `Lower the ${bidOf} "${name}"`, why: `ACOS ${pct(x)}%, target ${pct(target)}%.`, was: r2(cpc), to: r2(cpc * (1 - cut)), pct: -pct(cut), money: spend - inSales(sales) * target });
       } else if (orders >= 3 && !hold) {
         const to = Math.min(cpc * (1 + Math.min(0.1, step)), top); if (to < cpc * 1.02) continue; const why = `${Math.round(orders)} orders at ACOS ${pct(x)}%, target ${pct(target)}%.`;
