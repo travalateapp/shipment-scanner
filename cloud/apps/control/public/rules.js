@@ -89,7 +89,7 @@ export function choose(reports) {
  * there(sku) → its line of onPortal(), goal = the ACOS wanted on this platform (%), own(sku) → { launched, loss }, waiting(key) → was this decided in the last 7 days?
  * Costs incomplete: goal takes the place of the target that the costs would give, as the ad report shows the ACOS. No goal either: the average of the platform's own ads, FLOOR at least.
  */
-export const FLOOR = 0.1; // below this an ACOS is not cut without knowing the costs
+export const MOST = 20, FLOOR = 0.1; // below this an ACOS is not cut without knowing the costs
 export function ads({ platform, report, prev, today, limits: L, econ, stock, skuOf, there = () => null, goal = null, own = () => null, waiting = () => false, over = false }) {
   const out = [], gaps = { noSku: new Map(), noCost: new Map() }, step = Math.min(15, Math.max(1, Number(L.step) || 15)) / 100; let note = '';
   if (!report) return { list: out, gaps, note: 'No ad report yet.' };
@@ -107,7 +107,7 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
     const each = (group ? known : [{ sku, w: 1 }]).map(x => ({ w: x.w, left: lasts(stock(x.sku), there(x.sku)), more: coming(stock(x.sku)) })), main = each.filter(x => x.w >= 0.2 || !group), lefts = (main.length ? main : each).map(x => x.left), left = lefts.includes(null) ? null : Math.min(...lefts), least = Math.min(...lefts.filter(x => x !== null)), key = ['ad', platform, campaign, id].join('|');
     if (!blind && each.every(x => x.left !== null && x.left < 7 && !x.more)) { add({ key, kind: 'pause', campaign, sku, title: 'Pause ' + campaign, why: `The stock of ${sku} lasts ${some(Math.max(...each.map(x => x.left)), 'day')}${(group ? known : [{ sku }]).every(x => there(x.sku) && there(x.sku).stock !== null) ? `, at ${platform} and at yours together,` : ''} and nothing is coming.`, was: 'running', to: 'paused', money: f.spend }); continue; }
     let e = blind ? { missing: ['SKU'], who: [] } : group ? together(known, econ) : econ(sku); const guessed = e.missing.length > 0; if (guessed) { (e.who || [[sku, e.missing]]).forEach(([s, m]) => gaps.noCost.set(s, m)); e = { limit: rough.target, be: rough.target, gst: 0 }; }
-    const target = e.limit, slack = guessed ? rough.slack : 1, aim = `target ${pct(target)}%` + (guessed ? ` (${rough.by})` : ''), hold = over || least <= 15 || (guessed && left === null), // without a SKU or a stock figure nothing is raised by guess
+    const target = e.limit, slack = guessed ? rough.slack : 1, aim = `target ${pct(target)}%` + (guessed ? ` (${rough.by})` : ''), hold = over || blind || least <= 15 || (guessed && left === null), // without a SKU or a stock figure nothing is raised by guess
       o = (group ? null : own(sku)) || {}, inSales = v => v / (1 + e.gst / 100), acos = x => (x.sales > 0 ? x.spend / inSales(x.sales) : null);
     if (target <= 0) { add({ key, kind: 'check', campaign, sku, title: 'No room for ads: ' + (group ? campaign : sku), why: `${sku} ${group ? 'together earn' : 'earns'} ${pct(e.be)}% before ads on ${platform}, and you want to keep ${e.net}%. Pause ${campaign}, or check the price and the costs.`, was: 'running', to: 'paused', money: f.spend }); continue; }
     const fresh = o.launched && daysBetween(o.launched, today) >= 0 && daysBetween(o.launched, today) < 30 && o.loss > 0, loss = f.spend - inSales(f.sales) * e.be, learning = fresh && loss < o.loss; // a new SKU may cost money for 30 days, up to a fixed amount
@@ -137,7 +137,9 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
     if (now > was * 1.1 && grow <= 0.02) add({ key: ['ad', platform, 'tacos'].join('|'), kind: 'budget', campaign: 'All campaigns', sku: '', title: `Cut the ad budget on ${platform} by 10%`, why: `TACOS went from ${pct(was)}% to ${pct(now)}%, but total sales did not grow (${pct(grow)}% a day).`, was: 'as it is', to: '-10%', pct: -10, money: all.spend * 0.1 });
   }
   const order = { pause: 0, check: 1, block: 2, lower: 3, budget: 4, exact: 5, raise: 6 }; out.sort((a, b) => order[a.kind] - order[b.kind] || b.money - a.money);
-  return { list: out, gaps, note, rough, days, ...all, total: report.total || null };
+  // Every change is made by hand: of each kind the MOST with the most money in them. The next ones follow when these are decided.
+  const seen = {}, list = out.filter(x => (seen[x.kind] = (seen[x.kind] || 0) + 1) <= MOST);
+  return { list, rest: out.length - list.length, gaps, note, rough, days, ...all, total: report.total || null };
 }
 
 /** The morning list from Production (which has the Planner's figures) and from the POs that the extension read. */

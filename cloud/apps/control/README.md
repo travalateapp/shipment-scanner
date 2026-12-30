@@ -32,7 +32,9 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 
 ## The ad rules
 
-Target ACOS of a SKU = break-even ACOS − the profit to keep. No suggestions for a SKU with a missing cost, for a report that is older than 7 days or shorter than 7 days, or while ads are stopped.
+Target ACOS of a SKU = break-even ACOS − the profit to keep. A SKU with a missing cost goes by the target ACOS set for the platform (Profit → Change), or else by the average ACOS of its ads there (10% at least; then only what is a quarter above it is lowered). For a campaign without a SKU nothing is raised. One packing cost can count for all SKUs. Shown are the 20 biggest of each kind.
+A pause looks at the portal's own stock and ours together.
+No suggestions for a report that is older than 7 days or shorter than 7 days, or while ads are stopped.
 A bid moves by 15% at most, and a keyword is suggested again after 7 days at the earliest. Nothing is raised when the spend is above the limits or when the stock lasts 15 days or less.
 Reports often have no bid, so the average cost per click stands for it.
 
