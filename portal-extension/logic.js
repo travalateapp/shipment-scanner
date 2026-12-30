@@ -362,7 +362,7 @@ async function withItems(ctx, list, known, read) {
 }
 /** Only an open PO without its items makes the reading incomplete: a portal may refuse an old one for ever. */
 const outcome = (list, failed, notes) => { const partial = notes.length > 0 || failed.some(p => p.open); if (failed.length) notes.push(`The items of ${failed.length} ${failed.length === 1 ? 'PO' : 'POs'} could not be read: ${failed.slice(0, 5).map(p => p.po).join(', ')}`); return { rows: list, notes, partial }; };
-const RELEASED = [/releasedate$/, /releasedat$/], EXPIRES = [/expir(y|ation)?(date|at|time)?$/, /expir/];
+const RELEASED = [/releasedate$/, /releasedat$/, /^podate$/ /* Swiggy */], EXPIRES = [/expir(y|ation)?(date|at|time)?$/, /expir/];
 
 export async function swiggyPos(ctx, known = new Set()) {
   const T = await ctx.wait('https://partner.instamart.in/im-vendor/po-dashboard', c => c.json?.data?.purchase_orders && c.body.includes('brand_company_id'));
@@ -371,10 +371,11 @@ export async function swiggyPos(ctx, known = new Set()) {
   const pos = await all(T.url, { filters: { 'order_dates.release_date': start(LOOKBACK), brand_company_id: brand, 'selling_party.id': '' }, sort: [{ sort_by: 'pending_qty', sort_order: 'DESC' }], query: { id: '', 'ship_to_party.name': '' } }, x => x.purchase_order_id);
   const list = pos.filter(x => x.purchase_order_id).map(x => {
     const status = String(x.status || '').replace('STATUS_', ''), ordered = x.total_quantity == null ? null : num(x.total_quantity), left = pick(x, [/^pending(qty|quantity)$/]);
-    return { po: String(x.purchase_order_id), status, open: !DONE.test(status), location: String(pick(x, [/^shiptopartyname$/]) || ''), ordered, received: ordered != null && left != null ? ordered - num(left) : null, released: day(pick(x, RELEASED, v => day(v))), expires: day(pick(x, EXPIRES, v => day(v))), lines: null };
+    return { po: String(x.purchase_order_id), status, open: !DONE.test(status), location: String(pick(x, [/^shiptopartyname$/, /^facilityname$/]) || ''), ordered, received: ordered != null && left != null ? ordered - num(left) : null, released: day(pick(x, RELEASED, v => day(v))), expires: day(pick(x, EXPIRES, v => day(v))), lines: null };
   });
   const money = m => m ? num(m.units) + num(m.nanos) / 1e9 : 0;
-  const failed = await withItems(ctx, list, known, async p => (await all(base + 'listPurchaseOrderLines', { filters: { purchase_order_id: p.po } }, l => l.external_item_code)).map(l => ({ code: String(l.external_item_code), upc: '', name: l.description || '', qty: num(l.qty), price: Math.round(money(l.unit_cost_price_excluding_tax)) / 100 || null })));
+  // Swiggy calls it "unit cost", but it is the amount of the whole line in rupees: the lines add up to the value of the PO (seen on 30 Dec 2026).
+  const failed = await withItems(ctx, list, known, async p => (await all(base + 'listPurchaseOrderLines', { filters: { purchase_order_id: p.po } }, l => l.external_item_code)).map(l => ({ code: String(l.external_item_code), upc: '', name: l.description || '', qty: num(l.qty), price: num(l.qty) > 0 && Math.round(money(l.unit_cost_price_excluding_tax) / num(l.qty) * 100) / 100 || null })));
   return outcome(list, failed, []);
 }
 
