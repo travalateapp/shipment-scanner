@@ -122,8 +122,10 @@ async function approve(cx, token, x) {
   }
   await cx.db.prepare("UPDATE decisions SET state = 'done', done_at = ? WHERE id = ?").bind(Date.now(), r.id).run(); return { id: r.id };
 }
+/** The debit notes, from the Shipment Manager. Asked for by itself, so that a slow answer never holds up the rest of the page. */
+async function notes(cx, token) { await user(cx, token); return ask(cx, 'debitNotes', {}, 'SHIPMENT', 'The Shipment Manager'); }
 const api = {
-  home, poList, poCheck, poAdd, board, approve,
+  home, notes, poList, poCheck, poAdd, board, approve,
   async report(cx, token, id) { await user(cx, token); const r = await row(cx, `SELECT ${META}, body FROM reports WHERE id = ?`, Number(id)); if (!r) throw new Error('This report is no longer here.'); return r; },
   reject: (cx, token, x) => write(cx, async () => { await user(cx, token); x = x || {}; change(cx, "INSERT INTO decisions (key, kind, sku, platform, title, why, was, becomes, qty, place, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'no', ?)", need(x.key, 600, 'Nothing chosen.'), text(x.kind, 20), text(x.sku, 120), text(x.platform, 20), text(x.title, 300), text(x.why, 500), text(x.was, 60), text(x.to, 60), text(x.place, 400), Date.now()); return true; }),
   /** Pramil has made the change himself. */
@@ -276,7 +278,7 @@ async function collect(cx, request) {
 }
 
 const app = {
-  name: 'Control Room', api, reads: 'home poList poLines board report approve again undo', user, sheets: {},
+  name: 'Control Room', api, reads: 'home notes poList poLines board report approve again undo', user, sheets: {},
   /** One login. Portals opens it only for its owner, Pramil, and offers it to nobody else (owner: true in apps/portals/src/index.js). */
   portal: {
     list: async () => [{ id: 'owner', name: 'Pramil', role: 'Owner' }],

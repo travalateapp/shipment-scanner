@@ -1,22 +1,24 @@
 // The page of the Control Room. The rules are in rules.js, reading the ad reports in reports.js.
 import { FIELDS, NEEDED, columns, figures, number, readFile } from './reports.js';
-import { BUYERS, PLATFORMS, ads, choose, cover, guess, morning, near, onPortal, payoutOf, productsOf, profit, shipping, shopOf, totalSales } from './rules.js';
+import { BUYERS, PLATFORMS, ads, choose, cover, debitNotes, guess, morning, near, onPortal, payoutOf, productsOf, profit, shipping, shopOf, totalSales } from './rules.js';
+import { robot } from './robot.js';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), WEEK = 7 * 864e5;
 const int = n => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('en-IN')), inr = n => (n === null || n === undefined ? '–' : '₹' + Math.round(n).toLocaleString('en-IN')), pct = x => (x === null || x === undefined || !Number.isFinite(x) ? '–' : Math.round(x * 1000) / 10 + '%');
 const dm = d => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '–'), when = t => (t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'never');
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } } };
-let B = null, H = null, BODY = {}, AD = {}, view = 'today', plat = store.get('ctl_plat') || 'Amazon', find = '', all = {}, po = { portal: '', q: '', from: 0, all: false };
+let B = null, H = null, N = null, bot = null, BODY = {}, AD = {}, view = 'today', plat = store.get('ctl_plat') || 'Amazon', find = '', all = {}, po = { portal: '', q: '', from: 0, all: false };
 /* A reload stays on the same page (this browser tab only; opened anew it starts on Today). */
 const AT = 'ctl_at'; try { const w = JSON.parse(sessionStorage.getItem(AT)); if (w) { view = w.view; find = w.find; Object.assign(po, w.po); } } catch { /* starts on Today */ }
 addEventListener('pagehide', () => { try { if (B) sessionStorage.setItem(AT, JSON.stringify({ view, find, po })); else sessionStorage.removeItem(AT); } catch { /* no storage */ } });
 
 /* ── Server ── */
-async function api(fn, ...args) {
+async function api(fn, ...args) { bot?.busy(1); try { return await server(fn, ...args); } catch (e) { bot?.sad(); throw e; } finally { bot?.busy(-1); } }
+async function server(fn, ...args) {
   const rid = crypto.randomUUID(); let j;
   for (let i = 0; ; i++) { try { j = await (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn, args: [store.get('control_token') || '', ...args], rid }) })).json(); break; } catch { if (i) throw new Error('No internet connection, or the server could not be reached.'); } }
   if (!j.ok) { if (/from Portals again/.test(j.error)) closed(); throw new Error(j.error); } return j.result;
 }
-function closed() { B = null; $('nav').innerHTML = ''; if ($('dlg').open) $('dlg').close(); $('main').innerHTML = '<h1>Open it from Portals</h1><p class="mut" style="margin:8px 0 18px">The Control Room opens only from your own Portals login.</p><a class="b1" style="display:inline-flex;align-items:center;text-decoration:none" href="https://portals.travalate.workers.dev/">Go to Portals</a>'; }
+function closed() { B = null; bot?.gone(); $('nav').innerHTML = ''; if ($('dlg').open) $('dlg').close(); $('main').innerHTML = '<h1>Open it from Portals</h1><p class="mut" style="margin:8px 0 18px">The Control Room opens only from your own Portals login.</p><a class="b1" style="display:inline-flex;align-items:center;text-decoration:none" href="https://portals.travalate.workers.dev/">Go to Portals</a>'; }
 let sayT; const say = t => { $('say').textContent = t; $('say').hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $('say').hidden = true; }, 4500); };
 const ask = (title, text, yes, red) => new Promise(done => { const d = $('dlg'); d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot"><button class="${red ? 'b2 red' : 'b1'}" value="yes">${esc(yes)}</button><button class="b2" value="">Cancel</button></div></form>`; d.returnValue = ''; d.onclose = () => { d.onclose = null; done(d.returnValue === 'yes'); }; d.showModal(); });
 /** A form in a window. The button waits; a mistake is shown in the form. */
@@ -36,7 +38,7 @@ const waiting = key => B.decisions.some(d => d.key === key && (['approved', 'sen
 /** A plan that Production took lowers its own suggestion: it only waits while it is being sent. A "no" still counts for a week. */
 const waitStock = key => B.decisions.some(d => d.key === key && (['approved', 'sending'].includes(d.state) || (d.state !== 'undone' && !(d.kind === 'make' && d.state === 'done') && Date.now() - (d.done_at || d.at) < WEEK)));
 async function load() {
-  [B, H] = await Promise.all([api('board'), api('home')]); B.reports.forEach(r => { if (r.auto && !r.total) r.total = totalSales(B.portals.days, r.platform, r.from, r.to); }); const need = PLATFORMS.flatMap(p => { const c = choose(B.reports.filter(r => r.platform === p)); return [c.main, c.prev]; }).filter(r => r && !BODY[r.id]);
+  [B, H] = await Promise.all([api('board'), api('home')]); loadNotes(); B.reports.forEach(r => { if (r.auto && !r.total) r.total = totalSales(B.portals.days, r.platform, r.from, r.to); }); const need = PLATFORMS.flatMap(p => { const c = choose(B.reports.filter(r => r.platform === p)); return [c.main, c.prev]; }).filter(r => r && !BODY[r.id]);
   await Promise.all(need.map(async r => { try { BODY[r.id] = JSON.parse((await api('report', r.id)).body); } catch { BODY[r.id] = []; } })); work();
 }
 /** One SKU, or the list when a campaign has several. Nothing when no product has a SKU: then the campaign's name may still say it. */
@@ -50,11 +52,13 @@ function work() {
     AD[p] = { main, prev, its, hand: map, ...ads({ platform: p, report: main && { ...main, rows: BODY[main.id] || [] }, prev, today: B.today, limits: L, econ: s => (memo[s] ||= econ(p, s)), stock: line, there: s => shelf.get(s) || null, goal: B.platforms.find(x => x.platform === p)?.acos ?? null, skuOf, own: s => B.skus.find(x => x.sku === s), waiting, over: B.over }) };
   }
 }
-const again = async text => { await load(); draw(); if (text) say(text); };
+const again = async text => { await load(); draw(); if (text) { say(text); bot?.glad(); } };
+/** The debit notes come by themselves: the page does not wait for the Shipment Manager. */
+async function loadNotes() { try { N = debitNotes(await api('notes')); } catch (e) { N = { error: e.message }; } if (B && view === 'today' && !$('dlg').open && !$('main').contains(document.activeElement?.closest?.('input'))) draw(); else if (B) bot?.look(view); }
 
 /* ── Frame ── */
 const TABS = [['today', 'Today'], ['ads', 'Ads'], ['profit', 'Profit'], ['sales', 'Sales'], ['pos', 'POs'], ['set', 'Settings']], DRAW = { today, ads: adsView, profit: profitView, sales: salesView, pos: posView, set: setView };
-function draw() { if (!DRAW[view]) view = 'today'; $('nav').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); }
+function draw() { if (!DRAW[view]) view = 'today'; $('nav').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); bot ||= robot({ facts, go }); bot.look(view); }
 const more = (id, l, n, row) => l.slice(0, all[id] ? l.length : n).map(row).join('') + (l.length > n && !all[id] ? `<p style="padding:14px 0"><button class="b2" data-all="${id}">Show all ${l.length}</button></p>` : '');
 function wire(items = []) {
   const m = $('main'), item = b => items.find(x => x.key === b.closest('[data-k]').dataset.k); m.querySelectorAll('[data-all]').forEach(b => { b.onclick = () => { all[b.dataset.all] = true; draw(); }; }); m.querySelectorAll('[data-plat]').forEach(b => { b.onclick = () => { plat = b.dataset.plat; store.set('ctl_plat', plat); draw(); }; });
@@ -70,6 +74,31 @@ const bid = v => (typeof v === 'number' ? '₹' + v.toFixed(2) : esc(v)), change
 const row = x => `<div class="it" data-k="${esc(x.key)}"><div class="n"><b>${esc(x.title)}</b><p>${x.platform ? esc(x.platform) + ' · ' : ''}${esc(x.why)}</p>${x.campaign ? `<p>${esc([x.sku, x.campaign, x.group].filter(Boolean).join(' › '))}</p>` : ''}</div>${change(x)}<div class="do">${['make', 'buy'].includes(x.kind) ? `<input type="number" inputmode="numeric" min="1" step="1" value="${x.qty}" aria-label="Pieces of ${esc(x.sku)}">` : ''}<button class="b1" data-yes>${x.kind === 'late' ? 'Add to to-do' : 'Approve'}</button><button class="b2" data-no>No</button></div></div>`;
 const chips = f => `<div class="chips">${PLATFORMS.map(p => `<button data-plat="${p}" aria-pressed="${p === plat}">${p}${f(p)}</button>`).join('')}</div>`;
 
+/* ── Debit notes ── */
+const KIND = { dispute: ['Dispute', 'off'], chase: ['Ask again', 'warn'], ticket: ['Raise a ticket', 'warn'], look: ['Not looked at', 'off'], back: ['Check return', ''], wait: ['Waiting', ''], wrong: ['Wrong note?', 'warn'], missing: ['In stock?', 'warn'] };
+const noteRow = x => `<div class="it"><div class="n"><b>${esc(x.platform)} ${esc(x.dn)}</b> <span class="np ${KIND[x.kind][1]}">${KIND[x.kind][0]}</span><p>${esc(x.why)}</p><p>${[x.po ? 'PO ' + esc(x.po) : '', x.days === null ? '' : some(x.days, 'day') + ' old'].filter(Boolean).join(' · ')}</p></div>${x.open >= 1 ? `<span class="chg">${inr(x.open)}${x.worth && Math.round(x.worth) !== Math.round(x.open) ? `<br><span class="mut sm">${inr(x.worth)} too much</span>` : ''}</span>` : ''}${x.text ? `<div class="do"><button class="b1" data-copy="${esc(x.text)}">Copy dispute</button></div>` : ''}</div>`;
+function notesSection() {
+  if (!N) return '<section class="sec" id="notes"><h2>Debit notes</h2><p class="mut">Reading them from the Shipment Manager…</p></section>'; if (N.error) return `<section class="sec" id="notes"><h2>Debit notes</h2><p class="warnb bad">${esc(N.error)}</p></section>`;
+  const fold = (id, title, l, text) => (l.length ? `<details class="it" style="display:block" ${all['o' + id] ? 'open' : ''} data-fold="${id}"><summary style="cursor:pointer;min-height:32px"><b>${title}</b> (${l.length})</summary><p>${text}</p>${l.map(noteRow).join('')}</details>` : ''), g = N.ledger;
+  return `<section class="sec" id="notes"><h2>Debit notes<small>${N.act.length} to act on</small></h2><p class="mut">Portal figures saved ${when(Date.parse(N.read.replace(' ', 'T') + ':00+05:30'))}.</p>${N.old ? '<p class="warnb">These figures are old. In the Shipment Manager open Debit notes, press Update from portals, then Save to the tracker.</p>' : ''}
+    <div class="figs"><div><b>${inr(N.open)}</b><span>still open, ${some(N.n, 'note')}</span></div>${Object.entries(N.by).map(([p, v]) => `<div><b>${inr(v)}</b><span>${esc(p)}</span></div>`).join('')}</div>
+    <div style="margin-top:14px;border-top:1px solid var(--line)">${more('notes', N.act, 5, noteRow) || '<p class="empty">Nothing to do.</p>'}</div>
+    ${fold('stock', 'Stock to check', N.stock, 'Returned bags that may be missing in Inventory, or are recorded under the wrong note.')}${fold('wait', 'Waiting for an answer or a return', N.wait, 'A ticket or a promised return, with news in the last 7 days.')}
+    ${g.n ? `<p class="mut" style="margin-top:12px">Not in this total: ${some(g.n, 'Zepto ledger entry', 'Zepto ledger entries')} that ${g.n === 1 ? 'is' : 'are'} not cleared, ${inr(g.sum)}.${g.twice.length ? ` ${g.twice.map(inr).join(', ')} is there twice: ask Zepto.` : ''}</p>` : ''}</section>`;
+}
+function wireNotes() {
+  document.querySelectorAll('[data-copy]').forEach(b => { b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); say('Copied. Paste it into the ticket.'); bot?.glad(); } catch { form(`<h2>Dispute</h2><label>Copy this text<textarea rows="7" style="width:100%;margin-top:5px;font:inherit;padding:10px;border-radius:9px">${esc(b.dataset.copy)}</textarea></label>`, 'Close', async () => {}); } }; });
+  document.querySelectorAll('[data-fold]').forEach(d => { d.ontoggle = () => { all['o' + d.dataset.fold] = d.open; }; });
+}
+/** What the robot may talk about. Only figures that are already on this page: nothing is sent anywhere. */
+function facts() {
+  if (!B) return null; const list = morning({ prod: B.prod, waiting: waitStock }), adList = PLATFORMS.flatMap(p => AD[p].list), sold = {};
+  B.portals.list.forEach(x => { if (x.sku && x.units7 !== null) (sold[x.sku] ||= []).push([x.portal, x.units7]); });
+  return { error: B.prod.error || '', list, ads: adList, stop: B.limits.stop, todo: B.decisions.filter(d => ['approved', 'sending'].includes(d.state)).length, expiring: B.expiring, notes: N, sold, skus: B.prod.list || [], ship: shipping(B.prod) };
+}
+/** The robot's "Show me". */
+function go(tab, id) { view = tab; find = ''; draw(); const e = id && $(id); if (e) e.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); else scrollTo(0, 0); }
+
 /* ── Today ── */
 function today() {
   const list = morning({ prod: B.prod, waiting: waitStock }), adList = PLATFORMS.flatMap(p => AD[p].list), todo = B.decisions.filter(d => ['approved', 'sending'].includes(d.state)), log = B.decisions.filter(d => ['done', 'no', 'undone'].includes(d.state)), ship = shipping(B.prod), W = [], pl = B.prod.planner || {};
@@ -79,6 +108,7 @@ function today() {
   $('main').innerHTML = `<div class="sh"><div><h1>${new Date(B.today + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="mut" style="margin-top:4px">${list.length + adList.length ? `${some(list.length + adList.length, 'suggestion')} to answer, ${todo.length} on your to-do list.` : todo.length ? `${todo.length} on your to-do list.` : 'Nothing to answer.'}</p></div><button class="b2" id="ref">Refresh</button></div>
     ${W.map(([c, t]) => `<p class="warnb ${c}">${esc(t)}</p>`).join('')}
     ${todo.length ? `<section class="sec"><h2>Your to-do list<small>${todo.length}</small></h2><p class="mut">You approved these. Make the change, then press Done.</p>${more('todo', todo, 10, d => `<div class="it" data-d="${d.id}"><div class="n"><b>${esc(d.title)}${d.qty ? ' × ' + int(d.qty) : ''}</b><p>${esc([d.platform, d.place].filter(Boolean).join(' › ') || d.why)}</p></div>${d.key.startsWith('ad|') ? change({ kind: d.kind, was: Number(d.was) || d.was, to: Number(d.becomes) && !/%/.test(d.becomes) ? Number(d.becomes) : d.becomes }) : ''}<div class="do">${d.state === 'sending' ? '<button class="b1" data-again>Try again</button>' : `<button class="b1" data-done="${esc(d.title)}">Done</button>`}<button class="b2" data-undo>Undo</button></div></div>`)}</section>` : ''}
+    ${notesSection()}
     ${group('late', 'Late vendor orders', list.filter(x => x.kind === 'late'))}
     ${group('make', 'Make in Jaipur', list.filter(x => x.kind === 'make'))}
     ${group('buy', 'Order from vendors', list.filter(x => x.kind === 'buy'))}
@@ -86,7 +116,7 @@ function today() {
     ${B.expiring.length ? `<section class="sec"><h2>POs that expire in 3 days<small>${B.expiring.length}</small></h2><div class="tw"><table class="stack"><thead><tr><th>PO</th><th>Portal</th><th>Location</th><th class="r">Ordered</th><th>Expires</th></tr></thead><tbody>${B.expiring.map(x => `<tr><td><b>${esc(x.po)}</b></td><td data-l="Portal">${esc(x.portal)}</td><td data-l="Location">${esc(x.location)}</td><td class="r" data-l="Ordered">${int(x.ordered)}</td><td data-l="Expires">${dm(x.expires)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     ${ship.length ? `<section class="sec"><h2>To ship in the next 30 days</h2><p class="mut">From the Planner. Plan the shipments there.</p>${ship.map(s => `<details class="it" style="display:block"><summary style="cursor:pointer;min-height:32px"><b>${esc(s.platform)}</b> · ${int(s.total)} pieces of ${some(s.list.length, 'SKU')}${(n => (n ? `, <span class="low">${n} with too little stock</span>` : ''))(s.list.filter(x => x.stock !== null && x.stock < x.qty).length)}</summary><div class="tw"><table><thead><tr><th>SKU</th><th class="r">To ship</th><th class="r">In stock</th></tr></thead><tbody>${s.list.map(x => `<tr><td>${esc(x.sku)}</td><td class="r">${int(x.qty)}</td><td class="r ${x.stock !== null && x.stock < x.qty ? 'low' : ''}">${int(x.stock)}</td></tr>`).join('')}</tbody></table></div></details>`).join('')}</section>` : ''}
     ${log.length ? `<section class="sec"><details><summary style="cursor:pointer"><b>What you answered in the last 30 days</b> (${log.length})</summary>${more('log', log, 20, d => `<div class="it" data-d="${d.id}"><div class="n"><b>${esc(d.title)}${d.qty ? ' × ' + int(d.qty) : ''}</b><p>${{ done: 'Done', no: 'You said no', undone: 'Undone' }[d.state]}, ${when(d.done_at || d.at)}${/^[+-]\d+%$/.test(d.becomes) ? (d.kind === 'lower' ? ' · bids ' : ' · budget ') + esc(d.becomes) : d.was ? ' · ' + esc(d.was) + ' → ' + esc(d.becomes) : ''}</p></div>${d.state === 'undone' ? '' : '<button class="b2 sml" data-undo>Undo</button>'}</div>`)}</details></section>` : ''}`;
-  $('ref').onclick = () => press($('ref'), () => again('Up to date.')); wire([...list, ...adList]);
+  $('ref').onclick = () => press($('ref'), () => again('Up to date.')); wire([...list, ...adList]); wireNotes();
 }
 
 /* ── Ads ── */

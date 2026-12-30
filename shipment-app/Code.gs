@@ -7378,6 +7378,15 @@ function getGrnDnForShipments(requesterName, requesterRole, poKeys, fresh) {
     if (!employeeHasModule_(requesterName, requesterRole, "SHIPMENT_GRN_DN")) {
       return JSON.stringify({ success: false, message: "You do not have access to the GRN & DN check." });
     }
+    return grnDnForPos_(poKeys, fresh);
+  } catch (e) {
+    return JSON.stringify({ success: false, message: e.message });
+  }
+}
+
+/** The work of getGrnDnForShipments, without the check who asks. Never add it to PAGE_API_. */
+function grnDnForPos_(poKeys, fresh) {
+  try {
     const want = {};
     (poKeys || []).slice(0, 500).forEach(k => {
       const p = String((k && k.platform) || "").trim().toLowerCase();
@@ -8070,6 +8079,52 @@ function setPoNote(requesterName, requesterRole, platform, poNumber, text) {
   } catch (e) {
     return JSON.stringify({ success: false, message: e.message });
   }
+}
+
+/**
+ * For the Control Room (cloud/apps/control), asked inside Cloudflare only; never add it to PAGE_API_. Every debit note
+ * of the QC Issues Tracker, with what we shipped, the GRN, what came back, and what the team wrote:
+ * {readAt, list: [{platform, dnNo, date, total, po, kind, lines: [{sku, upc, qty, amount, gross, shipped, grn}], notes, returns, poNote}]}.
+ * shipped / grn are null when not known. Notes without a PO (Swiggy's returns to us) have no lines to compare.
+ */
+function controlNotes_() {
+  const tabs = qcPortalTabs_(false), keys = {}, list = [], readAt = {}, seen = {};
+  const add = (p, po) => { p = String(p || "").trim().toLowerCase(); po = String(po || "").trim(); if (po && poPlatformConfig_(p)) keys[qcKey_(p, po)] = { platform: p, poNumber: po }; };
+  tabs.PORTAL_DN_LINES.forEach(l => add(l.Platform, l.RefNo));
+  tabs.PORTAL_DN.forEach(d => add(d.Platform, d.RefPO));
+  const all = Object.keys(keys).map(k => keys[k]), pos = {};
+  for (let i = 0; i < all.length; i += 500) {
+    const r = JSON.parse(grnDnForPos_(all.slice(i, i + 500), false));
+    if (!r.success) throw new Error(r.message);
+    Object.assign(pos, r.pos);
+    Object.assign(readAt, r.scrapedAt);
+  }
+  const heads = {}; // Swiggy's return notes are in PORTAL_DN without a PO; in the lines their own number stands for it
+  tabs.PORTAL_DN.forEach(d => { heads[qcKey_(d.Platform, d.DNNo)] = d; });
+  Object.keys(pos).forEach(k => {
+    const p = pos[k];
+    p.dns.forEach(d => {
+      const id = qcKey_(p.platform, d.dnNo), h = heads[id] || {};
+      if (seen[id]) return;
+      seen[id] = true;
+      list.push({ platform: p.platform, dnNo: d.dnNo, date: d.date, total: d.total, po: p.poNumber === d.dnNo ? "" : p.poNumber,
+        kind: d.classification || String(h.Classification || ""), notes: d.notes, returns: d.returns, poNote: p.poNote,
+        lines: d.lines.map(l => {
+          const x = p.lines.filter(y => (l.upc && (y.upc === l.upc || y.itemCode === l.upc)) || (l.sku && y.sku === l.sku))[0] || null;
+          return { sku: l.sku || l.upc, upc: l.upc, qty: l.qty, amount: l.amount, gross: l.gross,
+            shipped: x && p.shipments ? x.shipped : null, grn: x && x.listed ? x.grn : null };
+        }) });
+    });
+  });
+  const notes = dnNotesIndex_(), returns = dnReturnsIndex_();
+  tabs.PORTAL_DN.forEach(d => {
+    const id = qcKey_(d.Platform, d.DNNo);
+    if (!String(d.DNNo || "").trim() || seen[id]) return;
+    seen[id] = true;
+    list.push({ platform: String(d.Platform || "").trim().toLowerCase(), dnNo: String(d.DNNo).trim(), date: qcDateText_(d.DNDate), total: qcNum_(d.Amount),
+      po: String(d.RefPO || "").trim(), kind: String(d.Classification || ""), lines: [], notes: notes[id] || [], returns: returns[id] || [], poNote: null });
+  });
+  return { readAt: readAt, list: list };
 }
 
 /** The dashboard: every PO-driven PO shipped in the last GRN_DN_DASH_DAYS_ days. Returns a JSON string:
