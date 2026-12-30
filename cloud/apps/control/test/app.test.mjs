@@ -7,7 +7,7 @@ const T = (await P.open('control')).local.control_token, call = (fn, ...a) => w.
 const db = await w.mf.getD1Database('DB', 'control');
 
 // Nobody else
-for (const fn of ['home', 'board', 'poList', 'poLines', 'poCheck', 'poAdd', 'report', 'approve', 'reject', 'done', 'again', 'undo', 'saveLimits', 'setStop', 'savePlatform', 'saveSku', 'saveMany', 'mapCampaign', 'saveReport', 'removeReport', 'setDaily', 'readNow', 'addComputer', 'removeComputer']) for (const t of [undefined, '', 'portal-' + 'a'.repeat(40)]) await no(w.app('control', fn, [t]), /from Portals again/);
+for (const fn of ['home', 'notes', 'board', 'poList', 'poLines', 'poCheck', 'poAdd', 'report', 'approve', 'reject', 'done', 'again', 'undo', 'saveLimits', 'setStop', 'savePlatform', 'saveSku', 'saveMany', 'mapCampaign', 'saveReport', 'removeReport', 'setDaily', 'readNow', 'addComputer', 'removeComputer']) for (const t of [undefined, '', 'portal-' + 'a'.repeat(40)]) await no(w.app('control', fn, [t]), /from Portals again/);
 for (const path of ['/control', '/controlPlan', '/portal/ask']) assert.equal((await w.http(HOST('production') + path, { method: 'POST', body: '{"step":"control","b":{}}' })).status, 404); assert.equal((await w.http(HOST('control') + '/collect', { method: 'POST', body: '{"do":"hello"}' })).status, 200); assert.equal((await (await w.http(HOST('control') + '/collect', { method: 'POST', body: '{"do":"hello"}' })).json()).gone, true); done('every question needs the login from Portals; Production answers only from inside');
 
 // The board, with Production's own figures
@@ -16,6 +16,9 @@ await prod('saveItem', { code: 'TR-1', name: 'Bag', type: 'SKU', active: true, r
 await prod('saveSellingPrice', 'TR-1', 1000); let b = await ok('board'); assert.equal(b.prod.error, undefined, b.prod.error); assert.equal(b.limits.net, null);
 const plan = async () => (await prod('projectionView')).list.find(x => x.sku === 'TR-1'); await prod('planJaipur', { sku: 'TR-1', qty: 5 });
 b = await ok('board'); const line = b.prod.list.find(x => x.sku === 'TR-1'); assert.equal(line.planLeft, 5); assert.equal(line.source, 'JAIPUR'); assert.equal(line.selling, 1000); assert.equal(line.cost, null); done('the board has what Production knows; no cost while the material list is empty');
+
+// The debit notes come from the Shipment Manager; nobody reaches them from outside
+{ const n = await ok('notes'); assert.equal(n.readAt.blinkit, '2026-12-29 18:58'); assert.deepEqual(n.list.map(d => [d.platform, d.dnNo, d.po, d.total, d.lines.map(l => [l.sku, l.qty, l.gross, l.shipped])]), [['blinkit', 'D1', '5550001', 1180, [['TR1', 10, 1180, null]]], ['swiggy', 'FC1', '', 118, []]]); for (const p of ['/portal/ask', '/debitNotes']) assert.equal((await w.http(HOST('shipment') + p, { method: 'POST', body: '{"step":"debitNotes","b":{}}' })).status, 404); const r = await w.app('shipment', 'controlNotes_', []); assert.ok(!r.ok); done('debit notes: from the Shipment Manager, only for the Control Room'); }
 
 // Approving
 const make = { key: 'make|TR-1', kind: 'make', sku: 'TR-1', title: 'Make TR-1', why: 'x', qty: 40 }, two = await Promise.all([call('approve', make), call('approve', make)]); assert.equal(two.filter(x => x.ok).length, 1); assert.equal((await plan()).plan.left, 45); const id = two.find(x => x.ok).result.id;

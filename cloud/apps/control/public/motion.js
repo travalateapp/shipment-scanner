@@ -1,0 +1,80 @@
+// Movement of the Control Room: stations, counting numbers, rows that come and go, swiping, confetti. Nothing here decides or saves anything.
+// Calm: chosen in the robot's window, or by the device ("reduce motion"). Then everything is simply there.
+const KEY = 'ctl_calm', root = document.documentElement, less = matchMedia('(prefers-reduced-motion:reduce)');
+let calm = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
+export const still = () => calm || less.matches;
+export function setCalm(v) { calm = v; root.classList.toggle('calm', v); try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* not kept */ } }
+export const isCalm = () => calm;
+const CSS = `[id^=s-]{scroll-margin-top:76px}.stns{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;margin-top:20px;position:relative}
+.stn{position:relative;border:1px solid var(--line);border-radius:16px;background:#fff;padding:12px 14px 12px;text-align:left;min-height:124px;display:grid;align-content:space-between;gap:4px;overflow:hidden;transition:transform .18s,box-shadow .18s,border-color .18s}.stn:hover{transform:translateY(-4px);box-shadow:0 12px 26px #14202e22;border-color:#0f3460}.stn:active{transform:scale(.96)}.stn svg{width:46px;height:46px;overflow:visible}.stn b{font:600 27px/1 var(--head);font-variant-numeric:tabular-nums;display:block}.stn span{font-size:14px;font-weight:600;color:var(--mut)}.stn.hot{background:#fff6d6;border-color:#e9c750}.stn.zero{opacity:.72}.stn.hot:after{content:"";position:absolute;right:14px;top:16px;width:10px;height:10px;border-radius:5px;background:#d9482f;animation:mPing 1.6s infinite}
+.belt{height:10px;margin-top:10px;border-radius:5px;background:repeating-linear-gradient(115deg,#0f3460 0 14px,#ffcf33 14px 28px);background-size:31px 10px;animation:mBelt 1.1s linear infinite;opacity:.9}
+.ring{display:flex;align-items:center;gap:12px}.ring svg{width:64px;height:64px;transform:rotate(-90deg)}.ring circle{fill:none;stroke-width:8}.ring .t{stroke:#dfe3e6}.ring .v{stroke:#1b8a5a;stroke-linecap:round;stroke-dasharray:163.400;transition:stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)}.ring b{font:600 20px var(--head)}
+.split{display:flex;height:16px;border-radius:8px;overflow:hidden;margin-top:16px;background:var(--fill)}.split i{display:block;transform-origin:left;animation:mGrow .9s cubic-bezier(.2,.8,.2,1) both}.figs button{border:0;background:none;padding:6px 10px;margin:-6px -10px;border-radius:10px;text-align:left;transition:background .15s}.figs button:hover{background:var(--fill)}.figs button[aria-pressed=true]{background:#e4ecf7}.figs b{display:block}.dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px}
+.step{display:flex;align-items:center;border:1px solid #8a949d;border-radius:9px;overflow:hidden}.step button{border:0;background:var(--fill);width:40px;min-height:44px;font-size:20px;font-weight:600}.step button:active{background:#dfe3e6}.it .do .step input{border:0;border-radius:0;width:70px;text-align:center}.step input.pop{animation:mPop .2s}
+.it{transition:transform .25s,opacity .25s,background .2s;touch-action:pan-y;position:relative}.it.drag{transition:none;user-select:none}.it.yes{background:#dff3e8}.it.no{background:#fbdcd8}.it.bye{transform:translateX(110%) rotate(3deg)!important;opacity:0}.it.byeL{transform:translateX(-110%) rotate(-3deg)!important;opacity:0}
+.in>*{animation:mIn .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*55ms)}.it.new{animation:mIn .4s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*45ms)}
+#nav{position:relative}#nav button{transition:background .15s,transform .15s}#nav button:active{transform:scale(.94)}#nav [aria-current]{border-color:transparent!important}#nav .mark{position:absolute;bottom:0;left:0;height:4px;border-radius:2px;background:var(--hi);transition:transform .35s cubic-bezier(.3,1.300,.5,1),width .35s;width:0}
+#say{animation:mSay .35s cubic-bezier(.2,1.400,.4,1)}dialog[open]{animation:mDlg .28s cubic-bezier(.2,1.200,.4,1)}dialog[open]::backdrop{animation:mFade .25s}details[open]>*:not(summary){animation:mIn .3s both}.hit{animation:mHit 1.2s}.skel{height:62px;border-radius:12px;margin-top:12px;background:linear-gradient(100deg,#eef1f3 30%,#fafbfb 50%,#eef1f3 70%);background-size:300% 100%;animation:mSkel 1.2s infinite linear}
+#conf{position:fixed;inset:0;pointer-events:none;z-index:8}
+.stn .spin{animation:mSpin 3s linear infinite;transform-box:fill-box;transform-origin:center}.stn .hop{animation:mHop 1.4s ease-in-out infinite}.stn .slide{animation:mSlide 2.2s ease-in-out infinite}.stn .tick{animation:mTick 4s steps(8) infinite;transform-box:view-box;transform-origin:23px 25px}.stn .wag{animation:mWag 1s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:left center}.stn .puff{animation:mPuff 1.800s ease-out infinite}
+@keyframes mPing{0%{box-shadow:0 0 0 0 #d9482f88}80%,100%{box-shadow:0 0 0 12px #d9482f00}}@keyframes mBelt{to{background-position:31px 0}}@keyframes mGrow{from{transform:scaleX(0)}}@keyframes mPop{50%{transform:scale(1.200)}}@keyframes mIn{from{opacity:0;transform:translateY(18px)}}@keyframes mSay{from{opacity:0;transform:translate(-50%,24px)}}@keyframes mDlg{from{opacity:0;transform:translateY(24px) scale(.96)}}@keyframes mFade{from{opacity:0}}@keyframes mHit{0%,50%{background:#fff0b8}}@keyframes mSkel{to{background-position:-150% 0}}@keyframes mSpin{to{transform:rotate(360deg)}}@keyframes mHop{0%,100%{transform:translateY(0)}40%{transform:translateY(-6px)}}@keyframes mSlide{0%{transform:translateX(-10px)}60%,100%{transform:translateX(3px)}}@keyframes mTick{to{transform:rotate(360deg)}}@keyframes mWag{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}@keyframes mPuff{0%{opacity:.8;transform:translate(0,0) scale(.6)}100%{opacity:0;transform:translate(-9px,-8px) scale(1.400)}}
+@media(max-width:1080px){.stns{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:640px){[id^=s-]{scroll-margin-top:112px}.stns{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.stn:first-child{grid-column:span 2}.stn{padding:10px;min-height:112px;border-radius:13px}.stn svg{width:38px;height:38px}.stn b{font-size:22px}.stn span{font-size:13px;line-height:1.200}.it .do .step{flex:none}}
+.calm *,.calm *::before,.calm *::after,.calm dialog::backdrop{animation:none!important;transition:none!important}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`;
+const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); root.classList.toggle('calm', calm);
+
+/* ── Stations: one per kind of work, with its own little machine ── */
+const N = 'stroke="#0f3460" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"', ICON = {
+  notes: `<svg viewBox="0 0 46 46"><path d="M9 5h28v36l-5-3-4 3-5-3-5 3-4-3-5 3Z" fill="#fff" ${N}/><path d="M15 14h16M15 20h16" ${N}/><g class="hop"><circle cx="31" cy="31" r="8" fill="#ffcf33" ${N}/><path d="M28 28h6M28 31h6M29 28c5 0 5 5 0 5l4 3" fill="none" stroke="#0f3460" stroke-width="1.600"/></g></svg>`,
+  make: `<svg viewBox="0 0 46 46"><path d="M4 40V22l10 7v-7l10 7V10h14v30Z" fill="#dbe6f4" ${N}/><circle class="puff" cx="31" cy="6" r="3.500" fill="#9aa7b3"/><g class="spin"><circle cx="31" cy="25" r="6" fill="#ffcf33" stroke="#0f3460" stroke-width="3" stroke-dasharray="3 1.700"/></g><path d="M10 35h6M20 35h6" ${N}/></svg>`,
+  buy: `<svg viewBox="0 0 46 46"><g class="slide"><path d="M2 14h24v19H2Z" fill="#ffcf33" ${N}/><path d="M26 20h9l7 7v6H26Z" fill="#dbe6f4" ${N}/><circle cx="11" cy="35" r="4" fill="#fff" ${N}/><circle cx="33" cy="35" r="4" fill="#fff" ${N}/></g></svg>`,
+  late: `<svg viewBox="0 0 46 46"><circle cx="23" cy="25" r="16" fill="#fff" ${N}/><path d="M18 4h10M23 4v5" ${N}/><path class="tick" d="M23 25V14" stroke="#d9482f" stroke-width="3" stroke-linecap="round"/><path d="M23 25h6" ${N}/></svg>`,
+  ads: `<svg viewBox="0 0 46 46"><g class="wag"><path d="M6 19 30 8v28L6 26Z" fill="#ffcf33" ${N}/><path d="M11 28v9h6v-7" fill="#dbe6f4" ${N}/></g><path class="hop" d="M36 15l5-3M37 22h6M36 29l5 3" ${N}/></svg>`,
+  exp: `<svg viewBox="0 0 46 46"><path d="M5 17 23 9l18 8v18l-18 8-18-8Z" fill="#e8c48f" ${N}/><path d="m5 17 18 8 18-8M23 25v18" fill="none" ${N}/><g class="hop"><circle cx="35" cy="11" r="7" fill="#d9482f" ${N}/><path d="M35 7v4M35 14v.200" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/></g></svg>`,
+  ship: `<svg viewBox="0 0 46 46"><g class="hop"><path d="M12 6h22v17H12Z" fill="#e8c48f" ${N}/><path d="M20 6v6h6V6" fill="#fff" ${N}/></g><path d="M4 32h38" ${N}/><circle class="spin" cx="11" cy="38" r="4" fill="#fff" stroke="#0f3460" stroke-width="2" stroke-dasharray="5 2"/><circle class="spin" cx="23" cy="38" r="4" fill="#fff" stroke="#0f3460" stroke-width="2" stroke-dasharray="5 2"/><circle class="spin" cx="35" cy="38" r="4" fill="#fff" stroke="#0f3460" stroke-width="2" stroke-dasharray="5 2"/></svg>`,
+  todo: `<svg viewBox="0 0 46 46"><rect x="8" y="8" width="30" height="34" rx="4" fill="#fff" ${N}/><rect x="16" y="4" width="14" height="8" rx="3" fill="#ffcf33" ${N}/><path class="hop" d="m14 21 3 3 5-6M14 32l3 3 5-6" fill="none" stroke="#1b8a5a" stroke-width="3" stroke-linecap="round"/><path d="M27 22h6M27 33h6" ${N}/></svg>` };
+/** list: [{ id, name, n, hot }] */
+export const stations = list => `<div class="stns">${list.map(x => `<button type="button" class="stn ${x.hot && x.n ? 'hot' : ''} ${x.n ? '' : 'zero'}" data-stn="${x.id}">${ICON[x.id]}<div><b data-n="${x.n ?? ''}" data-id="s${x.id}">${x.n ?? '…'}</b><span>${x.name}</span></div></button>`).join('')}</div><div class="belt" aria-hidden="true"></div>`;
+export const ring = (done, all) => `<div class="ring" title="Answered today"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="t" cx="32" cy="32" r="26"/><circle class="v" cx="32" cy="32" r="26" data-ring="${all ? done / all : 1}" style="stroke-dashoffset:163.400"/></svg><div><b>${done} of ${all}</b><br><span class="mut sm">answered today</span></div></div>`;
+
+/* ── After every drawing ── */
+const was = {}; let shown = '', rows = new Set();
+const COLORS = ['#ffcf33', '#1b8a5a', '#2f7de1', '#d9482f', '#0f3460'];
+export function animate(main, view) {
+  const fresh = view !== shown; shown = view; const calmNow = still();
+  if (fresh && !calmNow) { main.classList.remove('in'); void main.offsetWidth; [...main.children].forEach((e, i) => e.style.setProperty('--i', Math.min(i, 8))); main.classList.add('in'); setTimeout(() => main.classList.remove('in'), 1100); }
+  const now = new Set(); let i = 0; main.querySelectorAll('.it[data-k],.it[data-d]').forEach(e => { const k = e.dataset.k || 'd' + e.dataset.d; now.add(k); if (!fresh && !rows.has(k) && !calmNow) { e.style.setProperty('--i', Math.min(i++, 8)); e.classList.add('new'); } }); rows = now;
+  main.querySelectorAll('[data-n]').forEach(e => count(e, Number(e.dataset.n), e.dataset.id, e.dataset.money === '1'));
+  requestAnimationFrame(() => requestAnimationFrame(() => main.querySelectorAll('[data-ring]').forEach(e => { e.style.strokeDashoffset = 163.4 * (1 - e.dataset.ring); })));
+  mark();
+}
+/** Counts from what it showed before to the new number. */
+function count(e, to, id, money) {
+  if (e.dataset.n === '') return; const from = was[id] ?? 0, f = n => (money ? '₹' : '') + Math.round(n).toLocaleString('en-IN'); was[id] = to; if (still() || from === to || document.hidden) { e.textContent = f(to); return; }
+  const t0 = performance.now(), step = t => { const p = Math.min(1, (t - t0) / 800); e.textContent = f(from + (to - from) * (1 - (1 - p) ** 3)); if (p < 1 && e.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
+/** The yellow line under the open tab slides to it. */
+export function mark() { const nav = document.getElementById('nav'), on = nav.querySelector('[aria-current]'); if (!on) return; let m = nav.querySelector('.mark'); if (!m) { m = document.createElement('i'); m.className = 'mark'; nav.append(m); if (mark.x !== undefined) { m.style.transition = 'none'; m.style.transform = `translateX(${mark.x}px)`; m.style.width = mark.w + 'px'; void m.offsetWidth; m.style.transition = ''; } } mark.x = on.offsetLeft; mark.w = on.offsetWidth; m.style.transform = `translateX(${mark.x}px)`; m.style.width = mark.w + 'px'; }
+addEventListener('resize', mark);
+/** A row leaves to the right (yes) or to the left (no). */
+export const leave = (e, left) => new Promise(ok => { if (!e || still()) return ok(); e.classList.remove('yes', 'no', 'new', 'drag'); e.classList.add(left ? 'byeL' : 'bye'); setTimeout(ok, 240); });
+export function flash(e) { if (!e || still()) return; e.classList.remove('hit'); void e.offsetWidth; e.classList.add('hit'); }
+/** Swipe a row with a finger: right = its main button, left = its "No". The buttons do the work, so nothing new can happen. */
+export function swipe(main) {
+  main.querySelectorAll('.it[data-k]').forEach(e => {
+    let x0 = 0, y0 = 0, d = 0, on = false; const yes = e.querySelector('[data-yes],[data-todo]'), no = e.querySelector('[data-no],[data-later]'); if (!yes) return;
+    e.addEventListener('touchstart', t => { x0 = t.touches[0].clientX; y0 = t.touches[0].clientY; d = 0; on = !t.target.closest('input,button,a'); }, { passive: true });
+    e.addEventListener('touchmove', t => { if (!on) return; const dx = t.touches[0].clientX - x0, dy = t.touches[0].clientY - y0; if (!d && Math.abs(dy) > Math.abs(dx)) { on = false; return; } if (Math.abs(dx) < 12 && !d) return; d = dx; e.classList.add('drag'); e.style.transform = `translateX(${dx}px)`; e.classList.toggle('yes', dx > 100); e.classList.toggle('no', dx < -100 && !!no); }, { passive: true });
+    const end = ok => { if (!d) return; const go = ok ? (d > 100 ? yes : d < -100 ? no : null) : null; e.classList.remove('drag', 'yes', 'no'); e.style.transform = ''; d = 0; if (go) { navigator.vibrate?.(15); go.click(); } }; e.addEventListener('touchend', () => end(true)); e.addEventListener('touchcancel', () => end(false));
+  });
+}
+/** − and + beside a quantity. Held down it goes on. */
+export function steppers(main) {
+  main.querySelectorAll('.step').forEach(s => { const i = s.querySelector('input'); s.querySelectorAll('button').forEach(b => { let t; const go = () => { const v = Number(i.value) || 0, by = v >= 100 ? 10 : v >= 20 ? 5 : 1; i.value = Math.max(1, v + (b.dataset.by === '+' ? by : -by)); i.classList.remove('pop'); void i.offsetWidth; i.classList.add('pop'); }, stop = () => { clearTimeout(t); clearInterval(t); };
+    b.onclick = go; b.onpointerdown = () => { t = setTimeout(() => { t = setInterval(() => (b.isConnected ? go() : stop()), 90); }, 450); }; b.onpointerup = b.onpointerleave = b.onpointercancel = stop; }); });
+}
+/** Paper bits from a point of the screen. */
+export function confetti(x = innerWidth / 2, y = innerHeight / 2, n = 60) {
+  if (still() || document.hidden) return; document.getElementById('conf')?.remove(); const c = document.createElement('canvas'), k = Math.min(2, devicePixelRatio || 1); c.id = 'conf'; c.width = innerWidth * k; c.height = innerHeight * k; c.style.width = '100%'; c.style.height = '100%'; document.body.append(c); const g = c.getContext('2d'); g.scale(k, k);
+  const bits = Array.from({ length: n }, () => { const a = -Math.PI / 2 + (Math.random() - .5) * 2.4, v = 5 + Math.random() * 9; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6, s: 5 + Math.random() * 6, c: COLORS[Math.floor(Math.random() * 5)] }; }), t0 = performance.now(); let last = t0;
+  (function step(t) { const f = Math.min(3, (t - last) / 16.7 || 1); last = t; g.clearRect(0, 0, innerWidth, innerHeight); g.globalAlpha = Math.max(0, 1 - (t - t0) / 1700); bits.forEach(b => { b.vy += .32 * f; b.vx *= .985; b.x += b.vx * f; b.y += b.vy * f; b.r += .2 * f; g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.c; g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); g.restore(); }); if (t - t0 < 1700 && c.isConnected) requestAnimationFrame(step); else c.remove(); })(t0);
+}

@@ -160,3 +160,49 @@ export function shipping(prod) {
   const by = {}; ((prod && prod.list) || []).forEach(s => Object.entries(s.ship || {}).forEach(([p, q]) => { if (q > 0) (by[p] ||= []).push({ sku: s.sku, qty: q, stock: s.stock }); }));
   return Object.entries(by).map(([platform, l]) => ({ platform, total: l.reduce((n, x) => n + x.qty, 0), list: l.sort((a, b) => b.qty - a.qty) })).sort((a, b) => b.total - a.total);
 }
+
+/* ── Debit notes (from the Shipment Manager: controlNotes_ in shipment-app/Code.gs) ── */
+const CHASE = 7, NAME = { blinkit: 'Blinkit', zepto: 'Zepto', swiggy: 'Swiggy' }, up = v => String(v || '').trim().toUpperCase(), rs = n => '₹' + Math.round(n).toLocaleString('en-IN'), pc = n => Math.round(n).toLocaleString('en-IN') + (n === 1 ? ' piece' : ' pieces');
+const TICKET = /\bTK[0-9A-Z]{8,}\b|tick\w*(?:\s*(?:raise\w*|id|no|number|is))*[\s:.#=-]*(\d{6,12})\b/gi, BACK = /return|receiv/i;
+const daysOf = (now, at) => { const t = Date.parse(String(at).slice(0, 10) + 'T12:00:00+05:30'); return Number.isFinite(t) ? Math.max(0, Math.round((now - t) / 864e5)) : null; };
+/** What is still open of one debit note. The same sums as on the Debit notes screen (dnDeduction_ in shipment-app/Index.html): first what came back, then what an admin accepted. */
+export function openOf(d) {
+  const m = new Map(), said = d.notes.filter(n => n.type === 'ACCEPT' || n.type === 'UNACCEPT').pop(), yes = said && said.type === 'ACCEPT' ? said : null;
+  for (const l of d.lines) {
+    const k = up(l.upc || l.sku); if (!k) continue; const i = m.get(k) || { key: k, sku: l.sku, qty: 0, amount: 0, gross: 0, shipped: l.shipped, grn: l.grn };
+    i.qty += l.qty; i.amount += l.amount; i.gross = i.gross === null || l.gross === null ? null : i.gross + l.gross; m.set(k, i);
+  }
+  const items = [...m.values()].filter(i => i.qty > 0), gst = items.length && items.every(i => i.gross > 0), val = i => (gst ? i.gross : i.amount), sum = items.reduce((n, i) => n + val(i), 0), back = {};
+  let ok = null; try { ok = yes && yes.text ? JSON.parse(yes.text) : null; } catch { /* the whole note */ }
+  const plain = {}; d.returns.forEach(r => r.lines.forEach(l => { plain[up(l.sku)] = l.sku; back[up(l.sku)] = (back[up(l.sku)] || 0) + l.qty; }));
+  const whole = !!yes && (!ok || !items.length); let returned = 0, accepted = 0;
+  for (const i of items) {
+    const k = up(i.sku); i.back = Math.min(i.qty, back[k] || 0); if (k in back) back[k] -= i.back; i.ok = whole ? i.qty - i.back : Math.min(i.qty - i.back, Math.max(0, Math.floor(Number(ok && ok[i.key]) || 0)));
+    i.left = i.qty - i.back - i.ok; i.unit = val(i) / i.qty * (sum > 0 && d.total > 0 ? d.total / sum : 1); returned += i.back * i.unit; accepted += i.ok * i.unit;
+  }
+  return { items, whole, accepted: whole ? d.total : accepted, open: whole ? 0 : Math.max(0, Math.round((d.total - returned - accepted) * 100) / 100), extra: Object.entries(back).filter(([, q]) => q > 0).map(([sku, qty]) => ({ sku: plain[sku], qty })) };
+}
+/** All debit notes → what is open, what to do about it (biggest first), what waits, and returns that may be missing in the stock. */
+export function debitNotes(data, now = Date.now()) {
+  const all = (data && data.list) || [], names = new Set(all.map(d => up(d.dnNo))), ledger = all.filter(d => /ledger/i.test(d.kind)), act = [], wait = [], stock = [], by = {}; let open = 0, n = 0, accepted = [];
+  for (const d of all) {
+    if (/ledger/i.test(d.kind) || names.has(up(d.dnNo) + '_NEW')) continue; // Swiggy sends a corrected note as "…_NEW": the older one no longer counts
+    const o = openOf(d), platform = NAME[d.platform] || d.platform, days = daysOf(now, d.date), own = d.notes.filter(x => x.type === 'NOTE'), words = [...own.map(x => x.text), d.poNote ? d.poNote.text : ''].join(' | '), x = { dn: d.dnNo, po: d.po, platform, days, open: o.open };
+    o.extra.forEach(e => stock.push({ ...x, kind: 'wrong', sku: e.sku, qty: e.qty }));
+    if (o.accepted > 0 && !d.returns.length && own.some(t => BACK.test(t.text)) && !/inventory/i.test(words)) { accepted.push({ ...x, amount: o.accepted, items: o.items }); }
+    if (o.open < 1) continue; open += o.open; n++; by[platform] = (by[platform] || 0) + o.open;
+    const over = o.items.filter(i => i.left > 0 && i.unit > 0 && i.shipped !== null && i.grn !== null && i.qty > Math.max(0, i.shipped - i.grn)).map(i => ({ ...i, short: Math.max(0, i.shipped - i.grn) })).map(i => ({ ...i, more: Math.min(i.left, i.qty - i.short) }));
+    const tickets = [...new Set([...words.matchAll(TICKET)].map(m => m[1] || m[0]))], last = [...d.notes.map(t => t.at), d.poNote ? d.poNote.at : ''].sort().pop(), quiet = last ? daysOf(now, last) : null, left = o.items.filter(i => i.left > 0).map(i => `${i.left} × ${i.sku}`).join(', ');
+    if (over.length) act.push({ ...x, kind: 'dispute', tickets, worth: over.reduce((a, i) => a + i.more * i.unit, 0), why: over.map(i => `${platform} claims ${pc(i.qty)} of ${i.sku}, but its own GRN shows ${i.short ? 'only ' + i.short : 'none'} short`).join('. ') + '.',
+      text: `Debit note ${d.dnNo}, PO ${d.po}: ` + over.map(i => `you have debited ${i.qty} units of ${i.sku}. We shipped ${i.shipped} and your GRN shows ${i.grn} received, so ${i.short ? 'only ' + i.short + (i.short === 1 ? ' is' : ' are') : 'none are'} short. Please reverse the debit for ${i.more} units.`).join(' ') + (tickets.length ? ` Ref: ticket ${tickets.join(', ')}.` : '') });
+    else if (/return/i.test(d.kind) && !d.po) act.push({ ...x, kind: 'back', why: `${platform} sent these back to us: ${left || 'items not listed'}. Check that they arrived and were counted.` });
+    else if (!tickets.length && own.length && /\bnot\s+rec/i.test(own[own.length - 1].text)) act.push({ ...x, kind: 'ticket', why: `${left ? left + '. ' : ''}Last note: “${own[own.length - 1].text}”. No ticket noted.` });
+    else if (tickets.length || /return/i.test(words)) { const t = tickets.length ? 'Ticket ' + tickets.join(', ') : 'A return was promised, no ticket noted'; (quiet > CHASE ? act : wait).push({ ...x, kind: quiet > CHASE ? 'chase' : 'wait', tickets, why: `${left ? left + '. ' : ''}${t}. ${quiet > CHASE ? `No news for ${quiet} days: ask again.` : 'Last note ' + (quiet ? quiet + (quiet === 1 ? ' day' : ' days') + ' ago.' : 'today.')}` }); }
+    else act.push({ ...x, kind: own.length || d.poNote ? 'ticket' : 'look', why: `${left ? left + '. ' : ''}${own.length ? 'Last note: “' + own[own.length - 1].text + '”. No ticket noted.' : d.poNote ? 'Note: “' + d.poNote.text + '”. No ticket noted.' : 'Nobody has written anything about it yet.'}` });
+  }
+  // Returned pieces under the wrong note: another note has that SKU, nearly as many, and nothing came back for it.
+  stock.forEach(s => { const hit = all.filter(d => d.dnNo !== s.dn && !d.returns.length).flatMap(d => d.lines.filter(l => up(l.sku) === up(s.sku) && Math.abs(l.qty - s.qty) <= Math.max(2, l.qty * 0.05)).map(l => ({ dn: d.dnNo, qty: l.qty })))[0]; s.why = `${pc(s.qty)} of ${s.sku} are recorded as returned here, but this note does not have that SKU.` + (hit ? ` They may belong to ${hit.dn} (${hit.qty} short, nothing returned).` : ''); if (hit) accepted = accepted.filter(a => a.dn !== hit.dn); });
+  accepted.sort((a, b) => b.amount - a.amount).forEach(a => stock.push({ ...a, kind: 'missing', why: `Accepted for ${rs(a.amount)}, and a note says it came or comes back, but no return is recorded. Check that the stock was added to Inventory.` }));
+  const big = (a, b) => (b.worth || b.open) - (a.worth || a.open), read = Object.values((data && data.readAt) || {}).sort().pop() || '', age = read ? (now - Date.parse(read.replace(' ', 'T') + ':00+05:30')) / 36e5 : null;
+  return { open, n, by, act: act.sort(big), wait: wait.sort(big), stock, read, old: age === null || age > 30, ledger: { n: ledger.length, sum: ledger.reduce((a, d) => a + d.total, 0), twice: ledger.filter((d, i) => ledger.findIndex(e => e.total === d.total) !== i).map(d => d.total) } };
+}

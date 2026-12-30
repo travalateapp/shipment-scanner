@@ -5,7 +5,7 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 
 | Tab | What it does |
 |---|---|
-| Today | What to make in Jaipur, what to order from vendors, late vendor orders, ad changes, POs that expire in 3 days, what to ship. *Approve* or *No*. "Make" goes straight into Production's Jaipur plan; everything else goes on a to-do list until it is done by hand. *Undo* on everything |
+| Today | Debit notes to act on, what to make in Jaipur, what to order from vendors, late vendor orders, ad changes, POs that expire in 3 days, what to ship. *Approve* or *No*. "Make" goes straight into Production's Jaipur plan; everything else goes on a to-do list until it is done by hand. *Undo* on everything |
 | Sales | What Blinkit, Zepto and Swiggy sold in 7 and 30 days, their stock, what is coming and how many days it lasts, per SKU |
 | Ads | Blinkit, Zepto and Swiggy are read every day by the extension. Any platform: upload its report (CSV or Excel). Suggestions: block, lower, raise, own exact keyword, budget, pause |
 | Profit | Price and costs per SKU and platform → break-even ACOS and TACOS limit |
@@ -29,6 +29,11 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
   - **Zepto** (brands.zepto.co.in, Ads Platform): the three kinds of campaigns, then their keywords; categories or pages for a campaign without keywords.
   - **What each campaign advertises** (from 0.8.6, checked on 30 Dec 2026): Blinkit's campaign details have product numbers (`pids`, the "Product ID" of the seller panel's inventory); Zepto has a product table per campaign, with sales; Swiggy's campaign list names a product number of its own (`candidateId`), and the page of a campaign says which spins of the catalogue that is (`products/batch`; from 0.8.7), but not for ads of the whole brand. Kept in `campaign_products`, matched through `ids` and the SKU Master. A link made by hand comes first, then the products, then the campaign's name. Several SKUs in one campaign: `productsOf` gives each its share of the sales, `together` works out one target ACOS.
   - **Swiggy** (partner.instamart.in, Ads Dashboard): campaigns only. Swiggy refuses a request that is asked a second time, so the reader chooses the days in the page's own date filter and takes what the page loads. Its keywords are only shown for about 90 days together. Suggestions say by how much to lower all bids of a campaign.
+
+- Debit notes (Today): `controlNotes_` in `shipment-app/Code.gs` gives every note of the QC Issues Tracker with what was shipped, the GRN, what came back and the team's notes; `debitNotes` in `rules.js` says what is open (the same sums as the Debit notes screen) and what to do. Only read, never changed. New figures come with *Update from portals* in the Shipment Manager.
+- A debit note can go on the to-do list or be put off for 7 days, with the same `approve` / `reject` as every suggestion (key `dn|number|kind`); the total stays the total.
+- Movement: `public/motion.js` (stations, counting, swiping, confetti). Swiping only presses the buttons that are there. Off for people who switched off motion, or in the robot's window.
+- The robot: `public/robot.js`. It answers only from the figures on the page (`facts()` in `page.js`), with fixed rules (`answer.js`): no AI, no server, no cost. It rests in its corner while you scroll or type, stands still for people who switched off motion, and can be put away.
 
 ## The ad rules
 
