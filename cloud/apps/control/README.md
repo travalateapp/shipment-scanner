@@ -31,7 +31,9 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
   - **Swiggy** (partner.instamart.in, Ads Dashboard): campaigns only. Swiggy refuses a request that is asked a second time, so the reader chooses the days in the page's own date filter and takes what the page loads. Its keywords are only shown for about 90 days together. Suggestions say by how much to lower all bids of a campaign.
 
 - Debit notes (Today): `controlNotes_` in `shipment-app/Code.gs` gives every note of the QC Issues Tracker with what was shipped, the GRN, what came back and the team's notes; `debitNotes` in `rules.js` says what is open (the same sums as the Debit notes screen) and what to do. Only read, never changed. New figures come with *Update from portals* in the Shipment Manager.
-- The robot: `public/robot.js`. It answers only from the figures on the page (`facts()` in `page.js`), with fixed rules (`answer`): no AI, no server, no cost. It rests in its corner while you scroll or type, stands still for people who switched off motion, and can be put away.
+- A debit note can go on the to-do list or be put off for 7 days, with the same `approve` / `reject` as every suggestion (key `dn|number|kind`); the total stays the total.
+- Movement: `public/motion.js` (stations, counting, swiping, confetti). Swiping only presses the buttons that are there. Off for people who switched off motion, or in the robot's window.
+- The robot: `public/robot.js`. It answers only from the figures on the page (`facts()` in `page.js`), with fixed rules (`answer.js`): no AI, no server, no cost. It rests in its corner while you scroll or type, stands still for people who switched off motion, and can be put away.
 
 ## The ad rules
 

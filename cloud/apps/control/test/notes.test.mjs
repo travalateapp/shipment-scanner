@@ -1,7 +1,7 @@
 // The rules for debit notes and what the robot answers. Made-up notes.
 import assert from 'node:assert/strict';
 import { debitNotes, openOf } from '../public/rules.js';
-import { answer } from '../public/robot.js';
+import { answer } from '../public/answer.js';
 const now = Date.parse('2026-12-30T12:00:00+05:30'), done = m => console.log('ok  ' + m), L = (sku, qty, unit, more = {}) => ({ sku, upc: 'U-' + sku, qty, amount: qty * unit, gross: qty * unit * 1.18, shipped: 100, grn: 100 - qty, ...more }), n = (type, text = '', at = '2026-12-29 10:00') => ({ type, text, by: 'X', at });
 const D = (dnNo, lines, more = {}) => ({ platform: 'blinkit', dnNo, date: '2026-12-20', total: Math.round(lines.reduce((a, l) => a + l.gross, 0)), po: 'PO' + dnNo, kind: '', lines, notes: [], returns: [], poNote: null, ...more }), back = (sku, qty) => [{ receiptId: 'r', lines: [{ sku, qty }] }], run = (...list) => debitNotes({ readAt: { blinkit: '2026-12-30 08:00' }, list }, now), A = D('A', [L('S1', 10, 100), L('S2', 5, 200)]);
 assert.equal(openOf(A).open, 2360); assert.equal(openOf({ ...A, returns: back('s1', 10) }).open, 1180); assert.equal(openOf({ ...A, notes: [n('ACCEPT', '{"U-S2":3}')] }).open, 1652); assert.equal(openOf({ ...A, notes: [n('ACCEPT')] }).open, 0); assert.equal(openOf({ ...A, notes: [n('ACCEPT'), n('UNACCEPT')] }).open, 2360); assert.equal(openOf({ ...A, returns: back('S1', 10), notes: [n('ACCEPT', '{"U-S1":10}')] }).open, 1180); done('open = the note less what came back and what was accepted, never twice');
