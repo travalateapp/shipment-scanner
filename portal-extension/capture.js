@@ -18,8 +18,8 @@
     if (!c.json || typeof c.json !== 'object') return;
     c.n = ++count; calls.push(c); if (calls.length > 60) calls.shift();
   };
-  // Swiggy's sales page asks for a table only once it is on the screen. This tab is in the background, where nothing ever is, so "is it on the screen?" is answered with yes there.
-  if (location.hostname === 'partner.instamart.in' && /^\/instamart\/sales-insights/.test(location.pathname) && document.hidden) window.IntersectionObserver = class {
+  // The sales pages of Swiggy and Zepto ask for a table only once it is on the screen. This tab is in the background, where nothing ever is, so "is it on the screen?" is answered with yes on these two pages.
+  if (/^(partner\.instamart\.in\/instamart\/sales-insights|brands\.zepto\.co\.in\/vendor\/dashboard\/sales-analytics)/.test(location.hostname + location.pathname) && document.hidden) window.IntersectionObserver = class {
     constructor(f) { this.f = f; this.on = new Set(); } unobserve(e) { this.on.delete(e); } disconnect() { this.on.clear(); } takeRecords() { return []; }
     observe(e) { this.on.add(e); setTimeout(() => { if (!this.on.has(e)) return; const b = e.getBoundingClientRect(); this.f([{ target: e, isIntersecting: true, intersectionRatio: 1, boundingClientRect: b, intersectionRect: b, rootBounds: null, time: performance.now() }], this); }, 50); }
   };

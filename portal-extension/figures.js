@@ -81,8 +81,8 @@ const press = async what => {
   const z = ms => new Promise(r => setTimeout(r, ms)), q = s => document.querySelector(`[data-testid="${s}"]`), until = async f => { for (let i = 0; i < 60; i++) { const x = f(); if (x) return x; await z(250); } return null; };
   if (what === 'items') { const b = await until(() => q('toggle-option-items')); if (b) b.click(); return !!b; }
   if (what === 'month') { const p = await until(() => q('sales-insight-date-picker')); if (!p) return false; const o = () => q('date-range-option-Last 30 days'); if (!o()) { [...p.querySelectorAll('*')].filter(e => !e.children.length && /^Last \d+ days$/.test(e.textContent.trim()))[0]?.click(); if (!(await until(o))) { p.click(); if (!(await until(o))) return false; } } o().click(); await z(400); const s = q('date-picker-show-result'); if (!s) return false; s.click(); return true; }
-  // The next page of the products: other tables on this page have the same button.
-  let box = q('toggle-option-items'), b = null; while (box && !b) { box = box.parentElement; b = box?.querySelector('[data-testid="next-button"]'); } if (!b || b.disabled) return false; b.click(); return true;
+  // The next page of the products, or the one before: other tables on this page have the same button.
+  const id = what === 'back' ? 'previous-button' : 'next-button'; let box = q('toggle-option-items'), b = null; while (box && !b) { box = box.parentElement; b = box?.querySelector(`[data-testid="${id}"]`); } if (!b || b.disabled) return false; b.click(); return true;
 };
 /** Swiggy's sales page only asks for a table once it is seen on the screen. In a background tab nothing is seen, so capture.js says yes for it (see there). */
 export async function swiggySales(ctx) {
@@ -95,6 +95,8 @@ export async function swiggySales(ctx) {
   const products = async (days, first) => { const out = [...first.json.rows], total = num(first.json.totalRecords); while (out.length < total) { const o = out.length; if (!(await ctx.view(press, ['next']))) break; const c = await ctx.next(c => sales(c) && by(c, '_PRODUCT_ID') && span(c) === days && off(c) === o); if (!c.json.rows.length) break; out.push(...c.json.rows); } if (out.length < total) notes.push(`Only ${out.length} of ${total} products of the last ${days} days could be read.`); return out; };
   if (!(await ctx.view(press, ['items']))) throw new Error('The product list was not found on the sales page.');
   const week = await products(7, await ctx.next(c => sales(c) && by(c, '_PRODUCT_ID') && span(c) === 7 && off(c) === 0));
+  // The table stays on its page when the days change, so first back to page 1.
+  for (let p = Math.ceil(week.length / 10); p > 0 && await ctx.view(press, ['back']); p--) await ctx.rest(1200);
   if (!(await ctx.view(press, ['month']))) throw new Error('The date filter was not found on the sales page.');
   const D = await ctx.next(c => sales(c) && by(c, '_DAY') && span(c) === 30), month = await products(30, await ctx.next(c => sales(c) && by(c, '_PRODUCT_ID') && span(c) === 30 && off(c) === 0));
   const f = x => { const v = x.dimensions?.[0] || {}; return { code: ids.get(String(v.value)) || String(v.value || ''), name: v.metadata?.product_name, units: val(x, 'UNITS_SOLD'), amount: val(x, 'SALES') }; };
