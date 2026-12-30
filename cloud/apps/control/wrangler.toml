@@ -24,6 +24,12 @@ binding = "SHIPMENT"
 service = "shipment"
 entrypoint = "PortalLink"
 
+# The Planner says which POs of Zepto and Swiggy are in the Blinkit Google Sheet, and enters the missing ones.
+[[services]]
+binding = "PLANNER"
+service = "planner"
+entrypoint = "PortalLink"
+
 [vars]
 TIMEZONE = "Asia/Kolkata"
 

@@ -9,7 +9,7 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 | Sales | What Blinkit, Zepto and Swiggy sold in 7 and 30 days, their stock, what is coming and how many days it lasts, per SKU |
 | Ads | Blinkit, Zepto and Swiggy are read every day by the extension. Any platform: upload its report (CSV or Excel). Suggestions: block, lower, raise, own exact keyword, budget, pause |
 | Profit | Price and costs per SKU and platform → break-even ACOS and TACOS limit |
-| POs | Blinkit and Swiggy POs as the extension read them (no rates) |
+| POs | The POs of Blinkit, Zepto and Swiggy as the extension read them, with our Inventory SKU. For Zepto and Swiggy, *In our Sheet* says whether the Planner (and so the Blinkit Google Sheet) has the PO; *Enter* puts the missing ones there by the Planner's own rules (`controlPo_` in `blinkit-planner-app/Planner.gs`), after showing what will happen. A PO that is there is never written again. Blinkit's ROs are made in the Planner, so they are left out here. The Shipment Manager still needs the PDF |
 | Settings | Stop button, limits, daily reading (off at first), office computers |
 
 **Nothing is ever changed in an ad account or on a portal.** The Control Room only suggests; the change is made by hand.
