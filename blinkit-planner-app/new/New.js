@@ -339,6 +339,11 @@
       if (b) { var i = b.parentNode.querySelector('.q'), by = Number(S.boot.settings.roundTo) || 5; i.value = Math.max(0, (Number(i.value) || 0) + by * Number(b.getAttribute('data-by'))); nvTyped(i); }
     };
     box.oninput = function (e) { if (e.target.classList.contains('q')) nvTyped(e.target); };
+    // Tab moves only down the Send column and Shift+Tab only up, also after a click on − or +. At the last (or first) box it stays there.
+    box.onkeydown = function (e) {
+      var c = e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && e.target.closest('.snd'), me = c && c.querySelector('.q'); if (!me) return;
+      e.preventDefault(); var qs = Array.prototype.slice.call(box.querySelectorAll('.q:not(:disabled)')), to = qs[qs.indexOf(me) + (e.shiftKey ? -1 : 1)] || me; to.focus(); to.select();
+    };
     if (foc) { var ln = box.querySelector('.line[data-k="' + CSS.escape(foc) + '"] .q'); if (ln) ln.focus({ preventScroll: true }); window.scrollTo(0, y); }
   }
   function nvTyped(i) {
