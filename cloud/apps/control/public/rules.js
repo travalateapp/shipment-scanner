@@ -21,7 +21,13 @@ export const cover = s => (s && s.stock !== null && s.stock !== undefined && s.d
 export const coming = s => (s ? (s.inProd || 0) + (s.next || 0) + (s.onOrder || 0) : 0);
 
 /** Which SKU a campaign belongs to, when its name says so. The longest SKU wins (TR-100-BLACK before TR-100). */
-export function guess(campaign, skus) { const l = s => String(s).toUpperCase().replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, '$1$2 ').replace(/[^A-Z0-9]+/g, ' ').trim(), c = ' ' + l(campaign) + ' '; return skus.filter(s => l(s).length > 2 && c.includes(' ' + l(s) + ' ')).sort((a, b) => b.length - a.length)[0] || ''; }
+const plain = s => ' ' + String(s).toUpperCase().replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, '$1$2 ').replace(/[^A-Z0-9]+/g, ' ').trim() + ' ';
+export function guess(campaign, skus) {
+  const c = plain(campaign), whole = skus.filter(s => plain(s).length > 4 && c.includes(plain(s))).sort((a, b) => b.length - a.length)[0]; if (whole) return whole;
+  const l = near(campaign, skus); return l.length === 1 ? l[0] : '';
+}
+/** The SKUs with the same model number: "TR1415 - Kit" is TR-1323-Grey-(TR-1415); "TR2040 - Duffle" may be any colour of TR-2040. */
+export function near(campaign, skus) { const n = [...plain(campaign).matchAll(/ TR (\d{3,})(?= )/g)].map(m => ' ' + m[1] + ' '); return n.length ? skus.filter(s => n.some(x => plain(s).includes(x))) : []; }
 
 /** The report to work with: the newest one, with keywords or search terms where there is one; and the one before it for comparing. */
 export function choose(reports) {
