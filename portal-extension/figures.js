@@ -48,7 +48,7 @@ export async function blinkitStock(ctx) {
 async function zeptoTable(ctx) {
   if (ctx.zepto) return ctx.zepto;
   const T = await ctx.wait('https://brands.zepto.co.in/vendor/dashboard/sales-analytics', c => c.method === 'GET' && /\/sales-analytics\/product-performance$/.test(new URL(c.url).pathname)), month = period(30), week = period(7);
-  const url = (path, w, more = {}) => { const u = new URL(T.url); u.pathname = u.pathname.replace(/product-performance$/, path); u.searchParams.delete('viewType'); Object.entries({ startDate: w.from, endDate: w.to, ...more }).forEach(([k, v]) => u.searchParams.set(k, v)); return u.href; };
+  const url = (path, w, more = {}) => { const u = new URL(T.url); u.pathname = u.pathname.replace(/product-performance$/, path); ['viewType', 'limit', 'offset'].forEach(k => u.searchParams.delete(k)); /* Zepto refuses the days when a page is asked for */ Object.entries({ startDate: w.from, endDate: w.to, ...more }).forEach(([k, v]) => u.searchParams.set(k, v)); return u.href; };
   const list = async w => { const out = []; for (let p = 0; p < 40; p++) { const d = await again(ctx, T.i, url('product-performance', w, { limit: 50, offset: p * 50 }), null, j => Array.isArray(j.data?.data) && j.data); if (!d) throw new Error('Zepto did not give its product sales.'); out.push(...d.data); if (!d.hasNext || !d.data.length) return out; } throw new Error('Zepto has more than 2,000 products.'); };
   const m = await list(month), w = await list(week), D = await again(ctx, T.i, url('sales-overview', month, { viewType: 'BRAND', aggregationLevel: 'DAY' }), null, j => j.data?.metrics);
   ctx.zepto = { month: m, week: w, days: D }; return ctx.zepto;

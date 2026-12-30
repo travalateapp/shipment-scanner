@@ -50,15 +50,18 @@ const known = p => { if (!PLATFORMS.includes(p)) throw new Error('Choose a platf
 const limitsOf = async cx => ({ ...LIMITS, ...parseJson((await metas(cx, 'limits')).limits, {}) });
 /** What the portals sold and have, each product with our SKU. The numbers come from the SKU Master of the Shipment Manager. */
 async function figures(cx, day) {
-  const [list, days, ids, codes, at] = await Promise.all([
+  const [list, days, ids, codes, at, newest] = await Promise.all([
     rows(cx, 'SELECT * FROM figures f WHERE sales_run = (SELECT MAX(sales_run) FROM figures WHERE portal = f.portal) OR stock_run = (SELECT MAX(stock_run) FROM figures WHERE portal = f.portal)'),
     rows(cx, 'SELECT portal, day, units, amount FROM sales_days WHERE day >= ? ORDER BY day', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date),
     rows(cx, 'SELECT portal, id, code, upc FROM ids'), ask(cx, 'skuCodes', {}, 'SHIPMENT', 'The Shipment Manager').catch(e => ({ error: e.message, list: [] })),
-    rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind")]);
+    rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind"),
+    // The newest PO rate of every item. SQLite takes the other columns from the line with the MAX.
+    rows(cx, "SELECT l.portal, l.code, l.upc, l.price, l.po, MAX(p.released) AS day FROM pos p JOIN po_lines l ON l.portal = p.portal AND l.po = p.po WHERE l.price > 0 AND p.released >= ? AND p.status NOT LIKE '%cancel%' AND p.status NOT LIKE '%reject%' GROUP BY l.portal, l.code", localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 120 * 864e5)).date)]);
   const by = new Map(), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
   codes.list.forEach(x => { for (const p of PORTALS) (x[p] || []).forEach(c => { const k = p + '|' + c; if (!by.has(k)) by.set(k, x.sku); }); });
   list.forEach(x => { const l = last[x.portal] ||= { sales: 0, stock: 0 }; l.sales = Math.max(l.sales, x.sales_run); l.stock = Math.max(l.stock, x.stock_run); });
-  return { error: codes.error || '', days, at, list: list.map(({ sales_run, stock_run, ...x }) => {
+  const rates = newest.map(x => ({ portal: x.portal, sku: by.get(x.portal + '|' + x.code) || by.get(x.portal + '|' + x.upc) || '', price: x.price, po: x.po, day: x.day })).filter(x => x.sku), tax = Object.fromEntries(codes.list.filter(x => x.tax).map(x => [x.sku, x.tax]));
+  return { error: codes.error || '', days, at, rates, tax, list: list.map(({ sales_run, stock_run, ...x }) => {
     const o = other.get(x.portal + '|' + x.code), sku = [x.code, x.upc, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '', sold = sales_run > 0 && sales_run === last[x.portal].sales, there = stock_run > 0 && stock_run === last[x.portal].stock;
     // Not in the newest sales: it sold nothing. Not in the newest stock: nothing is known.
     return { ...x, upc: x.upc || o?.upc || '', sku, ...(sold ? {} : last[x.portal].sales ? { units7: 0, units30: 0, amount30: 0 } : { units7: null, units30: null, amount30: null }), ...(there ? {} : { stock: null, coming: null, price: null, fee: null, charge: null }) };
