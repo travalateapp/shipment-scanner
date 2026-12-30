@@ -9,7 +9,7 @@ export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) 
 export const BUYERS = ['Zepto', 'Swiggy'];
 /** What a portal itself says about one SKU: price with GST, commission and charge (Blinkit), the newest PO rate without GST (Zepto, Swiggy), and for how much a piece was sold there, with GST. */
 export function shopOf(portals, portal, sku) {
-  const l = ((portals && portals.list) || []).filter(x => x.portal === portal && x.sku === sku), own = l.find(x => x.price > 0), rate = ((portals && portals.rates) || []).filter(x => x.portal === portal && x.sku === sku).sort((a, b) => (a.day < b.day ? 1 : -1))[0], units = l.reduce((n, x) => n + (x.units30 || 0), 0), amount = l.reduce((n, x) => n + (x.amount30 || 0), 0), tax = (portals && portals.tax && portals.tax[sku]) ?? null;
+  const l = ((portals && portals.list) || []).filter(x => x.portal === portal && x.sku === sku), own = l.find(x => x.price > 0), rate = ((portals && portals.rates) || []).filter(x => x.portal === portal && x.sku === sku).sort((a, b) => ((a.last || a.day) < (b.last || b.day) ? 1 : -1))[0], units = l.reduce((n, x) => n + (x.units30 || 0), 0), amount = l.reduce((n, x) => n + (x.amount30 || 0), 0), tax = (portals && portals.tax && portals.tax[sku]) ?? null;
   return own || rate || units ? { price: own?.price ?? null, fee: own?.fee ?? null, charge: own?.charge ?? null, rate: rate?.price ?? null, po: rate?.po || '', day: rate?.day || '', sold: units > 0 && amount > 0 ? r2(amount / units) : null, tax } : null;
 }
 /** Everything about one SKU on one platform. All prices and costs are without GST; percentages are of the price. */

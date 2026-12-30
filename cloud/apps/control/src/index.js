@@ -55,12 +55,12 @@ async function figures(cx, day) {
     rows(cx, 'SELECT portal, day, units, amount FROM sales_days WHERE day >= ? ORDER BY day', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date),
     rows(cx, 'SELECT portal, id, code, upc FROM ids'), ask(cx, 'skuCodes', {}, 'SHIPMENT', 'The Shipment Manager').catch(e => ({ error: e.message, list: [] })),
     rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind"),
-    // The newest PO rate of every item. SQLite takes the other columns from the line with the MAX.
-    rows(cx, "SELECT l.portal, l.code, l.upc, l.price, l.po, MAX(p.released) AS day FROM pos p JOIN po_lines l ON l.portal = p.portal AND l.po = p.po WHERE l.price > 0 AND p.released >= ? AND p.status NOT LIKE '%cancel%' AND p.status NOT LIKE '%reject%' GROUP BY l.portal, l.code", localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 120 * 864e5)).date)]);
+    // The newest PO rate of every item. SQLite takes the other columns from the line with the MAX. A PO without its release date goes by its expiry.
+    rows(cx, "SELECT l.portal, l.code, l.upc, l.price, l.po, p.released AS day, MAX(COALESCE(NULLIF(p.released, ''), p.expires)) AS last FROM pos p JOIN po_lines l ON l.portal = p.portal AND l.po = p.po WHERE l.price > 0 AND COALESCE(NULLIF(p.released, ''), p.expires) >= ? AND p.status NOT LIKE '%cancel%' AND p.status NOT LIKE '%reject%' GROUP BY l.portal, l.code", localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 120 * 864e5)).date)]);
   const by = new Map(), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
   codes.list.forEach(x => { for (const p of PORTALS) (x[p] || []).forEach(c => { const k = p + '|' + c; if (!by.has(k)) by.set(k, x.sku); }); });
   list.forEach(x => { const l = last[x.portal] ||= { sales: 0, stock: 0 }; l.sales = Math.max(l.sales, x.sales_run); l.stock = Math.max(l.stock, x.stock_run); });
-  const rates = newest.map(x => ({ portal: x.portal, sku: by.get(x.portal + '|' + x.code) || by.get(x.portal + '|' + x.upc) || '', price: x.price, po: x.po, day: x.day })).filter(x => x.sku), tax = Object.fromEntries(codes.list.filter(x => x.tax).map(x => [x.sku, x.tax]));
+  const rates = newest.map(x => ({ portal: x.portal, sku: by.get(x.portal + '|' + x.code) || by.get(x.portal + '|' + x.upc) || '', price: x.price, po: x.po, day: x.day, last: x.last })).filter(x => x.sku), tax = Object.fromEntries(codes.list.filter(x => x.tax).map(x => [x.sku, x.tax]));
   return { error: codes.error || '', days, at, rates, tax, list: list.map(({ sales_run, stock_run, ...x }) => {
     const o = other.get(x.portal + '|' + x.code), sku = [x.code, x.upc, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '', sold = sales_run > 0 && sales_run === last[x.portal].sales, there = stock_run > 0 && stock_run === last[x.portal].stock;
     // Not in the newest sales: it sold nothing. Not in the newest stock: nothing is known.
@@ -160,6 +160,9 @@ const PO = `INSERT INTO pos (portal, po, status, open, location, ordered, receiv
   SELECT ?1, value->>'po', value->>'status', value->>'open', value->>'location', value->>'ordered', value->>'received', value->>'released', value->>'expires', value->>'has', ?3, ?3 FROM json_each(?2) WHERE true
   ON CONFLICT (portal, po) DO UPDATE SET status = excluded.status, open = excluded.open, location = CASE WHEN excluded.location = '' THEN location ELSE excluded.location END, ordered = COALESCE(excluded.ordered, ordered), received = COALESCE(excluded.received, received),
     released = CASE WHEN excluded.released = '' THEN released ELSE excluded.released END, expires = CASE WHEN excluded.expires = '' THEN expires ELSE excluded.expires END, has_lines = MAX(has_lines, excluded.has_lines), read_at = excluded.read_at`;
+/** Up to version 0.8.2 the extension sent a hundredth of the whole line's amount as Swiggy's price. */
+const lineTotals = v => { const [a, b, c] = String(v || '').split('.').map(Number); return a * 1e4 + b * 100 + c < 803; };
+const perPiece = r => (r && Array.isArray(r.lines) ? { ...r, lines: r.lines.map(i => (i && i.price > 0 && i.qty > 0 ? { ...i, price: Math.round(i.price * 1e4 / i.qty) / 100 } : i)) } : r);
 function cleanPos(list) {
   if (!Array.isArray(list) || list.length > 300) throw new Error('300 POs at a time at most.');
   const seen = new Set(), pos = [], lines = [];
@@ -198,7 +201,7 @@ async function saveFigures(cx, b, run) {
   return by.size;
 }
 async function collect(cx, request) {
-  const key = (request.headers.get('Authorization') || '').replace(/^Bearer /, ''), pc = /^[0-9a-f]{64}$/.test(key) ? await row(cx, 'SELECT id, name FROM computers WHERE key_hash = ?', await sha256(key)) : null;
+  const key = (request.headers.get('Authorization') || '').replace(/^Bearer /, ''), pc = /^[0-9a-f]{64}$/.test(key) ? await row(cx, 'SELECT id, name, version FROM computers WHERE key_hash = ?', await sha256(key)) : null;
   if (!pc) return { ok: false, gone: true, error: 'This computer is not known in the Control Room (any more).' };
   const b = parseJson(await request.text(), {}), now = Date.now(), day = localTime(cx).date, run = Number(b.run) || 0;
   const mine = async () => { if (!(await row(cx, 'SELECT 1 AS x FROM runs WHERE id = ? AND computer = ? AND ended_at IS NULL', run, pc.id))) throw new Error('This reading is no longer open.'); };
@@ -214,7 +217,7 @@ async function collect(cx, request) {
     return { ok: true, run: r.id, known };
   }
   if (b.do === 'pos') {
-    await mine(); if (!PORTALS.includes(b.portal)) throw new Error('Unknown portal.'); const { pos, lines } = cleanPos(b.rows), full = JSON.stringify(pos.filter(p => p.has).map(p => p.po));
+    await mine(); if (!PORTALS.includes(b.portal)) throw new Error('Unknown portal.'); const { pos, lines } = cleanPos(b.portal === 'Swiggy' && lineTotals(pc.version) ? b.rows.map(perPiece) : b.rows), full = JSON.stringify(pos.filter(p => p.has).map(p => p.po));
     // The items of a PO are replaced as a whole, and only when they were read.
     await cx.db.batch([cx.db.prepare('DELETE FROM po_lines WHERE portal = ? AND po IN (SELECT value FROM json_each(?))').bind(b.portal, full), cx.db.prepare(LINE).bind(b.portal, JSON.stringify(lines)), cx.db.prepare(PO).bind(b.portal, JSON.stringify(pos), now)]);
     return { ok: true, saved: pos.length };
