@@ -10,13 +10,22 @@ export const BUYERS = ['Zepto', 'Swiggy'];
 /** What a portal itself says about one SKU: price with GST, commission and charge (Blinkit), the newest PO rate without GST (Zepto, Swiggy), and for how much a piece was sold there, with GST. */
 export function shopOf(portals, portal, sku) {
   const l = ((portals && portals.list) || []).filter(x => x.portal === portal && x.sku === sku), own = l.find(x => x.price > 0), rate = ((portals && portals.rates) || []).filter(x => x.portal === portal && x.sku === sku).sort((a, b) => ((a.last || a.day) < (b.last || b.day) ? 1 : -1))[0], units = l.reduce((n, x) => n + (x.units30 || 0), 0), amount = l.reduce((n, x) => n + (x.amount30 || 0), 0), tax = (portals && portals.tax && portals.tax[sku]) ?? null;
-  return own || rate || units ? { price: own?.price ?? null, fee: own?.fee ?? null, charge: own?.charge ?? null, rate: rate?.price ?? null, po: rate?.po || '', day: rate?.day || '', sold: units > 0 && amount > 0 ? r2(amount / units) : null, tax } : null;
+  return own || rate || units ? { price: own?.price ?? null, fee: own?.fee ?? null, charge: own?.charge ?? null, other: payoutOf(portals, portal)?.other ?? null, rate: rate?.price ?? null, po: rate?.po || '', day: rate?.day || '', sold: units > 0 && amount > 0 ? r2(amount / units) : null, tax } : null;
+}
+/** Blinkit's Final Payout: everything it kept in the last periods. The charges in it are with 18% GST, which comes back as input tax credit, so they are taken without it.
+ *  other = ₹ a piece that the commission and fulfilment of the products do not explain (storage and the like). So all fees together are what Blinkit really kept. */
+export function payoutOf(portals, portal) {
+  const l = ((portals && portals.payouts) || []).filter(x => x.portal === portal), sum = k => l.reduce((n, x) => n + x[k], 0), sales = sum('sales'); if (!(sales > 0)) return null;
+  const kept = (sum('orders') + sum('stock') + sum('other')) / 1.18 / sales; let units = 0, worth = 0, known = 0;
+  (portals.list || []).filter(x => x.portal === portal && x.units30 > 0 && x.price > 0 && typeof x.fee === 'number' && typeof x.charge === 'number').forEach(x => { units += x.units30; worth += x.units30 * x.price; known += x.units30 * (x.price * x.fee / 100 + x.charge); });
+  return { kept, from: l.map(x => x.from_day).sort()[0], to: l.map(x => x.to_day).sort().pop(), other: units ? r2(Math.max(0, kept - known / worth) * worth / units) : null };
 }
 /** Everything about one SKU on one platform. All prices and costs are without GST; percentages are of the price. */
 export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = {}, shop = null, limits = {} }) {
   const has = v => typeof v === 'number' && Number.isFinite(v), first = (...a) => a.find(has) ?? null, buyer = BUYERS.includes(platform);
   // Anything entered by hand comes first, then what the portal says, then Production.
-  const tax = first(shop?.tax, plat.gst), there = buyer ? first(shop?.rate) : shop && has(tax) && shop.price > 0 ? r2(shop.price / (1 + tax / 100)) : null, p = first(price.price, there, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, shop?.charge, plat.freight), fees = first(price.fees, shop?.fee, plat.fees, buyer ? 0 : null), net = first(limits.net);
+  // Blinkit takes its commission from the price with GST; here everything is in % of the price without GST.
+  const tax = first(shop?.tax, plat.gst), there = buyer ? first(shop?.rate) : shop && has(tax) && shop.price > 0 ? r2(shop.price / (1 + tax / 100)) : null, p = first(price.price, there, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, shop?.charge, plat.freight), fees = first(price.fees, shop && has(shop.fee) && p > 0 ? r2(shop.fee * (1 + (tax || 0) / 100) + (shop.other || 0) / p * 100) : null, plat.fees, buyer ? 0 : null), net = first(limits.net);
   // A buyer's ad report counts what the customer paid, not our PO rate. So its percentages are of that, just as the portal shows the ACOS.
   const sold = buyer ? first(shop?.sold) : null, gst = buyer ? 0 : first(plat.gst, shop?.tax);
   const missing = [[p, buyer ? 'PO rate' : 'selling price'], [cost, 'cost'], [packing, 'packing'], [freight, 'delivery cost'], [fees, 'platform fees'], buyer ? [sold, 'sales on ' + platform] : [gst, 'GST in the report'], [net, 'profit to keep']].filter((x, i) => x[0] === null || (i === 0 && !(x[0] > 0))).map(x => x[1]);
