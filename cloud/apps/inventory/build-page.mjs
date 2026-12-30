@@ -28,6 +28,9 @@ swap('signed in from Portals', '      fillLoginEmployeeDropdown_(initData.employ
     })
     .withFailureHandler(err => showStatus("Failed to load form data: "`);
 swap('signing out', 'function doLogout() {\n', 'function doLogout() {\n  try { sessionStorage.removeItem("ti_portal"); if (currentUser && currentUser.pin === "@portal-pin") localStorage.removeItem("ti_pass"); } catch (e) { /* no storage */ }\n');
+// inventory-app/new/New.css and New.js: the screens since 30 Dec 2026, over the same page. OLD=1 leaves them out (the quick way back).
+const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">\n', MARK = '<!-- ═══ Maintenance Mode screen', part = f => readFileSync(at('../../../inventory-app/new/' + f), 'utf8').replace(/\r\n/g, '\n');
+if (!process.env.OLD) { swap('title', '</title>', '</title>\n' + FONTS); swap('the place for the new screens', MARK, '<style>\n' + part('New.css') + '</style>\n<script>\n' + part('New.js') + '</script>\n' + MARK); }
 // The same as tools/build-page.mjs: the page says whether it opened properly; screens.json and screens.txt are for the Android app.
 const first = html.search(/<script/i); html = html.slice(0, first) + '<script>\n' + readFileSync(at('../../tools/screens-state.js'), 'utf8').trim() + '\n</script>\n' + html.slice(first);
 const v = Number(process.env.SCREENS_V) || Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: at('.').pathname, encoding: 'utf8' }));
