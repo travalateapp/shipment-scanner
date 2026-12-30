@@ -1,9 +1,10 @@
 // Sales and stock of Blinkit, Zepto and Swiggy, and Zepto's POs, for the daily reading (daily.js). All pages were looked at on 30 Dec 2026. They only read.
 //   sales → { rows, days, notes, ids }: rows { code, upc, name, units7, units30, amount30 } for the last 7 and 30 full days; days [[day, pieces, rupees]] of the whole portal
-//   stock → { rows, notes }: rows { code, upc, name, stock, coming, price, fee, charge }; coming = on its way or ordered, price with GST, fee in %, charge = ₹ a piece (only Blinkit says these)
+//   stock → { rows, notes, payouts }: payouts = what Blinkit really paid out; rows { code, upc, name, stock, coming, price, fee, charge }; coming = on its way or ordered, price with GST, fee in %, charge = ₹ a piece (only Blinkit says these)
 // code is the number that our SKU Master has for the portal. ids: [the portal's other number, code, upc], kept by the Control Room for the next days.
 import { day, pool, swiggyAll } from './logic.js';
 import { period } from './ads.js';
+import { SignIn } from './link.js';
 const num = v => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0, MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** "30th Nov" → 2026-11-30: the last such day that is not in the future. */
 export function dated(label, today = day(Date.now())) {
@@ -40,7 +41,20 @@ export async function blinkitStock(ctx) {
     d.data.forEach(x => { const i = x.item_details || {}, s = x.stock_on_hand || {}, c = x.platform_charges?.charge_per_unit_sold || {}, code = String(i.item_id || ''); if (!code || seen.has(code)) return; seen.add(code); rows.push({ code, upc: String(i.upc || ''), name: i.product_name || '', stock: num(s.sellable?.total), coming: num(s.incoming?.total), price: num(x.pricing?.selling_price) || null, fee: c.commission_percentage ? num(c.commission_percentage) : null, charge: c.fulfilment ? num(c.fulfilment) : null }); });
     if (!d.data.length || seen.size >= total) break;
   }
-  return { rows, notes: rows.length < total ? [`Only ${rows.length} of ${total} products could be read.`] : [], ids: [] };
+  const notes = rows.length < total ? [`Only ${rows.length} of ${total} products could be read.`] : [], p = await blinkitPayouts(ctx); if (p.note) notes.push(p.note);
+  return { rows, notes, ids: [], payouts: p.rows };
+}
+/** What Blinkit really paid out (Billing → Payout Details): the newest four closed periods. All charges are with 18% GST. The money for ads is not in there: it is paid beforehand. */
+export async function blinkitPayouts(ctx) {
+  let T; try { T = await ctx.wait('https://seller.blinkit.com/dashboard/billing?billing=payout_details', c => /\/billing\/payouts\/v2\/past-cycles$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data)); } catch (e) { if (e instanceof SignIn) throw e; return { rows: [], note: 'The payouts could not be read.' }; }
+  const day0 = s => new Date(num(s) * 1000).toISOString().slice(0, 10), rows = [];
+  for (const x of T.json.data) {
+    const l = x.charges_breakup || [], of = re => { const y = l.find(z => re.test(z.key)); return y ? num(y.value) : null; }, sales = of(/^A\. *sales/i), orders = of(/order level charges/i), stock = of(/inventory charges/i), added = of(/other additions/i) || 0, other = of(/other deductions/i) || 0, before = of(/unsettled/i) || 0, paid = num(x.payout_amount_float ?? x.payout_amount);
+    // Only when it adds up as it did when this was written. Otherwise Blinkit has a new kind of line, and the fees would be wrong.
+    if (!(sales > 0) || orders === null || stock === null || !x.cycle_start_timestamp || Math.abs(sales + orders + stock + added + other + before - paid) > Math.max(5, sales / 1000)) continue;
+    rows.push({ from: day0(x.cycle_start_timestamp), to: day0(x.cycle_end_timestamp), sales, orders: 0 - orders, stock: 0 - stock, other: 0 - other, added, paid });
+  }
+  return { rows: rows.sort((a, b) => (a.to < b.to ? 1 : -1)).slice(0, 4), note: rows.length || !T.json.data.length ? '' : 'The payouts look different than before, so they were not used.' };
 }
 
 /* ── Zepto ── */

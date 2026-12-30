@@ -24,7 +24,7 @@ async function portal(p, run, known) {
       const r = await p.read[kind](c, new Set(known[p.name] || []));
       if (r.ids?.length) await control({ do: 'ids', run, portal: p.name, rows: r.ids.slice(0, 2000) });
       if (kind === 'pos') for (let i = 0; i < r.rows.length; i += 200) await control({ do: kind, run, portal: p.name, rows: r.rows.slice(i, i + 200) });
-      else await control({ do: kind, run, portal: p.name, rows: r.rows.slice(0, 2000), days: r.days || [] });
+      else await control({ do: kind, run, portal: p.name, rows: r.rows.slice(0, 2000), days: r.days || [], payouts: r.payouts || [] });
       await part(kind, r.partial || (kind !== 'pos' && r.notes.length) ? 'part' : 'ok', r.notes.join(' '), r.rows.length);
     } catch (e) {
       if (e instanceof SignIn) await part(kind, 'sign', out = 'Sign in to ' + p.name + ' on this computer.');
