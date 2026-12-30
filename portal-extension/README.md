@@ -18,4 +18,4 @@ A web page may not look into other websites; this extension may, on the computer
 
 After a change here: raise `version` in `manifest.json`, put the same number in `PT_VERSION` in `shipment-app/new/New.js` if computers must get the new one,
 run `portal-extension/pack.sh`, and commit the zip. Try it: `node apps/control/test/extension.mjs` in `cloud/`.
-The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.3 (0.7.4 reads all Blinkit campaigns: Blinkit allows only about 10 questions in 10 seconds). Sales, stock and Zepto's POs need 0.8.3 (`figures.js`). The items of Swiggy's debit notes are complete from 0.8.4. Blinkit's payouts (for its fees on the Profit page) need 0.8.5, the products of each ad campaign 0.8.6.
+The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.3 (0.7.4 reads all Blinkit campaigns: Blinkit allows only about 10 questions in 10 seconds). Sales, stock and Zepto's POs need 0.8.3 (`figures.js`). The items of Swiggy's debit notes are complete from 0.8.4. Blinkit's payouts (for its fees on the Profit page) need 0.8.5, the products of each ad campaign 0.8.6 (Swiggy's 0.8.7).

@@ -72,7 +72,13 @@ export async function swiggyAds(ctx) {
   const all = new Map(); let c = await ctx.next(mine), total = 0;
   for (let p = 0; p < 20; p++) { total = Number(c.json.totalCampaigns) || 0; c.json.campaignDetails.forEach(x => all.set(x.campaign.id, x)); if (all.size >= total || !(await ctx.view(nextPage))) break; const last = c.i; c = await ctx.next(x => x.i > last && mine(x)); }
   const rows = [...all.values()].map(x => { const m = x.advertiserMetrics?.metricsOnDimensionsList?.[0]?.metrics || [], v = n => Number(m.find(y => y.name === 'METRIC_TYPE_' + n)?.value) || 0; return [String(x.campaign.name).trim().slice(0, 120), '', '', '', '', '', v('IMPRESSIONS'), v('CLICKS'), Math.round(v('BUDGET_BURNT') * 100) / 100, v('GMV'), v('CONVERSIONS')]; }).filter(x => x[8] > 0).sort((a, b) => b[8] - a[8]);
-  // Ads for items name the item (its "spin"). Ads for the whole brand name none.
-  const spent = new Set(rows.map(r => r[0])), products = [...all.values()].flatMap(x => { const name = String(x.campaign.name).trim().slice(0, 120); return !spent.has(name) ? [] : (x.campaign.adGroups || []).flatMap(g => g.ads || []).filter(a => a.sponsoredProduct && a.candidateId).map(a => [name, String(a.candidateId), '', 0]); });
-  return { rows, products, ...want, level: 'campaign', note: all.size < total ? `Only ${all.size} of ${total} campaigns could be read.` : '' };
+  // Ads for items name a product number of the ads only. The page of a campaign says which items ("spins") of the catalogue that is, so as few of these pages as possible are opened. Ads for the whole brand name nothing.
+  const spent = new Set(rows.map(r => r[0])), named = [...all.values()].map(x => { const name = String(x.campaign.name).trim().slice(0, 120); return { id: x.campaign.id, name, its: !spent.has(name) ? [] : [...new Set((x.campaign.adGroups || []).flatMap(g => g.ads || []).filter(a => a.sponsoredProduct && a.candidateId).map(a => String(a.candidateId)))] }; }).filter(x => x.its.length).sort((a, b) => b.its.length - a.its.length), spins = new Map(), lost = new Set();
+  for (const x of named) {
+    if (x.its.every(i => spins.has(i) || lost.has(i))) continue; await ctx.rest(1000);
+    const c = await ctx.wait('https://partner.instamart.in/instamart/campaign/' + encodeURIComponent(x.id), c => c.method === 'POST' && /\/api\/v1\/products\/batch$/.test(new URL(c.url).pathname) && Array.isArray(c.json.products) && c.json.products.some(p => x.its.includes(p.id)), true).catch(() => null);
+    (c?.json.products || []).forEach(p => { const l = (p.variations || []).map(v => v.spinId).filter(Boolean); if (l.length) spins.set(String(p.id), l.map(s => [String(s), String(p.parentProductName || '').slice(0, 200)])); }); x.its.forEach(i => { if (!spins.has(i)) lost.add(i); });
+  }
+  const products = named.flatMap(x => x.its.flatMap(i => (spins.get(i) || []).map(([s, n]) => [x.name, s, n, 0])));
+  return { rows, products, ...want, level: 'campaign', note: [all.size < total ? `Only ${all.size} of ${total} campaigns could be read.` : '', lost.size ? `${lost.size} of the advertised products could not be read.` : ''].filter(Boolean).join(' ') };
 }
