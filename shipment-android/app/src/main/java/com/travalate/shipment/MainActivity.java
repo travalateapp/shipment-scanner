@@ -2,6 +2,7 @@ package com.travalate.shipment;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
@@ -367,8 +368,8 @@ public class MainActivity extends Activity {
 
     /* ---------------- Share a POD photo to WhatsApp ---------------- */
 
-    /** Opens WhatsApp Business (else normal WhatsApp) with the photo and the message as its caption; without either, the
-     *  phone's share sheet. The photo is kept only in the app's cache folder, replaced by the next share. */
+    /** Opens WhatsApp with the photo and the message as its caption. A phone with both WhatsApp Business and normal
+     *  WhatsApp asks which one, every time; a phone with neither gets the share sheet. The photo is kept only in the app's cache folder, replaced by the next share. */
     private void shareToWhatsApp(byte[] data, String name, String mime, String text) {
         try {
             File dir = ShareProvider.dir(this);
@@ -387,7 +388,27 @@ public class MainActivity extends Activity {
                 .putExtra(Intent.EXTRA_TEXT, text)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri(name, uri));
-        for (String pkg : new String[]{"com.whatsapp.w4b", "com.whatsapp"}) {
+        boolean business = installed("com.whatsapp.w4b"), normal = installed("com.whatsapp");
+        if (business && normal) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Share POD with")
+                    .setItems(new String[]{"WhatsApp Business", "WhatsApp"},
+                            (d, i) -> openShare(send, i == 0 ? "com.whatsapp.w4b" : "com.whatsapp"))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } else {
+            openShare(send, business ? "com.whatsapp.w4b" : normal ? "com.whatsapp" : null);
+        }
+    }
+
+    /** Is this app on the phone? (Android 11+ answers only for the packages under "queries" in the manifest.) */
+    private boolean installed(String pkg) {
+        return getPackageManager().getLaunchIntentForPackage(pkg) != null;
+    }
+
+    /** Sends the share to that app; without one (or if it does not open), the phone's share sheet. */
+    private void openShare(Intent send, String pkg) {
+        if (pkg != null) {
             try {
                 startActivity(new Intent(send).setPackage(pkg));
                 return;
