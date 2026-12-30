@@ -13,8 +13,8 @@ export const { worker, Book, PortalLink } = gasApp({
   portal: {
     list: E => people(E, 'EMPLOYEES').filter(c => c(0) && (c(3) || 'enabled').toLowerCase() !== 'disabled').map(c => ({ id: c(0), name: c(0), role: c(2).toLowerCase() === 'admin' ? 'Admin' : 'Employee' })),
     pass: (who, pass) => ({ local: { sm_pass: pass }, tab: { tsm_session_v1: JSON.stringify({ success: true, name: who.name }), tsm_last_activity_v1: null } }), // the page then asks the server for the rights
-    /** For the Control Room (apps/control): which number each portal has for our SKU. Only our own Workers can ask this. */
-    more: { skuCodes: async book => ({ list: [].concat(await book.run(c => c[SKUS.fn]())).map(x => { const n = (...v) => [...new Set(v.map(y => String(y || '').trim()).filter(Boolean))]; return { sku: x.inventorySku || x.sku, Blinkit: n(x.blinkitItemId, x.blinkit), Zepto: n(x.zeptoItemId, x.zepto), Swiggy: n(x.swiggyItemId, x.swiggy) }; }).filter(x => x.sku) }) },
+    /** For the Control Room (apps/control): which number each portal has for our SKU, and its GST %. Only our own Workers can ask this. */
+    more: { skuCodes: async book => ({ list: [].concat(await book.run(c => c[SKUS.fn]())).map(x => { const n = (...v) => [...new Set(v.map(y => String(y || '').trim()).filter(Boolean))]; return { sku: x.inventorySku || x.sku, tax: x.tax > 0 && x.tax <= 40 ? x.tax : null, Blinkit: n(x.blinkitItemId, x.blinkit), Zepto: n(x.zeptoItemId, x.zepto), Swiggy: n(x.swiggyItemId, x.swiggy) }; }).filter(x => x.sku) }) },
   },
   memoryOnly: /^(maint_(on|img)|QC_PORTAL_V1)/, bind: { 'inventory.travalate.workers.dev': 'INVENTORY' },
   // Until the switch no stock may change: anything but a question to the Inventory is answered here.
