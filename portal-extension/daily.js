@@ -3,20 +3,20 @@
 import { blinkitPos, swiggyPos } from './logic.js';
 import { deaf, link, listen, SignIn } from './link.js';
 import { control } from './home.js';
-import { blinkitAds, patterns, readAds } from './ads.js';
+import { blinkitAds, swiggyAds, zeptoAds } from './ads.js';
 
 /** What is read on each portal. A thing without a reader is not taught yet: its page still has to be looked at once. */
 const PLAN = [
   { name: 'Blinkit', read: { pos: blinkitPos }, ads: blinkitAds, adsAt: 'brands.blinkit.com' },
-  { name: 'Zepto', read: {} },
-  { name: 'Swiggy', read: { pos: swiggyPos } },
+  { name: 'Zepto', read: {}, ads: zeptoAds, adsAt: 'brands.zepto.co.in' },
+  { name: 'Swiggy', read: { pos: swiggyPos }, ads: swiggyAds, adsAt: 'partner.instamart.in' },
 ], KINDS = ['pos', 'sales', 'stock', 'ads'];
 
-async function portal(p, run, known, lessons) {
+async function portal(p, run, known) {
   const c = link(p.name, {}, () => {}), part = (kind, state, text, count = 0) => control({ do: 'part', run, portal: p.name, kind, state, text, count });
   let out = null; // signed out: the rest of this portal needs no try
   for (const kind of KINDS) {
-    if (kind === 'ads' && (p.ads || lessons.length)) { await ads(p, run, p.ads ? [null] : lessons, part); continue; }
+    if (kind === 'ads') { await ads(p, run, part); continue; }
     if (!p.read[kind]) { await part(kind, 'todo', ''); continue; }
     if (out) { await part(kind, 'sign', out); continue; }
     try {
@@ -31,17 +31,16 @@ async function portal(p, run, known, lessons) {
   c.close();
 }
 
-/** The ads lists that Pramil showed (ads.js). They have their own tab: Blinkit's ads have their own sign-in. */
-async function ads(p, run, lessons, part) {
-  const c = link(p.name, {}, () => {}), notes = []; let n = 0, state = 'ok';
-  for (const l of lessons) try {
-    const r = l ? await readAds(c, l) : await p.ads(c); if (!r.rows.length) throw new Error('No campaigns were found.'); if (r.rows.length > 4000) { r.rows = r.rows.slice(0, 4000); notes.push('Only the 4,000 lines with the highest spend were kept.'); }
-    await control({ do: 'ads', run, portal: p.name, ...r }); n += r.rows.length; if (r.note) { notes.push(r.note); if (state === 'ok') state = 'part'; }
-  } catch (e) { if (e instanceof SignIn) { state = 'sign'; notes.push('Sign in to ' + (l ? new URL(l.page).hostname : p.adsAt) + ' on this computer.'); } else { if (state === 'ok') state = 'bad'; notes.push((e && e.message) || 'The ads could not be read.'); } }
-  c.close(); await part('ads', state, [...new Set(notes)].join(' '), n);
+/** The ads have their own tab: Blinkit's ads have their own sign-in. */
+async function ads(p, run, part) {
+  const c = link(p.name, {}, () => {});
+  try {
+    const r = await p.ads(c), notes = [r.note]; if (!r.rows.length) { await part('ads', 'ok', 'No ads cost anything in the last 14 days.'); return; } if (r.rows.length > 4000) { r.rows = r.rows.slice(0, 4000); notes.push('Only the 4,000 lines with the highest spend were kept.'); }
+    await control({ do: 'ads', run, portal: p.name, ...r }); const text = notes.filter(Boolean).join(' '); await part('ads', text ? 'part' : 'ok', text, r.rows.length);
+  } catch (e) { if (e instanceof SignIn) await part('ads', 'sign', 'Sign in to ' + p.adsAt + ' on this computer.'); else await part('ads', 'bad', (e && e.message) || 'The ads could not be read.'); } finally { c.close(); }
 }
 
 try {
-  const { run, known, lessons = {} } = await control({ do: 'start', version: chrome.runtime.getManifest().version });
-  if (run) { try { await listen('tvld', patterns()); await Promise.allSettled(PLAN.map(p => portal(p, run, known, lessons[p.name] || []))); } finally { await control({ do: 'end', run }).catch(() => {}); } }
+  const { run, known } = await control({ do: 'start', version: chrome.runtime.getManifest().version });
+  if (run) { try { await listen('tvld'); await Promise.allSettled(PLAN.map(p => portal(p, run, known))); } finally { await control({ do: 'end', run }).catch(() => {}); } }
 } catch (e) { console.error(e); } finally { await deaf('tvld'); chrome.tabs.remove((await chrome.tabs.getCurrent()).id); }

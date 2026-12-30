@@ -11,12 +11,11 @@ A web page may not look into other websites; this extension may, on the computer
   Blinkit's debit note PDFs with `pdf/` (pdf.js, Apache 2.0). `bridge.js` passes progress and rows to the Shipment Manager's page. Sign-ins stay in the portal's page.
 - **The daily reading** for the Control Room (`cloud/apps/control`): `background.js` asks it every 15 minutes whether it is time; then `daily.html` / `daily.js` reads the POs of Blinkit and Swiggy
   in background tabs and sends them with this browser's own key (`home.js`). `daily-bridge.js` takes that key from the Control Room's page. `link.js` is the way into a portal, for both readers. Off until Pramil switches it on there.
-- **Ads** (`ads.js`): Blinkit is built in (0.7.2); the others are shown once from the Control Room, then read daily; see `cloud/apps/control/README.md`. For ads pages `capture.js` only repeats the very request that the page just made (other days, next lines), never an address with a word like
-  create, update, pause or budget top-up in it. The permissions cover all of blinkit.com, zepto.co.in, zeptonow.com, instamart.in and swiggy.com because the ads pages have their own addresses.
+- **Ads** (`ads.js`): campaigns and keywords of all three portals for the daily reading; see `cloud/apps/control/README.md`. On Swiggy it presses two things in the page: the date filter and "next page" of the campaign list. Nothing else is ever pressed.
 - **Saving** is done by the Shipment Manager: `savePortalData` in `shipment-app/Code.gs` says who may, `portal()` in `cloud/shared/gas/app.js` sends the rows to the
   Sheet's script, and `cloud/google-follow/PortalSave.gs` writes them into the QC Issues Tracker. Rules are at the top of that file.
 - **Not covered:** payments, adjusted amounts and balances (`PORTAL_PAYMENTS`, `PORTAL_FLAGS`).
 
 After a change here: raise `version` in `manifest.json`, put the same number in `PT_VERSION` in `shipment-app/new/New.js` if computers must get the new one,
 run `portal-extension/pack.sh`, and commit the zip. Try it: `node apps/control/test/extension.mjs` in `cloud/`.
-The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.0 (Blinkit 0.7.2; "Copy for Claude" when an ads page is not recognised).
+The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.3.

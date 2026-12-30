@@ -6,7 +6,7 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 | Tab | What it does |
 |---|---|
 | Today | What to make in Jaipur, what to order from vendors, late vendor orders, ad changes, POs that expire in 3 days, what to ship. *Approve* or *No*. "Make" goes straight into Production's Jaipur plan; everything else goes on a to-do list until it is done by hand. *Undo* on everything |
-| Ads | Blinkit is read every day without any setup. Zepto and Swiggy: show the extension the ads page once, then it is read every day. Any platform: upload its report (CSV or Excel). Suggestions: block, lower, raise, own exact keyword, budget, pause |
+| Ads | Blinkit, Zepto and Swiggy are read every day by the extension. Any platform: upload its report (CSV or Excel). Suggestions: block, lower, raise, own exact keyword, budget, pause |
 | Profit | Price and costs per SKU and platform → break-even ACOS and TACOS limit |
 | POs | Blinkit and Swiggy POs as the extension read them (no rates) |
 | Settings | Stop button, limits, daily reading (off at first), office computers |
@@ -19,12 +19,10 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 - `public/rules.js`: all rules (profit, ads, morning list). `public/reports.js`: reads the reports; new column headings go into `NAMES`. `public/page.js`: the page.
 - Stock, orders, jobs and the Planner's 30 days come from Production (`controlData_` in `production-app/Code.gs`), asked inside Cloudflare (`PortalLink`), never over the internet. `controlPlan_` takes an approved plan; the same approval never counts twice.
 - The daily reading: `portal-extension/daily.js`. Zepto POs, and sales and stock of all three portals, are **not taught yet** ("Not possible yet" in Settings): their pages have to be looked at once.
-- Ads of Blinkit (`blinkitAds` in `portal-extension/ads.js`): brands.blinkit.com, all campaigns and then the keywords of each one that spent. Blinkit gives no clicks and is paid per 1,000 views (CPM), so in a report without
-  clicks `rules.js` counts views instead and the bids are per 1,000 views. Banner campaigns have no sales figures there and are left out.
-- Ads of Zepto and Swiggy: `portal-extension/ads.js`. Nobody has described these pages, so nothing about them is written in the code. *Ads → Show it the ads page* opens the portal, the extension
-  recognises the list by its field names, Pramil compares the spend and presses *Read this every day*. What was learned (address and field names, table `lessons`) is the same for all computers. Each reading asks that same list
-  for the last 14 full days, all pages, and saves it as a report. A page whose days cannot be changed is read as it opens; a page without a readable list is read from its table.
-  Lines are kept for 4 days, totals for 60. When a portal changes its page, the reading fails with a message: show it the page again.
+- Ads of Blinkit, Zepto and Swiggy: `portal-extension/ads.js`, seen on the real pages on 30 Dec 2026. Always the last 14 full days, saved as a report. Lines are kept for 4 days, totals for 60.
+  - **Blinkit** (brands.blinkit.com): all campaigns, then the keywords of each one that spent. No clicks: it is paid per 1,000 views (CPM), so in a report without clicks `rules.js` counts views and the bids are per 1,000 views. Banner campaigns have no sales figures and are left out.
+  - **Zepto** (brands.zepto.co.in, Ads Platform): the three kinds of campaigns, then their keywords; categories or pages for a campaign without keywords.
+  - **Swiggy** (partner.instamart.in, Ads Dashboard): campaigns only. Swiggy refuses a request that is asked a second time, so the reader chooses the days in the page's own date filter and takes what the page loads. Its keywords are only shown for about 90 days together. Suggestions say by how much to lower all bids of a campaign.
 
 ## The ad rules
 

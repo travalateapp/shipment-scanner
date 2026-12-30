@@ -22,12 +22,12 @@ const settings = async cx => { const m = await metas(cx, 'daily_on', 'daily_time
 const partsOf = (cx, ids) => rows(cx, 'SELECT run, portal, kind, state, text, count, at FROM parts WHERE run IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
 async function home(cx, token) {
   await user(cx, token);
-  const [set, computers, runs, latest, open, lessons] = await Promise.all([settings(cx),
+  const [set, computers, runs, latest, open] = await Promise.all([settings(cx),
     rows(cx, 'SELECT id, name, version, created_at, seen_at FROM computers ORDER BY created_at'),
     rows(cx, 'SELECT r.id, r.day, r.started_at, r.ended_at, c.name AS computer FROM runs r LEFT JOIN computers c ON c.id = r.computer ORDER BY r.id DESC LIMIT 14'),
     rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE state IN ('ok', 'part') GROUP BY portal, kind"),
-    rows(cx, 'SELECT portal, COUNT(*) AS n, SUM(ordered) AS units FROM pos WHERE open = 1 GROUP BY portal'), rows(cx, 'SELECT portal, level, lesson, at FROM lessons ORDER BY portal, level')]);
-  return { today: localTime(cx).date, now: Date.now(), ...set, computers, runs, parts: await partsOf(cx, runs.map(r => r.id)), latest, open, lessons: lessons.map(l => ({ portal: l.portal, level: l.level, page: new URL(JSON.parse(l.lesson).page).hostname, at: l.at })), portals: PORTALS, kinds: KINDS };
+    rows(cx, 'SELECT portal, COUNT(*) AS n, SUM(ordered) AS units FROM pos WHERE open = 1 GROUP BY portal')]);
+  return { today: localTime(cx).date, now: Date.now(), ...set, computers, runs, parts: await partsOf(cx, runs.map(r => r.id)), latest, open, portals: PORTALS, kinds: KINDS };
 }
 async function poList(cx, token, x = {}) {
   await user(cx, token); const portal = PORTALS.includes(x.portal) ? x.portal : '', q = text(x.q, 60).toLowerCase(), like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', from = Math.max(0, Math.min(1e5, Number(x.from) | 0));
@@ -99,15 +99,12 @@ const api = {
     change(cx, "INSERT INTO prices (platform, sku, price) SELECT ?1, value->>'sku', value->>'price' FROM json_each(?2) WHERE value->>'price' IS NOT NULL ON CONFLICT (platform, sku) DO UPDATE SET price = excluded.price", p, j); return l.length;
   }),
   mapCampaign: (cx, token, p, campaign, sku) => write(cx, async () => { await user(cx, token); known(p); campaign = need(campaign, 120, 'Choose a campaign.'); sku = text(sku, 120); if (sku) change(cx, 'INSERT INTO campaigns (platform, campaign, sku) VALUES (?1, ?2, ?3) ON CONFLICT (platform, campaign) DO UPDATE SET sku = ?3', p, campaign, sku); else change(cx, 'DELETE FROM campaigns WHERE platform = ? AND campaign = ?', p, campaign); return true; }),
-  /** Pramil checked what the extension found on an ads page: from now on it is read every day. */
-  saveLesson: (cx, token, portal, level, x) => write(cx, async () => { await user(cx, token); if (!PORTALS.includes(portal) || !LEVELS.includes(level)) throw new Error('Unknown page.'); change(cx, 'INSERT INTO lessons (portal, level, lesson, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (portal, level) DO UPDATE SET lesson = ?3, at = ?4', portal, level, cleanLesson(portal, x), Date.now()); return true; }),
-  removeLesson: (cx, token, portal, level) => write(cx, async () => { await user(cx, token); change(cx, 'DELETE FROM lessons WHERE portal = ? AND level = ?', String(portal), String(level)); return true; }),
   /** x = { platform, name, from, to, level, clicks, spend, sales, orders, total, lines, body } — body: the lines as one text (public/reports.js). */
   saveReport: (cx, token, x) => write(cx, async () => {
     await user(cx, token); x = x || {}; known(x.platform); const from = date(x.from), to = date(x.to), body = String(x.body || ''); if (!from || !to || from > to) throw new Error('Choose the first and the last day of the report.'); if (to > localTime(cx).date) throw new Error('The last day of the report is in the future.');
     if (body.length > 1.8e6 || !body.startsWith('[[')) throw new Error(body.length > 1.8e6 ? 'This report is too big. Download it for fewer days.' : 'No lines were found in this report.'); if (!LEVELS.includes(x.level)) throw new Error('Unknown report.');
     change(cx, 'DELETE FROM reports WHERE platform = ? AND from_day = ? AND to_day = ? AND level = ?', x.platform, from, to, x.level); // the same report again takes the place of the old one
-    change(cx, 'INSERT INTO reports (platform, name, from_day, to_day, level, clicks, spend, sales, orders, total, lines, body, at, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.platform, text(x.name, 120), from, to, x.level, amount(x.clicks, 'Clicks', 1e10) || 0, amount(x.spend, 'Spend', 1e10) || 0, amount(x.sales, 'Sales', 1e11) || 0, amount(x.orders, 'Orders', 1e9) || 0, amount(x.total, 'Total sales', 1e11), whole(x.lines) || 0, body, Date.now(), x.auto === true ? 1 : 0); return true;
+    change(cx, 'INSERT INTO reports (platform, name, from_day, to_day, level, clicks, spend, sales, orders, total, lines, body, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.platform, text(x.name, 120), from, to, x.level, amount(x.clicks, 'Clicks', 1e10) || 0, amount(x.spend, 'Spend', 1e10) || 0, amount(x.sales, 'Sales', 1e11) || 0, amount(x.orders, 'Orders', 1e9) || 0, amount(x.total, 'Total sales', 1e11), whole(x.lines) || 0, body, Date.now()); return true;
   }),
   removeReport: (cx, token, id) => write(cx, async () => { await user(cx, token); change(cx, 'DELETE FROM reports WHERE id = ?', Number(id)); return true; }),
   async poLines(cx, token, portal, po) { await user(cx, token); return rows(cx, 'SELECT code, upc, name, qty FROM po_lines WHERE portal = ? AND po = ? ORDER BY name, code', String(portal), String(po)); },
@@ -154,14 +151,7 @@ function cleanPos(list) {
   });
   return { pos, lines };
 }
-const LEVELS = ['term', 'target', 'campaign'], OURS = { Blinkit: /(^|\.)blinkit\.com$/, Zepto: /(^|\.)(zepto\.co\.in|zeptonow\.com)$/, Swiggy: /(^|\.)(instamart\.in|swiggy\.com)$/ };
-/** Only the address and the names of fields are kept, and only for a page of this portal. */
-function cleanLesson(portal, x) {
-  x = x || {}; let u; try { u = new URL(String(x.page)); } catch { u = null; } if (!u || u.protocol !== 'https:' || !OURS[portal].test(u.hostname) || u.href.length > 2000) throw new Error('This is not a page of ' + portal + '.'); u.hash = u.hash.startsWith('#/') ? u.hash : '';
-  if (/token|otp|password|secret/i.test(u.search)) throw new Error('This address has a sign-in in it. Open the ads page from the menu of the portal and try again.');
-  const map = Object.fromEntries(Object.entries(x.map || {}).filter(([k, v]) => /^\w{2,12}$/.test(k) && typeof v === 'string').slice(0, 12).map(([k, v]) => [k, v.slice(0, 200)])); if (!map.campaign || !(map.clicks || map.views) || !map.spend || !['json', 'table'].includes(x.kind)) throw new Error('This list cannot be read.');
-  return JSON.stringify({ page: u.href, kind: x.kind, addr: text(x.addr, 1000), path: text(x.path, 300), map, div: x.div === 100 ? 100 : 1, span: [7, 14, 30].includes(x.span) ? x.span : 7 });
-}
+const LEVELS = ['term', 'target', 'campaign'];
 /** The extension's daily ad figures become a report, like an uploaded one. */
 async function saveAds(cx, b, now) {
   const from = date(b.from), to = date(b.to); if (!from || !to || from > to || !LEVELS.includes(b.level) || !Array.isArray(b.rows) || !b.rows.length || b.rows.length > 4000) throw new Error('These ad figures are not complete.');
@@ -186,8 +176,7 @@ async function collect(cx, request) {
     const r = await row(cx, 'INSERT INTO runs (day, computer, started_at) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM runs WHERE ended_at IS NULL AND started_at > ?4) RETURNING id', day, pc.id, now, now - STUCK);
     if (!r) return { ok: true, run: 0 };
     const known = {}; (await rows(cx, 'SELECT portal, po FROM pos WHERE has_lines = 1 AND released >= ?', localTime(cx, new Date(now - 130 * 864e5)).date)).forEach(x => (known[x.portal] ||= []).push(x.po));
-    const lessons = {}; (await rows(cx, 'SELECT portal, lesson FROM lessons ORDER BY level')).forEach(l => (lessons[l.portal] ||= []).push(JSON.parse(l.lesson)));
-    return { ok: true, run: r.id, known, lessons };
+    return { ok: true, run: r.id, known };
   }
   if (b.do === 'pos') {
     await mine(); if (!PORTALS.includes(b.portal)) throw new Error('Unknown portal.'); const { pos, lines } = cleanPos(b.rows), full = JSON.stringify(pos.filter(p => p.has).map(p => p.po));

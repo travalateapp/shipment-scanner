@@ -40,7 +40,7 @@ export function ads({ platform, report, prev, today, limits: L, econ, stock, sku
     figs = l => ({ clicks: sum(l, C), spend: sum(l, 8), sales: sum(l, 9), orders: sum(l, 10) });
   if (L.stop) return { list: out, gaps, note: 'Ad suggestions are stopped.' }; if (daysBetween(report.to, today) > 7) return { list: out, gaps, note: 'The last report ends on ' + dm(report.to) + '. Upload a newer one.' }; if (days < 7) return { list: out, gaps, note: 'The report covers only ' + days + (days === 1 ? ' day' : ' days') + '. Upload at least 7 days.' };
   const all = figs(report.rows), usualAll = all.orders >= 3 ? all.clicks / all.orders : null, groups = new Map();
-  const add = x => { if (!waiting(x.key)) out.push({ platform, ...x }); };
+  const add = x => { if (!waiting(x.key)) out.push({ platform, ...x, ...(report.level === 'campaign' && x.kind === 'lower' ? { was: 'as they are', to: x.pct + '%' } : {}) }); }; // a campaign has many bids: only by how much
   report.rows.forEach(r => { const sku = skuOf(r[0], r[5]) || '', k = r[0] + '\u0000' + sku, g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { campaign: r[0], sku, rows: [r] }); });
   for (const { campaign, sku, rows } of groups.values()) {
     const f = figs(rows); if (!(f.spend > 0)) continue; if (!sku) { gaps.noSku.set(campaign, (gaps.noSku.get(campaign) || 0) + f.spend); continue; }

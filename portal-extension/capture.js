@@ -7,9 +7,8 @@
   const noise = /sentry|clarity|google|analytics|newrelic|datadog|faro|jumbo|facebook|hotjar|\.(js|css|svg|png|woff2?|ttf|json)(\?|$)/i;
   // Sign-in, account and settings answers are not needed, so they are not even noted.
   const priv = /token|auth|login|session|\/user|account|permission|subscription|config|waf|survey|\/faq|otp|password/i;
-  // The ads lists that Pramil shows it: "account" or "analytics" in such an address is no reason to skip it. Sign-in addresses are always skipped.
+  // The ads pages: "account" or "analytics" in such an address is no reason to skip it. Sign-in addresses are always skipped.
   const secret = /token|auth|login|session|otp|password/i, ads = /campaign|advert|keyword|(^|[-_/.])ads?([-_/.]|$)/i, mine = /(^|\.)(blinkit\.com|grofers\.com|zepto\.co\.in|zeptonow\.com|zeptonow\.net|zepto\.com|instamart\.in|swiggy\.com)$/;
-  const change = /(create|update|delete|remove|save|submit|cancel|raise|accept|reject|approve|upload|pause|resume|activate|enable|disable|edit|toggle|launch|publish|duplicate|recharge|topup|payment|status-change|bulk)/i;
   const skip = url => { if (secret.test(url)) return true; if (!noise.test(url) && !priv.test(url)) return false; try { const u = new URL(url); return !(mine.test(u.hostname) && ads.test(u.pathname) && !/\.(js|css|svg|png|woff2?|ttf|json)$/i.test(u.pathname)); } catch { return true; } };
   const abs = u => { try { return new URL(u, location.href).href; } catch { return String(u); } };
   const keep = c => {
@@ -50,17 +49,15 @@
     'partner.instamart.in': (m, u) => u.hostname === 'picker.swiggy.com' && m === 'POST' && /\/(search[A-Za-z]*|search\/[a-z]+|listPurchaseOrderLines)$/.test(u.pathname),
     'seller.blinkit.com': (m, u) => u.hostname === 'seller.blinkit.com' && m === 'GET' && /\/inventories\/(shipment-view|shipment-items-details|shipment-document)$/.test(u.pathname),
     'brands.blinkit.com': (m, u) => u.hostname === 'brands.blinkit.com' && m === 'POST' && /^\/adservice\/v1\/(advertisers\/campaigns|campaigns\/reports\/\d+)$/.test(u.pathname),
-    'brands.zepto.co.in': (m, u, seen) => (m === 'GET' || (m === 'POST' && seen)) && /(^|\.)(zepto\.co\.in|zeptonow\.com|zepto\.com|zeptonow\.net)$/.test(u.hostname) &&
+    'brands.zepto.co.in': (m, u, seen) => (m === 'GET' || (m === 'POST' && (seen || /\/ads-bff\/api\/v1\/brands\/campaigns\/analytics\/metrics\/tabular$/.test(u.pathname)))) && /(^|\.)(zepto\.co\.in|zeptonow\.com|zepto\.com|zeptonow\.net)$/.test(u.hostname) &&
       !/(create|update|delete|remove|save|submit|cancel|raise|accept|reject|approve|upload|request-|login|logout|otp|password|invite|register)/i.test(u.pathname),
   };
-  /** An ads list: only the very request that the page itself just made, for other days or the next lines. */
-  const adsList = (m, u, seen, body) => seen && (m === 'GET' || m === 'POST') && mine.test(u.hostname) && (ads.test(u.pathname) || ads.test(location.pathname)) && !change.test(u.pathname) && !/\bmutation\b/i.test(body || '');
   window.__tvl = {
     list: () => calls.map(c => ({ i: c.n, method: c.method, url: c.url, body: c.body || '', status: c.status, json: c.json })),
     async ask(i, url, body) {
       const c = calls.find(x => x.n === i); if (!c) return { error: 'request not found' };
       const u = new URL(url || c.url), seen = u.origin + u.pathname === new URL(c.url).origin + new URL(c.url).pathname;
-      if (!RULES[location.hostname]?.(c.method, u, seen) && !adsList(c.method, u, seen, body ?? c.body)) return { error: 'blocked: not on the read-only list' };
+      if (!RULES[location.hostname]?.(c.method, u, seen)) return { error: 'blocked: not on the read-only list' };
       if (u.origin !== new URL(c.url).origin) return { error: 'blocked: other server' };
       const o = { method: c.method, headers: c.headers, credentials: c.cred };
       if (c.method !== 'GET') o.body = body ?? c.body;
