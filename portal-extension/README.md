@@ -19,4 +19,4 @@ A web page may not look into other websites; this extension may, on the computer
 
 After a change here: raise `version` in `manifest.json`, put the same number in `PT_VERSION` in `shipment-app/new/New.js` if computers must get the new one,
 run `portal-extension/pack.sh`, and commit the zip. Try it: `node apps/control/test/extension.mjs` in `cloud/`.
-The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.0.
+The Shipment Manager still works with 0.5.2; the daily reading needs 0.6.0, the ads 0.7.0 (0.7.1: "Copy for Claude" when an ads page is not recognised).

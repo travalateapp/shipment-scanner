@@ -3,6 +3,7 @@
 import { control, CONTROL } from './home.js';
 import { HOSTS, START, look as listsIn, patterns } from './ads.js';
 import { deaf, listen } from './link.js';
+import { address, lists, shape } from './logic.js';
 const HOME = 'https://shipment.travalate.workers.dev/', PORTALS = /^https:\/\/(partner\.instamart\.in|seller\.blinkit\.com|brands\.zepto\.co\.in)\//;
 const page = async name => { const url = chrome.runtime.getURL(name); return { url, open: await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] }) }; };
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: HOME }));
@@ -34,11 +35,13 @@ async function forControl({ what, id, key, portal }) {
 }
 /** What the open pages of this portal show: every list of campaigns or keywords, with its figures. Only looking, nothing is asked. */
 async function found(portal) {
-  const tabs = await chrome.tabs.query({ url: patterns(portal) }), out = [];
+  const tabs = await chrome.tabs.query({ url: patterns(portal) }), out = [], saw = [];
   for (const t of tabs) try {
-    const r = (await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: () => (window.__tvl ? { calls: window.__tvl.list(), table: window.__tvl.table() } : null) }))[0]?.result; if (r) out.push(...listsIn(t.url, r.calls, r.table));
+    const r = (await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: () => ({ frames: [...document.querySelectorAll('iframe')].map(f => { try { return new URL(f.src).host; } catch { return ''; } }).filter(Boolean), ...(window.__tvl ? { calls: window.__tvl.list(), table: window.__tvl.table() } : {}) }) }))[0]?.result; if (r?.calls) out.push(...listsIn(t.url, r.calls, r.table));
+    // For Claude, when nothing was found: addresses and names of fields, never the figures or the names of campaigns.
+    const u = new URL(t.url); saw.push({ page: u.host + u.pathname.replace(/\d{5,}/g, '#'), ready: !!r?.calls, frames: r?.frames || [], headings: (r?.table?.[0] || []).slice(0, 40).map(x => x.slice(0, 40).replace(/\d/g, '9')), tableRows: Math.max(0, (r?.table || []).length - 1), requests: r?.calls ? r.calls.slice(-40).map(c => ({ to: address(c), status: c.status, lists: lists(c.json).slice(0, 4).map(l => ({ path: l.path, rows: l.rows.length, first: shape(l.rows[0]) })) })) : [] });
   } catch (e) { console.warn('teach: ' + e.message); }
-  return { found: out.slice(0, 6), open: tabs.length };
+  return { found: out.slice(0, 6), open: tabs.length, saw: out.length ? '' : JSON.stringify({ portal, version: chrome.runtime.getManifest().version, saw }).slice(0, 60000) };
 }
 /** Every 15 minutes: is it time? The Control Room decides, so the timer is switched on and off there, from any phone. */
 let asking = null;
