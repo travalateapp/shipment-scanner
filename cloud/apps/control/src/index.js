@@ -96,7 +96,8 @@ async function figures(cx, day) {
   return { campaigns, error: codes.error || '', days, at, rates, tax, payouts: paid.filter((x, i) => paid.slice(0, i).filter(y => y.portal === x.portal).length < 4), list: list.map(({ sales_run, stock_run, ...x }) => {
     const o = other.get(x.portal + '|' + x.code), sku = [x.code, x.upc, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '', sold = sales_run > 0 && sales_run === last[x.portal].sales, there = stock_run > 0 && stock_run === last[x.portal].stock;
     // Not in the newest sales: it sold nothing. Not in the newest stock: nothing is known.
-    return { ...x, upc: x.upc || o?.upc || '', sku, ...(sold ? {} : last[x.portal].sales ? { units7: 0, units30: 0, amount30: 0 } : { units7: null, units30: null, amount30: null }), ...(there ? {} : { stock: null, coming: null, price: null, fee: null, charge: null }) };
+    // The item ID as people know it. Zepto's sales go by a long id; its item code comes with its POs.
+    return { ...x, upc: x.upc || o?.upc || '', item: x.portal === 'Zepto' ? o?.code || '' : x.code, sku, ...(sold ? {} : last[x.portal].sales ? { units7: 0, units30: 0, amount30: 0 } : { units7: null, units30: null, amount30: null }), ...(there ? {} : { stock: null, coming: null, price: null, fee: null, charge: null }) };
   }) };
 }
 async function board(cx, token) {
