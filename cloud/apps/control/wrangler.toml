@@ -18,6 +18,12 @@ binding = "PRODUCTION"
 service = "production"
 entrypoint = "PortalLink"
 
+# The Shipment Manager says which number each portal has for a SKU (its SKU Master).
+[[services]]
+binding = "SHIPMENT"
+service = "shipment"
+entrypoint = "PortalLink"
+
 [vars]
 TIMEZONE = "Asia/Kolkata"
 
