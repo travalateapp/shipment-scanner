@@ -9,10 +9,14 @@ export const period = n => { const b = k => new Date(Date.parse(day(Date.now()))
 /** Blinkit counts no clicks: a keyword is paid per 1,000 views (CPM). The list has all campaigns; the keywords of each campaign are asked one by one. */
 export async function blinkitAds(ctx) {
   const T = await ctx.wait('https://brands.blinkit.com/dashboard/all-campaigns', c => c.method === 'POST' && /\/v1\/advertisers\/campaigns$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data?.campaigns)), want = period(SPAN), us = d => d.slice(5, 7) + '/' + d.slice(8) + '/' + d.slice(0, 4);
-  const u = new URL(T.url), days = { from_date: us(want.from), to_date: us(want.to) }, ask = async (path, body) => { for (const ms of [0, 1500, 5000]) { if (ms) await ctx.rest(ms); const r = await ctx.ask(T.i, u.origin + path, JSON.stringify(body)); if (r.status === 200 && r.json?.data) return r.json.data; } return null; };
+  const u = new URL(T.url), days = { from_date: us(want.from), to_date: us(want.to) }, ask = async (path, body) => {
+    // Blinkit answers about 10 questions in 10 seconds, then says 429 for a few seconds. So: one after the other, and wait when it says so.
+    for (let bad = 0, busy = 0; bad < 3 && busy < 8;) { const r = await ctx.ask(T.i, u.origin + path, JSON.stringify(body)); if (r.status === 200 && r.json?.data) return r.json.data; if (r.status === 429) { busy++; await ctx.rest(8000); } else if (++bad < 3) await ctx.rest(2000 * bad); }
+    return null;
+  };
   const all = (await ask(u.pathname, { ...days, campaign_types: [] }))?.campaigns; if (!Array.isArray(all)) throw new Error('Blinkit did not give its campaigns.'); const run = all.filter(c => c.budget_consumed > 0), rows = [], failed = [];
-  await pool(run, 3, async c => {
-    const r = await ask(u.pathname.replace(/advertisers\/campaigns$/, 'campaigns/reports/' + Number(c.id)), days), got = r && Object.values(r.reporting || {}).filter(Array.isArray).flat().filter(x => x && x.budget_consumed > 0); if (!got || !got.length) { failed.push(c); return; }
+  await pool(run, 1, async c => {
+    await ctx.rest(1000); const r = await ask(u.pathname.replace(/advertisers\/campaigns$/, 'campaigns/reports/' + Number(c.id)), days), got = r && Object.values(r.reporting || {}).filter(Array.isArray).flat().filter(x => x && x.budget_consumed > 0); if (!got || !got.length) { failed.push(c); return; }
     if (got.every(x => x.direct_sales === undefined)) return; // banners: Blinkit gives views and clicks but no sales, so nothing can be said about them
     const n = v => Number(v) || 0, name = String(c.campaign_name).trim().slice(0, 120); got.forEach(x => rows.push([name, '', String(x.keyword || x.category || x.category_name || x.asset_type || '').trim().slice(0, 120), String(x.match_type || '').replace(/_MATCH$/, ''), '', '', n(x.impressions), 0, n(x.budget_consumed), n(x.direct_sales) + n(x.indirect_sales), n(x.direct_quantities_sold) + n(x.indirect_quantities_sold)]));
   });

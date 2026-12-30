@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { columns, csv, day, figures, number, readFile } from '../public/reports.js';
-import { ads, choose, guess, morning, profit, shipping } from '../public/rules.js';
+import { ads, choose, guess, morning, near as like, profit, shipping } from '../public/rules.js';
 const done = m => console.log('ok  ' + m), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' ' + b), buf = s => new TextEncoder().encode(s).buffer;
 
 assert.equal(number('₹1,23,456.50'), 123456.5); assert.equal(number('(20)'), -20); assert.equal(number('Rs. 40'), 40); assert.equal(number('--'), 0);
@@ -22,6 +22,7 @@ const plat = { fees: 10, freight: 40, gst: 0 }, limits = { net: 10, step: 15, ca
 let e = profit({ platform: 'Amazon', sku: 'TR-100', prod, own, plat, limits }); assert.equal(e.before, 400); near(e.be, 0.4); near(e.limit, 0.3);
 assert.deepEqual(profit({ platform: 'Amazon', sku: 'X' }).missing.length, 7); assert.deepEqual(profit({ platform: 'Amazon', sku: 'X', prod: { ...prod, cost: null }, own, plat, limits }).missing, ['cost']); assert.equal(profit({ platform: 'Amazon', sku: 'X', prod, own, plat: { ...plat, fees: 0 }, limits }).missing.length, 0); assert.equal(profit({ platform: 'Amazon', sku: 'X', prod, own: { ...own, cost: 500 }, price: { price: 900, fees: 0 }, plat, limits }).before, 350); done('profit per SKU; nothing is worked out while a figure is missing');
 assert.equal(guess('SP_TR-100-BLACK_exact', ['TR-100', 'TR-100-BLACK', 'TR-10']), 'TR-100-BLACK'); assert.equal(guess('TR-1000 auto', ['TR-100']), ''); assert.equal(guess('TR1415 - Kit', ['TR-1415', 'TR-141']), 'TR-1415'); assert.equal(guess('Brand', ['TR-100']), '');
+{ const l = ['TR-1323-Grey-(TR-1415)', 'TR-1323-Black', 'TR-2040-Black', 'TR-2040-Grey']; assert.equal(guess('Toiletry bag - TR1415', l), l[0]); assert.equal(guess('TR2040 - Duffle', l), ''); assert.deepEqual(like('TR2040 - Duffle', l), l.slice(2)); assert.deepEqual(like('Wallet 2040', l), []); assert.equal(guess('TR-2040-GREY auto', l), l[3]); }
 
 const R = (o = {}) => { const a = { c: 'TR-100', g: 'G', t: '*', m: 'broad', q: '', s: '', v: 100, k: 0, p: 0, r: 0, o: 0, ...o }; return [a.c, a.g, a.t, a.m, a.q, a.s, a.v, a.k, a.p, a.r, a.o]; };
 const run = (list, more = {}) => ads({ platform: 'Amazon', report: { from: '2026-12-01', to: '2026-12-14', total: null, rows: list }, today: '2026-12-16', limits, econ: () => e, stock: () => prod, skuOf: c => (/TR-100/.test(c) ? 'TR-100' : ''), ...more }), kinds = r => r.list.map(x => x.kind);
