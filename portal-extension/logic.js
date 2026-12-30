@@ -33,7 +33,7 @@ export function pick(row, names, ok = v => v != null && v !== '' && typeof v !==
 
 // ── Swiggy ──────────────────────────────────────────────
 /** Asks Swiggy for every row of a list, 100 at a time. */
-const swiggyAll = (ctx, T) => async (url, body, key) => {
+export const swiggyAll = (ctx, T) => async (url, body, key) => {
   const rows = [], seen = new Set();
   for (let p = 1; p <= 20; p++) {
     const r = await ctx.ask(T.i, url, JSON.stringify({ ...body, pagination: { page_number: p, size: 100 } }));

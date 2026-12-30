@@ -6,6 +6,7 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 | Tab | What it does |
 |---|---|
 | Today | What to make in Jaipur, what to order from vendors, late vendor orders, ad changes, POs that expire in 3 days, what to ship. *Approve* or *No*. "Make" goes straight into Production's Jaipur plan; everything else goes on a to-do list until it is done by hand. *Undo* on everything |
+| Sales | What Blinkit, Zepto and Swiggy sold in 7 and 30 days, their stock, what is coming and how many days it lasts, per SKU |
 | Ads | Blinkit, Zepto and Swiggy are read every day by the extension. Any platform: upload its report (CSV or Excel). Suggestions: block, lower, raise, own exact keyword, budget, pause |
 | Profit | Price and costs per SKU and platform → break-even ACOS and TACOS limit |
 | POs | Blinkit and Swiggy POs as the extension read them (no rates) |
@@ -18,7 +19,9 @@ One page from which Pramil runs the day: https://control.travalate.workers.dev. 
 - `src/index.js`: the server (Worker + D1). What is saved: costs, reports, answers, POs. `/collect` is the way in for the extension, with a key per computer (only its fingerprint is kept).
 - `public/rules.js`: all rules (profit, ads, morning list). `public/reports.js`: reads the reports; new column headings go into `NAMES`. `public/page.js`: the page.
 - Stock, orders, jobs and the Planner's 30 days come from Production (`controlData_` in `production-app/Code.gs`), asked inside Cloudflare (`PortalLink`), never over the internet. `controlPlan_` takes an approved plan; the same approval never counts twice.
-- The daily reading: `portal-extension/daily.js`. Zepto POs, and sales and stock of all three portals, are **not taught yet** ("Not possible yet" in Settings): their pages have to be looked at once.
+- The daily reading: `portal-extension/daily.js`: POs, sales, stock and ads of Blinkit, Zepto and Swiggy.
+- Sales and stock: `portal-extension/figures.js`, pages seen on 30 Dec 2026. Saved in `figures` (each product, newest reading), `sales_days` (all sales of a day; the TACOS of a report that was read uses them once every day of it is there) and `ids` (Zepto's sales use another product number than its POs; the POs say which belongs to which). The SKU comes from the SKU Master of the Shipment Manager (`skuCodes`, asked inside Cloudflare): item ID or barcode. Zepto's stock is as of yesterday, and it does not say what is on its way.
+- Blinkit also says its price, commission and fulfilment charge per piece. Profit uses them where nothing was entered by hand; the price without GST only once the GST % is entered.
 - Ads of Blinkit, Zepto and Swiggy: `portal-extension/ads.js`, seen on the real pages on 30 Dec 2026. Always the last 14 full days, saved as a report. Lines are kept for 4 days, totals for 60.
   - **Blinkit** (brands.blinkit.com): all campaigns, then the keywords of each one that spent. No clicks: it is paid per 1,000 views (CPM), so in a report without clicks `rules.js` counts views and the bids are per 1,000 views. Banner campaigns have no sales figures and are left out.
   - **Zepto** (brands.zepto.co.in, Ads Platform): the three kinds of campaigns, then their keywords; categories or pages for a campaign without keywords.

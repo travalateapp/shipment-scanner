@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { columns, csv, day, figures, number, readFile } from '../public/reports.js';
-import { ads, choose, guess, morning, near as like, profit, shipping } from '../public/rules.js';
+import { ads, choose, guess, morning, near as like, onPortal, profit, shipping, totalSales } from '../public/rules.js';
 const done = m => console.log('ok  ' + m), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' ' + b), buf = s => new TextEncoder().encode(s).buffer;
 
 assert.equal(number('₹1,23,456.50'), 123456.5); assert.equal(number('(20)'), -20); assert.equal(number('Rs. 40'), 40); assert.equal(number('--'), 0);
@@ -45,3 +45,6 @@ const ch = choose([{ id: 1, from: '2026-12-01', to: '2026-12-14', level: 'term' 
 
 const P = { list: [{ ...prod, suggest: 200, need: 800, source: 'JAIPUR', planLeft: 0, ship: { Blinkit: 700, Zepto: 100 }, late: [] }, { ...prod, sku: 'TR-7', stock: 20, suggest: 80, need: 100, source: 'VENDOR', planLeft: 0, ship: { Blinkit: 100 }, late: [{ id: 'FO-1', vendor: 'V', left: 30, expected: '2026-12-10', late: 6 }] }] };
 l = morning({ prod: P }); assert.deepEqual(l.map(x => x.key), ['late|FO-1', 'buy|TR-7', 'make|TR-100']); assert.equal(l[2].qty, 200); assert.deepEqual(morning({ prod: P, waiting: k => k === 'buy|TR-7' }).map(x => x.kind), ['late', 'make']); assert.deepEqual(morning({ prod: { error: 'x' } }), []); assert.deepEqual(shipping(P).map(x => [x.platform, x.total]), [['Blinkit', 800], ['Zepto', 100]]); done('the morning list: late orders first, then what runs out first');
+{ const day = (n, amount) => ({ portal: 'Blinkit', day: '2026-12-' + n, units: 1, amount }), l = [day(10, 5), day(11, 6), day(12, 7)]; assert.equal(totalSales(l, 'Blinkit', '2026-12-10', '2026-12-12'), 18); assert.equal(totalSales(l, 'Blinkit', '2026-12-09', '2026-12-12'), null); assert.equal(totalSales(l, 'Zepto', '2026-12-10', '2026-12-12'), null);
+  const x = (code, sku, units7, stock) => ({ portal: 'Blinkit', code, sku, units7, units30: units7 * 4, amount30: units7, stock, coming: null }), o = onPortal([x('1', 'A', 7, 3), x('2', 'A', 7, 4), x('3', '', 1, 90), x('4', 'B', 0, 0), { ...x('5', 'C', 9, 0), portal: 'Zepto' }], 'Blinkit'); assert.deepEqual(o.map(y => [y.sku, y.units7, y.stock, y.left, y.low, y.coming]), [['A', 14, 7, 3, true, null], ['', 1, 90, 630, false, null]]);
+  const e = profit({ platform: 'Blinkit', sku: 'A', prod: { cost: 100, selling: 900 }, own: { packing: 10 }, plat: { gst: 18, fees: 30 }, shop: { price: 590, fee: 5, charge: 50 }, limits: { net: 10 } }); assert.deepEqual([e.price, e.fees, e.freight, e.before, e.fromPortal, e.fromProduction], [500, 5, 50, 315, true, false]); done('all sales of the days for TACOS, how long the stock lasts on a portal, price and commission from Blinkit'); }

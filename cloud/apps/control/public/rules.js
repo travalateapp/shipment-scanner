@@ -6,11 +6,12 @@ const pct = x => Math.round(x * 1000) / 10, r2 = x => Math.round(x * 100) / 100,
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 /** Everything about one SKU on one platform. All prices and costs are without GST; percentages are of the price. */
-export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = {}, limits = {} }) {
+export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = {}, shop = null, limits = {} }) {
   const has = v => typeof v === 'number' && Number.isFinite(v), first = (...a) => a.find(has) ?? null;
-  const p = first(price.price, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, plat.freight), fees = first(price.fees, plat.fees), gst = first(plat.gst), net = first(limits.net);
+  // shop: what the portal itself says about this product (Blinkit): its price with GST, the commission in % and the fulfilment charge. Anything entered by hand comes first.
+  const gst = first(plat.gst), there = shop && has(gst) && shop.price > 0 ? r2(shop.price / (1 + gst / 100)) : null, p = first(price.price, there, prod.selling), cost = first(own.cost, prod.cost), packing = first(own.packing), freight = first(price.freight, shop?.charge, plat.freight), fees = first(price.fees, shop?.fee, plat.fees), net = first(limits.net);
   const missing = [[p, 'selling price'], [cost, 'cost'], [packing, 'packing'], [freight, 'delivery cost'], [fees, 'platform fees'], [gst, 'GST in the report'], [net, 'profit to keep']].filter(x => x[0] === null || (x[1] === 'selling price' && !(x[0] > 0))).map(x => x[1]);
-  const out = { platform, sku, price: p, cost, packing, freight, fees, gst, net, missing, fromProduction: !has(price.price) && has(prod.selling), costFromProduction: !has(own.cost) && has(prod.cost) };
+  const out = { platform, sku, price: p, cost, packing, freight, fees, gst, net, missing, shop, fromPortal: !has(price.price) && has(there), fromProduction: !has(price.price) && !has(there) && has(prod.selling), costFromProduction: !has(own.cost) && has(prod.cost) };
   if (missing.length) return out;
   const before = p - cost - packing - freight - p * fees / 100; // profit before ads
   return { ...out, before: r2(before), be: before / p, limit: before / p - net / 100 }; // break-even ACOS, TACOS limit
@@ -19,6 +20,15 @@ export function profit({ platform, sku, prod = {}, price = {}, own = {}, plat = 
 /** Days that the stock at Travalate lasts, and what is still coming. */
 export const cover = s => (s && s.stock !== null && s.stock !== undefined && s.daily > 0 ? Math.floor(s.stock / s.daily) : null);
 export const coming = s => (s ? (s.inProd || 0) + (s.next || 0) + (s.onOrder || 0) : 0);
+
+/** All sales of a platform in these days, with and without ads: only when every day was read. */
+export function totalSales(days, platform, from, to) { const l = (days || []).filter(d => d.portal === platform && d.day >= from && d.day <= to); return l.length && l.length === daysBetween(from, to) + 1 ? Math.round(l.reduce((n, d) => n + d.amount, 0)) : null; }
+/** The products of a portal: how long their stock lasts there at the pace of the last 7 days. Two numbers of one SKU are added up. */
+export function onPortal(list, portal) {
+  const by = new Map(), add = (a, b) => (a === null && b === null ? null : (a || 0) + (b || 0));
+  (list || []).filter(x => x.portal === portal && (x.units30 || x.units7 || x.stock || x.coming)).forEach(x => { const k = x.sku || '?' + x.code, h = by.get(k); by.set(k, h ? { ...h, ...Object.fromEntries(['units7', 'units30', 'amount30', 'stock', 'coming'].map(f => [f, add(h[f], x[f])])) } : { ...x }); });
+  return [...by.values()].map(x => { const left = x.stock !== null && x.units7 > 0 ? Math.floor(x.stock / (x.units7 / 7)) : null; return { ...x, left, low: left !== null && left < 7 }; }).sort((a, b) => (b.amount30 || 0) - (a.amount30 || 0) || (b.stock || 0) - (a.stock || 0));
+}
 
 /** Which SKU a campaign belongs to, when its name says so. The longest SKU wins (TR-100-BLACK before TR-100). */
 const plain = s => ' ' + String(s).toUpperCase().replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, '$1$2 ').replace(/[^A-Z0-9]+/g, ' ').trim() + ' ';

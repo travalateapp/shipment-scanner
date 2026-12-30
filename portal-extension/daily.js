@@ -3,13 +3,14 @@
 import { blinkitPos, swiggyPos } from './logic.js';
 import { deaf, link, listen, SignIn } from './link.js';
 import { control } from './home.js';
+import { blinkitSales, blinkitStock, swiggySales, swiggyStock, zeptoPos, zeptoSales, zeptoStock } from './figures.js';
 import { blinkitAds, swiggyAds, zeptoAds } from './ads.js';
 
-/** What is read on each portal. A thing without a reader is not taught yet: its page still has to be looked at once. */
+/** What is read on each portal. A thing without a reader shows "Not possible yet". */
 const PLAN = [
-  { name: 'Blinkit', read: { pos: blinkitPos }, ads: blinkitAds, adsAt: 'brands.blinkit.com' },
-  { name: 'Zepto', read: {}, ads: zeptoAds, adsAt: 'brands.zepto.co.in' },
-  { name: 'Swiggy', read: { pos: swiggyPos }, ads: swiggyAds, adsAt: 'partner.instamart.in' },
+  { name: 'Blinkit', read: { pos: blinkitPos, sales: blinkitSales, stock: blinkitStock }, ads: blinkitAds, adsAt: 'brands.blinkit.com' },
+  { name: 'Zepto', read: { pos: zeptoPos, sales: zeptoSales, stock: zeptoStock }, ads: zeptoAds, adsAt: 'brands.zepto.co.in' },
+  { name: 'Swiggy', read: { pos: swiggyPos, sales: swiggySales, stock: swiggyStock }, ads: swiggyAds, adsAt: 'partner.instamart.in' },
 ], KINDS = ['pos', 'sales', 'stock', 'ads'];
 
 async function portal(p, run, known) {
@@ -21,8 +22,10 @@ async function portal(p, run, known) {
     if (out) { await part(kind, 'sign', out); continue; }
     try {
       const r = await p.read[kind](c, new Set(known[p.name] || []));
-      for (let i = 0; i < r.rows.length; i += 200) await control({ do: kind, run, portal: p.name, rows: r.rows.slice(i, i + 200) });
-      await part(kind, r.partial ? 'part' : 'ok', r.notes.join(' '), r.rows.length);
+      if (r.ids?.length) await control({ do: 'ids', run, portal: p.name, rows: r.ids.slice(0, 2000) });
+      if (kind === 'pos') for (let i = 0; i < r.rows.length; i += 200) await control({ do: kind, run, portal: p.name, rows: r.rows.slice(i, i + 200) });
+      else await control({ do: kind, run, portal: p.name, rows: r.rows.slice(0, 2000), days: r.days || [] });
+      await part(kind, r.partial || (kind !== 'pos' && r.notes.length) ? 'part' : 'ok', r.notes.join(' '), r.rows.length);
     } catch (e) {
       if (e instanceof SignIn) await part(kind, 'sign', out = 'Sign in to ' + p.name + ' on this computer.');
       else await part(kind, 'bad', (e && e.message) || 'Could not be read.');

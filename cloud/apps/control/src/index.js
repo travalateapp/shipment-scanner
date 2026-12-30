@@ -37,9 +37,9 @@ async function poList(cx, token, x = {}) {
 }
 
 /* ── Production: what to make and order ── */
-async function ask(cx, step, b = {}) {
-  let j; try { j = await (await cx.env.PRODUCTION.fetch('https://link/' + step, { method: 'POST', body: JSON.stringify(b), signal: AbortSignal.timeout(25000) })).json(); } catch (e) { console.error('production ' + step + ': ' + e.message); throw new Error('Production does not answer right now. Please try again in a minute.'); }
-  if (!j.ok) throw new Error('Production: ' + j.error); return j.result;
+async function ask(cx, step, b = {}, app = 'PRODUCTION', name = 'Production') {
+  let j; try { j = await (await cx.env[app].fetch('https://link/' + step, { method: 'POST', body: JSON.stringify(b), signal: AbortSignal.timeout(25000) })).json(); } catch (e) { console.error(name + ' ' + step + ': ' + e.message); throw new Error(name + ' does not answer right now. Please try again in a minute.'); }
+  if (!j.ok) throw new Error(name + ': ' + j.error); return j.result;
 }
 
 /* ── Morning list, profit, ads ── */
@@ -48,12 +48,28 @@ const WEEK = 7 * 864e5, META = 'id, platform, name, from_day AS "from", to_day A
 const amount = (v, name, max = 1e7) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > max) throw new Error(name + ': enter a number from 0 to ' + max + '.'); return n; };
 const known = p => { if (!PLATFORMS.includes(p)) throw new Error('Choose a platform.'); return p; }, need = (v, n, m) => { v = text(v, n); if (!v) throw new Error(m); return v; };
 const limitsOf = async cx => ({ ...LIMITS, ...parseJson((await metas(cx, 'limits')).limits, {}) });
+/** What the portals sold and have, each product with our SKU. The numbers come from the SKU Master of the Shipment Manager. */
+async function figures(cx, day) {
+  const [list, days, ids, codes, at] = await Promise.all([
+    rows(cx, 'SELECT * FROM figures f WHERE sales_run = (SELECT MAX(sales_run) FROM figures WHERE portal = f.portal) OR stock_run = (SELECT MAX(stock_run) FROM figures WHERE portal = f.portal)'),
+    rows(cx, 'SELECT portal, day, units, amount FROM sales_days WHERE day >= ? ORDER BY day', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date),
+    rows(cx, 'SELECT portal, id, code, upc FROM ids'), ask(cx, 'skuCodes', {}, 'SHIPMENT', 'The Shipment Manager').catch(e => ({ error: e.message, list: [] })),
+    rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind")]);
+  const by = new Map(), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
+  codes.list.forEach(x => { for (const p of PORTALS) (x[p] || []).forEach(c => { const k = p + '|' + c; if (!by.has(k)) by.set(k, x.sku); }); });
+  list.forEach(x => { const l = last[x.portal] ||= { sales: 0, stock: 0 }; l.sales = Math.max(l.sales, x.sales_run); l.stock = Math.max(l.stock, x.stock_run); });
+  return { error: codes.error || '', days, at, list: list.map(({ sales_run, stock_run, ...x }) => {
+    const o = other.get(x.portal + '|' + x.code), sku = [x.code, x.upc, o?.code, o?.upc].filter(Boolean).map(c => by.get(x.portal + '|' + c)).find(Boolean) || '', sold = sales_run > 0 && sales_run === last[x.portal].sales, there = stock_run > 0 && stock_run === last[x.portal].stock;
+    // Not in the newest sales: it sold nothing. Not in the newest stock: nothing is known.
+    return { ...x, upc: x.upc || o?.upc || '', sku, ...(sold ? {} : last[x.portal].sales ? { units7: 0, units30: 0, amount30: 0 } : { units7: null, units30: null, amount30: null }), ...(there ? {} : { stock: null, coming: null, price: null, fee: null, charge: null }) };
+  }) };
+}
 async function board(cx, token) {
   await user(cx, token); const now = Date.now(), day = localTime(cx).date;
-  const [prod, limits, platforms, prices, skus, campaigns, reports, decisions, expiring] = await Promise.all([ask(cx, 'control').catch(e => ({ error: e.message, list: [] })), limitsOf(cx), rows(cx, 'SELECT * FROM platforms'), rows(cx, 'SELECT * FROM prices'), rows(cx, 'SELECT * FROM skus'), rows(cx, 'SELECT * FROM campaigns'),
+  const [prod, limits, platforms, prices, skus, campaigns, reports, decisions, expiring, portals] = await Promise.all([ask(cx, 'control').catch(e => ({ error: e.message, list: [] })), limitsOf(cx), rows(cx, 'SELECT * FROM platforms'), rows(cx, 'SELECT * FROM prices'), rows(cx, 'SELECT * FROM skus'), rows(cx, 'SELECT * FROM campaigns'),
     rows(cx, `SELECT ${META} FROM reports ORDER BY to_day DESC, id DESC LIMIT 400`), rows(cx, "SELECT * FROM decisions WHERE state IN ('approved', 'sending') OR at > ? ORDER BY id DESC LIMIT 400", now - 30 * 864e5),
-    rows(cx, "SELECT portal, po, location, ordered, received, expires FROM pos WHERE open = 1 AND expires <> '' AND expires >= ? AND expires <= ? AND COALESCE(received, 0) = 0 ORDER BY expires LIMIT 40", day, localTime(cx, new Date(now + 3 * 864e5)).date)]);
-  return { today: day, now, prod, limits, platforms, prices, skus, campaigns, reports, decisions, expiring };
+    rows(cx, "SELECT portal, po, location, ordered, received, expires FROM pos WHERE open = 1 AND expires <> '' AND expires >= ? AND expires <= ? AND COALESCE(received, 0) = 0 ORDER BY expires LIMIT 40", day, localTime(cx, new Date(now + 3 * 864e5)).date), figures(cx, day)]);
+  return { today: day, now, portals, prod, limits, platforms, prices, skus, campaigns, reports, decisions, expiring };
 }
 const PRICE = "INSERT INTO prices (platform, sku, price, fees, freight) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (platform, sku) DO UPDATE SET price = ?3, fees = ?4, freight = ?5", SKU = 'INSERT INTO skus (sku, cost, packing, launched, loss) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (sku) DO UPDATE SET cost = ?2, packing = ?3, launched = ?4, loss = ?5';
 /** Yes to a suggestion. "Make" goes straight into Production's Jaipur plan; everything else waits on the to-do list until Pramil has done it. */
@@ -162,6 +178,22 @@ async function saveAds(cx, b, now) {
     cx.db.prepare("UPDATE reports SET body = '[]' WHERE auto = 1 AND platform = ? AND to_day < ? AND body <> '[]'").bind(b.portal, old), cx.db.prepare('DELETE FROM reports WHERE auto = 1 AND to_day < ?').bind(gone)]); // only the totals of older days are needed
   return l.length;
 }
+const FIGURES = {
+  sales: `INSERT INTO figures (portal, code, upc, name, units7, units30, amount30, sales_run) SELECT ?1, value->>'code', value->>'upc', value->>'name', value->>'units7', value->>'units30', value->>'amount30', ?3 FROM json_each(?2) WHERE true
+    ON CONFLICT (portal, code) DO UPDATE SET upc = CASE WHEN excluded.upc = '' THEN upc ELSE excluded.upc END, name = excluded.name, units7 = excluded.units7, units30 = excluded.units30, amount30 = excluded.amount30, sales_run = excluded.sales_run`,
+  stock: `INSERT INTO figures (portal, code, upc, name, stock, coming, price, fee, charge, stock_run) SELECT ?1, value->>'code', value->>'upc', value->>'name', value->>'stock', value->>'coming', value->>'price', value->>'fee', value->>'charge', ?3 FROM json_each(?2) WHERE true
+    ON CONFLICT (portal, code) DO UPDATE SET upc = CASE WHEN excluded.upc = '' THEN upc ELSE excluded.upc END, name = excluded.name, stock = excluded.stock, coming = excluded.coming, price = excluded.price, fee = excluded.fee, charge = excluded.charge, stock_run = excluded.stock_run`,
+};
+/** What a portal sold and still has. A reading always holds all products of the portal. */
+async function saveFigures(cx, b, run) {
+  if (!Array.isArray(b.rows) || b.rows.length > 2000) throw new Error('2,000 products at a time at most.');
+  const real = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null), by = new Map(), base = r => ({ code: text(r.code, 60), upc: text(r.upc, 40), name: text(r.name, 200) });
+  b.rows.forEach(r => { const x = r && base(r); if (!x || !x.code) return; by.set(x.code, b.do === 'sales' ? { ...x, units7: whole(r.units7) || 0, units30: whole(r.units30) || 0, amount30: real(r.amount30) || 0 } : { ...x, stock: whole(r.stock), coming: whole(r.coming), price: real(r.price), fee: real(r.fee), charge: real(r.charge) }); });
+  const days = b.do === 'sales' && Array.isArray(b.days) ? b.days.slice(0, 100).filter(d => Array.isArray(d) && date(d[0])).map(d => ({ day: d[0], units: whole(d[1]) || 0, amount: real(d[2]) || 0 })) : [];
+  await cx.db.batch([cx.db.prepare(FIGURES[b.do]).bind(b.portal, JSON.stringify([...by.values()]), run),
+    cx.db.prepare("INSERT OR REPLACE INTO sales_days (portal, day, units, amount) SELECT ?1, value->>'day', value->>'units', value->>'amount' FROM json_each(?2)").bind(b.portal, JSON.stringify(days))]);
+  return by.size;
+}
 async function collect(cx, request) {
   const key = (request.headers.get('Authorization') || '').replace(/^Bearer /, ''), pc = /^[0-9a-f]{64}$/.test(key) ? await row(cx, 'SELECT id, name FROM computers WHERE key_hash = ?', await sha256(key)) : null;
   if (!pc) return { ok: false, gone: true, error: 'This computer is not known in the Control Room (any more).' };
@@ -183,6 +215,11 @@ async function collect(cx, request) {
     // The items of a PO are replaced as a whole, and only when they were read.
     await cx.db.batch([cx.db.prepare('DELETE FROM po_lines WHERE portal = ? AND po IN (SELECT value FROM json_each(?))').bind(b.portal, full), cx.db.prepare(LINE).bind(b.portal, JSON.stringify(lines)), cx.db.prepare(PO).bind(b.portal, JSON.stringify(pos), now)]);
     return { ok: true, saved: pos.length };
+  }
+  if (b.do === 'sales' || b.do === 'stock') { await mine(); if (!PORTALS.includes(b.portal)) throw new Error('Unknown portal.'); return { ok: true, saved: await saveFigures(cx, b, run) }; }
+  if (b.do === 'ids') {
+    await mine(); if (!PORTALS.includes(b.portal) || !Array.isArray(b.rows) || b.rows.length > 2000) throw new Error('Unknown numbers.');
+    await cx.db.prepare("INSERT OR REPLACE INTO ids (portal, id, code, upc) SELECT ?1, value->>0, value->>1, value->>2 FROM json_each(?2)").bind(b.portal, JSON.stringify(b.rows.filter(r => Array.isArray(r) && text(r[0], 60)).map(r => [text(r[0], 60), text(r[1], 40), text(r[2], 40)]))).run(); return { ok: true };
   }
   if (b.do === 'ads') { await mine(); if (!PORTALS.includes(b.portal)) throw new Error('Unknown portal.'); return { ok: true, saved: await saveAds(cx, b, now) }; }
   if (b.do === 'part') {
