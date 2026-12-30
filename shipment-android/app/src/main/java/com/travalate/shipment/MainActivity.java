@@ -367,7 +367,7 @@ public class MainActivity extends Activity {
 
     /* ---------------- Share a POD photo to WhatsApp ---------------- */
 
-    /** Opens WhatsApp (or WhatsApp Business) with the photo and the message as its caption; without either, the
+    /** Opens WhatsApp Business (else normal WhatsApp) with the photo and the message as its caption; without either, the
      *  phone's share sheet. The photo is kept only in the app's cache folder, replaced by the next share. */
     private void shareToWhatsApp(byte[] data, String name, String mime, String text) {
         try {
@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
                 .putExtra(Intent.EXTRA_TEXT, text)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri(name, uri));
-        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+        for (String pkg : new String[]{"com.whatsapp.w4b", "com.whatsapp"}) {
             try {
                 startActivity(new Intent(send).setPackage(pkg));
                 return;
