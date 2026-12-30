@@ -4,6 +4,8 @@ import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
 import { play } from '../play.js';
+const CONTROL = { pos: { fn: 'controlPos_' }, po: { fn: 'controlPo_' } }; // written like this, so that build-gas.mjs lets them be called from here
+const soon = (p, ms) => Promise.race([p.catch(e => console.error('control, pull: ' + e.message)), new Promise(r => setTimeout(r, ms))]);
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Planner', app: 'planner', code, india: true, formulas: true, other: 'SM/', wide: /^[A-Z][a-z]+ 20\d\d$/, ping: true,
   memoryOnly: /^(maint_(on|img)|usr_|ti_stock|due_ship|loghead_)/, bind: { 'inventory.travalate.workers.dev': 'INVENTORY', 'shipment.travalate.workers.dev': 'SHIPMENT' },
@@ -11,6 +13,13 @@ export const { worker, Book, PortalLink } = gasApp({
   portal: {
     list: E => people(E, 'Planner Users').filter(c => c(0) && !/^n/i.test(c(4))).map(c => ({ id: c(0), name: c(1) || c(0), role: c(3) || 'Viewer' })),
     token: (who, token, until) => [JSON.stringify({ u: who.id, x: until }), { local: { bp_token: token, bp_user: who.id } }],
+    /** For the Control Room (apps/control): which POs are in the Sheet, and entering one. Only our own Workers can ask this. */
+    more: {
+      controlPos: async book => { await book.turn; return book.run(c => c[CONTROL.pos.fn]()); },
+      /** What would happen with each PO. First what was typed in the Sheet by hand meanwhile is fetched. */
+      controlCheck: async (book, b) => { await book.turn; if (book.follow && book.follow.on) await soon(book.follow.pull(), 12000); return book.run(c => b.list.map(x => c[CONTROL.po.fn](x, false))); },
+      controlAdd: async (book, b) => { if (!book.live) throw new Error('The Planner is only a test copy here.'); await book.turn; return book.run(c => c[CONTROL.po.fn](b.x, true)); },
+    },
   },
   gate: { pin: ['login'], login: '', weak: /^(1234|0000|1111)$/, active: () => false }, // Planner.gs has its own login; here wrong PINs are also counted per internet connection
   // What the triggers in Apps Script did, India time (dailyTidy only works from 10 AM on, once a day).

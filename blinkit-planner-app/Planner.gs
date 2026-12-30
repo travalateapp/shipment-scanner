@@ -1278,8 +1278,8 @@ function qcFindPoCol_(sh, po) {
   return 0;
 }
 /** po: { po, wh, release, expiry, lines: [{ code, code2, qty, name }] }. Returns what was written. */
-function importQcPo(token, platform, po) {
-  const u = auth_(token, 'Planner');
+function importQcPo(token, platform, po) { return importQcPo_(auth_(token, 'Planner'), platform, po); }
+function importQcPo_(u, platform, po, from) {
   if (!po || !po.po || !(po.lines || []).length) throw new Error('Nothing to write: no PO number or no lines.');
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -1329,7 +1329,7 @@ function importQcPo(token, platform, po) {
     const wh1 = String(po.wh || '').trim() || String(sh.getRange(1, col).getValue() || '');
     sh.getRange(1, col, 3, 1).setValues([[wh1], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
     const keepPlan = (String(sh.getRange(2, col).getNote() || '').match(/ · Dispatch planned \d{4}-\d{2}-\d{2}/) || [''])[0];
-    sh.getRange(2, col).setNote((po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + ' from the PO PDF' : 'Added by ' + (u.name || u.id) + ' from the PO PDF') + keepPlan);
+    sh.getRange(2, col).setNote((po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + (from || ' from the PO PDF') : 'Added by ' + (u.name || u.id) + (from || ' from the PO PDF')) + keepPlan);
     // Only the SKU rows of this column change (this PO's quantity, or empty); other rows (notes, totals) stay as they are.
     const rows = Math.max(lastItemRow, 7), q = sh.getRange(7, col, rows - 6, 1).getValues();
     const itemRows = {}; Object.keys(rowOf).forEach(k => { itemRows[rowOf[k]] = 1; });
@@ -1760,6 +1760,63 @@ function importPdfRO(token, pdf, matchBatches, logOnly) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------------- Control Room (POs read from the portals) ---------------- */
+
+/*
+ * The Control Room (cloud/apps/control) asks these two over Cloudflare's inside connection; no web page can call them.
+ * They enter a PO of Zepto or Swiggy exactly as its PDF would (importQcPo_), but never touch one that is already here.
+ * Blinkit's ROs are not entered from there (Pramil, 30 Dec 2026): they are made in the Planner itself.
+ */
+const CONTROL_USER = { id: 'Control Room', name: 'Control Room' };
+/** Which POs are here: { Zepto: { number: 'in' }, Swiggy: … }. */
+function controlPos_() {
+  const out = { Zepto: {}, Swiggy: {} };
+  ['Zepto', 'Swiggy'].forEach(p => {
+    const sh = qcTabForWrite_(p.toLowerCase()), last = sh.getLastColumn();
+    if (last > 5) sh.getRange(2, 6, 1, last - 5).getValues()[0].forEach(v => { const po = String(v).trim(); if (po) out[p][po] = 'in'; });
+  });
+  return out;
+}
+/**
+ * One PO from a portal: x = { portal, po, location, released, expires, wh (chosen by hand), lines: [{ code, code2, qty, name }] }.
+ * write = false only says what would happen: { state, wh, whs, guess, tab, newRows, problem }. write = true enters it.
+ */
+function controlPo_(x, write) {
+  const po = String(x.po || '').trim(), p = String(x.portal), out = { portal: p, po: po, problem: '', newRows: [] };
+  if (p !== 'Zepto' && p !== 'Swiggy') throw new Error('Only POs of Zepto and Swiggy are entered from the Control Room.');
+  out.state = controlPos_()[p][po] || '';
+  if (out.state) return out;
+  const stop = m => { if (write) throw new Error(m); out.problem = m; return out; };
+  const lines = (x.lines || []).filter(l => Number(l.qty) > 0), chosen = String(x.wh || '').trim(), loc = String(x.location || '').trim();
+  if (!lines.length) return stop('Its items were not read yet.');
+  if (!x.released || !parseDate_(x.released)) return stop('Its release date was not read yet.');
+  const plat = p.toLowerCase(), sh = qcTabForWrite_(plat), v = sh.getDataRange().getValues();
+  out.tab = sh.getName().trim();
+  // The warehouse as this tab writes it: Zepto by the city code its places begin with, Swiggy by the letters its PO numbers begin with.
+  const begin = s => String(s).replace(/PO\d+$/i, '').toUpperCase(), names = {};
+  let wh = '';
+  for (let c = 5; c < (v[0] || []).length; c++) {
+    const w = String(v[0][c]).trim(), no = String(v[1][c]).trim(); if (!w || !no) continue;
+    names[w] = 1;
+    if (plat === 'zepto' ? /^[A-Z]{3}\b/i.test(loc) && w.slice(0, 3).toUpperCase() === loc.slice(0, 3).toUpperCase() && !/^\w/.test(w.slice(3)) : /PO\d+$/i.test(po) && begin(no) === begin(po)) wh = w; // the newest one
+  }
+  out.whs = Object.keys(names).sort(); out.wh = chosen || wh; out.guess = !out.wh && plat === 'swiggy' ? loc : '';
+  const known = {};
+  for (let i = 6; i < v.length; i++) {
+    const b = String(v[i][1]).trim(), e = String(v[i][4] == null ? '' : v[i][4]).trim(); if (!qcIsItem_(plat, v[i][0], b, e)) continue;
+    if (b) known[b.toLowerCase()] = 1; if (plat === 'zepto' && e) known['e:' + e] = 1;
+  }
+  const fresh = lines.filter(l => !((l.code2 && known['e:' + l.code2]) || (l.code && known[String(l.code).toLowerCase()])));
+  // A new row has to be one that this tab recognises as a SKU afterwards (Zepto: its long id in column B).
+  const bad = fresh.filter(l => !qcIsItem_(plat, 'x', l.code || l.code2, l.code2 || '')); // as importQcPo_ writes it
+  if (bad.length) return stop('Not in the ' + out.tab + ' tab yet, and its code is not known: ' + bad.map(l => l.name || l.code2 || l.code).join(', ') + '. Upload the PDF of this PO in the Planner.');
+  out.newRows = fresh.map(l => l.name || l.code2 || l.code);
+  if (!write) return out;
+  if (!out.wh) throw new Error('Choose the warehouse.');
+  importQcPo_(CONTROL_USER, plat, { po: po, wh: out.wh, release: x.released, expiry: x.expires, lines: lines }, ', read from the portal');
+  out.state = 'in'; return out;
 }
 
 /**

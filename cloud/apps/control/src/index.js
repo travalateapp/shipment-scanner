@@ -6,7 +6,7 @@ import { newCode } from '../../../shared/portal.js';
 import { portalLink, server } from '../../../shared/server.js';
 import { LIMITS, PLATFORMS } from '../public/rules.js';
 
-export const PORTALS = ['Blinkit', 'Zepto', 'Swiggy'], KINDS = ['pos', 'sales', 'stock', 'ads'];
+export const PORTALS = ['Blinkit', 'Zepto', 'Swiggy'], IN_SHEET = ['Zepto', 'Swiggy'], KINDS = ['pos', 'sales', 'stock', 'ads'];
 const STATES = ['ok', 'part', 'sign', 'bad', 'todo'], MIN = 60000, TRIES = 3, STUCK = 20 * MIN;
 const text = (v, n) => String(v ?? '').trim().slice(0, n), whole = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
 const date = v => (/^\d{4}-\d\d-\d\d$/.test(String(v)) ? String(v) : '');
@@ -29,17 +29,48 @@ async function home(cx, token) {
     rows(cx, 'SELECT portal, COUNT(*) AS n, SUM(ordered) AS units FROM pos WHERE open = 1 GROUP BY portal')]);
   return { today: localTime(cx).date, now: Date.now(), ...set, computers, runs, parts: await partsOf(cx, runs.map(r => r.id)), latest, open, portals: PORTALS, kinds: KINDS };
 }
+const PLANNER = 'The Planner', codesOf = cx => ask(cx, 'skuCodes', {}, 'SHIPMENT', 'The Shipment Manager').catch(e => ({ error: e.message, list: [] }));
+/** 'Zepto|924' → our Inventory SKU, from the SKU Master of the Shipment Manager. */
+const skuMap = codes => { const by = new Map(); codes.list.forEach(x => { for (const p of PORTALS) (x[p] || []).forEach(c => { const k = p + '|' + c; if (!by.has(k)) by.set(k, x.sku); }); }); return by; };
+const skuIn = (by, portal, ...codes) => codes.filter(Boolean).map(c => by.get(portal + '|' + c)).find(Boolean) || '';
 async function poList(cx, token, x = {}) {
   await user(cx, token); const portal = PORTALS.includes(x.portal) ? x.portal : '', q = text(x.q, 60).toLowerCase(), like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', from = Math.max(0, Math.min(1e5, Number(x.from) | 0));
-  const where = `(?1 = '' OR portal = ?1) AND (?2 = 0 OR open = 1) AND (?3 = '' OR lower(po || ' ' || location || ' ' || status) LIKE ?4 ESCAPE '\\' OR EXISTS (SELECT 1 FROM po_lines l WHERE l.portal = pos.portal AND l.po = pos.po AND lower(l.name || ' ' || l.code) LIKE ?4 ESCAPE '\\'))`, a = [portal, x.all ? 0 : 1, q, like];
-  const [list, n] = await Promise.all([rows(cx, `SELECT portal, po, status, open, location, ordered, received, released, expires, read_at FROM pos WHERE ${where} ORDER BY released DESC, po DESC LIMIT 25 OFFSET ?5`, ...a, from), row(cx, `SELECT COUNT(*) AS n FROM pos WHERE ${where}`, ...a)]);
-  return { rows: list, total: n.n, from };
+  const where = `(?1 = '' OR portal = ?1) AND (?2 = 0 OR open = 1) AND (?3 = '' OR lower(po || ' ' || location || ' ' || status) LIKE ?4 ESCAPE '\\' OR EXISTS (SELECT 1 FROM po_lines l WHERE l.portal = pos.portal AND l.po = pos.po AND (lower(l.name || ' ' || l.code) LIKE ?4 ESCAPE '\\' OR l.portal || '|' || l.code IN (SELECT value FROM json_each(?5)) OR l.portal || '|' || l.upc IN (SELECT value FROM json_each(?5)))))`;
+  const hits = q ? [...skuMap(await codesOf(cx))].filter(([, sku]) => sku.toLowerCase().includes(q)).map(([k]) => k) : [], a = [portal, x.all ? 0 : 1, q, like, JSON.stringify(hits)];
+  const [list, n, sheet, open] = await Promise.all([rows(cx, `SELECT portal, po, status, open, location, ordered, received, released, expires, read_at FROM pos WHERE ${where} ORDER BY released DESC, po DESC LIMIT 25 OFFSET ?6`, ...a, from), row(cx, `SELECT COUNT(*) AS n FROM pos WHERE ${where}`, ...a),
+    ask(cx, 'controlPos', {}, 'PLANNER', PLANNER).catch(e => ({ error: e.message })), rows(cx, "SELECT portal, po FROM pos WHERE open = 1 AND (?1 = '' OR portal = ?1) ORDER BY released, po", portal)]);
+  const state = r => (!IN_SHEET.includes(r.portal) ? '-' : sheet.error ? '' : sheet[r.portal][r.po] || 'no'); // 'in', 'no', '' = not known, '-' = Blinkit: its ROs are made in the Planner
+  return { rows: list.map(r => ({ ...r, sheet: state(r) })), total: n.n, from, sheetError: portal === 'Blinkit' ? '' : sheet.error || '', missing: open.filter(r => state(r) === 'no') };
 }
 
 /* ── Production: what to make and order ── */
 async function ask(cx, step, b = {}, app = 'PRODUCTION', name = 'Production') {
   let j; try { j = await (await cx.env[app].fetch('https://link/' + step, { method: 'POST', body: JSON.stringify(b), signal: AbortSignal.timeout(25000) })).json(); } catch (e) { console.error(name + ' ' + step + ': ' + e.message); throw new Error(name + ' does not answer right now. Please try again in a minute.'); }
   if (!j.ok) throw new Error(name + ': ' + j.error); return j.result;
+}
+
+/* ── POs of Zepto and Swiggy into the Blinkit Google Sheet, by the Planner's own rules ── */
+/** A PO as the Planner takes it. Zepto's lines have the material code; the long id beside it comes from the list of ids. */
+async function forSheet(cx, list) {
+  const j = JSON.stringify(list.map(x => [String(x.portal), String(x.po)])), IN = "(SELECT value->>0, value->>1 FROM json_each(?))";
+  const [pos, lines, ids, codes] = await Promise.all([rows(cx, `SELECT portal, po, open, location, ordered, received, released, expires FROM pos WHERE (portal, po) IN ${IN} ORDER BY released, po`, j), rows(cx, `SELECT portal, po, code, upc, name, qty FROM po_lines WHERE (portal, po) IN ${IN} AND qty > 0 ORDER BY code`, j), rows(cx, "SELECT id, code FROM ids WHERE portal = 'Zepto' AND code <> ''"), codesOf(cx)]);
+  const by = skuMap(codes), id = new Map(ids.map(x => [x.code, x.id]));
+  return pos.map(p => {
+    const l = lines.filter(i => i.portal === p.portal && i.po === p.po), units = l.reduce((a, i) => a + i.qty, 0), wh = text(list.find(x => x.portal === p.portal && x.po === p.po).wh, 80);
+    const problem = !p.open ? 'This PO is no longer open.' : !l.length ? 'Its items were not read yet. Press Read now in Settings.' : !p.released ? 'Its release date was not read yet. Press Read now in Settings.' : p.ordered != null && p.ordered !== units ? `Its items add up to ${units} pieces, but the PO has ${p.ordered}. Press Read now in Settings.` : '';
+    return { problem, units, received: p.received || 0, x: { portal: p.portal, po: p.po, location: p.location, released: p.released, expires: p.expires, wh, lines: l.map(i => ({ code: p.portal === 'Zepto' ? id.get(i.code) || '' : i.code, code2: p.portal === 'Zepto' ? i.code : '', qty: i.qty, name: skuIn(by, p.portal, i.code, i.upc) || i.name || i.code })) } };
+  });
+}
+const chosenPos = list => { if (!Array.isArray(list) || !list.length || list.length > 100) throw new Error('1 to 100 POs at a time.'); return list.filter(x => x && IN_SHEET.includes(x.portal)); };
+/** What would happen with each of these POs. Nothing is changed. */
+async function poCheck(cx, token, list) {
+  await user(cx, token); const all = await forSheet(cx, chosenPos(list)), good = all.filter(p => !p.problem), said = good.length ? await ask(cx, 'controlCheck', { list: good.map(p => p.x) }, 'PLANNER', PLANNER) : [];
+  return all.map(p => ({ portal: p.x.portal, po: p.x.po, location: p.x.location, units: p.units, lines: p.x.lines.length, received: p.received, state: '', newRows: [], problem: p.problem, ...(p.problem ? {} : said[good.indexOf(p)]) }));
+}
+/** One PO into the Sheet. Pressed twice, or the answer got lost: the Planner sees that it is there and leaves it. */
+async function poAdd(cx, token, x) {
+  await user(cx, token); const [p] = await forSheet(cx, chosenPos([x])); if (!p) throw new Error('This PO is no longer here.'); if (p.problem) throw new Error(p.problem);
+  const r = await ask(cx, 'controlAdd', { x: p.x }, 'PLANNER', PLANNER); return { already: r.tab === undefined, tab: r.tab || '', warnings: r.warnings || [] };
 }
 
 /* ── Morning list, profit, ads ── */
@@ -53,12 +84,11 @@ async function figures(cx, day) {
   const [list, days, ids, codes, at, newest] = await Promise.all([
     rows(cx, 'SELECT * FROM figures f WHERE sales_run = (SELECT MAX(sales_run) FROM figures WHERE portal = f.portal) OR stock_run = (SELECT MAX(stock_run) FROM figures WHERE portal = f.portal)'),
     rows(cx, 'SELECT portal, day, units, amount FROM sales_days WHERE day >= ? ORDER BY day', localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 75 * 864e5)).date),
-    rows(cx, 'SELECT portal, id, code, upc FROM ids'), ask(cx, 'skuCodes', {}, 'SHIPMENT', 'The Shipment Manager').catch(e => ({ error: e.message, list: [] })),
+    rows(cx, 'SELECT portal, id, code, upc FROM ids'), codesOf(cx),
     rows(cx, "SELECT portal, kind, MAX(at) AS at FROM parts WHERE kind IN ('sales', 'stock') AND state IN ('ok', 'part') GROUP BY portal, kind"),
     // The newest PO rate of every item. SQLite takes the other columns from the line with the MAX. A PO without its release date goes by its expiry.
     rows(cx, "SELECT l.portal, l.code, l.upc, l.price, l.po, p.released AS day, MAX(COALESCE(NULLIF(p.released, ''), p.expires)) AS last FROM pos p JOIN po_lines l ON l.portal = p.portal AND l.po = p.po WHERE l.price > 0 AND COALESCE(NULLIF(p.released, ''), p.expires) >= ? AND p.status NOT LIKE '%cancel%' AND p.status NOT LIKE '%reject%' GROUP BY l.portal, l.code", localTime(cx, new Date(Date.parse(day + 'T06:00:00Z') - 120 * 864e5)).date)]);
-  const by = new Map(), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
-  codes.list.forEach(x => { for (const p of PORTALS) (x[p] || []).forEach(c => { const k = p + '|' + c; if (!by.has(k)) by.set(k, x.sku); }); });
+  const by = skuMap(codes), other = new Map(ids.map(x => [x.portal + '|' + x.id, x])), last = {};
   list.forEach(x => { const l = last[x.portal] ||= { sales: 0, stock: 0 }; l.sales = Math.max(l.sales, x.sales_run); l.stock = Math.max(l.stock, x.stock_run); });
   const rates = newest.map(x => ({ portal: x.portal, sku: by.get(x.portal + '|' + x.code) || by.get(x.portal + '|' + x.upc) || '', price: x.price, po: x.po, day: x.day, last: x.last })).filter(x => x.sku), tax = Object.fromEntries(codes.list.filter(x => x.tax).map(x => [x.sku, x.tax]));
   return { error: codes.error || '', days, at, rates, tax, list: list.map(({ sales_run, stock_run, ...x }) => {
@@ -90,7 +120,7 @@ async function approve(cx, token, x) {
   await cx.db.prepare("UPDATE decisions SET state = 'done', done_at = ? WHERE id = ?").bind(Date.now(), r.id).run(); return { id: r.id };
 }
 const api = {
-  home, poList, board, approve,
+  home, poList, poCheck, poAdd, board, approve,
   async report(cx, token, id) { await user(cx, token); const r = await row(cx, `SELECT ${META}, body FROM reports WHERE id = ?`, Number(id)); if (!r) throw new Error('This report is no longer here.'); return r; },
   reject: (cx, token, x) => write(cx, async () => { await user(cx, token); x = x || {}; change(cx, "INSERT INTO decisions (key, kind, sku, platform, title, why, was, becomes, qty, place, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'no', ?)", need(x.key, 600, 'Nothing chosen.'), text(x.kind, 20), text(x.sku, 120), text(x.platform, 20), text(x.title, 300), text(x.why, 500), text(x.was, 60), text(x.to, 60), text(x.place, 400), Date.now()); return true; }),
   /** Pramil has made the change himself. */
@@ -126,7 +156,7 @@ const api = {
     change(cx, 'INSERT INTO reports (platform, name, from_day, to_day, level, clicks, spend, sales, orders, total, lines, body, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.platform, text(x.name, 120), from, to, x.level, amount(x.clicks, 'Clicks', 1e10) || 0, amount(x.spend, 'Spend', 1e10) || 0, amount(x.sales, 'Sales', 1e11) || 0, amount(x.orders, 'Orders', 1e9) || 0, amount(x.total, 'Total sales', 1e11), whole(x.lines) || 0, body, Date.now()); return true;
   }),
   removeReport: (cx, token, id) => write(cx, async () => { await user(cx, token); change(cx, 'DELETE FROM reports WHERE id = ?', Number(id)); return true; }),
-  async poLines(cx, token, portal, po) { await user(cx, token); return rows(cx, 'SELECT code, upc, name, qty FROM po_lines WHERE portal = ? AND po = ? ORDER BY name, code', String(portal), String(po)); },
+  async poLines(cx, token, portal, po) { await user(cx, token); const [l, codes] = await Promise.all([rows(cx, 'SELECT code, upc, name, qty FROM po_lines WHERE portal = ? AND po = ? ORDER BY name, code', String(portal), String(po)), codesOf(cx)]), by = skuMap(codes); return l.map(i => ({ ...i, sku: skuIn(by, String(portal), i.code, i.upc) })); },
   /** The daily timer: from any phone or computer. The office computer picks it up within 15 minutes. */
   setDaily: (cx, token, on, time) => write(cx, async () => {
     await user(cx, token); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) throw new Error('Choose a time.');
