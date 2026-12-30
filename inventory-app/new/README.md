@@ -1,7 +1,7 @@
 # The simpler Inventory (since 30 Dec 2026)
 
-`New.js` and `New.css` are put on top of `../InventoryForm.html` when the page is built (`cloud/apps/inventory/build-page.mjs`), in the
-style of the Shipment Manager. `InventoryForm.html` keeps the data, the saving and the rules; `New.js` replaces how the screens are drawn.
+`New.js` and `New.css` are put on top of `../InventoryForm.html` when the page is built (`cloud/apps/inventory/build-page.mjs`), laid out
+like the Shipment Manager but in its own colours (deep green and apricot: the first line of `New.css`) and with nothing moving on Home (Pramil, 30 Dec 2026). `InventoryForm.html` keeps the data, the saving and the rules; `New.js` replaces how the screens are drawn.
 The server (`../Code.gs`) is unchanged.
 
 - Five screens: Home, Stock, New entry, Reports, Entries. New item, People, Favourites, Packaging and My PIN are in Settings.

@@ -18,7 +18,7 @@ const b = await chromium.launch(), open = async (width, height, name, pin) => {
 const toast = p => p.waitForFunction(() => document.getElementById('nbToast') && document.getElementById('nbToast').className === 'on');
 
 let p = await open(1300, 900, 'Asha', '2222');
-assert.equal(await p.locator('#nbNav [aria-current]').innerText(), 'Home'); assert.match(await text(p, '.nbelt'), /240\s+On machines/); done('Home');
+assert.equal(await p.locator('#nbNav [aria-current]').innerText(), 'Home'); assert.match(await text(p, '.nfig'), /240\s+On machines/); done('Home');
 await p.fill('#nbFind', B); assert.equal(await p.evaluate(() => document.activeElement.id), 'snapshotSearchInput'); assert.equal(await p.locator('.nsl .nsr').first().getAttribute('data-open'), B); await p.fill('#snapshotSearchInput', '');
 await p.click(`.nsl [data-open="${A}"]`); assert.match(await text(p, '.none'), /<b>Imran\s+Late, due 01-12-2026\s+240/); assert.equal(await p.evaluate(() => appBack()), 'handled'); assert.equal(await p.locator('.none').count(), 0); done('Stock: find, one item, Back closes it');
 await p.click('[data-view=days]'); assert.equal(await p.locator('#snapshotTableBody tr').count(), m.all.length); await p.fill('#snapshotSearchInput', B); assert.equal(await p.locator('#snapshotTableBody tr:visible').count(), await p.evaluate(k => nbItems().filter(x => x.k.includes(k.toUpperCase())).length, B)); await p.fill('#snapshotSearchInput', '');

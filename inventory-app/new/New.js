@@ -1,5 +1,5 @@
 /* ===================== The simpler Inventory (see README.md in this folder) =====================
-   Drawn over InventoryForm.html, in the style of the Shipment Manager: the data, the saving and every rule stay in the functions there. */
+   Drawn over InventoryForm.html, laid out like the Shipment Manager, in its own colours: the data, the saving and every rule stay in the functions there. */
 const NB = { tab: 'dashboard', view: 'list', f: 'all', sort: 'az', sel: '', busy: false, err: '', out: null, top: null, set: 'People', mine: [], all: [], q: '', rep: 0 };
 const nb$ = id => document.getElementById(id), nbN = v => (Number(v) || 0).toLocaleString('en-IN');
 const nbE = s => escapeHtml_(s).replace(/'/g, '&#39;');
@@ -149,7 +149,7 @@ function nbHome() {
   const say = !got || !NB.out ? (NB.err ? '' : 'Loading…') : hot.length ? (hot.length === 1 ? nbE(hot[0].sku) + ' is' : nbMany(hot.length, 'item') + ' are') + ' finished or will be in 3 days.' : soon.length ? nbMany(soon.length, 'item') + ' will run out in the next two weeks.' : 'Nothing is running out.';
   const bars = (t, rows) => { const top = Math.max(1, ...(rows || []).map(r => r.qty)); return `<section class="ns"><h2>${t}</h2>${rows ? rows.map(r => `<button type="button" class="nbar" data-open="${nbE(r.sku)}"><span>${nbE(r.sku)}</span><b>${nbN(r.qty)}</b><i><u style="width:${Math.max(0, Math.round(r.qty / top * 100))}%"></u></i></button>`).join('') || '<p class="mut">Nothing in the last 7 days.</p>' : `<p class="mut">${NB.err ? 'Not loaded.' : 'Loading…'}</p>`}</section>`; };
   nb$('nbHome').innerHTML = `<div class="nh"><div><h1>${nbToday()}</h1><p>${say}</p></div></div>${NB.err ? nbWrong() : ''}
-    <section class="nbelt" aria-label="The stock now"><div>${cells.map(c => `<button type="button" data-f="${c[2]}"><b>${c[1] === null ? '–' : nbN(c[1])}</b><span>${c[0]}</span></button>`).join('')}</div><span class="belt" aria-hidden="true"><i></i><i></i><i></i></span></section>
+    <section class="nfig" aria-label="The stock now">${cells.map(c => `<button type="button" data-f="${c[2]}"><b>${c[1] === null ? '–' : nbN(c[1])}</b><span>${c[0]}</span></button>`).join('')}</section>
     <div class="n2"><div><section class="ns"><h2>Runs out first</h2>${soon.slice(0, 8).map(x => nbRow(x)).join('') || `<p class="mut">${got && NB.out ? 'Everything lasts longer than two weeks.' : NB.err ? 'Not loaded.' : 'Loading…'}</p>`}${soon.length > 8 ? `<button type="button" class="nlk" data-f="soon">Show all ${soon.length}</button>` : ''}</section></div>
     <aside><section class="nyel"><h2>Did stock move?</h2><p>Write it down now, so the count stays right.</p><div class="nbtns g2"><button type="button" class="nb1" data-take="Out">Goods out</button><button type="button" class="nb1" data-take="In">Goods in</button></div></section>
       ${bars('Went out most, 7 days', NB.top && NB.top.top5Shipped)}${bars('Came in most, 7 days', NB.top && NB.top.top5Incoming)}${bars('Most in stock', NB.top && NB.top.top5CurrentStock)}</aside></div>`;
