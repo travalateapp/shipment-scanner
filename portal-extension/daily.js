@@ -3,11 +3,11 @@
 import { blinkitPos, swiggyPos } from './logic.js';
 import { deaf, link, listen, SignIn } from './link.js';
 import { control } from './home.js';
-import { patterns, readAds } from './ads.js';
+import { blinkitAds, patterns, readAds } from './ads.js';
 
 /** What is read on each portal. A thing without a reader is not taught yet: its page still has to be looked at once. */
 const PLAN = [
-  { name: 'Blinkit', read: { pos: blinkitPos } },
+  { name: 'Blinkit', read: { pos: blinkitPos }, ads: blinkitAds, adsAt: 'brands.blinkit.com' },
   { name: 'Zepto', read: {} },
   { name: 'Swiggy', read: { pos: swiggyPos } },
 ], KINDS = ['pos', 'sales', 'stock', 'ads'];
@@ -16,7 +16,7 @@ async function portal(p, run, known, lessons) {
   const c = link(p.name, {}, () => {}), part = (kind, state, text, count = 0) => control({ do: 'part', run, portal: p.name, kind, state, text, count });
   let out = null; // signed out: the rest of this portal needs no try
   for (const kind of KINDS) {
-    if (kind === 'ads' && lessons.length) { await ads(p, run, lessons, part); continue; }
+    if (kind === 'ads' && (p.ads || lessons.length)) { await ads(p, run, p.ads ? [null] : lessons, part); continue; }
     if (!p.read[kind]) { await part(kind, 'todo', ''); continue; }
     if (out) { await part(kind, 'sign', out); continue; }
     try {
@@ -35,9 +35,9 @@ async function portal(p, run, known, lessons) {
 async function ads(p, run, lessons, part) {
   const c = link(p.name, {}, () => {}), notes = []; let n = 0, state = 'ok';
   for (const l of lessons) try {
-    const r = await readAds(c, l); if (!r.rows.length) throw new Error('No campaigns were found.'); if (r.rows.length > 4000) { r.rows = r.rows.slice(0, 4000); notes.push('Only the 4,000 lines with the highest spend were kept.'); }
+    const r = l ? await readAds(c, l) : await p.ads(c); if (!r.rows.length) throw new Error('No campaigns were found.'); if (r.rows.length > 4000) { r.rows = r.rows.slice(0, 4000); notes.push('Only the 4,000 lines with the highest spend were kept.'); }
     await control({ do: 'ads', run, portal: p.name, ...r }); n += r.rows.length; if (r.note) { notes.push(r.note); if (state === 'ok') state = 'part'; }
-  } catch (e) { if (e instanceof SignIn) { state = 'sign'; notes.push('Sign in to ' + new URL(l.page).hostname + ' on this computer.'); } else { if (state === 'ok') state = 'bad'; notes.push((e && e.message) || 'The ads could not be read.'); } }
+  } catch (e) { if (e instanceof SignIn) { state = 'sign'; notes.push('Sign in to ' + (l ? new URL(l.page).hostname : p.adsAt) + ' on this computer.'); } else { if (state === 'ok') state = 'bad'; notes.push((e && e.message) || 'The ads could not be read.'); } }
   c.close(); await part('ads', state, [...new Set(notes)].join(' '), n);
 }
 

@@ -159,7 +159,7 @@ const LEVELS = ['term', 'target', 'campaign'], OURS = { Blinkit: /(^|\.)blinkit\
 function cleanLesson(portal, x) {
   x = x || {}; let u; try { u = new URL(String(x.page)); } catch { u = null; } if (!u || u.protocol !== 'https:' || !OURS[portal].test(u.hostname) || u.href.length > 2000) throw new Error('This is not a page of ' + portal + '.'); u.hash = u.hash.startsWith('#/') ? u.hash : '';
   if (/token|otp|password|secret/i.test(u.search)) throw new Error('This address has a sign-in in it. Open the ads page from the menu of the portal and try again.');
-  const map = Object.fromEntries(Object.entries(x.map || {}).filter(([k, v]) => /^\w{2,12}$/.test(k) && typeof v === 'string').slice(0, 12).map(([k, v]) => [k, v.slice(0, 200)])); if (!map.campaign || !map.clicks || !map.spend || !['json', 'table'].includes(x.kind)) throw new Error('This list cannot be read.');
+  const map = Object.fromEntries(Object.entries(x.map || {}).filter(([k, v]) => /^\w{2,12}$/.test(k) && typeof v === 'string').slice(0, 12).map(([k, v]) => [k, v.slice(0, 200)])); if (!map.campaign || !(map.clicks || map.views) || !map.spend || !['json', 'table'].includes(x.kind)) throw new Error('This list cannot be read.');
   return JSON.stringify({ page: u.href, kind: x.kind, addr: text(x.addr, 1000), path: text(x.path, 300), map, div: x.div === 100 ? 100 : 1, span: [7, 14, 30].includes(x.span) ? x.span : 7 });
 }
 /** The extension's daily ad figures become a report, like an uploaded one. */

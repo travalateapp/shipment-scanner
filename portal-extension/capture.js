@@ -49,6 +49,7 @@
   const RULES = {
     'partner.instamart.in': (m, u) => u.hostname === 'picker.swiggy.com' && m === 'POST' && /\/(search[A-Za-z]*|search\/[a-z]+|listPurchaseOrderLines)$/.test(u.pathname),
     'seller.blinkit.com': (m, u) => u.hostname === 'seller.blinkit.com' && m === 'GET' && /\/inventories\/(shipment-view|shipment-items-details|shipment-document)$/.test(u.pathname),
+    'brands.blinkit.com': (m, u) => u.hostname === 'brands.blinkit.com' && m === 'POST' && /^\/adservice\/v1\/(advertisers\/campaigns|campaigns\/reports\/\d+)$/.test(u.pathname),
     'brands.zepto.co.in': (m, u, seen) => (m === 'GET' || (m === 'POST' && seen)) && /(^|\.)(zepto\.co\.in|zeptonow\.com|zepto\.com|zeptonow\.net)$/.test(u.hostname) &&
       !/(create|update|delete|remove|save|submit|cancel|raise|accept|reject|approve|upload|request-|login|logout|otp|password|invite|register)/i.test(u.pathname),
   };

@@ -1,7 +1,7 @@
 // Ads pages of Blinkit, Zepto and Swiggy. Nobody has written down how their lists look, so the extension is shown each page once ("Show it the ads page" in the
 // Control Room): it recognises the list of campaigns or keywords by the names of its fields, Pramil checks the totals, and what was learned (a "lesson") is kept
 // in the Control Room. After that daily.js reads the same list every day. No browser parts in here, so it can be tested on its own.
-import { at, day, flat, lists, turn, whole } from './logic.js';
+import { at, day, flat, lists, pool, whole } from './logic.js';
 
 /** Where the ads pages may be. The address of the page itself is part of the lesson. */
 export const HOSTS = { Blinkit: ['*.blinkit.com'], Zepto: ['*.zepto.co.in', '*.zeptonow.com'], Swiggy: ['*.instamart.in', '*.swiggy.com'] };
@@ -35,7 +35,7 @@ export function fields(rows) {
   for (const [f, res] of Object.entries(FIELD)) for (const re of res) { const k = keys.find(k => !Object.values(map).includes(k) && re.test(nameOf(k)) && some.some(r => (NUM.includes(f) ? amount(r[k]) !== null : typeof r[k] === 'string' && r[k].trim()))); if (k) { map[f] = k; break; } }
   if (map.sales2 && !/direct/.test(nameOf(map.sales))) delete map.sales2; if (map.orders2 && !/direct/.test(nameOf(map.orders || ''))) delete map.orders2; // the total already holds them
   if (map.sales) delete map.roas; else if (map.roas) map.sales = map.roas; // sales = spend × ROAS
-  if (!map.campaign && (map.target || map.term)) map.campaign = keys.find(k => /campaign/i.test(k)) || ''; if (!map.campaign || !map.clicks || !map.spend) return null; return map;
+  if (!map.campaign && (map.target || map.term)) map.campaign = keys.find(k => /campaign/i.test(k)) || ''; if (!map.campaign || !(map.clicks || (map.views && (map.sales || map.orders))) || !map.spend) return null; return map;
 }
 /** Rows → the lines the Control Room keeps: [campaign, group, target, match, term, sku, views, clicks, spend, sales, orders]. div: 100 when the page counts in paise. */
 export function lines(rows, map, div = 1) {
@@ -51,11 +51,15 @@ export const level = map => (map.term ? 'term' : map.target ? 'target' : 'campai
 /* ── The days in a request ── */
 const FROM = /(start|from|since|begin)|^(gte|min)$/i, TO = /(end|to|until|till)(_?(date|time|day|at|ts|timestamp|ms))?$|^(lte|max)$/i, isDate = v => { const d = day(v); return d > '2020' && d < '2100' ? d : ''; };
 const like = (old, d, end) => { const ms = Date.parse(d + 'T00:00:00+05:30') + (end ? DAY - 1000 : 0); if (typeof old === 'number' || /^\d{10,13}$/.test(old)) { const v = Number(old) < 1e11 ? Math.floor(ms / 1000) : ms; return typeof old === 'number' ? v : String(v); } if (/^\d{4}-\d\d-\d\d$/.test(old)) return d; if (/^\d{4}-\d\d-\d\dT/.test(old)) return /T(00:00:00|23:59:59)(\.\d+)?Z$/.test(old) ? d + old.slice(10) : /Z$/.test(old) ? new Date(ms).toISOString() : d + (end ? 'T23:59:59' : 'T00:00:00') + (/[+-]\d\d:\d\d$/.exec(old) || [''])[0]; if (/^\d{4}-\d\d-\d\d /.test(old)) return d + (end ? ' 23:59:59' : ' 00:00:00'); if (/^\d{8}$/.test(old)) return d.replace(/-/g, ''); if (/^\d\d-\d\d-\d{4}$/.test(old)) return d.split('-').reverse().join('-'); if (/^\d\d\/\d\d\/\d{4}$/.test(old)) return d.split('-').reverse().join('/'); return null; };
+/** 12/28/2026 or 28/12/2026? Undecided (05/06/2026): the way in which the last day is closest to today. */
+const usDates = l => { const p = l.filter(v => /^\d\d[-/]\d\d[-/]\d{4}$/.test(v)).map(v => v.split(/[-/]/)); if (p.some(x => +x[0] > 12)) return false; if (p.some(x => +x[1] > 12)) return true; if (!p.length) return false; const off = us => Math.max(...p.map(([a, b, y]) => Math.abs(Date.now() - Date.parse(us ? `${y}-${a}-${b}` : `${y}-${b}-${a}`)))); return off(true) < off(false); };
+const swap = v => String(v).replace(/^(\d\d)([-/])(\d\d)/, '$3$2$1');
 const read = v => (/^\d{8}$/.test(v) ? isDate(String(v).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3')) : /^\d\d[-/]\d\d[-/]\d{4}$/.test(v) ? isDate(String(v).split(/[-/]/).reverse().join('-')) : typeof v === 'number' && v < 1e9 ? '' : isDate(v));
 /** The first and last day in a request, and the same request for other days. null: the request does not say. */
 export function days(url, body) {
   const u = new URL(url), found = {}, sets = [], json = (() => { try { return body ? JSON.parse(body) : null; } catch { return null; } })();
-  const see = (k, v, set) => { if (typeof v !== 'string' && typeof v !== 'number') return; const f = FROM.test(k) ? 'from' : TO.test(k) ? 'to' : ''; if (!f) return; const d = read(v); if (!d || like(v, d, f === 'to') === null) return; found[f] ||= d; sets.push(p => set(like(v, p[f], f === 'to'))); };
+  const all = [...u.searchParams.values()]; (function walk(o) { if (o && typeof o === 'object') Object.values(o).forEach(v => (v && typeof v === 'object' ? walk(v) : all.push(String(v)))); })(json); const us = usDates(all), inUs = v => us && /^\d\d[-/]\d\d[-/]\d{4}$/.test(v);
+  const see = (k, v, set) => { if (typeof v !== 'string' && typeof v !== 'number') return; const f = FROM.test(k) ? 'from' : TO.test(k) ? 'to' : ''; if (!f) return; const d = read(inUs(v) ? swap(v) : v); if (!d || like(v, d, f === 'to') === null) return; found[f] ||= d; sets.push(p => { const x = like(v, p[f], f === 'to'); set(inUs(v) ? swap(x) : x); }); };
   [...u.searchParams].forEach(([k, v]) => see(k, v, x => u.searchParams.set(k, x))); (function walk(o) { if (o && typeof o === 'object') Object.entries(o).forEach(([k, v]) => (v && typeof v === 'object' ? walk(v) : see(k, v, x => { o[k] = x; }))); })(json);
   if (!found.from || !found.to || found.from > found.to) return null; return { from: found.from, to: found.to, make(p) { sets.forEach(s => s(p)); return { url: u.href, body: json ? JSON.stringify(json) : body }; } };
 }
@@ -81,4 +85,18 @@ export async function readAds(ctx, L) {
   if (d) { const q = d.make(want), r = await ctx.ask(T.i, q.url, q.body), rows = r.status === 200 && r.json ? at(r.json, L.path) : null; if (Array.isArray(rows)) { W = await all(q, r.json); got = want; } }
   if (!W) W = await all({}, T.json); const rows = lines(W.rows, L.map, div); if (!rows.length && own.length && got !== want) throw new Error('The ads list was empty.');
   return { rows, ...got, level: level(L.map), note: W.complete ? '' : 'Only the first lines could be read.' };
+}
+
+/* ── Blinkit: seen on 30 Dec 2026, so it needs no lesson ── */
+/** Blinkit counts no clicks: a keyword is paid per 1,000 views (CPM). The list has all campaigns; the keywords of each campaign are asked one by one. */
+export async function blinkitAds(ctx) {
+  const T = await ctx.wait('https://brands.blinkit.com/dashboard/all-campaigns', c => c.method === 'POST' && /\/v1\/advertisers\/campaigns$/.test(new URL(c.url).pathname) && Array.isArray(c.json.data?.campaigns)), want = period(SPAN), us = d => d.slice(5, 7) + '/' + d.slice(8) + '/' + d.slice(0, 4);
+  const u = new URL(T.url), days = { from_date: us(want.from), to_date: us(want.to) }, ask = async (path, body) => { for (const ms of [0, 1500, 5000]) { if (ms) await ctx.rest(ms); const r = await ctx.ask(T.i, u.origin + path, JSON.stringify(body)); if (r.status === 200 && r.json?.data) return r.json.data; } return null; };
+  const all = (await ask(u.pathname, { ...days, campaign_types: [] }))?.campaigns; if (!Array.isArray(all)) throw new Error('Blinkit did not give its campaigns.'); const run = all.filter(c => c.budget_consumed > 0), rows = [], failed = [];
+  await pool(run, 3, async c => {
+    const r = await ask(u.pathname.replace(/advertisers\/campaigns$/, 'campaigns/reports/' + Number(c.id)), days), got = r && Object.values(r.reporting || {}).filter(Array.isArray).flat().filter(x => x && x.budget_consumed > 0); if (!got || !got.length) { failed.push(c); return; }
+    if (got.every(x => x.direct_sales === undefined)) return; // banners: Blinkit gives views and clicks but no sales, so nothing can be said about them
+    const n = v => Number(v) || 0, name = String(c.campaign_name).trim().slice(0, 120); got.forEach(x => rows.push([name, '', String(x.keyword || x.category || x.category_name || x.asset_type || '').trim().slice(0, 120), String(x.match_type || '').replace(/_MATCH$/, ''), '', '', n(x.impressions), 0, n(x.budget_consumed), n(x.direct_sales) + n(x.indirect_sales), n(x.direct_quantities_sold) + n(x.indirect_quantities_sold)]));
+  });
+  return { rows: rows.sort((a, b) => b[8] - a[8]), ...want, level: 'target', note: failed.length ? `Only ${run.length - failed.length} of ${run.length} campaigns could be read.` : '' };
 }
