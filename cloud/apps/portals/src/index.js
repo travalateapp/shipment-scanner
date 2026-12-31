@@ -4,7 +4,7 @@ import { context, countTry, kvDel, later, nowIso, parseArray, parseJson, row, ro
 import { failPage, newCode } from '../../../shared/portal.js';
 import { together } from './match.js';
 
-/** login: false = the app has no names of its own. owner: true = only for Pramil: he always has it, and nobody can be given it. */
+/** login: false = the app has no names of its own. owner: true = Pramil always has it, and only he can give it to others (STAFF) or take it away. */
 export const APPS = [
   { id: 'travalbook', name: 'TravalBook', what: 'Tasks, chat and SOPs' }, { id: 'inventory', name: 'Inventory', what: 'Stock in and out' },
   { id: 'shipment', name: 'Shipment Manager', what: 'Shipments, GRN and debit notes' }, { id: 'planner', name: 'Planner', what: 'Blinkit, Swiggy and Zepto plans' },
@@ -12,7 +12,7 @@ export const APPS = [
   { id: 'po', name: 'Purchase Orders', what: 'POs and vendors', login: false }, { id: 'cashbook', name: 'Cash Book', what: 'Cash in and cash out' },
   { id: 'control', name: 'Control Room', what: 'Morning list, profit and ads', login: 'owner', owner: true },
 ];
-const DAY = 864e5, STAY = 30 * DAY, COOKIE = '__Host-portals', hex = n => newCode().slice(0, n), WITH_LOGIN = APPS.filter(a => a.login !== false), OPEN = APPS.filter(a => !a.owner), GIVEN = WITH_LOGIN.filter(a => !a.owner);
+const STAFF = 'staff', DAY = 864e5, STAY = 30 * DAY, COOKIE = '__Host-portals', hex = n => newCode().slice(0, n), WITH_LOGIN = APPS.filter(a => a.login !== false), OPEN = APPS.filter(a => !a.owner), GIVEN = WITH_LOGIN.filter(a => !a.owner);
 const appOf = id => APPS.find(a => a.id === id);
 class Out extends Error {}
 
@@ -43,8 +43,8 @@ async function who(cx) {
   if (r.until < Date.now() + STAY - DAY) { await cx.db.prepare('UPDATE sessions SET until = ? WHERE id = ?').bind(Date.now() + STAY, id).run(); cx.set = cookie(cx.cookie, STAY / 1000); }
   return (cx.me = { ...r, access: accessOf(r), blocks: parseArray(r.blocks) });
 }
-/** The apps with owner: true follow from being Pramil (people.owner), never from what is saved in a login. */
-const accessOf = r => { const a = parseJson(r.access, {}); for (const x of APPS) if (x.owner) { if (r.owner) a[x.id] = x.login; else delete a[x.id]; } return a; };
+/** The apps with owner: true: Pramil's own access follows from people.owner; for everybody else only STAFF counts, which cleanAccess lets only Pramil give. */
+const accessOf = r => { const a = parseJson(r.access, {}); for (const x of APPS) if (x.owner) { if (r.owner) a[x.id] = x.login; else if (a[x.id] !== STAFF) delete a[x.id]; } return a; };
 const signedIn = async cx => { const p = await who(cx); if (!p) throw new Out('Please sign in again.'); return p; };
 const admin = async cx => { const p = await signedIn(cx); if (!p.admin) throw new Error('Only an admin can do this.'); return p; };
 async function start(cx, id) {
@@ -60,16 +60,17 @@ async function mine(cx, p) {
 const home = async cx => { const p = await who(cx); if (!p) return { signedIn: false, setup: !(await row(cx, 'SELECT 1 AS x FROM people LIMIT 1')) }; return { signedIn: true, name: p.name, user: p.user, admin: !!p.admin, apps: await mine(cx, p) }; };
 
 /* ── Admin ── */
-const personOut = r => ({ id: r.id, name: r.name, user: r.user, admin: !!r.admin, owner: !!r.owner, active: !!r.active, access: parseJson(r.access, {}) });
+const personOut = r => ({ id: r.id, name: r.name, user: r.user, admin: !!r.admin, owner: !!r.owner, active: !!r.active, access: accessOf(r) });
 const everyone = async cx => (await rows(cx, 'SELECT * FROM people ORDER BY name COLLATE NOCASE')).map(personOut);
 /** The logins of all apps. One that does not answer is named, the others still come. */
 async function lists(cx) {
   const out = {}, away = []; await Promise.all(GIVEN.map(async a => { try { out[a.id] = await ask(cx, a.id, 'list'); } catch { away.push(a.name); } }));
   return { logins: Object.fromEntries(GIVEN.filter(a => out[a.id]).map(a => [a.id, out[a.id]])), away };
 }
-async function cleanAccess(cx, access, before) {
+async function cleanAccess(cx, access, before, me, forOwner) {
   const own = (await links(cx)).map(l => 'link:' + l.id), out = {};
-  for (const [k, v] of Object.entries(access && typeof access === 'object' ? access : {})) { if (!v) continue; const a = appOf(k); if (a && a.owner) continue; if (a ? a.login === false : own.includes(k)) out[k] = '1'; else if (a) out[k] = String(v).slice(0, 200); else if (before[k]) continue; else throw new Error('Unknown app.'); }
+  for (const [k, v] of Object.entries(access && typeof access === 'object' ? access : {})) { if (!v) continue; const a = appOf(k); if (a && a.owner) { if (me.owner && !forOwner) out[k] = STAFF; continue; } if (a ? a.login === false : own.includes(k)) out[k] = '1'; else if (a) out[k] = String(v).slice(0, 200); else if (before[k]) continue; else throw new Error('Unknown app.'); }
+  if (!me.owner) for (const a of APPS) if (a.owner && before[a.id] === STAFF) out[a.id] = STAFF; // another admin saves this person: it stays as Pramil set it
   return out;
 }
 const api = {
@@ -109,7 +110,7 @@ const api = {
     goodPassword(password); const others = await rows(cx, 'SELECT sid FROM sessions WHERE person = ? AND id <> ?', p.id, p.s_id); later(cx, Promise.all(others.map(o => close(cx, p.id + '-' + o.sid)))); // the other phones and computers are signed out
     const salt = hex(32); await cx.db.batch([cx.db.prepare('UPDATE people SET hash = ?, salt = ? WHERE id = ?').bind(await fingerprint(cx, password, salt), salt, p.id), cx.db.prepare('DELETE FROM sessions WHERE person = ? AND id <> ?').bind(p.id, p.s_id)]); return true;
   },
-  async people(cx) { await admin(cx); return { people: await everyone(cx), links: await links(cx), apps: OPEN.map(({ id, name, login }) => ({ id, name, login: login !== false })) }; },
+  async people(cx) { const me = await admin(cx); return { people: await everyone(cx), links: await links(cx), apps: (me.owner ? APPS : OPEN).map(({ id, name, login, owner }) => ({ id, name, login: login !== false && !owner, owner: !!owner })) }; },
   /** The logins in every app, and who could get a login here. */
   async logins(cx) {
     await admin(cx); const { logins, away } = await lists(cx), used = new Set((await everyone(cx)).flatMap(p => Object.entries(p.access).map(([a, l]) => a + ' ' + l)));
@@ -120,9 +121,10 @@ const api = {
     const me = await admin(cx); x = x || {}; const name = String(x.name || '').trim().slice(0, 80), user = goodUser(x.user), old = x.id ? await row(cx, 'SELECT * FROM people WHERE id = ?', String(x.id)) : null;
     if (x.id && !old) throw new Error('This person is no longer here.'); if (!name) throw new Error('Enter a name.');
     const taken = await row(cx, 'SELECT id FROM people WHERE user = ?', user); if (taken && !(old && old.id === taken.id)) throw new Error('The User ID "' + user + '" is already taken.');
-    const was = old ? parseJson(old.access, {}) : {}, access = await cleanAccess(cx, x.access, was), isAdmin = x.admin === true, active = x.active !== false;
+    const was = old ? parseJson(old.access, {}) : {}, access = await cleanAccess(cx, x.access, was, me, !!(old && old.owner)), isAdmin = x.admin === true, active = x.active !== false;
     if (old && old.id === me.id && (!isAdmin || !active)) throw new Error('You cannot take away your own admin access.');
     if (old && old.owner && old.id !== me.id) throw new Error('Only Pramil can change this login.');
+    const special = APPS.find(a => a.owner && was[a.id] === STAFF); if (special && x.password && !me.owner && old.id !== me.id) throw new Error('Only Pramil can set a new password for this person, because they can open the ' + special.name + '.'); // or an admin could sign in as them
     if (!old || x.password) goodPassword(x.password); const salt = !old || x.password ? hex(32) : old.salt, hash = !old || x.password ? await fingerprint(cx, String(x.password), salt) : old.hash;
     let away = [];
     if (!old) await cx.db.prepare('INSERT INTO people (id, name, user, hash, salt, admin, active, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hex(12), name, user, hash, salt, isAdmin ? 1 : 0, active ? 1 : 0, JSON.stringify(access), nowIso()).run();

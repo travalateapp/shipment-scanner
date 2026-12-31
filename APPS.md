@@ -11,7 +11,7 @@
 | 7 | Blinkit Shipment Planner (live on Cloudflare since 26 Dec 2026: `cloud/apps/planner/`) | `blinkit-planner-app/` (+ hosted copy `planner/`, Android app `planner-android/`) | Yes, once set up (`deploy-blinkit-planner.yml`); Android APK: `planner-apk.yml` |
 | 8 | Travalate Cash Book, on Cloudflare: https://cashbook.travalate.workers.dev | `cloud/apps/cashbook/`, page `cashbook-app/Index.html` (+ Android app `cashbook-android/`) | Yes (`deploy-cashbook-cloud.yml`); Android APK: `cashbook-apk.yml` |
 | 9 | Portals: one sign-in for all apps, on Cloudflare: https://portals.travalate.workers.dev | `cloud/apps/portals/` | Yes (`deploy-portals-cloud.yml`) |
-| 10 | Control Room, only for Pramil (opened from Portals): https://control.travalate.workers.dev | `cloud/apps/control/` | Yes (`deploy-control-cloud.yml`) |
+| 10 | Control Room, for Pramil and the people he gives it to (opened from Portals): https://control.travalate.workers.dev | `cloud/apps/control/` | Yes (`deploy-control-cloud.yml`) |
 
 How the apps talk to each other: Portals → every app (opens it signed in, `cloud/shared/portal.js`), Shipment Manager → Inventory (shipped stock), Production → Inventory
 (`productionIn`, `setInProduction`); both use the same shared secret (kept only in Apps Script, `XXXX` here).
