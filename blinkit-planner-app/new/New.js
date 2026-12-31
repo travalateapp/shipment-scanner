@@ -206,6 +206,41 @@
     var p = v.split('|'); S.manual = [{ item: p[1], qty: p[2] }]; nvGo('orders', { sub: 'pdf' });
     if (!$('mWh')) return; $('mWh').value = p[0]; if ($('mWh').value !== p[0]) $('mWh').value = ''; $('mWh').closest('details').open = true;
     $('app').querySelector('.nh').insertAdjacentHTML('afterend', '<div class="msg info">' + esc(skuOf(p[1]) || p[1]) + ' at ' + esc(shWh(p[0])) + ': ' + fmt(Number(p[2])) + ' units on their way have no RO here. Add the R.O. PDF if you have it. If not, check the quantity below and save it by hand.</div>');
+    // The same item on an open RO of the same city's other warehouse: Blinkit may have moved that RO here.
+    var city = function (w) { return shWh(w).trim().split(/\s+/)[0].toLowerCase(); }, seen = {}, from = !can('Planner') ? [] : (S.boot.openROs || []).filter(function (r) { return Number(r.item) === Number(p[1]) && r.roNo && PlanCore.whNorm(r.wh) !== PlanCore.whNorm(p[0]) && city(r.wh) === city(p[0]) && !seen[r.roNo] && (seen[r.roNo] = 1); }).slice(0, 3);
+    if (!from.length) return;
+    $('app').querySelector('.msg.info').insertAdjacentHTML('afterend', from.map(function (r) { return '<div class="msg info mvh"><span>Did Blinkit move RO ' + esc(r.roNo) + ' from ' + esc(shWh(r.wh)) + ' to ' + esc(shWh(p[0])) + '?</span><button class="btn p" data-mv="' + esc(r.roNo) + '">Move it</button></div>'; }).join(''));
+    Array.prototype.forEach.call($('app').querySelectorAll('[data-mv]'), function (b) { b.onclick = function () { nvMove(b.getAttribute('data-mv'), p[0]); }; });
+  }
+  /** Blinkit moved an RO to another warehouse under a new number: one save moves it here, in the Blinkit Sheet and in the Shipment Manager. */
+  function nvMove(no, to) {
+    var rs = (S.boot.openROs || []).filter(function (r) { return String(r.roNo).trim() === String(no).trim(); }); if (!rs.length) { toast('RO ' + no + ' is not open any more.', 5000); return; }
+    var old = rs[0].wh, units = rs.reduce(function (a, r) { return a + Number(r.qty || 0); }, 0), okGst = false, list = (S.boot.warehouses || []).filter(function (w) { return PlanCore.whNorm(w) !== PlanCore.whNorm(old); });
+    openModal('<div class="pou mv"><h2>Move to another warehouse</h2><p class="muted">For an RO that Blinkit itself moved, with the same quantities. RO ' + esc(no) + ', ' + esc(shWh(old)) + ', ' + fmt(units) + ' units.</p>' +
+      '<label>New warehouse' + poSel('mvW', 0, list, to || '') + '</label><label>New RO number<input type="text" id="mvNo" inputmode="numeric" autocomplete="off"></label><div id="mvAsk"></div>' +
+      '<p class="muted small">Changes Orders, the Blinkit Sheet and the Shipment Manager together. Dates, shipped quantities and the invoice number stay. Stock is not taken again.</p><div id="mvMsg" aria-live="polite"></div>' +
+      '<div class="pf"><button class="btn" id="mvX">Cancel</button><button class="btn p" id="mvGo">Move everything</button></div></div>');
+    $('modalBox').style.maxWidth = '520px'; var box = $('modalBox'), w = box.querySelector('.mvW'), go = $('mvGo'), say = function (t, k) { $('mvMsg').innerHTML = t ? msgs([t], k || 'bad') : ''; };
+    $('mvX').onclick = closeModal; $('mvNo').focus();
+    w.onchange = function () { okGst = false; $('mvAsk').innerHTML = ''; go.textContent = 'Move everything'; say(''); };
+    go.onclick = function () {
+      var n = $('mvNo').value.replace(/\s+/g, ''), sm = box.querySelector('.mvS');
+      if (!w.value) { nvShake(w); say('Choose the new warehouse.'); return; }
+      if (!/^\d{6,20}$/.test(n) || n === String(no).trim()) { nvShake($('mvNo')); say(n === String(no).trim() ? 'This is the old RO number. Enter the new one.' : 'Enter the new RO number, digits only.'); return; }
+      if (sm && !sm.value) { nvShake(sm); say('Choose the warehouse in the Shipment Manager.'); return; }
+      say(''); go.disabled = $('mvX').disabled = true; go.textContent = 'Moving…';
+      // After the saves that are still on their way.
+      SQ.chain.then(function () { return apiCall('moveRo', [S.token, { roNo: no, newNo: n, wh: w.value, smWh: sm ? sm.value : '', okGst: okGst }]); }).then(function (r) {
+        if (r.ask) {
+          go.disabled = $('mvX').disabled = false; go.textContent = 'Move everything';
+          if (r.ask === 'gst') { okGst = true; go.textContent = 'Move anyway'; say(r.message, 'warn'); } else { $('mvAsk').innerHTML = '<label>Warehouse in the Shipment Manager' + poSel('mvS', 0, r.warehouses, '') + '</label>'; say(r.message, 'warn'); }
+          return;
+        }
+        closeModal(); SQ.v++; adoptServer(r); S.tidyWanted = true; NV.busyOn = '';
+        toast('RO ' + no + ' is now RO ' + n + ' at ' + shWh(r.wh) + '.' + (r.warnings.length ? ' ' + r.warnings.join(' ') : ''), r.warnings.length ? 12000 : 5000);
+        if (to) nvGo('stock', { stock: 'noro' }); else { var c = nvCards(true).filter(function (x) { return x.p === 'blinkit' && String(x.no) === n; })[0]; if (c) NV.sel = c.key; drawLog(); }
+      }, function (e) { go.disabled = $('mvX').disabled = false; go.textContent = okGst ? 'Move anyway' : 'Move everything'; say(e.message); });
+    };
   }
   renderAdd = function () {
     OLD.renderAdd();
@@ -575,7 +610,7 @@
         tbl(rs.map(function (r) { return '<tr data-k="' + esc(r.key) + '"' + (r.status === 'Cancelled' ? ' class="off"' : '') + '><th scope="row">' + esc(r.sku || 'No SKU') + '<small>' + r.item + ' · ' + esc(r.group || 'no group') + (r.status === 'Cancelled' ? ' · cancelled' : '') + '</small>' +
           (r.shortQty ? '<small class="badt">' + fmt(r.shortQty) + ' not sent</small>' + (edit ? '<input type="text" class="oWhy" maxlength="500" placeholder="Why not sent?" value="' + esc(r.shortNote || '') + '">' : r.shortNote ? '<small>Why: ' + esc(r.shortNote) + '</small>' : '') : '') + '</th><td class="right">' + (edit && live && r.status !== 'Cancelled' && c.stage !== 'done' ? '<input type="number" class="oQ" min="1" inputmode="numeric" aria-label="Ordered" value="' + r.qty + '">' : fmt(r.qty)) + '</td><td class="right">' + (r.shippedQty != null && r.shippedQty !== '' && (r.shippedOn || r.status === 'Delivered') ? fmt(r.shippedQty) : '–') + '</td></tr>'; }), ['Item', 'Ordered', 'Shipped']) +
         '<p class="muted small">' + (tabs.length ? 'In the Blinkit Sheet: ' + esc(tabs.join(', ')) : 'Not in a month tab') + (rs[0].createdBy ? ' · made by ' + esc(rs[0].createdBy) : '') + '</p>' +
-        (edit ? '<details class="more in"><summary>Other changes</summary><div>' + (live ? '<label class="ck">Change the stage <select id="oSt"><option value="">Choose…</option><option value="Planned">Draft, not on Blinkit yet</option><option value="Created">On Blinkit, not shipped</option><option value="Shipped">Shipped</option><option value="Delivered">Delivered</option></select></label><button class="btn hold" id="oOff"><i></i><span>Hold to cancel this order</span></button>' : '<button class="btn" id="oUndo">Put it back as an open order</button>') + '</div></details>' : '');
+        (edit ? '<details class="more in"><summary>Other changes</summary><div>' + (live ? '<label class="ck">Change the stage <select id="oSt"><option value="">Choose…</option><option value="Planned">Draft, not on Blinkit yet</option><option value="Created">On Blinkit, not shipped</option><option value="Shipped">Shipped</option><option value="Delivered">Delivered</option></select></label>' + (c.no && c.stage !== 'done' ? '<button class="btn" id="oMove">Moved to another warehouse</button>' : '') + '<button class="btn hold" id="oOff"><i></i><span>Hold to cancel this order</span></button>' : '<button class="btn" id="oUndo">Put it back as an open order</button>') + '</div></details>' : '');
       if (edit) nvOneWire(c, rs, g);
     }
     if ($('oBack')) $('oBack').onclick = function () { NV.sel = ''; drawLog(); window.scrollTo(0, 0); };
@@ -605,6 +640,7 @@
     };
     if ($('oNext')) $('oNext').onclick = function () { if (c.stage === 'draft') nvSave(c, { status: 'Created' }, shWh(c.wh) + ' is on Blinkit.'); else when(c.stage === 'road' ? 'Delivered' : 'Shipped'); };
     if ($('oSt')) $('oSt').onchange = function () { var v = this.value; if (!v) return; if (v === 'Shipped' || v === 'Delivered') { when(v); $('oWhen').scrollIntoView({ block: 'nearest' }); return; } var s = this; appConfirm('Change ' + who + ' to “' + s.options[s.selectedIndex].text + '”?', 'Change', 'p').then(function (ok) { if (ok) nvSave(c, { status: v }, 'Changed.'); else s.value = ''; }); };
+    if ($('oMove')) $('oMove').onclick = function () { nvMove(c.no, ''); };
     if ($('oUndo')) $('oUndo').onclick = function () { appConfirm('Put ' + who + ' back as an open order? Its quantities go back into the month tab.', 'Put it back', 'p').then(function (ok) { if (ok) nvSave(c, { status: 'Created' }, 'Open again.'); }); };
     if ($('oOff')) nvHold($('oOff'), function () { nvSave(c, { status: 'Cancelled' }, shWh(c.wh) + ' cancelled.'); });
     box.onchange = function (e) { if (!e.target.classList.contains('oWhy')) return; var k = e.target.closest('tr').getAttribute('data-k'), v = e.target.value.trim(); mergeLogRows(applyLocal(function (r) { return r.key === k; }, { shortNote: v })); bgSave('updateROLine', [S.token, k, { shortNote: v }]); };
