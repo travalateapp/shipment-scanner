@@ -437,11 +437,12 @@ const PT_NAMES = ['Blinkit', 'Zepto', 'Swiggy'], PT_VERSION = '0.5.2', PT_ZIP = 
 const PT = { S: {}, data: {}, step: '', msg: '', bad: false, sum: null, run: 0, heard: 0, watch: 0, report: null };
 const PT_WEB = navigator.brave ? 'Brave' : 'Chrome'; // Brave calls itself Chrome everywhere else
 function ptMay() { return !nbPhone() && hasModule_('PORTAL_UPDATE'); }
+showApp = (old => function () { old(); if (window.top !== window) return; let at = 0; try { at = Number(sessionStorage.getItem('pt_go')); sessionStorage.removeItem('pt_go'); } catch (e) { /* no storage */ } if (Date.now() - at < 60000) setTimeout(ptOpen, 800); })(showApp);
 function ptTell(msg) { window.postMessage({ to: 'tvl-ext', msg }, location.origin); }
 function ptOpen() {
   if (!ptMay()) return; const v = document.documentElement.dataset.portals || '', old = v && v.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0) < PT_VERSION.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0);
-  // Shown inside Portals the extension cannot reach this page: it works in a browser tab of its own.
-  if (!v && window.top !== window) return nbSheet('Update from portals', '<p>This works only when the Shipment Manager has its own browser tab. Press the button, then press Update from portals again there.</p><div class="nbtns"><button type="button" class="nb1" data-do="ptpop">Open in its own tab</button></div>');
+  // Shown inside Portals the extension cannot reach this page: the app moves into a browser tab of its own and goes on there (showApp below).
+  if (!v && window.top !== window) { try { sessionStorage.setItem('pt_go', String(Date.now())); } catch (e) { /* then it is pressed again there */ } window.parent.postMessage({ to: 'portals', what: 'pop' }, 'https://portals.travalate.workers.dev'); return; }
   if (!v || old) return nbSheet('Update from portals', `<p>${old ? 'This computer has an old version of the reader. Please replace it.' : 'This computer needs a small extension in ' + PT_WEB + ' that reads the three portals. You add it once.'}</p><ol class="npt"><li><a href="${PT_ZIP}">Download the extension</a> and unpack the file into ${old ? 'the folder of the old one, replacing its files' : 'a folder that stays there, for example in Documents'}.</li><li>Open <b>${PT_WEB.toLowerCase()}://extensions</b> in ${PT_WEB}${old ? ' and click the round arrow on <b>Travalate portals</b>. Its version must then be ' + PT_VERSION + '.' : ' and switch on <b>Developer mode</b> (top right).'}</li>${old ? '' : '<li>Click <b>Load unpacked</b> and choose the unpacked folder.</li>'}<li>Come back here and reload this page.</li></ol><p class="mut">The extension uses the portal sign-ins of this ${PT_WEB}${PT_WEB === 'Brave' ? ', so sign in to the three portals in Brave too' : ''}. It only reads and never changes anything on a portal.</p>`);
   nbSheet('Update from portals', '<div id="nbPT"></div>'); if (PT.step === 'read' || PT.step === 'save' || PT.step === 'check' || PT.step === 'ready') return ptDraw(); ptStart(PT_NAMES);
 }
@@ -489,7 +490,7 @@ const NB_DO = {
   delbox: () => { const go = () => { PK.boxes.splice(PK.box, 1); if (!PK.boxes.length) PK.boxes = [[]]; PK.box = Math.min(PK.box, PK.boxes.length - 1); PK.ask = false; nbDraftKeep(); nbDraw(); }; if (PK.boxes[PK.box].length) showConfirmModal_('Take box ' + (PK.box + 1) + ' away? Its items go back to the list.', 'Remove box', go); else go(); },
   more: () => { NB.more += 20; nbDraw(); }, older: () => loadOlderShipments_(), clearq: () => { nb$('nbFind').value = ''; nbSearch(''); }, pick: () => openPicklistModal_(), unpick: () => { clearPicklistSelection_(); nbDraw(); }, podcheck: () => openPodCheckList_(), loose: () => openUnlinkedDnPopup_(NB.m === 'ships' ? NB.q : ''),
   unsel: () => { NB.sel = ''; nbDraw(); bkSoon(); }, dntable: () => { NB.dnTable = !NB.dnTable; nbDraw(); }, dnfresh: () => { loadGrnDnDashboard_(true, true); nbDraw(); }, dnmore: () => { NB.dnMore += 30; nbDraw(); },
-  ptpop: () => { nbSheetShut(); window.parent.postMessage({ to: 'portals', what: 'pop' }, 'https://portals.travalate.workers.dev'); }, portals: () => ptOpen(), ptgo: () => ptStart(PT_NAMES), ptsave: () => ptSave(true), ptrep: () => navigator.clipboard.writeText(JSON.stringify(PT.report, null, 1)).then(() => nbHint('Report copied.'), () => nbHint('Could not copy.', true)),
+  portals: () => ptOpen(), ptgo: () => ptStart(PT_NAMES), ptsave: () => ptSave(true), ptrep: () => navigator.clipboard.writeText(JSON.stringify(PT.report, null, 1)).then(() => nbHint('Report copied.'), () => nbHint('Could not copy.', true)),
   update: () => ShipmentApp.checkUpdate(), out: () => showConfirmModal_('Log out?', 'Log out', doLogout),
 };
 const NB_ONE = {

@@ -11131,7 +11131,8 @@ function initQzTrayForLabels_() {
     return qz.websocket.disconnect().catch(function () {}).then(function () { return qz.websocket.connect(); });
   }
 
-  withTimeout(connectQz_(), 8000, 'qz.websocket.connect()').then(() => {
+  // Inside Portals the browser first asks whether Portals may reach this computer: leave time to answer.
+  withTimeout(connectQz_(), window.top !== window ? 45000 : 8000, 'qz.websocket.connect()').then(() => {
     qzLabelConnected_ = true;
     if (hint) hint.textContent = 'QZ Tray connected, listing printers…';
     return withTimeout(qz.printers.find(), 8000, 'qz.printers.find()');
