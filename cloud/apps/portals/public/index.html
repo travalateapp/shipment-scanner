@@ -299,10 +299,10 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   async function edit(p) {
     if (!LG) { say('Looking through your apps, one moment…'); await loadLogins(); } if (!AD) return;
     const d = $('dlg'), isNew = !p.id, mine = !isNew && p.user === ME.user, others = AD.people.filter(x => x.id !== p.id);
-    const pick = a => { if (!a.login) return `<label class="ck"><input type="checkbox" name="a:${esc(a.id)}" ${p.access[a.id] ? 'checked' : ''}>Can open it</label>`;
+    const pick = a => { if (!a.login) return `<label class="ck"><input type="checkbox" name="a:${esc(a.id)}" ${p.access[a.id] ? 'checked' : ''}>${a.owner ? 'Can open it. Sees and changes everything there, also costs and profit' : 'Can open it'}</label>`;
       const list = (LG.logins[a.id] || []).slice().sort((x, y) => x.name.localeCompare(y.name)), cur = p.access[a.id] || '', known = !cur || list.some(x => x.id === cur);
       return `<select name="a:${esc(a.id)}" aria-label="${esc(a.name)}"><option value="">${(p.many || []).includes(a.id) ? 'Several with this name: choose one' : 'No access'}</option>${known ? '' : `<option value="${esc(cur)}" selected>${LG.logins[a.id] ? 'Login no longer active there' : 'As it is (app not reachable)'}</option>`}${list.map(x => { const by = others.find(o => o.access[a.id] === x.id); return `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)} · ${esc(x.role)}${by ? ' (used by ' + esc(by.name) + ')' : ''}</option>`; }).join('')}</select>`; };
-    const list = AD.apps.concat(AD.links.map(l => ({ id: 'link:' + l.id, name: l.name, login: false }))), locked = p.owner && !mine;
+    const list = AD.apps.filter(a => !(a.owner && p.owner)).concat(AD.links.map(l => ({ id: 'link:' + l.id, name: l.name, login: false }))), locked = p.owner && !mine;
     d.onclose = null; d.innerHTML = `<form autocomplete="off"><h2>${isNew ? 'New login' : esc(p.name)}</h2><p class="err" hidden></p>
       <div class="two"><label>Name<input name="name" value="${esc(p.name)}" required></label><label>User ID<input name="user" value="${esc(isNew ? (p.name ? freeUser(p.name) : '') : p.user)}" autocapitalize="none" spellcheck="false" required></label></div>
       <label>${isNew ? 'Password' : 'New password'} <span class="mut">${isNew ? '(at least 6 characters)' : '(leave empty to keep the old one)'}</span><span class="pw"><input name="pw" value="${isNew ? newPw() : ''}" autocapitalize="none" spellcheck="false" ${isNew ? 'required' : ''}><button type="button" class="b2" id="mk">Make one</button></span></label>

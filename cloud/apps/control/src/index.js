@@ -1,6 +1,6 @@
 // The Control Room: what the portals show, read every day by the Chrome extension on an office computer (portal-extension/daily.js).
 // The morning list, profit per SKU and ad suggestions are worked out in the page (public/rules.js) from what is kept here and what Production says.
-// The page opens from Portals, only for Pramil; the extension comes in with its own key at /collect.
+// The page opens from Portals, for Pramil and the people he gives it to there; the extension comes in with its own key at /collect.
 import { change, metas, nowIso, parseJson, row, rows, sha256, localTime, setMeta, write } from '../../../shared/lib.js';
 import { newCode } from '../../../shared/portal.js';
 import { portalLink, server } from '../../../shared/server.js';
@@ -281,7 +281,7 @@ const app = {
   name: 'Control Room', api, reads: 'home notes poList poLines board report approve again undo', user, sheets: {},
   /** One login. Portals opens it only for its owner, Pramil, and offers it to nobody else (owner: true in apps/portals/src/index.js). */
   portal: {
-    list: async () => [{ id: 'owner', name: 'Pramil', role: 'Owner' }],
+    list: async () => [{ id: 'owner', name: 'Pramil', role: 'Owner' }, { id: 'staff', name: 'Given by Pramil', role: 'Staff' }], // both see and do everything
     async login(cx, id, token) { await cx.db.batch([cx.db.prepare('DELETE FROM sessions WHERE until < ?').bind(Date.now()), cx.db.prepare('INSERT INTO sessions (token, person, until) VALUES (?, ?, ?)').bind(token, id, Date.now() + 30 * 864e5)]); return { local: { control_token: token } }; },
   },
 };

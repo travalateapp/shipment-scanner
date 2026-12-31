@@ -1,7 +1,8 @@
 # Control Room
 
-One page from which Pramil runs the day: https://control.travalate.workers.dev. It opens **only from Pramil's own Portals login**
-(`owner: true` in `cloud/apps/portals/src/index.js`): nobody can be given it, not even another admin.
+One page from which Pramil runs the day: https://control.travalate.workers.dev. It opens from Portals, for Pramil
+and for the people he gives it to: Portals → People → Change → tick *Control Room* (`owner: true` in `cloud/apps/portals/src/index.js`). Only Pramil sees that tick, no other admin.
+Whoever has it sees and can do everything here, also costs, profit and Settings.
 
 | Tab | What it does |
 |---|---|

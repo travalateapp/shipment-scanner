@@ -33,7 +33,7 @@ export function answer(q, f) {
     return { text: l.length ? 'In this order:\n' + l.map((x, i) => `${i + 1}. ${x[0]}`).join('\n') : 'All clear. Nothing is waiting for you.', to: ['today'], more: ['Debit notes', 'What to make?'] };
   }
   if (has(/ (thanks|thank|thankyou|shukriya|dhanyavad|good|great|nice|well done) /)) return { text: pick(['Happy to help!', 'Any time. Back to work!', 'Thank you! Beep.']), mood: 'glad' };
-  if (has(/ (hi|hello|hey|namaste|morning|evening) /)) return { text: 'Hello Pramil! What shall I look up?', mood: 'wave', more: ['What is urgent?', 'Debit notes'] };
+  if (has(/ (hi|hello|hey|namaste|morning|evening) /)) return { text: 'Hello! What shall I look up?', mood: 'wave', more: ['What is urgent?', 'Debit notes'] };
   if (has(/ (who|name|you|robot|help|can) /)) return { text: 'I read what is on this page and answer from it. Ask me about debit notes, stock of a SKU, what to make or order, POs, ads or sales.', more: ['What is urgent?', 'Best sellers'] };
   return { text: 'I did not understand that. I know debit notes, stock of a SKU, what to make or order, POs, ads and sales.', mood: 'puzzled', more: ['What is urgent?', 'Debit notes'] };
 }
