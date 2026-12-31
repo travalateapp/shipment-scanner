@@ -34,6 +34,6 @@ if (!process.env.OLD) { swap('title', '</title>', '</title>\n' + FONTS); swap('t
 // The same as tools/build-page.mjs: the page says whether it opened properly; screens.json and screens.txt are for the Android app.
 const first = html.search(/<script/i); html = html.slice(0, first) + '<script>\n' + readFileSync(at('../../tools/screens-state.js'), 'utf8').trim() + '\n</script>\n' + html.slice(first);
 const v = Number(process.env.SCREENS_V) || Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: at('.').pathname, encoding: 'utf8' }));
-mkdirSync(at('public'), { recursive: true }); writeFileSync(at('public/index.html'), html); writeFileSync(at('public/screens.txt'), html);
+mkdirSync(at('public'), { recursive: true }); writeFileSync(at('public/_headers'), readFileSync(at('../../shared/_headers'))); writeFileSync(at('public/index.html'), html); writeFileSync(at('public/screens.txt'), html);
 writeFileSync(at('public/screens.json'), JSON.stringify({ v, sha256: createHash('sha256').update(html).digest('hex'), needsApp: 0, ...(process.env.URGENT === 'true' ? { urgent: true } : {}) }) + '\n');
 console.log('apps/inventory/public/index.html written');

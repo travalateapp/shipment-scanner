@@ -8,4 +8,5 @@ One switch in the top bar of every app. Off at first; the choice is kept on that
 - The dark colours are worked out from each page's own colours while it is open, so **new screens need no dark colours of their own**.
 - Prints, PDFs, labels and invoices stay light: the dark style sheet is `media="screen"` and html2canvas leaves it out.
 - The Planner has its own dark palette (`html.dark` in its `Index.html` and `new/New.css`, `data-dark="own"`). It no longer follows the computer's setting.
+- The block also holds a second, small script for all apps: inside Portals it makes an app that is not in front count as hidden, so it stops asking for news.
 - Where the switch goes: the list `PLACES` in `block.html`.

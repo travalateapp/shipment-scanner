@@ -1,0 +1,5 @@
+# For every app's page (copied into its public folder when the page is made). Portals shows several apps in one page. Without this the
+# browser runs them all as one program, because their addresses differ only in the first word: while one works, the others stand still.
+# It must be on every answer that is a page, also on /portal (portal.js).
+/*
+  Origin-Agent-Cluster: ?1

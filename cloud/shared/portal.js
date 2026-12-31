@@ -8,7 +8,7 @@ import { sha256, uuid } from './lib.js';
 
 export const CODE = /^[0-9a-f]{64}$/, TAG = /^[0-9a-f]{12}(-[0-9a-f]{12})?$/;
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
-const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'frame-ancestors https://portals.travalate.workers.dev' };
+const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Origin-Agent-Cluster': '?1', 'Content-Security-Policy': 'frame-ancestors https://portals.travalate.workers.dev' };
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 /** Puts the login into the browser and opens the app. keep = { local: { key: text or null = remove }, tab: { … } } */
