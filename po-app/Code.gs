@@ -94,7 +94,8 @@ function doGet(e) {
   t.portal = portalPassOk_(pass) ? pass : ''; // opened from portals.travalate.workers.dev: no PIN is asked
   return t.evaluate()
     .setTitle(t.company + ' – Purchase Orders')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL); // Portals shows it as a tab inside its own page
 }
 
 // ---------------------------------------------------------------- API used by Index.html

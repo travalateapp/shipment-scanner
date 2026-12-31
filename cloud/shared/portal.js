@@ -8,7 +8,7 @@ import { sha256, uuid } from './lib.js';
 
 export const CODE = /^[0-9a-f]{64}$/, TAG = /^[0-9a-f]{12}(-[0-9a-f]{12})?$/;
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
-const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' };
+const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'frame-ancestors https://portals.travalate.workers.dev' };
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 /** Puts the login into the browser and opens the app. keep = { local: { key: text or null = remove }, tab: { … } } */
@@ -18,7 +18,7 @@ export function openPage(keep) {
 (function (k) { try { [[localStorage, k.local], [sessionStorage, k.tab]].forEach(function (x) { Object.keys(x[1] || {}).forEach(function (n) { if (x[1][n] === null) x[0].removeItem(n); else x[0].setItem(n, x[1][n]); }); }); } catch (e) { /* no storage: the app shows its own sign-in */ } location.replace('/'); })(${data});
 </script>`, { headers: head });
 }
-export const failPage = message => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not opened</title><div style="font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 24px"><h1 style="font-size:22px">The app was not opened</h1><p>${esc(message)}</p><p><a href="https://portals.travalate.workers.dev/">Back to Portals</a></p></div>`, { status: 400, headers: head });
+export const failPage = message => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not opened</title><div style="font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 24px"><h1 style="font-size:22px">The app was not opened</h1><p>${esc(message)}</p><p><a href="https://portals.travalate.workers.dev/" target="_top">Back to Portals</a></p></div>`, { status: 400, headers: head });
 export const USED = 'This link was already used or is too old. Go back to Portals and press the app again.';
 
 /** Questions from Portals: POST /list, /open { id, tag }, /close { tag }. */

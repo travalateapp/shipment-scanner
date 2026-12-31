@@ -440,6 +440,8 @@ function ptMay() { return !nbPhone() && hasModule_('PORTAL_UPDATE'); }
 function ptTell(msg) { window.postMessage({ to: 'tvl-ext', msg }, location.origin); }
 function ptOpen() {
   if (!ptMay()) return; const v = document.documentElement.dataset.portals || '', old = v && v.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0) < PT_VERSION.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0);
+  // Shown inside Portals the extension cannot reach this page: it works in a browser tab of its own.
+  if (!v && window.top !== window) return nbSheet('Update from portals', '<p>This works only when the Shipment Manager has its own browser tab. Press the button, then press Update from portals again there.</p><div class="nbtns"><button type="button" class="nb1" data-do="ptpop">Open in its own tab</button></div>');
   if (!v || old) return nbSheet('Update from portals', `<p>${old ? 'This computer has an old version of the reader. Please replace it.' : 'This computer needs a small extension in ' + PT_WEB + ' that reads the three portals. You add it once.'}</p><ol class="npt"><li><a href="${PT_ZIP}">Download the extension</a> and unpack the file into ${old ? 'the folder of the old one, replacing its files' : 'a folder that stays there, for example in Documents'}.</li><li>Open <b>${PT_WEB.toLowerCase()}://extensions</b> in ${PT_WEB}${old ? ' and click the round arrow on <b>Travalate portals</b>. Its version must then be ' + PT_VERSION + '.' : ' and switch on <b>Developer mode</b> (top right).'}</li>${old ? '' : '<li>Click <b>Load unpacked</b> and choose the unpacked folder.</li>'}<li>Come back here and reload this page.</li></ol><p class="mut">The extension uses the portal sign-ins of this ${PT_WEB}${PT_WEB === 'Brave' ? ', so sign in to the three portals in Brave too' : ''}. It only reads and never changes anything on a portal.</p>`);
   nbSheet('Update from portals', '<div id="nbPT"></div>'); if (PT.step === 'read' || PT.step === 'save' || PT.step === 'check' || PT.step === 'ready') return ptDraw(); ptStart(PT_NAMES);
 }
@@ -487,7 +489,7 @@ const NB_DO = {
   delbox: () => { const go = () => { PK.boxes.splice(PK.box, 1); if (!PK.boxes.length) PK.boxes = [[]]; PK.box = Math.min(PK.box, PK.boxes.length - 1); PK.ask = false; nbDraftKeep(); nbDraw(); }; if (PK.boxes[PK.box].length) showConfirmModal_('Take box ' + (PK.box + 1) + ' away? Its items go back to the list.', 'Remove box', go); else go(); },
   more: () => { NB.more += 20; nbDraw(); }, older: () => loadOlderShipments_(), clearq: () => { nb$('nbFind').value = ''; nbSearch(''); }, pick: () => openPicklistModal_(), unpick: () => { clearPicklistSelection_(); nbDraw(); }, podcheck: () => openPodCheckList_(), loose: () => openUnlinkedDnPopup_(NB.m === 'ships' ? NB.q : ''),
   unsel: () => { NB.sel = ''; nbDraw(); bkSoon(); }, dntable: () => { NB.dnTable = !NB.dnTable; nbDraw(); }, dnfresh: () => { loadGrnDnDashboard_(true, true); nbDraw(); }, dnmore: () => { NB.dnMore += 30; nbDraw(); },
-  portals: () => ptOpen(), ptgo: () => ptStart(PT_NAMES), ptsave: () => ptSave(true), ptrep: () => navigator.clipboard.writeText(JSON.stringify(PT.report, null, 1)).then(() => nbHint('Report copied.'), () => nbHint('Could not copy.', true)),
+  ptpop: () => { nbSheetShut(); window.parent.postMessage({ to: 'portals', what: 'pop' }, 'https://portals.travalate.workers.dev'); }, portals: () => ptOpen(), ptgo: () => ptStart(PT_NAMES), ptsave: () => ptSave(true), ptrep: () => navigator.clipboard.writeText(JSON.stringify(PT.report, null, 1)).then(() => nbHint('Report copied.'), () => nbHint('Could not copy.', true)),
   update: () => ShipmentApp.checkUpdate(), out: () => showConfirmModal_('Log out?', 'Log out', doLogout),
 };
 const NB_ONE = {
@@ -544,14 +546,16 @@ function bkSync() {
 function bkSoon() { setTimeout(bkSync, 0); }
 document.addEventListener('click', e => { if (BK.cur && !BK.off && bkLoc().key === BK.cur.key) BK.cur = bkLoc(); BK.root = !!(e.target.closest && e.target.closest('#nbNav [data-m]')); bkSoon(); }, true);
 let BK_WEB = /^https?:$/.test(location.protocol) && !window.ShipmentApp && location.hostname !== 'appassets.androidplatform.net' && !(typeof google !== 'undefined' && google.script && google.script.host);
+/** Inside Portals all open apps share one browser history. Going back in it by ourselves could take a step of another app, so there it is only added to. */
+const BK_IN = window.top !== window;
 const bkDeep = () => BK.st.length + bkOpen().length;
 function bkHist() {
   if (!BK_WEB || BK.wait || BK.off) return; const d = bkDeep();
-  try { if (d < BK.n) { const by = d - BK.n; BK.n = d; BK.wait = true; history.go(by); setTimeout(() => { if (BK.wait) { BK.wait = false; bkHist(); } }, 500); } while (BK.n < d) { BK.n++; history.pushState({ bk: BK.n }, ''); } } catch (e) { BK_WEB = false; }
+  try { if (d < BK.n && BK_IN) BK.n = d; if (d < BK.n) { const by = d - BK.n; BK.n = d; BK.wait = true; history.go(by); setTimeout(() => { if (BK.wait) { BK.wait = false; bkHist(); } }, 500); } while (BK.n < d) { BK.n++; history.pushState({ bk: BK.n }, ''); } } catch (e) { BK_WEB = false; }
 }
 if (BK_WEB) {
-  BK.n = (history.state && history.state.bk) || 0; try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
-  window.addEventListener('popstate', e => { if (BK.wait) { BK.wait = false; bkHist(); return; } const n = (e.state && e.state.bk) || 0; let k = 0; if (n > BK.n) { BK.wait = true; history.go(BK.n - n); return; } BK.n = n; while (bkDeep() > n && k++ < 32) if (!window.appBack()) break; bkSoon(); });
+  BK.n = (!BK_IN && history.state && history.state.bk) || 0; try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
+  window.addEventListener('popstate', e => { if (BK_IN) { window.appBack(); BK.n = bkDeep(); return; } if (BK.wait) { BK.wait = false; bkHist(); return; } const n = (e.state && e.state.bk) || 0; let k = 0; if (n > BK.n) { BK.wait = true; history.go(BK.n - n); return; } BK.n = n; while (bkDeep() > n && k++ < 32) if (!window.appBack()) break; bkSoon(); });
 }
 window.appBack = function () {
   const pop = bkOpen()[0];
