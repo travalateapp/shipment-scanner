@@ -741,19 +741,23 @@
   nvStep = (function (old) { return function (n) { old(n); bkSoon(); }; })(nvStep);
   /** The browser's own Back: one step in its history for every step in here. The Android app asks appBack() instead. */
   var BK_WEB = !IN_APPS_SCRIPT && !window.PlannerApp && location.hostname !== 'appassets.androidplatform.net';
+  /** Inside Portals all open apps share one browser history. Going back in it by ourselves could take a step of another app, so there it is only added to. */
+  var BK_IN = window.top !== window;
   function bkShut(id) { return !$(id) || $(id).classList.contains('hidden'); }
   function bkDeep() { return BK.st.length + (bkShut('modal') ? 0 : 1) + (bkShut('askBox') ? 0 : 1); }
   function bkHist() {
     if (!BK_WEB || BK.wait || BK.off) return;
     var d = bkDeep();
     try {
+      if (d < BK.n && BK_IN) BK.n = d;
       if (d < BK.n) { var by = d - BK.n; BK.n = d; BK.wait = true; history.go(by); setTimeout(function () { if (BK.wait) { BK.wait = false; bkHist(); } }, 500); }
       while (BK.n < d) { BK.n++; history.pushState({ bk: BK.n }, ''); }
     } catch (e) { BK_WEB = false; }
   }
   if (BK_WEB) {
-    BK.n = (history.state && history.state.bk) || 0; try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
+    BK.n = (!BK_IN && history.state && history.state.bk) || 0; try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
     window.addEventListener('popstate', function (e) {
+      if (BK_IN) { window.appBack(); BK.n = bkDeep(); return; }
       if (BK.wait) { BK.wait = false; bkHist(); return; }
       var n = (e.state && e.state.bk) || 0, k = 0;
       if (n > BK.n) { BK.wait = true; history.go(BK.n - n); return; }

@@ -3744,6 +3744,7 @@ document.getElementById('notifBtn').addEventListener('click', async () => {
   if (isIos() && !isHomeScreenApp()) {
     return showDialog({ title: 'Add to Home Screen first', message: 'On iPhone, notifications work in the Home Screen app: tap Share (the square with the arrow ⬆) → "Add to Home Screen" → Add. Open TravalBook from the Home Screen, log in, then tap your initials → Turn on notifications. (iPhone needs iOS 16.4 or newer.)', confirmLabel: 'OK', hideCancel: true });
   }
+  if (window.top !== window && typeof Notification !== 'undefined' && Notification.permission !== 'granted') return showToast('Press Pop out at the top of Portals first. Notifications can only be turned on when TravalBook has its own browser tab.', 'error');
   if (!('PushManager' in window) || typeof Notification === 'undefined') return showToast('This browser cannot show notifications. On iPhone, update to iOS 16.4 or newer.', 'error');
   // Asked straight away: iPhone only shows the question in direct answer to a tap.
   const perm = await Notification.requestPermission();
