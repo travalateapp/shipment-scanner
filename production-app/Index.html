@@ -345,6 +345,22 @@ select,input,textarea,img{max-width:100%}
   window.addEventListener('storage', function (e) { if (e.key === KEY && (e.newValue === '1') !== on) set(e.newValue === '1'); });
 })();
 </script>
+<script>
+/* Shown inside Portals (portals.travalate.workers.dev): a page in a frame always counts as visible, also when another app is in front.
+   Portals says which ones are really seen; the others then rest as in a browser tab in the background (document.hidden, visibilitychange). */
+(function () {
+  'use strict';
+  if (window.top === window) return; var away = false;
+  function was(name) { var d = Object.getOwnPropertyDescriptor(Document.prototype, name); return function () { return d.get.call(document); }; }
+  var hidden = was('hidden'), state = was('visibilityState');
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return away || hidden(); } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return away ? 'hidden' : state(); } });
+  window.addEventListener('message', function (e) {
+    if (e.origin !== 'https://portals.travalate.workers.dev' || e.source !== window.top || !e.data || e.data.to !== 'app' || e.data.what !== 'seen') return;
+    var v = !e.data.on; if (v === away) return; away = v; if (!hidden()) document.dispatchEvent(new Event('visibilitychange'));
+  });
+})();
+</script>
 <!-- ═══ End of dark mode ═══ -->
 <div id="testBar" style="display:none;background:#b91c1c;color:#fff;text-align:center;font-weight:700;font-size:13px;padding:6px 10px">TEST COPY: nothing here is real, and nothing is sent to the other apps</div>
 <div id="app"></div>

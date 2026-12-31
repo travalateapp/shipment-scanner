@@ -4,4 +4,4 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync } from 'node:fs';
 const at = f => new URL(f, import.meta.url).pathname;
 execFileSync('node', [at('../../../shipment-app/build-page.mjs'), 'check'], { stdio: 'inherit' });
-mkdirSync(at('public'), { recursive: true }); copyFileSync(at('../../../shipment/index.html'), at('public/index.html')); console.log('apps/shipment/public/index.html written');
+mkdirSync(at('public'), { recursive: true }); copyFileSync(at('../../shared/_headers'), at('public/_headers')); copyFileSync(at('../../../shipment/index.html'), at('public/index.html')); console.log('apps/shipment/public/index.html written');

@@ -980,6 +980,22 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
   window.addEventListener('storage', function (e) { if (e.key === KEY && (e.newValue === '1') !== on) set(e.newValue === '1'); });
 })();
 </script>
+<script>
+/* Shown inside Portals (portals.travalate.workers.dev): a page in a frame always counts as visible, also when another app is in front.
+   Portals says which ones are really seen; the others then rest as in a browser tab in the background (document.hidden, visibilitychange). */
+(function () {
+  'use strict';
+  if (window.top === window) return; var away = false;
+  function was(name) { var d = Object.getOwnPropertyDescriptor(Document.prototype, name); return function () { return d.get.call(document); }; }
+  var hidden = was('hidden'), state = was('visibilityState');
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return away || hidden(); } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return away ? 'hidden' : state(); } });
+  window.addEventListener('message', function (e) {
+    if (e.origin !== 'https://portals.travalate.workers.dev' || e.source !== window.top || !e.data || e.data.to !== 'app' || e.data.what !== 'seen') return;
+    var v = !e.data.on; if (v === away) return; away = v; if (!hidden()) document.dispatchEvent(new Event('visibilitychange'));
+  });
+})();
+</script>
 <!-- ═══ End of dark mode ═══ -->
 
 <!-- ══ Initial "which screen do we show" loading state — avoids flashing the wrong screen while boot() figures out whether accounts exist / a session is valid ══ -->

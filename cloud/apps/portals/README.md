@@ -23,6 +23,8 @@ the app inside Portals, already signed in as that person, with the rights that l
   its headers must allow it (`frame-ancestors https://portals.travalate.workers.dev`, never `X-Frame-Options: DENY`); camera, microphone, place, clipboard and this computer's own addresses (QZ Tray, the label printer) are passed on in `allow`: what is not in that list fails silently;
   `node apps/portals/test/caps.mjs` tries them;
   Chrome extensions do not reach it and notifications cannot be switched on in it, so it sends `{ to: 'portals', what: 'pop' }` or asks for *Pop out* (the Control Room's *Read now* opens its `look.html` for a moment, which the extension does reach);
+  every page of an app sends `Origin-Agent-Cluster: ?1` (`shared/_headers`), or the browser runs all apps on one thread and each waits for the others (`test/browser.mjs` measures it);
+  an app that is not in front is told so and counts as hidden (`document.hidden`);
   all open apps share one browser history, so an app may add steps to it but never go back by itself (`BK_IN` in the Shipment Manager and the Planner).
 - **How an app is opened**: Portals asks the app over a service binding (`PortalLink`, not reachable from the internet) for a code that works once,
   for a minute. `https://<app>/portal?code=…` changes it into a normal login of that app. PINs never leave an app. Admin work in the Inventory

@@ -48,5 +48,5 @@ const made = Number(process.env.SCREENS_V) || Number(execFileSync('git', ['log',
 const about = { v: made, sha256: createHash('sha256').update(out).digest('hex'), needsApp: existsSync(needs) ? Number(readFileSync(needs, 'utf8')) : 0, ...(process.env.URGENT === 'true' ? { urgent: true } : {}) };
 mkdirSync(new URL(`apps/${app}/public/`, root), { recursive: true });
 writeFileSync(new URL(`apps/${app}/public/screens.json`, root), JSON.stringify(about) + '\n'); writeFileSync(new URL(`apps/${app}/public/screens.txt`, root), out);
-writeFileSync(new URL(`apps/${app}/public/index.html`, root), out);
+writeFileSync(new URL(`apps/${app}/public/index.html`, root), out); writeFileSync(new URL(`apps/${app}/public/_headers`, root), readFileSync(new URL('shared/_headers', root)));
 console.log(`apps/${app}/public/index.html written (${Math.round(out.length / 1024)} KB)`);

@@ -186,6 +186,22 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   window.addEventListener('storage', function (e) { if (e.key === KEY && (e.newValue === '1') !== on) set(e.newValue === '1'); });
 })();
 </script>
+<script>
+/* Shown inside Portals (portals.travalate.workers.dev): a page in a frame always counts as visible, also when another app is in front.
+   Portals says which ones are really seen; the others then rest as in a browser tab in the background (document.hidden, visibilitychange). */
+(function () {
+  'use strict';
+  if (window.top === window) return; var away = false;
+  function was(name) { var d = Object.getOwnPropertyDescriptor(Document.prototype, name); return function () { return d.get.call(document); }; }
+  var hidden = was('hidden'), state = was('visibilityState');
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return away || hidden(); } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return away ? 'hidden' : state(); } });
+  window.addEventListener('message', function (e) {
+    if (e.origin !== 'https://portals.travalate.workers.dev' || e.source !== window.top || !e.data || e.data.to !== 'app' || e.data.what !== 'seen') return;
+    var v = !e.data.on; if (v === away) return; away = v; if (!hidden()) document.dispatchEvent(new Event('visibilitychange'));
+  });
+})();
+</script>
 <!-- ═══ End of dark mode ═══ -->
 <div id="in" hidden></div>
 <div id="app" hidden>
@@ -310,8 +326,10 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     if (frameOf(id)) return; const a = appOf(id), f = document.createElement('section'), at = id === 'po' ? '*' : site(id); f.className = 'fr wait'; f.dataset.id = id;
     f.innerHTML = `<div class="fh">${icon(a)}<b>${esc(a.name)}</b><button class="tc" data-alone title="Show only this app" aria-label="Show only ${esc(a.name)}">${svg(LINE.alone)}</button><button class="tc" data-away title="Take it out of side by side. It stays open as a tab" aria-label="Take ${esc(a.name)} out of side by side">${svg(LINE.away)}</button></div>`;
     const i = document.createElement('iframe'); i.title = a.name; i.allow = ['camera', 'microphone', 'geolocation', 'clipboard-read', 'clipboard-write', 'fullscreen', 'web-share', 'autoplay', 'screen-wake-lock', 'loopback-network', 'local-network', 'local-network-access'].map(p => p + ' ' + at).join('; '); // the address is needed: the frame starts at /go/…, on this site. The last three (new and old names): QZ Tray, the label printer on this computer
-    i.onload = () => f.classList.remove('wait'); i.src = resumed.has(id) ? goOn(id) : goTo(id); resumed.delete(id); f.append(i); $('frames').append(f);
+    i.onload = () => { f.classList.remove('wait'); tellSeen(f); }; i.src = resumed.has(id) ? goOn(id) : goTo(id); resumed.delete(id); f.append(i); $('frames').append(f);
   }
+  /** An app that is not in front rests (dark-mode/block.html, second script). */
+  const tellSeen = f => { if (f.dataset.id !== 'po') f.lastChild.contentWindow.postMessage({ to: 'app', what: 'seen', on: f.classList.contains('on') && document.body.classList.contains('inapp') }, site(f.dataset.id)); };
   function show(id) {
     if (!appOf(id)) return; if (!S.open.includes(id)) S.open.push(id);
     if (S.side && !S.tiles.includes(id)) { if (S.tiles.length < 4) S.tiles.push(id); else S.tiles[Math.max(0, S.tiles.indexOf(S.on || last))] = id; }
@@ -335,7 +353,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     const work = !!ME && S.open.length > 0, on = work ? S.on : '', side = !!on && S.side && wideScreen.matches, seen = !on ? [] : side ? S.open.filter(x => S.tiles.includes(x)) : [on], b = document.body, had = $('strip').contains(document.activeElement);
     b.classList.toggle('work', work); b.classList.toggle('inapp', !!on); b.classList.remove('menu'); $('main').inert = !!on; seen.forEach(load);
     $('frames').className = side ? 'side' : ''; $('frames').dataset.n = seen.length;
-    [...$('frames').children].forEach(f => { const id = f.dataset.id, i = seen.indexOf(id); f.classList.toggle('on', i >= 0); f.classList.toggle('now', id === on && seen.length > 1); f.classList.toggle('end', seen.length === 3 && i === 2); f.style.order = i; });
+    [...$('frames').children].forEach(f => { const id = f.dataset.id, i = seen.indexOf(id); f.classList.toggle('on', i >= 0); f.classList.toggle('now', id === on && seen.length > 1); f.classList.toggle('end', seen.length === 3 && i === 2); f.style.order = i; tellSeen(f); });
     if (work) {
       $('rl').innerHTML = ME.apps.map(a => `<a class="ri ${S.open.includes(a.id) ? 'live' : ''}" href="${goTo(a.id)}" ${a.link ? 'target="_blank" rel="noopener"' : `data-app="${esc(a.id)}"`} ${a.id === on ? 'aria-current="page"' : ''} title="${esc(a.name)}${a.link ? ' (opens in a new browser tab)' : ''}" draggable="false">${icon(a)}<b>${esc(a.name)}</b></a>`).join('');
       $('strip').innerHTML = S.open.map(id => { const a = appOf(id); return `<div class="tb ${seen.includes(id) ? 'seen' : ''}" role="tab" data-id="${id}" tabindex="${id === (on || S.open[0]) ? 0 : -1}" aria-selected="${id === on}" title="${esc(a.name)}">${icon(a)}<b>${esc(a.name)}</b><button class="tc" tabindex="-1" data-x aria-label="Close ${esc(a.name)}" title="Close">${svg(LINE.x)}</button></div>`; }).join('');

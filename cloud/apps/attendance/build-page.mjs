@@ -23,5 +23,5 @@ swap('charset', '  <meta charset="utf-8">\n', `  <meta charset="utf-8">
     })();
   </script>
 `);
-mkdirSync(at('public'), { recursive: true }); writeFileSync(at('public/index.html'), html); for (const f of ['favicon.png', 'apple-touch-icon.png']) cpSync(at('../../../attendance/' + f), at('public/' + f));
+mkdirSync(at('public'), { recursive: true }); writeFileSync(at('public/_headers'), readFileSync(at('../../shared/_headers'))); writeFileSync(at('public/index.html'), html); for (const f of ['favicon.png', 'apple-touch-icon.png']) cpSync(at('../../../attendance/' + f), at('public/' + f));
 console.log('apps/attendance/public/index.html written');
