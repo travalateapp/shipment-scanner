@@ -18,7 +18,7 @@ async function user(cx, token) {
 }
 
 /* ── The page ── */
-const settings = async cx => { const m = await metas(cx, 'daily_on', 'daily_time', 'asked_at'); return { on: m.daily_on === '1', time: m.daily_time || '08:30', askedAt: Number(m.asked_at) || 0 }; };
+const settings = async cx => { const m = await metas(cx, 'daily_on', 'daily_time', 'asked_at', 'asked_pc'); return { on: m.daily_on === '1', time: m.daily_time || '08:30', askedAt: Number(m.asked_at) || 0, askedPc: m.asked_pc || '' }; };
 const partsOf = (cx, ids) => rows(cx, 'SELECT run, portal, kind, state, text, count, at FROM parts WHERE run IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
 async function home(cx, token) {
   await user(cx, token);
@@ -167,8 +167,8 @@ const api = {
     await user(cx, token); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) throw new Error('Choose a time.');
     setMeta(cx, 'daily_on', on === true ? '1' : '0'); setMeta(cx, 'daily_time', time); return true;
   }),
-  /** "Read now": the next time an office computer asks, it is told to read. */
-  readNow: (cx, token) => write(cx, async () => { await user(cx, token); if (!(await row(cx, 'SELECT 1 AS x FROM computers LIMIT 1'))) throw new Error('Add this computer first.'); setMeta(cx, 'asked_at', Date.now()); return true; }),
+  /** "Read now": the next time an office computer asks, it is told to read. pc: the computer where it was pressed, which goes first. */
+  readNow: (cx, token, pc) => write(cx, async () => { await user(cx, token); const l = await rows(cx, 'SELECT id FROM computers'); if (!l.length) throw new Error('Add this computer first.'); setMeta(cx, 'asked_at', Date.now()); setMeta(cx, 'asked_pc', l.some(c => c.id === pc) ? pc : ''); return true; }),
   /** Gives the key once. The page hands it to the extension in the same browser. */
   addComputer: (cx, token, name) => write(cx, async () => {
     await user(cx, token); name = text(name, 40); if (!name) throw new Error('Enter a name for this computer.');
@@ -180,9 +180,9 @@ const api = {
 
 /* ── The extension ── */
 /** Should this computer read now? Asked for by hand, or the daily time has passed and today is not complete (3 tries, an hour apart). */
-export function due({ on, time, askedAt }, runs, now, clock) {
+export function due({ on, time, askedAt, askedPc }, runs, now, clock, pc) {
   const last = runs[0]; if (last && !last.ended_at && now - last.started_at < STUCK) return false; // another one is reading
-  if (askedAt && now - askedAt < 12 * 60 * MIN && !(last && last.started_at >= askedAt)) return true;
+  if (askedAt && now - askedAt < 12 * 60 * MIN && !(last && last.started_at >= askedAt)) return !askedPc || askedPc === pc || now - askedAt > STUCK; // it did not start there: any other one may
   if (!on || clock < time) return false;
   return !runs.some(r => r.good) && runs.length < TRIES && !(last && now - last.started_at < 60 * MIN);
 }
@@ -248,7 +248,7 @@ async function collect(cx, request) {
   const mine = async () => { if (!(await row(cx, 'SELECT 1 AS x FROM runs WHERE id = ? AND computer = ? AND ended_at IS NULL', run, pc.id))) throw new Error('This reading is no longer open.'); };
   if (b.do === 'hello') {
     await cx.db.prepare('UPDATE computers SET seen_at = ?, version = ? WHERE id = ?').bind(now, text(b.version, 20), pc.id).run();
-    return { ok: true, name: pc.name, due: due(await settings(cx), await runsToday(cx, day), now, clockNow()) };
+    return { ok: true, name: pc.name, due: due(await settings(cx), await runsToday(cx, day), now, clockNow(), pc.id) };
   }
   if (b.do === 'start') {
     // Decided in the statement itself, so two computers never read at the same time.
