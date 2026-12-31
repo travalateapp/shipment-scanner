@@ -2914,10 +2914,69 @@ function plannerPo_(body) {
   }
 }
 
+/**
+ * "Moved to another warehouse" in the Blinkit Planner: Blinkit closed a warehouse and moved an RO to another one under a new
+ * number, with the same quantities. The PO lines, the shipment, its RO Invoice record, the POD and the PO's note get the new
+ * number and warehouse. Quantities, boxes, the invoice number and the stock taken in Inventory stay as they are.
+ * body = { from, to, warehouse (the Planner's name), warehouseName (this app's, when picked by hand), okGst, by }.
+ * Answers { success, moved, … }, or { success: false, ask: 'warehouse' | 'gst', message } with nothing changed.
+ */
+function plannerMovePo_(body) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { success: false, message: 'The Shipment Manager is busy. Try again in a moment.' };
+  try {
+    const from = String(body.from || '').trim(), to = String(body.to || '').trim(), norm = s => String(s || '').toLowerCase().replace(/feeder|warehouse/g, '').replace(/[^a-z0-9]/g, '');
+    if (!from || !/^\d{6,20}$/.test(to) || from === to) return { success: false, message: 'The old or the new RO number is missing.' };
+    const poSheet = ensurePoSheet_('blinkit'), po = poSheet.getDataRange().getValues(), shSheet = ensureShipmentsSheet_(), sh = shSheet.getDataRange().getValues();
+    const linesOf = no => po.map((r, i) => ({ row: i + 1, r: r })).slice(1).filter(x => String(x.r[PO_COLS.PO_NUMBER - 1] || '').trim() === no && String(x.r[PO_COLS.STATUS - 1] || '').trim().toUpperCase() !== 'CANCELLED');
+    const shipsOf = no => sh.map((r, i) => ({ row: i + 1, r: r })).slice(1).filter(x => String(x.r[SHIP_COLS.PO_NUMBER - 1] || '').trim() === no && String(x.r[SHIP_COLS.PLATFORM - 1] || '').trim().toLowerCase() === 'blinkit' && String(x.r[SHIP_COLS.DELETED - 1]).toUpperCase() !== 'TRUE');
+    const lines = linesOf(from), ships = shipsOf(from), newLines = linesOf(to), newShips = shipsOf(to);
+    // Not here (never uploaded), or moved by an earlier try whose answer got lost.
+    if (!lines.length && !ships.length) return { success: true, moved: true, shipments: newShips.length, warnings: newLines.length || newShips.length ? [] : ['RO ' + from + ' is not in the Shipment Manager, so nothing was changed there.'] };
+    if (newShips.length || newLines.some(x => (parseInt(x.r[PO_COLS.SHIPPED_QTY - 1], 10) || 0) > 0)) return { success: false, message: 'RO ' + to + ' already has its own shipment in the Shipment Manager.' };
+
+    const list = getBlinkitWarehouses().filter(w => !w.platforms.length || w.platforms.indexOf('BLINKIT') >= 0), keys = list.map(warehouseDisplayKey_);
+    const hit = body.warehouseName ? list.filter(w => warehouseDisplayKey_(w) === String(body.warehouseName)) : list.filter(w => norm(w.name) === norm(body.warehouse));
+    if (hit.length !== 1) return { success: false, ask: 'warehouse', warehouses: keys, message: 'Which warehouse is ' + String(body.warehouse || 'this') + ' in the Shipment Manager? If it is not in the list, add it there first.' };
+    const key = warehouseDisplayKey_(hit[0]), was = getWarehouseByName_(ships.length ? ships[0].r[SHIP_COLS.CITY - 1] : lines[0].r[PO_COLS.WAREHOUSE - 1]);
+    const invoiced = ships.some(x => String(x.r[SHIP_COLS.INVOICE_NUMBER - 1] || '').trim());
+    if (invoiced && was && was.consigneeGst !== hit[0].consigneeGst && !body.okGst) return { success: false, ask: 'gst', message: 'The new warehouse has another GST number (' + (hit[0].consigneeGst || 'none saved') + ', before ' + (was.consigneeGst || 'none saved') + '). The invoice already made was for the old one, so ask your accountant if a new invoice is needed.' };
+
+    const warnings = [];
+    if (newLines.length) { // the new RO's PDF was uploaded too: that copy was never packed
+      newLines.forEach(x => poSheet.getRange(x.row, PO_COLS.STATUS).setValue('CANCELLED'));
+      const sum = a => { const m = {}; a.forEach(x => { const k = String(x.r[PO_COLS.ITEM_CODE - 1]).trim(); m[k] = (m[k] || 0) + (parseInt(x.r[PO_COLS.PO_QTY - 1], 10) || 0); }); return JSON.stringify(Object.keys(m).sort().map(k => [k, m[k]])); };
+      if (sum(lines) !== sum(newLines)) warnings.push('RO ' + to + ' was uploaded in the Shipment Manager with other quantities. The quantities of RO ' + from + ' were kept; please compare them.');
+    }
+    lines.forEach(x => poSheet.getRange(x.row, PO_COLS.PO_NUMBER, 1, 2).setValues([[to, key]]));
+    const ids = {};
+    ships.forEach(x => {
+      ids[x.r[SHIP_COLS.ID - 1]] = 1;
+      shSheet.getRange(x.row, SHIP_COLS.PO_NUMBER).setValue(to);
+      shSheet.getRange(x.row, SHIP_COLS.CITY).setValue(key);
+      shSheet.getRange(x.row, SHIP_COLS.EDITED_TS).setValue(new Date());
+    });
+    const inv = ensureRoInvoicesSheet_();
+    inv.getDataRange().getValues().forEach((r, i) => { if (i && ids[r[RO_COLS.SHIPMENT_ID - 1]] && String(r[RO_COLS.RO_NUMBER - 1]).trim() === from) inv.getRange(i + 1, RO_COLS.RO_NUMBER).setValue(to); });
+    const pod = ensurePodSheet_(), podRow = findPodRow_(pod, 'blinkit', from);
+    if (podRow > 0) pod.getRange(podRow, POD_COLS.PO_NUMBER).setValue(to);
+    // The PO's note goes along and says where the RO came from: the papers in the boxes carry the old number.
+    const note = poNotesIndex_()[qcKey_('blinkit', from)], text = 'Moved by Blinkit from ' + (was ? warehouseDisplayKey_(was) : 'another warehouse') + ', RO ' + from + '.';
+    ensurePoNotesSheet_().appendRow(['blinkit', to, (text + (note ? ' ' + note.text : '')).slice(0, PO_NOTE_MAX_LEN_), String(body.by || 'Blinkit Planner').slice(0, 80), new Date()]);
+    invalidateOpenPosCache_('blinkit');
+    return { success: true, moved: true, warehouse: key, lines: lines.length, shipments: ships.length, warnings: warnings };
+  } catch (err) {
+    return { success: false, message: err.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function plannerDummyRoInvoice_(body) {
   const key = PropertiesService.getScriptProperties().getProperty('PLANNER_API_SECRET');
   if (!key || String(body.secret || '') !== key) return { success: false, message: 'The Shipment Manager did not accept the Planner\'s key (Script Property PLANNER_API_SECRET).' };
   if (body.op === 'po') return plannerPo_(body);
+  if (body.op === 'move') return plannerMovePo_(body);
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return { success: false, message: 'The Shipment Manager is busy — try again in a moment.' };
   try {

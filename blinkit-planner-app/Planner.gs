@@ -100,7 +100,7 @@ function doGet(e) {
 /** Functions the hosted page (GitHub Pages) may call through doPost. */
 const API_FUNCTIONS = {
   maintStatus, maintImage, publicInfo, login, logout, changePin, getBoot, getSheetInventory, saveSnapshot, getDashboard, createROs, listROs, updateROLine,
-  updateBatch, importPdfRO, saveSettings, saveSkus, setMaintenance, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
+  updateBatch, moveRo, importPdfRO, saveSettings, saveSkus, setMaintenance, listUsers, saveUser, resetUserPin, startMonth, syncMonthTabs, addWarehouseBlock, orderWarehouseBlocks,
   groupsFromMonthTab, getTiStock, getTiLink, saveTiLink, setDispatchDates, getShipLink, saveShipLink, syncShipments,
   compactMonthTabs, tidyIfDue, getSmApi, saveSmApi, dummyRoInvoice, poToShipmentManager, poBalance, getQc, saveQcSnapshot, getQcSales, saveQcSkus, importQcPo, removeQcPo, setQcDates, setQcPlan, dueCheck, tidyPending,
   saveManualPlan, updateManualPlan, deleteManualPlan, saveProdProjection, previewGroupMove, applyGroupMove,
@@ -485,7 +485,12 @@ function cleanupDelivered_(logRows) {
     });
     log.getRange(r.row, L['Removed From Tab'] + 1).setValue(now);
   });
-  // A column left without quantities in its block also loses its RO heading.
+  clearEmptyHeads_(cols);
+  tidyAfterRemoval_();
+  return due.length;
+}
+/** A column left without quantities in its block also loses its RO heading. cols: { any key: { sh, wh, group, c } }. */
+function clearEmptyHeads_(cols) {
   Object.keys(cols).forEach(k => {
     const x = cols[k], ci = roCols_(x.sh).indexOf(x.c), v = tabValues_(x.sh), b = blockFor_(v, x.wh, x.group);
     if (!b || ci < 0) return;
@@ -493,8 +498,6 @@ function cleanupDelivered_(logRows) {
     const empty = Object.keys(b.items).every(it => { const val = v[b.items[it]][c]; return val === '' || val === null || Number(val) === 0; });
     if (empty) { x.sh.getRange(b.headRow + 1, c + 1).clearContent(); v[b.headRow][c] = ''; }
   });
-  tidyAfterRemoval_();
-  return due.length;
 }
 /**
  * After an RO left a month tab (delivered or cancelled): the tidy-up is due. It is only noted here (saves stay quick,
@@ -2174,6 +2177,72 @@ function updateBatch(token, batch, changes) {
     if (changes.status === 'Delivered') { try { cleanupDelivered_(all); } catch (e) { /* the next opening tries again */ } return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) }; }
     if (leftTab) tidyAfterRemoval_();
     return { warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Blinkit closed a warehouse and moved an RO, often already shipped, to another one under a new RO number, with the same
+ * quantities. One call moves it everywhere: the Shipment Manager first (its PO, shipment, invoice record and POD), then the
+ * RO Log and the month tab. Status, dates and shipped quantities stay.
+ * o = { roNo, newNo, wh, smWh, okGst }. When the Shipment Manager has a question ({ ask: 'warehouse' | 'gst' }) nothing is
+ * changed anywhere; the page asks again with smWh / okGst.
+ */
+function moveRo(token, o) {
+  const u = auth_(token, 'Planner');
+  o = o || {};
+  const from = String(o.roNo || '').trim(), to = String(o.newNo || '').replace(/\s+/g, '');
+  if (!from) throw new Error('This RO has no RO number yet.');
+  if (!/^\d{6,20}$/.test(to)) throw new Error('Enter the new RO number, digits only.');
+  if (to === from) throw new Error('The new RO number is the same as the old one.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const all = readLog_(), lines = all.filter(r => r.roNo.trim() === from && r.status !== 'Cancelled');
+    if (!lines.length) throw new Error('RO ' + from + ' was not found. Reload the page.');
+    if (lines.some(r => OPEN_STATUSES.indexOf(r.status) < 0)) throw new Error('RO ' + from + ' is already delivered, so it cannot be moved.');
+    const there = all.filter(r => r.roNo.trim() === to && r.status !== 'Cancelled');
+    if (there.length) throw new Error('RO ' + to + ' is already in Orders (' + there[0].wh + '). Cancel that one first, then move this RO.');
+    const newest = monthTabs_()[0], wh = newest ? blockWarehouses_(newest.sheet).filter(w => whNorm_(w) === whNorm_(o.wh))[0] : '';
+    if (!wh) throw new Error('Choose a warehouse that is in the Blinkit Sheet\'s month tab. A new one is added in Settings, Blinkit Sheet.');
+    const old = lines[0].wh;
+    if (lines.some(r => whNorm_(r.wh) === whNorm_(wh))) throw new Error('RO ' + from + ' is already at ' + wh + '.');
+
+    // The Shipment Manager, before anything is written here (this function may start again while it is asked, so no try around it).
+    const sm = smCall_({ op: 'move', from: from, to: to, warehouse: wh, warehouseName: String(o.smWh || ''), okGst: !!o.okGst, by: (u.name || u.id) + ' (Planner)' });
+    if (sm.ask) return { ask: sm.ask, warehouses: sm.warehouses || [], message: sm.message || '' };
+    if (!sm.success || !sm.moved) throw new Error('Nothing was moved. ' + (sm.message || 'The Shipment Manager does not know this request yet. Try again in a few minutes.'));
+
+    const log = ensureLog_(), now = new Date(), warnings = (sm.warnings || []).slice(), cols = {}, todo = {};
+    const note = 'Moved from ' + old + ', RO ' + from;
+    // 1. Out of the old warehouse's block.
+    lines.forEach(r => r.refs.forEach(ref => {
+      const sh = isFrozen_(ref.t) ? null : SpreadsheetApp.getActive().getSheetByName(ref.t);
+      if (!sh || r.logOnly) return;
+      adjustCell_(sh, r.wh, r.group, r.item, r.sku, ref.c, -r.qty);
+      cols[ref.t + '|' + r.group + '|' + ref.c] = { sh: sh, wh: r.wh, group: r.group, c: ref.c };
+    }));
+    clearEmptyHeads_(cols);
+    // 2. The RO Log.
+    lines.forEach(r => {
+      r.wh = wh; r.roNo = to; r.notes = r.notes ? r.notes + '; ' + note : note; r.updatedAt = now; r.updatedBy = u.name || u.id;
+      log.getRange(r.row, L['Warehouse'] + 1).setValue(wh);
+      log.getRange(r.row, L['Blinkit RO No.'] + 1).setValue(to);
+      log.getRange(r.row, L['Notes'] + 1).setValue(r.notes);
+      log.getRange(r.row, L['Updated At'] + 1, 1, 2).setValues([[now, r.updatedBy]]);
+      if (r.logOnly) return;
+      r.refs = [];
+      log.getRange(r.row, L['Month Tab'] + 1).setValue('');
+      log.getRange(r.row, L['Tab Refs'] + 1).setValue('[]');
+      (todo[r.batch] = todo[r.batch] || []).push(r);
+    });
+    // 3. Into the new warehouse's block; a line shipped short shows what was shipped, as before.
+    const tab = writeTabFor_(lines[0].roDate instanceof Date ? lines[0].roDate : now);
+    if (tab) warnings.push.apply(warnings, writeBatchesToTab_(tab, todo));
+    lines.forEach(r => { if (shortOf_(r) > 0 && r.refs.length) markShort_(r, shortOf_(r), r.shippedQty, r.qty); });
+    if (Object.keys(cols).length) tidyAfterRemoval_();
+    return { ok: true, wh: wh, smWh: sm.warehouse || '', shipments: sm.shipments || 0, warnings: warnings, rows: lines.map(publicRo_), openROs: openROsOf_(all) };
   } finally {
     lock.releaseLock();
   }
