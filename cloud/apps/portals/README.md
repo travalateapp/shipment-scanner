@@ -20,7 +20,8 @@ the app inside Portals, already signed in as that person, with the rights that l
 - **Open apps**: once an app is open, all apps are a menu at the left (icons, or with names) and the open ones are tabs above: close, drag to another place,
   *Side by side* (up to 4 as tiles), *Pop out* (moves the app into its own browser tab). A reload keeps all of it (`sessionStorage`, `prt_open`). Other links always open in a browser tab.
   Each app is an `<iframe>` that never moves in the document, because it would load again. Things to know for an app shown this way:
-  its headers must allow it (`frame-ancestors https://portals.travalate.workers.dev`, never `X-Frame-Options: DENY`); camera, microphone and place are passed on in `allow`;
+  its headers must allow it (`frame-ancestors https://portals.travalate.workers.dev`, never `X-Frame-Options: DENY`); camera, microphone, place, clipboard and this computer's own addresses (QZ Tray, the label printer) are passed on in `allow`: what is not in that list fails silently;
+  `node apps/portals/test/caps.mjs` tries them;
   Chrome extensions do not reach it and notifications cannot be switched on in it, so it sends `{ to: 'portals', what: 'pop' }` or asks for *Pop out* (the Control Room's *Read now* opens its `look.html` for a moment, which the extension does reach);
   all open apps share one browser history, so an app may add steps to it but never go back by itself (`BK_IN` in the Shipment Manager and the Planner).
 - **How an app is opened**: Portals asks the app over a service binding (`PortalLink`, not reachable from the internet) for a code that works once,

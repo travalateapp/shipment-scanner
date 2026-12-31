@@ -309,7 +309,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   function load(id) { // an app is loaded when it is looked at for the first time
     if (frameOf(id)) return; const a = appOf(id), f = document.createElement('section'), at = id === 'po' ? '*' : site(id); f.className = 'fr wait'; f.dataset.id = id;
     f.innerHTML = `<div class="fh">${icon(a)}<b>${esc(a.name)}</b><button class="tc" data-alone title="Show only this app" aria-label="Show only ${esc(a.name)}">${svg(LINE.alone)}</button><button class="tc" data-away title="Take it out of side by side. It stays open as a tab" aria-label="Take ${esc(a.name)} out of side by side">${svg(LINE.away)}</button></div>`;
-    const i = document.createElement('iframe'); i.title = a.name; i.allow = ['camera', 'microphone', 'geolocation', 'clipboard-read', 'clipboard-write', 'fullscreen', 'web-share', 'autoplay', 'screen-wake-lock'].map(p => p + ' ' + at).join('; '); // the address is needed: the frame starts at /go/…, on this site
+    const i = document.createElement('iframe'); i.title = a.name; i.allow = ['camera', 'microphone', 'geolocation', 'clipboard-read', 'clipboard-write', 'fullscreen', 'web-share', 'autoplay', 'screen-wake-lock', 'loopback-network', 'local-network', 'local-network-access'].map(p => p + ' ' + at).join('; '); // the address is needed: the frame starts at /go/…, on this site. The last three (new and old names): QZ Tray, the label printer on this computer
     i.onload = () => f.classList.remove('wait'); i.src = resumed.has(id) ? goOn(id) : goTo(id); resumed.delete(id); f.append(i); $('frames').append(f);
   }
   function show(id) {
@@ -317,6 +317,8 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     if (S.side && !S.tiles.includes(id)) { if (S.tiles.length < 4) S.tiles.push(id); else S.tiles[Math.max(0, S.tiles.indexOf(S.on || last))] = id; }
     S.on = last = id; if (!(history.state && history.state.app)) history.pushState({ app: 1 }, ''); shell();
   }
+  /** Typing and a barcode scanner go to the app that was opened, not to its tab. Not on a phone: its keyboard could open. */
+  const typeIn = id => { const f = frameOf(id); if (f && matchMedia('(hover:hover)').matches) f.lastChild.focus(); };
   function page(draw_) { S.on = ''; draw_(); shell(); }
   function shut(id) {
     const i = S.open.indexOf(id); if (i < 0) return; const f = frameOf(id); if (f) f.remove(); S.open.splice(i, 1); S.tiles = S.tiles.filter(x => x !== id); if (S.tiles.length < 2) { if (S.side && S.on === id && S.tiles[0]) S.on = S.tiles[0]; S.side = false; }
@@ -347,7 +349,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   const recheck = () => { S.open.filter(id => !appOf(id)).forEach(shut); shell(); };
   function closeAll(forget) { S = { open: [], on: '', tiles: [], side: false }; $('frames').textContent = ''; shell(); if (forget) try { sessionStorage.removeItem(NOW); } catch (e) { /* no storage */ } }
 
-  document.addEventListener('click', e => { const a = e.target.closest('[data-app]'); if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); show(a.dataset.app); }); // with Ctrl or the middle button: a browser tab, as everywhere
+  document.addEventListener('click', e => { const a = e.target.closest('[data-app]'); if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); show(a.dataset.app); typeIn(a.dataset.app); }); // with Ctrl or the middle button: a browser tab, as everywhere
   $('frames').addEventListener('click', e => { const b = e.target.closest('button'), id = b && b.closest('.fr').dataset.id; if (!b) return; if ('away' in b.dataset) putAway(id); else { S.side = false; S.on = id; shell(); } });
   window.addEventListener('blur', () => setTimeout(() => { const f = document.activeElement && document.activeElement.closest('.fr'); if (f && S.side && S.on && S.on !== f.dataset.id && S.tiles.includes(f.dataset.id)) { S.on = last = f.dataset.id; shell(); } })); // working in another tile
   window.addEventListener('popstate', () => { if (!ME) return; if (!(history.state && history.state.app)) { if (S.on) page(apps); } else if (!S.on && S.open.length) show(S.open.includes(last) ? last : S.open[0]); });
@@ -357,7 +359,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   /* Tabs: press, close, drag (with a finger: hold first, a quick swipe scrolls) */
   const strip = $('strip'), tabs = () => [...strip.children], idOf = e => { const t = e.target.closest('.tb'); return t && t.dataset.id; };
   let td = null, tdEnd = 0;
-  strip.addEventListener('click', e => { const id = idOf(e); if (!id || Date.now() - tdEnd < 250) return; if (e.target.closest('[data-x]')) shut(id); else show(id); });
+  strip.addEventListener('click', e => { const id = idOf(e); if (!id || Date.now() - tdEnd < 250) return; if (e.target.closest('[data-x]')) shut(id); else { show(id); typeIn(id); } });
   strip.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); strip.addEventListener('auxclick', e => { if (e.button === 1 && idOf(e)) shut(idOf(e)); });
   strip.addEventListener('wheel', e => { if (!e.deltaX) strip.scrollLeft += e.deltaY; }, { passive: true });
   strip.addEventListener('contextmenu', e => { if (td) e.preventDefault(); });
@@ -381,7 +383,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   strip.addEventListener('pointerup', letGo); strip.addEventListener('pointercancel', letGo); strip.addEventListener('touchmove', e => { if (td && td.on) e.preventDefault(); }, { passive: false });
   strip.addEventListener('keydown', e => {
     const id = idOf(e); if (!id || e.target.closest('button')) return; const i = S.open.indexOf(id), step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], to = e.key === 'Home' ? 0 : e.key === 'End' ? S.open.length - 1 : step ? i + step : -1;
-    if (e.key === 'Delete') { e.preventDefault(); shut(id); } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(id); }
+    if (e.key === 'Delete') { e.preventDefault(); shut(id); } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(id); typeIn(id); }
     else if (to >= 0 && to < S.open.length) { e.preventDefault(); if (e.shiftKey) { S.open.splice(i, 1); S.open.splice(to, 0, id); shell(); tabs()[to].focus(); } else { show(S.open[to]); } }
   });
 
