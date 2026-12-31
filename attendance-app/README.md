@@ -159,7 +159,7 @@ Changes to the app reach iPhones automatically too.
 | Flag GPS Accuracy Above (m) | 35 | Less accurate check-ins are flagged for admins |
 | Check Location On Check-Out | Yes | Also require being at the office when checking out |
 | Selfie Required | Yes | A selfie is needed at check-in |
-| Live Camera Only | No | `Yes` = no gallery photos at all. **Test on your phones first**, then switch on |
+| Live Camera Only | No | Not used any more: since 31 Dec 2026 photos always come from the live camera, never from the gallery |
 | Shift Start | 09:30 | Used for late marking. Shift end = start + Standard Hours |
 | Late Grace (min) | 10 | A check-in after 09:40 counts as **Late** |
 | Standard Hours | **9** | Hours beyond this are OT |
@@ -561,7 +561,7 @@ Employees see an **English | हिंदी** switch at the top of the Attendan
 
 - **30 m is tight.** Indoor GPS is often only accurate to 10–40 m. If genuine employees get "too far" errors, raise the radius to 50 m or raise *Max GPS Accuracy*. Test from different corners of the office first.
 - **Fake GPS:** no web app can fully block fake-GPS apps. The app flags check-ins with weak GPS, or with the **exact same coordinates** as another day or another person. Fake-GPS apps typically produce identical coordinates, while real GPS always varies a little. Check flagged selfies in **Admin → Today**.
-- **Live camera:** the selfie opens the front camera inside the app. If a phone or browser blocks the camera inside the app, it falls back to the phone's camera, unless *Live Camera Only* = Yes.
+- **Live camera only:** every photo (selfie, guard's photo, face scan) comes from the front or back camera inside the app. The gallery never opens. If a camera does not start, the app tries it again by itself, then shows a message with **Try again**.
 - **Location and camera permission:** employees must allow both for the site. If they denied it, they open browser settings → Site settings → Location / Camera → Allow.
 - **Payslip download:** if the PDF download doesn't start on a phone, use **Print → Save as PDF**.
 - **Five wrong PIN attempts** lock that Employee ID for 15 minutes.

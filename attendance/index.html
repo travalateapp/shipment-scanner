@@ -589,7 +589,6 @@
 
 <div id="loadingView" class="login"><div class="spinner"></div></div>
 
-<input type="file" id="selfieInput" accept="image/*" capture="user" class="hidden">
 <div id="updPill" class="upd-pill hidden"><span class="spinner"></span> Updating…</div>
 <div id="modal" class="modal hidden" onclick="if (event.target === this) closeModal()"><div class="sheet" id="modalBody"></div></div>
 
@@ -708,7 +707,7 @@
     'Retake': 'दोबारा लें', '📷 Take Selfie': '📷 सेल्फी लें', 'After location is verified': 'लोकेशन की जाँच के बाद',
     'Saving…': 'सेव हो रहा है…', 'Confirm Check-In': 'चेक-इन पक्का करें', 'Confirm Check-Out': 'चेक-आउट पक्का करें',
     '📸 Capture': '📸 फ़ोटो लें', 'Camera is starting, try again': 'कैमरा चालू हो रहा है, फिर से कोशिश करें',
-    'Could not read the photo. Please try again.': 'फ़ोटो नहीं पढ़ी जा सकी। कृपया फिर से कोशिश करें।',
+    'The camera did not start. Close other apps that use the camera and try again.': 'कैमरा चालू नहीं हुआ। कैमरा इस्तेमाल करने वाले दूसरे ऐप बंद करें और फिर से कोशिश करें।',
     'Checked in at {time}': '{time} बजे चेक-इन हो गया', ' (Late)': ' (देर से)',
     'Checked out at {time} · Worked {w}': '{time} बजे चेक-आउट हो गया · काम किया {w}',
     'Office location is not set yet. Please contact admin.': 'ऑफिस की लोकेशन अभी सेट नहीं है। कृपया एडमिन से संपर्क करें।',
@@ -2052,12 +2051,51 @@
     ctx.drawImage(video, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.6);
   }
+  /**
+   * The front ('user') or back ('environment') camera, live inside the app → S.camStream. The only way to get a photo:
+   * never add a file input here, because phones open the gallery for it.
+   * Many phones need a moment to let go of one camera before the other starts, so a camera that does not start is
+   * tried again, then by its own name (some phones have several back cameras). Closed or switched meanwhile: nothing happens.
+   */
+  function liveCamera(facing, width) {
+    stopCamera();
+    var ask = S.camAsk, md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject(new Error(t('Live camera is not supported in this browser.')));
+    var never = function () { return new Promise(function () {}); };
+    var open = function (video) {
+      if (S.camAsk !== ask) return never();
+      video.width = { ideal: width };
+      return md.getUserMedia({ video: video, audio: false }).then(function (stream) {
+        if (S.camAsk !== ask) { stream.getTracks().forEach(function (x) { x.stop(); }); return never(); }
+        S.camStream = stream;
+      });
+    };
+    var refused = function (e) { return e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'); };
+    var again = function (wait, how) {
+      return function (e) {
+        if (refused(e)) throw e;
+        return new Promise(function (r) { setTimeout(r, wait); }).then(how);
+      };
+    };
+    var byFacing = function () { return open({ facingMode: facing || 'user' }); };
+    var byName = function () {
+      return md.enumerateDevices().then(function (list) {
+        var cams = list.filter(function (d) { return d.kind === 'videoinput' && (facing === 'environment' ? /back|rear|environment/i : /front|user/i).test(d.label); });
+        return cams.reduce(function (p, d) {
+          return p.catch(function () { return open({ deviceId: { exact: d.deviceId } }); });
+        }, Promise.reject(new Error('no camera')));
+      });
+    };
+    return byFacing().catch(again(300, byFacing)).catch(again(900, byFacing)).catch(again(0, byName)).catch(function (e) {
+      if (S.camAsk !== ask) return never();
+      throw new Error(refused(e) ? t('Camera permission was not given.') + t(' Allow camera access for this site in your browser settings and try again.')
+        : t('The camera did not start. Close other apps that use the camera and try again.'));
+    });
+  }
   /** hd: a sharper picture (1280 wide) so that a face farther from the phone still has enough detail. */
   function openCamera(videoId, facing, hd) {
-    stopCamera();
-    return navigator.mediaDevices.getUserMedia({ video: { facingMode: facing || 'user', width: { ideal: hd ? 1280 : 640 } }, audio: false }).then(function (stream) {
-      S.camStream = stream;
-      var v = $(videoId);
+    return liveCamera(facing, hd ? 1280 : 640).then(function () {
+      var stream = S.camStream, v = $(videoId);
       if (v) { v.srcObject = stream; if (v.play) v.play().catch(function () {}); }
       return v;
     });
@@ -2181,24 +2219,15 @@
 
   function cancelFlow() { stopCamera(); S.flow = null; $('flow').innerHTML = ''; }
 
-  /** Live front camera first; the phone's camera app (file input) only if live camera is not available and allowed. */
+  /** Only the live front camera; no gallery and no other camera app. */
   function takeSelfie() {
-    var live = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-    if (!live) return fallbackSelfie(t('Live camera is not supported in this browser.'));
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false }).then(function (stream) {
-      S.camStream = stream;
+    var f = S.flow;
+    liveCamera('user', 720).then(function () {
+      if (S.flow !== f) return stopCamera();
       openModal('<h2 style="margin-top:0">' + t('Selfie') + '</h2><video id="camVideo" class="cam" autoplay playsinline muted></video>' +
         '<button class="btn green" onclick="snapSelfie()">' + t('📸 Capture') + '</button><button class="btn ghost" onclick="closeModal()">' + t('Cancel') + '</button>');
-      $('camVideo').srcObject = stream;
-    }).catch(function () { fallbackSelfie(t('Camera permission was not given.')); });
-  }
-  function fallbackSelfie(why) {
-    if (S.home.liveCameraOnly) {
-      S.flow.error = why + t(' Allow camera access for this site in your browser settings and try again.');
-      renderFlow();
-      return;
-    }
-    $('selfieInput').value = ''; $('selfieInput').click();
+      $('camVideo').srcObject = S.camStream;
+    }).catch(function (e) { if (S.flow === f && f) { f.error = e.message; renderFlow(); } });
   }
   function snapSelfie() {
     var v = $('camVideo');
@@ -2214,21 +2243,9 @@
     renderFlow();
   }
   function stopCamera() {
+    S.camAsk = (S.camAsk || 0) + 1; // a camera still starting is not wanted any more (see liveCamera)
     if (S.camStream) { S.camStream.getTracks().forEach(function (t) { t.stop(); }); S.camStream = null; }
   }
-
-  $('selfieInput').addEventListener('change', function () {
-    var file = this.files && this.files[0];
-    this.setAttribute('capture', 'user');
-    if (file && S.pxPhoto && !S.pxPhoto.data && $('modal') && !$('modal').classList.contains('hidden')) {
-      compressImage(file, 640, 0.72).then(proxyPhotoReady).catch(function () { toast(t('Could not read the photo. Please try again.')); });
-      return;
-    }
-    if (!file || !S.flow) return;
-    compressImage(file, 640, 0.72).then(function (dataUrl) {
-      S.flow.selfie = dataUrl; renderFlow();
-    }).catch(function () { toast(t('Could not read the photo. Please try again.')); });
-  });
 
   function submitFlow() {
     var f = S.flow; if (!f || f.busy) return;
@@ -2314,26 +2331,6 @@
     var dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
     var a = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.pow(Math.sin(dLng / 2), 2);
     return 2 * R * Math.asin(Math.sqrt(a));
-  }
-
-  function compressImage(file, maxSize, quality) {
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader();
-      reader.onerror = reject;
-      reader.onload = function () {
-        var img = new Image();
-        img.onerror = reject;
-        img.onload = function () {
-          var scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-          var c = document.createElement('canvas');
-          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          resolve(c.toDataURL('image/jpeg', quality));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
   }
 
   /* ---------------- My Month ---------------- */
@@ -3115,24 +3112,18 @@
     S.pxPhoto = { i: i, data: null, facing: 'user' };
     proxyCamera();
   }
+  function proxySwitch() { S.pxPhoto.facing = S.pxPhoto.facing === 'user' ? 'environment' : 'user'; proxyCamera(); }
   function proxyCamera() {
     var ph = S.pxPhoto, e = S.proxy.data.list[ph.i];
-    stopCamera();
     var head = '<h2 style="margin-top:0">' + t('Photo of {n}', { n: esc(e.name) }) + '</h2><p class="muted small" style="margin:-6px 0 8px">' + t('proxy.photo') + '</p>';
-    var live = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-    if (!live) { openModal(head + '<div class="center"><div class="spinner"></div></div>'); return proxyPhotoFile(); }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: ph.facing, width: { ideal: 720 } }, audio: false }).then(function (stream) {
-      S.camStream = stream;
+    var foot = '<div class="btns"><button class="btn ghost" onclick="proxySwitch()">' + t('🔄 Switch camera') + '</button>' +
+      '<button class="btn ghost" onclick="closeModal()">' + t('Cancel') + '</button></div>';
+    openModal(head + '<div class="center"><div class="spinner"></div></div>' + foot);
+    liveCamera(ph.facing, 720).then(function () {
       openModal(head + '<video id="camVideo" class="cam" autoplay playsinline muted' + (ph.facing === 'user' ? '' : ' style="transform:none"') + '></video>' +
-        '<button class="btn green" onclick="proxySnap()">' + t('📸 Take Photo') + '</button>' +
-        '<div class="btns"><button class="btn ghost" onclick="S.pxPhoto.facing=S.pxPhoto.facing===\'user\'?\'environment\':\'user\';proxyCamera()">' + t('🔄 Switch camera') + '</button>' +
-        '<button class="btn ghost" onclick="closeModal()">' + t('Cancel') + '</button></div>');
-      $('camVideo').srcObject = stream;
-    }).catch(function () { openModal(head + '<div class="center"><div class="spinner"></div></div>'); proxyPhotoFile(); });
-  }
-  function proxyPhotoFile() {
-    var inp = $('selfieInput');
-    inp.setAttribute('capture', S.pxPhoto.facing); inp.value = ''; inp.click();
+        '<button class="btn green" onclick="proxySnap()">' + t('📸 Take Photo') + '</button>' + foot);
+      $('camVideo').srcObject = S.camStream;
+    }).catch(function (err) { openModal(head + errBox(err) + '<button class="btn" onclick="proxyCamera()">' + t('Try again') + '</button>' + foot); });
   }
   function proxySnap() {
     var v = $('camVideo'), ph = S.pxPhoto;
