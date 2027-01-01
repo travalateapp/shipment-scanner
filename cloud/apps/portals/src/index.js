@@ -2,6 +2,9 @@
 // in a new tab, already signed in as that person, with the rights they have in that app. How the apps are opened: shared/portal.js.
 import { context, countTry, kvDel, later, nowIso, parseArray, parseJson, row, rows, sha256, tooMany } from '../../../shared/lib.js';
 import { failPage, newCode } from '../../../shared/portal.js';
+import CATS from '../../../shared/rights/apps.js';
+import { clean } from '../../../shared/rights/engine.js';
+import JOBS from '../../../shared/rights/jobs.js';
 import { together } from './match.js';
 
 /** login: false = the app has no names of its own. owner: true = Pramil always has it, and only he can give it to others (STAFF) or take it away. */
@@ -151,6 +154,31 @@ const api = {
   },
   async removeLink(cx, id) { await admin(cx); await cx.db.prepare('DELETE FROM links WHERE id = ?').bind(String(id)).run(); return links(cx); },
 };
+
+/* ── Permissions: kept and checked inside each app (shared/rights), set here ── */
+/** Every part of an app, as the page shows it. */
+const catOut = id => { const c = CATS[id]; return { id, name: appOf(id).name, note: c.note || '', full: !!c.full, parts: c.parts.map(({ id, name, what, lv, acts }) => ({ id, name, what, lv, acts: (acts || []).map(a => [a[0], a[1]]) })) }; };
+const loginOf = (app, p) => (appOf(app).owner ? p.id : p.access[app]); // the Control Room knows everybody by their number here
+async function whose(cx, id) {
+  const me = await admin(cx), r = await row(cx, 'SELECT * FROM people WHERE id = ?', String(id)), p = r && personOut(r); if (!p) throw new Error('This person is no longer here.'); if (p.owner) throw new Error('Pramil can always do everything.');
+  return { me, p, apps: Object.keys(CATS).filter(a => p.access[a] && (me.owner || !appOf(a).owner)) };
+}
+async function rightsOf(cx, { me, p, apps }) {
+  const all = await everyone(cx), got = {}; await Promise.all(apps.map(async a => { try { got[a] = await ask(cx, a, 'rights', { id: loginOf(a, p) }); } catch (e) { got[a] = { error: e.message }; } }));
+  for (const a of apps) { const by = appOf(a).owner ? [] : all.filter(x => x.id !== p.id && x.access[a] === p.access[a]).map(x => x.name); if (by.length) got[a].shared = by; if (got[a].full && !me.owner) got[a].locked = true; }
+  return { person: p, mayFull: !!me.owner, self: me.id === p.id, cats: apps.map(catOut), jobs: JOBS, got };
+}
+Object.assign(api, {
+  async rights(cx, id) { return rightsOf(cx, await whose(cx, id)); },
+  /** x = { app: { full: true } or { r: { part: 1 or 2, 'part.tick': 1 } } }, only the apps that were changed. */
+  async saveRights(cx, id, x) {
+    const t = await whose(cx, id); if (t.me.id === t.p.id) throw new Error('Nobody can change their own permissions. Please ask Pramil.'); x = x && typeof x === 'object' ? x : {}; const apps = Object.keys(x), failed = [];
+    if (!apps.length || apps.some(a => !t.apps.includes(a))) throw new Error('This person does not have this app any more. Please open the page again.');
+    if (!t.me.owner) { if (apps.some(a => x[a].full)) throw new Error('Only Pramil can give full access.'); for (const a of apps) if ((await ask(cx, a, 'rights', { id: loginOf(a, t.p) })).full) throw new Error('Only Pramil can change somebody who has full access (' + appOf(a).name + ').'); }
+    await Promise.all(apps.map(async a => { try { await ask(cx, a, 'setRights', { id: loginOf(a, t.p), full: x[a].full === true, r: clean(CATS[a], x[a].r) }); } catch (e) { failed.push(appOf(a).name + ': ' + e.message); } }));
+    return { ...(await rightsOf(cx, t)), failed };
+  },
+});
 
 /** A block was pressed: /go/<app> → the app, signed in. */
 async function go(cx, id) {

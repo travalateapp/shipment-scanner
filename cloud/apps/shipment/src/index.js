@@ -3,12 +3,14 @@
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
+import cat from '../../../shared/rights/shipment.js';
 import { play } from '../play.js';
 const admin = (E, name) => { const t = E.tabs.get('EMPLOYEES'); return !!t && t.rows.slice(1).some(r => String(r[0] || '').trim() === name && String(r[2] || '').trim().toLowerCase() === 'admin' && String(r[3] || 'enabled').trim().toLowerCase() !== 'disabled'); };
 const SKUS = { fn: 'getSkuData' }, NOTES = { fn: 'controlNotes_' }; // written like this, so that build-gas.mjs lets it be called from here
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Shipment Manager', app: 'shipment', code, india: true, other: 'QC/', wide: /^(PO_POD|DN_PDFS)$/,
   replay: true, // saves first and asks the Inventory afterwards: see runReplay
+  rights: { cat, native: { fn: 'rightsNative_' } }, // set in Portals: People → Permissions
   /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
   portal: {
     list: E => people(E, 'EMPLOYEES').filter(c => c(0) && (c(3) || 'enabled').toLowerCase() !== 'disabled').map(c => ({ id: c(0), name: c(0), role: c(2).toLowerCase() === 'admin' ? 'Admin' : 'Employee' })),

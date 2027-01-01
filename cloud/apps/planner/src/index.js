@@ -3,12 +3,14 @@
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
+import cat from '../../../shared/rights/planner.js';
 import { play } from '../play.js';
 const CONTROL = { pos: { fn: 'controlPos_' }, po: { fn: 'controlPo_' } }; // written like this, so that build-gas.mjs lets them be called from here
 const soon = (p, ms) => Promise.race([p.catch(e => console.error('control, pull: ' + e.message)), new Promise(r => setTimeout(r, ms))]);
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Planner', app: 'planner', code, india: true, formulas: true, other: 'SM/', wide: /^[A-Z][a-z]+ 20\d\d$/, ping: true,
   memoryOnly: /^(maint_(on|img)|usr_|ti_stock|due_ship|loghead_)/, bind: { 'inventory.travalate.workers.dev': 'INVENTORY', 'shipment.travalate.workers.dev': 'SHIPMENT' },
+  rights: { cat, native: { fn: 'rightsNative_' }, who: x => x.u }, // set in Portals: People → Permissions
   /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
   portal: {
     list: E => people(E, 'Planner Users').filter(c => c(0) && !/^n/i.test(c(4))).map(c => ({ id: c(0), name: c(1) || c(0), role: c(3) || 'Viewer' })),

@@ -1,5 +1,6 @@
 // Log-in, sessions, employees, departments, status.
 import { bridge, isPramil, MAINT_MSG, maintSql, maintStop } from '../../../shared/maintenance.js';
+import { granted } from '../../../shared/rights/table.js';
 import { change, countTry, hashPassword, kvDel, kvGet, kvPut, later, metas, nextSeq, nowIso, parseArray, parseJson, row, rows, setMeta, tooMany, uuid, write } from '../../../shared/lib.js';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days without opening the app
@@ -48,9 +49,10 @@ export async function requireSession(cx, token) {
   cx.memo.sess = { token, emp };
   return emp;
 }
-export async function requireAdmin(cx, token) {
+/** need: also for somebody who has this from Portals (shared/rights/travalbook.js). */
+export async function requireAdmin(cx, token, need) {
   const emp = await requireSession(cx, token);
-  if (emp.role !== 'admin') throw new Error('This action requires an admin account.');
+  if (emp.role !== 'admin' && !(await granted(cx, need))) throw new Error('This action requires an admin account.');
   return emp;
 }
 const newSession = () => {
@@ -95,6 +97,11 @@ export async function login(cx, email, password) {
   return { token: s.token, employee: publicEmployee(emp, (await directory(cx)).deptIds) };
 }
 /** Signing in from portals.travalate.workers.dev (shared/portal.js). */
+/** What someone may do, set in Portals: People → Permissions. */
+export const rights = {
+  id: 's.employee_id', get: async (cx, id) => { const e = await row(cx, 'SELECT role, can_cut FROM employees WHERE id = ?', id); return e && { role: e.role, perms: e.can_cut ? ['cut'] : [] }; },
+  set(cx, id, n) { change(cx, 'UPDATE employees SET role = ?, can_cut = ? WHERE id = ?', n.role, n.role === 'admin' || n.perms.includes('cut') ? 1 : 0, id); nextSeq(cx); },
+};
 export const portal = {
   list: async cx => (await rows(cx, 'SELECT id, name, role FROM employees WHERE active = 1 ORDER BY n')).map(r => ({ id: r.id, name: r.name, role: r.role === 'admin' ? 'Admin' : 'Employee' })),
   async login(cx, id, token) {

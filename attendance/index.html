@@ -408,6 +408,44 @@
   </style>
 </head>
 <body>
+<!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
+<script>
+/* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
+   says it with every answer (X-Rights); here the tabs and buttons that would only be refused are left out. Nothing set: as always. */
+(function () {
+  'use strict';
+  var KEY = 'tv_rights', cur = { v: '-', r: null, h: '' }, asked = '', real = window.fetch, start = Date.now(); if (!real) return;
+  function keep(s, v) { try { if (v === undefined) return s().getItem(KEY); s().setItem(KEY, v); return v; } catch (e) { return null; } }
+  function tab() { return sessionStorage; } function all() { return localStorage; }
+  function read(t) { try { var x = JSON.parse(t); return x && x.v ? x : null; } catch (e) { return null; } }
+  function paint() {
+    var id = 'tvRights', s = document.getElementById(id); if (!s) { s = document.createElement('style'); s.id = id; (document.head || document.documentElement).appendChild(s); }
+    s.textContent = cur.r && cur.h ? cur.h + '{display:none!important}' : '';
+  }
+  function save() { var t = JSON.stringify(cur); keep(tab, t); return keep(all, t) === t && keep(tab) === t; }
+  function set(v, origin, login) {
+    var was = cur.v; if (v !== was) { cur = { v: v, r: null, h: '' }; if (v !== '-') try { cur.r = JSON.parse(decodeURIComponent(v)); } catch (e) { cur.r = {}; } asked = ''; }
+    if (cur.r && !cur.h && asked !== v) { asked = v; real(origin + '/rights?r=' + v).then(function (x) { return x.json(); }).then(function (x) { if (cur.v === v) { cur.h = x.h || ' '; save(); paint(); } }).catch(function () { asked = ''; }); }
+    if (v === was) return; var ok = save(); paint(); if (!ok || login) return;
+    // Changed while the page is open: drawn again, at the same place, but never under somebody's fingers.
+    var go = function () { var a = document.activeElement, last = 0; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false; try { last = Number(sessionStorage.getItem(KEY + '_at')) || 0; if (Date.now() - last < 8000) return false; sessionStorage.setItem(KEY + '_at', String(Date.now())); } catch (e) { return true; } location.reload(); return true; };
+    setTimeout(function () { if (go()) return; var t = setInterval(function () { if (go()) clearInterval(t); }, 5000); }, Date.now() - start < 4000 ? 600 : 1500);
+  }
+  function has(need) { return String(need).split('|').some(function (k) { var p = k.split('.'), r = cur.r; return p[1] === 'v' ? r[p[0]] >= 1 : p[1] === 'e' ? r[p[0]] === 2 : !!(r[p[0]] && r[k]); }); }
+  /** May this be shown? 'stock.v', 'stock.e', 'stock.print', or several with |. True when nothing was set for this person. */
+  window.tvMay = function (need) { return !cur.r || has(need); };
+  /** Was this given in Portals? For what only an admin could do before. */
+  window.tvGiven = function (need) { return !!cur.r && has(need); };
+  cur = read(keep(tab)) || read(keep(all)) || cur; paint();
+  window.fetch = function (a, o) {
+    var p = real.apply(this, arguments); p.then(function (x) {
+      var v = x.headers && x.headers.get('X-Rights'); if (!v) return; var at = location.origin; try { at = new URL(x.url).origin; } catch (e) { /* as it is */ }
+      set(v, at, /"fn":"login/.test(String((o && o.body) || '').replace(/^([^]{300})[^]*([^]{300})$/, '$1$2')));
+    }).catch(function () { /* the page says so itself */ }); return p;
+  };
+})();
+</script>
+<!-- ═══ End of permissions ═══ -->
 <!-- ═══ Dark mode (the same block in every Travalate app; made from dark-mode/block.html, do not edit here) ═══ -->
 <script>
 /* A switch in the top bar. Off at first; what was chosen is kept on this device, per app. The dark colours are worked out from the
@@ -5336,7 +5374,7 @@
     if (!att.length) att.push(['da-green', '✅', 'All clear', 'Nothing waiting for you right now', '']);
     var qa = [['📷 Mark attendance', "dgo('a:mark')", 'markOthers'], ['💳 Give advance', "dgo('a:advances')", 'manageAdvances'], ['🛒 Add purchase', "dgo('a:advances')", 'manageAdvances'],
       ['🎉 Add holiday', "dgo('a:holidays')", 'manageHolidays'], ['⬇ Payroll', "dgo('a:payroll')", 'viewPayroll'], ['👤 Employees', "dgo('a:staff')", 'manageEmployees'], ['🟢 Live board', "dgo('live')", 'viewToday']]
-      .filter(function (q) { return can(q[2]); });
+      .filter(function (q) { return can(q[2]) && (!/^💳|^🛒|^🎉/.test(q[0]) || tvMay(q[2] === 'manageHolidays' ? 'hol.e' : 'adv.e')); });
     html += '<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start">' +
       '<div class="dcard"><h3>📋 Today<span class="more" onclick="dgo(\'a:today\')">Open daily register →</span></h3><div class="dtw" style="max-height:420px"><table class="dt"><thead><tr><th>Employee</th><th>In</th><th>Out</th><th>Status</th></tr></thead><tbody>' +
       td.list.slice().sort(function (a, b) { return (a.in ? 0 : 1) - (b.in ? 0 : 1) || String(a.in).localeCompare(String(b.in)); }).map(function (e) {

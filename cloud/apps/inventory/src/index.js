@@ -2,9 +2,11 @@
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
+import cat from '../../../shared/rights/inventory.js';
 import { mirrorStep } from './mirror.js';
 const made = gasApp({
   name: 'Inventory', app: 'inventory', code, india: true, memoryOnly: /^maint_(on|img)/, wide: /^[A-Z][a-z]+-\d\d$/,
+  rights: { cat, native: { fn: 'rightsNative_' } }, // set in Portals: People → Permissions
   /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
   portal: {
     list: E => people(E, 'Employees').filter(c => c(0) && c(3).toUpperCase() !== 'DISABLED').map(c => ({ id: c(0), name: c(0), role: c(2).toUpperCase() === 'TRUE' ? 'Admin' : 'Employee' })),

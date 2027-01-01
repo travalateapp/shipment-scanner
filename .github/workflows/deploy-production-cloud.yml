@@ -7,7 +7,7 @@ name: Deploy the Karigar app's test copy (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/production/**', 'cloud/shared/gas/**', 'cloud/shared/portal.js', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'production-app/Code.gs', 'production-app/Index.html', 'production-app/build-page.mjs', 'production/**', '.github/workflows/deploy-production-cloud.yml']
+    paths: ['cloud/apps/production/**', 'cloud/shared/gas/**', 'cloud/shared/portal.js', 'cloud/shared/rights/**', 'cloud/tools/build-gas.mjs', 'cloud/tools/screens-state.js', 'cloud/package*.json', 'production-app/Code.gs', 'production-app/Index.html', 'production-app/build-page.mjs', 'production/**', '.github/workflows/deploy-production-cloud.yml']
   workflow_dispatch:
 
 permissions:

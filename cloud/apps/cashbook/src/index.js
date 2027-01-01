@@ -3,6 +3,8 @@
 import { createHash } from 'node:crypto';
 import { pick, portalLink, server } from '../../../shared/server.js';
 import { change, countTry, kvDel, kvGet, nowIso, parseArray, parseJson, row, rows, today, uuid, write } from '../../../shared/lib.js';
+import cat from '../../../shared/rights/cashbook.js';
+import { granted } from '../../../shared/rights/table.js';
 import { MAINT_MSG, maintOn, maintPicture } from '../../../shared/maintenance.js';
 
 const SESSION_MS = 30 * 864e5, MAX_TRIES = 5, LOCK_S = 900;
@@ -22,7 +24,8 @@ const publicUser = u => ({ id: u.id, name: u.name, role: u.role, active: !!u.act
 /** Pramil = the active owner whose name starts with "Pramil" (only an owner can add or rename users). */
 const isPramil = u => u.role === 'OWNER' && /^pramil\b/i.test(u.name.trim());
 async function maintStop(cx, u) { if (!(u && isPramil(u)) && await maintOn(cx)) throw new Error(MAINT_MSG); }
-async function auth(cx, token, ownerOnly) {
+/** need: also for somebody who has this from Portals (shared/rights/cashbook.js). */
+async function auth(cx, token, ownerOnly, need) {
   if (!token || !/^[\w-]{20,100}$/.test(String(token))) throw new Error('SESSION_EXPIRED');
   if (!cx.memo.me) {
     const [u, closed] = await Promise.all([row(cx, 'SELECT u.*, s.expires_at AS s_exp FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', String(token)), maintOn(cx)]);
@@ -31,7 +34,7 @@ async function auth(cx, token, ownerOnly) {
     cx.memo.me = u;
   }
   const u = cx.memo.me;
-  if (ownerOnly && u.role !== 'OWNER') throw new Error('Only the owner can do this.');
+  if (ownerOnly && u.role !== 'OWNER' && !(await granted(cx, need))) throw new Error('Only the owner can do this.');
   return u;
 }
 const business = async cx => ((await row(cx, "SELECT value FROM settings WHERE key = 'BusinessName'")) || {}).value || 'My Cash Book';
@@ -135,7 +138,7 @@ const actions = {
   async resume(cx, token) { const u = await auth(cx, token); return { user: publicUser(u), business: await business(cx) }; },
 
   async getBook(cx, token, from, to) {
-    const me = await auth(cx, token), all = me.role === 'OWNER', q = (s, ...a) => cx.db.prepare(s).bind(...a);
+    const me = await auth(cx, token), all = me.role === 'OWNER' || await granted(cx, 'requests.approve'), q = (s, ...a) => cx.db.prepare(s).bind(...a);
     from = String(from); to = String(to);
     const [open, list, parties, reqs, biz] = (await cx.db.batch([
       q(SQL_OPEN, from), q('SELECT * FROM entries WHERE deleted = 0 AND date >= ? AND date <= ? ORDER BY n', from, to), q(SQL_PARTIES),
@@ -154,7 +157,7 @@ const actions = {
     const me = await auth(cx, token);
     e = e || {};
     if (e.id) {
-      if (me.role !== 'OWNER') throw new Error('Staff cannot edit entries directly. Send an Edit Request.');
+      if (me.role !== 'OWNER' && !(await granted(cx, 'book.change'))) throw new Error('Staff cannot edit entries directly. Send an Edit Request.');
       const r = await entryById(cx, e.id);
       if (!r) throw new Error('Entry not found.');
       return updateEntry(cx, r, await cleanEntry(cx, e, r), me.name);
@@ -170,7 +173,7 @@ const actions = {
     return entryOut(r);
   }),
   deleteEntry: (cx, token, id) => write(cx, async () => {
-    const me = await auth(cx, token, true), r = await entryById(cx, id);
+    const me = await auth(cx, token, true, 'book.change'), r = await entryById(cx, id);
     if (!r) throw new Error('Entry not found.');
     removeEntry(cx, r.id, me.name);
     return true;
@@ -204,14 +207,14 @@ const actions = {
     });
   },
   async listEditRequests(cx, token) {
-    const me = await auth(cx, token), all = me.role === 'OWNER' ? 1 : 0;
+    const me = await auth(cx, token), all = me.role === 'OWNER' || await granted(cx, 'requests.approve') ? 1 : 0;
     const list = await rows(cx, "SELECT * FROM edit_requests WHERE ?1 = 1 OR requested_by = ?2 ORDER BY status <> 'PENDING', created_at DESC, n LIMIT 200", all, me.id);
     const ents = {}; (await rows(cx, 'SELECT * FROM entries WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(list.map(r => r.entry_id)))).forEach(e => { ents[e.id] = entryOut(e); });
     return list.map(r => ({ id: r.id, entryId: r.entry_id, action: r.action, changes: parseJson(r.changes, {}), reason: r.reason, requestedByName: r.requested_by_name, status: r.status,
       reviewedByName: r.reviewed_by_name, reviewNote: r.review_note, createdAt: r.created_at, reviewedAt: r.reviewed_at, entry: ents[r.entry_id] || null }));
   },
   reviewEditRequest: (cx, token, requestId, approve, note) => write(cx, async () => {
-    const me = await auth(cx, token, true), req = await row(cx, 'SELECT * FROM edit_requests WHERE id = ?', String(requestId));
+    const me = await auth(cx, token, true, 'requests.approve'), req = await row(cx, 'SELECT * FROM edit_requests WHERE id = ?', String(requestId));
     if (!req) throw new Error('Request not found.');
     if (req.status !== 'PENDING') throw new Error('This request was already ' + req.status.toLowerCase() + '.');
     if (approve) {
@@ -272,6 +275,7 @@ const app = {
       return { local: { cashbook_token: token, cb_last: null } }; // cb_last: whose name the page shows before the server answers
     },
   },
+  rights: { cat, id: 's.user_id', get: async (cx, id) => { const u = await row(cx, 'SELECT role FROM users WHERE id = ?', id); return u && { role: u.role, perms: [] }; }, set: (cx, id, n) => change(cx, 'UPDATE users SET role = ? WHERE id = ?', n.role, id) }, // set in Portals: People → Permissions
   name: 'Cash Book', user: auth, file: (cx, token, q) => findFile(cx, token, q('id')),
   api: pick(actions, 'maintStatus maintImage getBootstrap setupOwner login logout resume getBook saveEntry deleteEntry uploadAttachment createEditRequest listEditRequests reviewEditRequest listUsers saveUser changeMyPin saveBusinessName'),
   reads: 'maintStatus maintImage getBootstrap resume getBook uploadAttachment listEditRequests listUsers login logout',

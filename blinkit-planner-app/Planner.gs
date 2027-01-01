@@ -397,6 +397,21 @@ function listUsers(token) {
   return users_().map(u => ({ id: u.id, name: u.name, role: u.role, active: u.active }));
 }
 
+/**
+ * For Portals (People → Permissions), asked inside Cloudflare only; never add it to API_FUNCTIONS. What this login may do here:
+ * { role, perms }, or null when it is gone. set = the new { role, perms }. What is finer than this is kept and checked by the front door
+ * (cloud/shared/rights).
+ */
+function rightsNative_(id, set) {
+  const u = findUser_(id);
+  if (!u) return null;
+  if (!set) return { role: u.role, perms: [] };
+  if (u.role === 'Super Admin' && set.role === 'Admin') return { role: u.role, perms: [] };
+  sheet_(TAB.USERS).getRange(u.row, 4).setValue(set.role);
+  CacheService.getScriptCache().remove('usr_' + u.id.toLowerCase());
+  return set;
+}
+
 function saveUser(token, data) {
   const me = auth_(token, 'Admin');
   const id = String(data.id || '').trim();

@@ -3,12 +3,14 @@
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
+import cat from '../../../shared/rights/production.js';
 const yes = v => !/^(false|no|0)$/i.test(v); // as bool_ in Code.gs
 /** What the Control Room (apps/control) may ask, functions of Code.gs. */
 const CONTROL = { data: { fn: 'controlData_' }, plan: { fn: 'controlPlan_' } };
 const every5 = Array.from({ length: 288 }, (_, i) => String(Math.floor(i / 12)).padStart(2, '0') + ':' + String(i % 12 * 5 + 3).padStart(2, '0'));
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Production', app: 'production', code, india: true, ping: true,
+  rights: { cat, native: { fn: 'rightsNative_' }, who: x => x.w }, // set in Portals: People → Permissions
   /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
   portal: {
     list: E => [...people(E, 'Staff').filter(c => c(0) && yes(c(6))).map(c => ({ id: 'S:' + c(0).toUpperCase(), name: c(1), role: c(4).toUpperCase() === 'SUPER' ? 'Super admin' : 'Staff' })),

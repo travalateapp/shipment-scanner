@@ -3763,6 +3763,18 @@ function employeeHasModule_(name, role, moduleId) {
   return false;
 }
 
+/**
+ * For Portals (People → Permissions), asked inside Cloudflare only; never add it to PAGE_API_. What this login may do here:
+ * { role, perms }, or null when it is gone. set = the new { role, perms }. What is finer than this is kept and checked by the front door
+ * (cloud/shared/rights).
+ */
+function rightsNative_(id, set) {
+  const sheet = ensureEmployeesSheet_(), data = sheet.getDataRange().getValues(), i = data.findIndex((r, n) => n > 0 && String(r[0]).trim() === id);
+  if (i < 0) return null;
+  if (set) { sheet.getRange(i + 1, 3).setValue(set.role); sheet.getRange(i + 1, 5).setValue(set.perms.join(",")); return set; }
+  return { role: String(data[i][2] || "employee").trim().toLowerCase(), perms: String(data[i][4] || "").split(",").map(s => s.trim()).filter(Boolean) };
+}
+
 /** True only if `name` is an enabled admin in the EMPLOYEES sheet RIGHT
  *  NOW — resolved fresh from the sheet every call, never from a
  *  client-supplied role string. Use this to gate actions that must be

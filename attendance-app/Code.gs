@@ -3132,6 +3132,34 @@ function superSavePermissions(token, empId, perms) {
   return superListAdmins(token);
 }
 
+/**
+ * For Portals (People → Permissions), asked inside Cloudflare only; never add it to API_FUNCTIONS. What this login may do here:
+ * { role, perms }, or null when it is gone. set = the new { role, perms }. What is finer than this is kept and checked by the front door
+ * (cloud/shared/rights).
+ */
+function rightsNative_(id, set) {
+  const emp = findEmployee_(id);
+  if (!emp) return null;
+  const now = permsFor_(emp);
+  if (!set) return { role: emp.role, perms: PERMISSIONS.filter(p => now[p.key]).map(p => p.key) };
+  if (['ADMIN', 'EMPLOYEE'].indexOf(emp.role) < 0) throw new Error('This person can only be changed in the Attendance app itself.');
+  if (set.role !== emp.role) { sheet_(SHEET.EMPLOYEES).getRange(empRow_(emp), 5).setValue(set.role); forget_('employees'); }
+  const sh = permSheet_();
+  ensureHeaders_(sh, PERM_HEADERS);
+  const h = headerIndex_(sh), rows = sh.getDataRange().getValues(), i = rows.findIndex((r, n) => n > 0 && String(r[0]).trim().toUpperCase() === emp.id);
+  const row = i > 0 ? rows[i].slice() : new Array(sh.getLastColumn()).fill('');
+  row[h['Emp ID']] = emp.id;
+  row[h['Name']] = emp.name;
+  PERMISSIONS.forEach(p => { row[h[p.label]] = set.perms.indexOf(p.key) >= 0 ? 'Yes' : 'No'; });
+  if (i < 0) row[h['Allowed Employees']] = 'ALL'; // who they look after is chosen here in Admins
+  row[h['Updated By']] = 'Portals';
+  row[h['Updated At']] = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  sh.getRange(i > 0 ? i + 1 : sh.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+  forget_('perms');
+  audit_({ id: 'Portals', name: '' }, 'SET_PERMISSIONS', emp.id, '', set.role + ': ' + set.perms.join(', '));
+  return set;
+}
+
 /** Makes an employee an ADMIN or turns an admin back into an EMPLOYEE. */
 function superSetRole(token, empId, role) {
   const ctx = authAdmin_(token, 'superAdmin');

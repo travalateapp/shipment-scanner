@@ -20,11 +20,13 @@
   function nvShake(el) { if (!el) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); try { if (navigator.vibrate) navigator.vibrate([30, 40, 30]); } catch (e) { /* not on this phone */ } }
 
   /* ---- moving between the screens ---- */
+  /** Which screens this person has (Portals: People → Permissions). Settings always has "My account". */
+  function nvOk(m) { return m === 'plan' ? can('Planner') && tvMay('plan.e') : !/^(today|orders|stock)$/.test(m) || tvMay(m + '.v'); }
   function nvGo(m, set) {
     hidePlTip(); nvModalBack();
     Object.keys(set || {}).forEach(function (k) { NV[k] = set[k]; });
     if (!set || set.sub === undefined) NV.sub = '';
-    if (m === 'plan' && !can('Planner')) m = 'today';
+    if (!nvOk(m)) { m = (NV_MENU.filter(function (x) { return nvOk(x[0]); })[0] || ['settings'])[0]; NV.sub = ''; }
     if (m !== 'plan') NV.iq = ''; if (m !== 'orders') NV.q = ''; if ($('nvFind')) $('nvFind').value = NV.q;
     NV.m = m; S.calRedraw = null; $('bar').classList.add('hidden');
     document.body.setAttribute('data-nv', m); if (m !== 'orders') document.body.classList.remove('ordone');
@@ -55,7 +57,7 @@
     else nvGo('today');
   };
   function nvNav() {
-    var m = NV_MENU.filter(function (x) { return x[0] !== 'plan' || can('Planner'); });
+    var m = NV_MENU.filter(function (x) { return nvOk(x[0]); });
     if (!$('nvPill')) $('nav').innerHTML = '<span id="nvPill"></span>' + m.map(function (x) { return '<button data-m="' + x[0] + '">' + nvIcon(x[2]) + '<span>' + x[1] + '</span><b class="hidden"></b></button>'; }).join('');
     $('nav').classList.remove('hidden');
     $('nav').onclick = function (e) { var b = e.target.closest('[data-m]'); if (b) nvGo(b.getAttribute('data-m'), b.getAttribute('data-m') === 'orders' ? { q: '', sel: '' } : {}); };
@@ -154,7 +156,7 @@
   function nvReason(s) { s = String(s || '').replace(/^Other:\s*/i, '').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'No reason given'; }
   function nvToday(box) {
     var d = S.dash || {}, c = nvCalc(), t = today(), due = nvDueList(), groups = roGroups((S.boot.openROs || []).filter(function (r) { return r.status === 'Created' || r.status === 'Planned'; }));
-    var P = { B: 'Blinkit', S: 'Swiggy', Z: 'Zepto' }, edit = can('Planner');
+    var P = { B: 'Blinkit', S: 'Swiggy', Z: 'Zepto' }, edit = canOrder();
     var open = function (g) { return '<button class="btn" data-ro="' + esc(g.key) + '">Open</button>'; };
     var shipRow = function (x) {
       var g = x.p === 'B' ? groups.filter(function (y) { return y.wh === x.wh && y.units === x.units && dispatchOf(y) === x.d && (y.roNo || '') === (x.no || ''); })[0] : null, late = Math.round((new Date(t) - new Date(x.d)) / 864e5);
@@ -206,7 +208,7 @@
     var p = v.split('|'); S.manual = [{ item: p[1], qty: p[2] }]; nvGo('orders', { sub: 'pdf' });
     if (!$('mWh')) return; $('mWh').value = p[0]; if ($('mWh').value !== p[0]) $('mWh').value = ''; $('mWh').closest('details').open = true;
     $('app').querySelector('.nh').insertAdjacentHTML('afterend', '<div class="msg info">' + esc(skuOf(p[1]) || p[1]) + ' at ' + esc(shWh(p[0])) + ': ' + fmt(Number(p[2])) + ' units on their way have no RO here. Add the R.O. PDF if you have it. If not, check the quantity below and save it by hand.</div>');
-    if (!can('Planner')) return;
+    if (!canOrder()) return;
     $('app').querySelector('.msg.info').insertAdjacentHTML('afterend', '<div class="msg info mvh"><span>Did Blinkit move one of your ROs to another warehouse?</span><button class="btn p" id="mvAny">Move an RO</button></div>');
     $('mvAny').onclick = function () { nvMove('', p[0], p[1]); };
   }
@@ -489,7 +491,7 @@
   }
   renderLog = function () {
     S.logFilter = {}; if (!S.qc && !(S.dash && S.dash.qc)) api('getQc', S.token).then(function (r) { S.qc = r; if (S.tab === 'log' && $('logOut')) drawLog(); }, function () {});
-    $('app').innerHTML = '<div class="nh"><h1>' + (NV.q ? 'Results for “' + esc(NV.q) + '”' : 'Orders') + '</h1><div class="ja">' + (NV.q ? '<button class="btn" data-o="clear">Clear search</button>' : '') + '<button class="btn" data-o="cal">Calendar</button>' + (can('Planner') ? '<button class="btn" data-o="dummy">Dummy invoice</button><button class="btn p" data-o="pdf">Add orders</button>' : '') + '</div></div><div class="stages" id="nvSt"></div><div class="ord' + (NV.sel ? ' one' : '') + '"><div id="logOut">' + nvWait(6) + '</div><section id="nvOne"></section></div>';
+    $('app').innerHTML = '<div class="nh"><h1>' + (NV.q ? 'Results for “' + esc(NV.q) + '”' : 'Orders') + '</h1><div class="ja">' + (NV.q ? '<button class="btn" data-o="clear">Clear search</button>' : '') + '<button class="btn" data-o="cal">Calendar</button>' + (canOrder() ? '<button class="btn" data-o="dummy">Dummy invoice</button><button class="btn p" data-o="pdf">Add orders</button>' : '') + '</div></div><div class="stages" id="nvSt"></div><div class="ord' + (NV.sel ? ' one' : '') + '"><div id="logOut">' + nvWait(6) + '</div><section id="nvOne"></section></div>';
     $('app').querySelector('.nh').onclick = function (e) { var b = e.target.closest('[data-o]'); if (!b) return; var o = b.getAttribute('data-o'); if (o === 'clear') { if ($('nvFind')) $('nvFind').value = ''; nvGo('orders', { q: '', sel: '' }); } else if (o === 'dummy') { nvGo('orders', { sub: 'pdf' }); $('app').querySelector('.nh').insertAdjacentElement('afterend', $('dummyIn').closest('.card')); } else nvGo('orders', { sub: o }); };
     drawLog();
   };
@@ -501,7 +503,7 @@
     if (NV.oplat) cs = cs.filter(function (c) { return c.p === NV.oplat; });
     var n = {}; cs.forEach(function (c) { n[c.stage] = (n[c.stage] || 0) + 1; });
     var sts = NV_STX.filter(function (s) { return NV_ST.indexOf(s) >= 0 || (s[0] === 'draft' && n.draft) || s[0] === 'off'; });
-    $('nvSt').innerHTML = (NV.q ? '' : sts.map(function (s) { return '<button data-st="' + s[0] + '" aria-pressed="' + (s[0] === NV.stage) + '">' + s[1] + (s[0] === 'done' || s[0] === 'off' ? '' : ' <span>' + (n[s[0]] || 0) + '</span>') + '</button>'; }).join('')) + (can('Planner') && !NV.q ? '<button class="btn p up" id="nvUp">Upload POs</button>' : '') +
+    $('nvSt').innerHTML = (NV.q ? '' : sts.map(function (s) { return '<button data-st="' + s[0] + '" aria-pressed="' + (s[0] === NV.stage) + '">' + s[1] + (s[0] === 'done' || s[0] === 'off' ? '' : ' <span>' + (n[s[0]] || 0) + '</span>') + '</button>'; }).join('')) + (canOrder() && !NV.q ? '<button class="btn p up" id="nvUp">Upload POs</button>' : '') +
       '<select id="nvOp" aria-label="Platform">' + [['', 'All platforms'], ['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['manual', 'By hand']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === NV.oplat ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
     $('nvSt').onclick = function (e) { var b = e.target.closest('[data-st]'); if (b) { NV.stage = b.getAttribute('data-st'); NV.page = 1; NV.sel = ''; drawLog(); } };
     if ($('nvUp')) $('nvUp').onclick = nvPoUp;
@@ -604,7 +606,7 @@
 
   function nvOne(c) {
     var box = $('nvOne'); if (!c) { box.innerHTML = ''; return; }
-    var P = [['Made', 1], ['To ship', 2], ['On the road', 3], ['Delivered', 4]], at = { draft: 1, num: 1, ship: 2, road: 3, done: 4, off: 0 }[c.stage], edit = can('Planner');
+    var P = [['Made', 1], ['To ship', 2], ['On the road', 3], ['Delivered', 4]], at = { draft: 1, num: 1, ship: 2, road: 3, done: 4, off: 0 }[c.stage], edit = canOrder();
     var head = '<button class="back ph" id="oBack">' + nvIcon('M15 5l-7 7 7 7') + ' Orders</button><div class="oh"><h2>' + esc(shWh(c.wh)) + '</h2><span class="muted">' + fmt(c.units) + ' units' + (c.made ? ' · made ' + prettyDate(c.made) : '') + '</span></div><ol class="path">' + P.map(function (p) { return '<li class="' + (p[1] <= at ? 'on' : '') + '">' + p[0] + '</li>'; }).join('') + '</ol>';
     var tbl = function (rows, cols) { return '<table class="t"><thead><tr>' + cols.map(function (x, i) { return '<th' + (i ? ' class="right"' : '') + '>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table>'; };
     if (c.p !== 'blinkit') {
@@ -694,7 +696,7 @@
     };
     var had = document.activeElement && document.activeElement.id === 'sQ';
     box.innerHTML = '<div class="nh"><h1>' + (no ? 'Planned without RO' : 'What runs out first') + '</h1>' + nvStockSeg() + '</div>' + (no ? '<p class="muted lead">These units are on their way at Blinkit, but no open RO of ours explains them. The RO may have been made directly on Blinkit, or its PDF was never added.</p>' : '') +
-      '<div class="tools">' + (no ? '' : '<select id="sP" aria-label="Platform">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === plat ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') + '<select id="sW" aria-label="Warehouse"><option value="">All warehouses</option>' + Object.keys(whs).sort(whCmp).map(function (w) { return '<option value="' + esc(w) + '"' + (w === NV.swh ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select><input type="search" id="sQ" placeholder="Find an item" value="' + esc(NV.sq || '') + '"><button class="btn" id="sX">Download Excel</button>' + (no && can('Planner') ? '<button class="btn" id="sMv">Move an RO</button>' : '') + '</div>' +
+      '<div class="tools">' + (no ? '' : '<select id="sP" aria-label="Platform">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === plat ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') + '<select id="sW" aria-label="Warehouse"><option value="">All warehouses</option>' + Object.keys(whs).sort(whCmp).map(function (w) { return '<option value="' + esc(w) + '"' + (w === NV.swh ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select><input type="search" id="sQ" placeholder="Find an item" value="' + esc(NV.sq || '') + '"><button class="btn" id="sX">Download Excel</button>' + (no && canOrder() ? '<button class="btn" id="sMv">Move an RO</button>' : '') + '</div>' +
       (list.length ? '<table class="t rsp' + (no ? ' no' : '') + '"><thead><tr>' + (no ? ['Item', 'On the way at Blinkit', 'In our ROs', 'Without RO', ''].map(function (x, i) { return '<th' + (i ? ' class="right"' : '') + '>' + x + '</th>'; }).join('') : H.map(function (h, i) { return '<th' + (i ? ' class="right"' : '') + '><button class="srt' + (so.k === h[0] ? ' on' : '') + '" data-s="' + h[0] + '">' + h[1] + (so.k === h[0] ? (so.d > 0 ? ' ▲' : ' ▼') : '') + '</button></th>'; }).join('')) + '</tr></thead><tbody>' + list.slice((NV.page - 1) * per, NV.page * per).map(row).join('') + '</tbody></table>' :
         '<p class="muted pad">' + (!c.rows.length && plat === 'blinkit' ? 'No plan yet. Make a plan once and this fills from it.' : no ? 'Nothing to correct. Every planned unit has an RO.' : 'No item matches.') + '</p>') +
       (pages > 1 ? '<div class="pager"><button class="btn" data-pg="-1"' + (NV.page < 2 ? ' disabled' : '') + '>Back</button><span class="muted">' + NV.page + ' of ' + pages + ' · ' + list.length + ' items</span><button class="btn" data-pg="1"' + (NV.page >= pages ? ' disabled' : '') + '>Next</button></div>' : '');
@@ -709,7 +711,7 @@
   /* ---- Settings: the old cards, one group at a time ---- */
   var NV_SET = [['Planning', 'Days to cover, rounding', /^Planning/], ['Dispatch', 'Days, capacity, travel time', /^Dispatch/], ['Items', 'Groups and platform codes', /^SKUs/], ['Platform cities', 'Swiggy and Zepto', /cities/], ['Blinkit Sheet', 'New month, new warehouse, sync', /^Month tabs/], ['Connections', 'Inventory, Shipment Manager', /Travalate Inventory|Shipment Manager/], ['People', 'Logins and roles', null], ['Maintenance', 'Close the planner for others', /Maintenance/], ['My account', 'PIN and log out', null]];
   function nvSettings() {
-    var list = NV_SET.filter(function (x) { return x[0] === 'My account' || (can('Admin') && (x[0] !== 'Maintenance' || role() === 'Super Admin')); }); if (!list.some(function (x) { return x[0] === NV.set; })) NV.set = list[0][0];
+    var list = NV_SET.filter(function (x) { return x[0] === 'My account' || (can('Admin') && tvMay('set.e') && (x[0] !== 'People' || tvMay('people.e')) && (x[0] !== 'Maintenance' || role() === 'Super Admin')); }); if (!list.some(function (x) { return x[0] === NV.set; })) NV.set = list[0][0];
     var it = list.filter(function (x) { return x[0] === NV.set; })[0];
     if (NV.set === 'People') { S.tab = 'users'; OLD.renderUsers(); } else if (NV.set === 'My account') { S.tab = 'account'; OLD.renderAccount(); } else { S.tab = 'settings'; OLD.renderSettings(); }
     var a = $('app'), body = document.createElement('div'); body.className = 'setb'; while (a.firstChild) body.appendChild(a.firstChild);

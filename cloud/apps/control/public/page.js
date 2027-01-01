@@ -59,7 +59,9 @@ async function loadNotes() { try { N = debitNotes(await api('notes')); } catch (
 
 /* ── Frame ── */
 const TABS = [['today', 'Today'], ['ads', 'Ads'], ['profit', 'Profit'], ['sales', 'Sales'], ['pos', 'POs'], ['set', 'Settings']], DRAW = { today, ads: adsView, profit: profitView, sales: salesView, pos: posView, set: setView };
-function draw() { if (!DRAW[view]) view = 'today'; $('nav').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); animate($('main'), view); bot ||= robot({ facts, go }); bot.look(view); }
+/** The tabs this person has (Portals: People → Permissions). */
+const mine = () => TABS.filter(([id]) => tvMay(id === 'set' ? 'set.e' : id + '.v'));
+function draw() { if (!DRAW[view] || !mine().some(([id]) => id === view)) view = (mine()[0] || ['today'])[0]; document.body.dataset.now = view; $('nav').innerHTML = mine().map(([id, n]) => `<button data-t="${id}" ${id === view ? 'aria-current="page"' : ''}>${n}</button>`).join(''); $('nav').querySelectorAll('button').forEach(b => { b.onclick = () => { view = b.dataset.t; find = ''; draw(); scrollTo(0, 0); }; }); DRAW[view](); animate($('main'), view); bot ||= robot({ facts, go }); bot.look(view); }
 const more = (id, l, n, row) => l.slice(0, all[id] ? l.length : n).map(row).join('') + (l.length > n && !all[id] ? `<p style="padding:14px 0"><button class="b2" data-all="${id}">Show all ${l.length}</button></p>` : '');
 function wire(items = []) {
   const m = $('main'), item = b => items.find(x => x.key === b.closest('[data-k]').dataset.k); m.querySelectorAll('[data-all]').forEach(b => { b.onclick = () => { all[b.dataset.all] = true; draw(); }; }); m.querySelectorAll('[data-plat]').forEach(b => { b.onclick = () => { plat = b.dataset.plat; store.set('ctl_plat', plat); draw(); }; });

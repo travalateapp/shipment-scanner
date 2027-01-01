@@ -5,6 +5,7 @@
 //   3. The app makes one of its own normal logins, puts it where its page keeps it, and opens the page.
 // A login is marked with a tag, "<person>-<portal login>", so that Portals can end it again: at sign-out, or when the access is taken away.
 import { sha256, uuid } from './lib.js';
+import { rightsLink } from './rights/table.js';
 
 export const CODE = /^[0-9a-f]{64}$/, TAG = /^[0-9a-f]{12}(-[0-9a-f]{12})?$/;
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
@@ -43,6 +44,7 @@ export async function tableLink(cx, app, step, b) {
   }
   if (step === 'close') { await cx.db.prepare("DELETE FROM sessions WHERE token LIKE ?").bind('portal-' + b.tag + '-%').run(); return true; }
   if (step === 'check' && p.check) return p.check(cx, b);
+  if (app.rights && /^(r|setR)ights$/.test(step)) return rightsLink(cx, app, step, b);
   throw new Error('Unknown step.');
 }
 export async function tableOpen(cx, app, code) {
