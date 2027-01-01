@@ -2609,10 +2609,11 @@ function plAfter(r) {
 var CUT_ST = [['DRAFT', 'Draft'], ['TODAY', 'Cutting today'], ['TODO', 'On table'], ['PLANNED', 'Planned'], ['DONE', 'Completed'], ['CANCELLED', 'Remove']];
 var CUT_OPEN = ['DRAFT', 'TODAY', 'TODO', 'PLANNED']; // still to cut: Cutting Required
 function cutStatusCell(c, canCut) {
-  if (c.opening) return '<span class="pill">📦 Opening stock</span>' + (canCut ? ' <a class="lnk" style="font-size:12.5px" onclick="cutOpenRemove(\'' + esc(c.id) + '\',this)">remove</a>' : '');
+  var ed = c.status === 'DONE' && canCut && isSuper() ? ' <a class="lnk" style="font-size:12.5px" onclick="cutEdit(\'' + esc(c.id) + '\')">edit</a>' : ''; // admins only
+  if (c.opening) return '<span class="pill">📦 Opening stock</span>' + ed + (canCut ? ' <a class="lnk" style="font-size:12.5px" onclick="cutOpenRemove(\'' + esc(c.id) + '\',this)">remove</a>' : '');
   if (c.status === 'DONE') return '<span class="pill ok">✔ Completed</span> <b style="white-space:nowrap">' + d(String(c.doneAt || '').slice(0, 10)) + '</b>' +
     (c.doneByName ? '<div class="muted" style="font-size:12px">' + esc(c.doneByName) + '</div>' : '') +
-    (canCut ? '<div><a class="lnk" style="font-size:12.5px" onclick="cutUndo(\'' + esc(c.id) + '\',this)">undo</a></div>' : '');
+    (canCut ? '<div>' + ed + ' <a class="lnk" style="font-size:12.5px" onclick="cutUndo(\'' + esc(c.id) + '\',this)">undo</a></div>' : '');
   var dt = c.status === 'PLANNED' ? c.planned : c.status === 'DONE' ? String(c.doneAt || '').slice(0, 10) : '';
   if (!canCut) return '<span class="pill' + (c.status === 'DONE' ? ' ok' : c.status === 'PLANNED' ? ' info' : c.status === 'TODAY' ? ' warn' : '') + '">' + (CUT_ST.filter(function (x) { return x[0] === c.status; })[0] || ['', c.status])[1] + '</span>' + (dt ? ' ' + d(dt) : '');
   // On table and Planned are no longer offered (Dec 2026); a line already in one of them still shows it until changed.
@@ -2964,6 +2965,30 @@ function cutActualSave(id, btn) {
 function cutNotToday(id, a) {
   var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0] || {};
   if (confirm('Not today: ' + (c.item || id) + ' × ' + (c.qty || '') + ' goes back to Cutting Required as a Draft?')) cutStatus(id, 'DRAFT', '', a);
+}
+/* ✏️ An admin corrects the SKU / pieces of a completed cutting; what jobs already used of it follows. */
+function cutEdit(id) {
+  var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+  var has = S.data.cv.items.some(function (i) { return i.code === c.item; });
+  modal('Edit ' + c.id + (c.opening ? ' · Opening stock' : ''), '<div class="muted">Now: <b>' + esc(c.item) + '</b> × <b>' + c.qty + '</b></div>' +
+    '<label class="f">SKU</label><select id="ceI" onchange="cutEditHint(\'' + esc(id) + '\')">' + (has ? '' : '<option value="' + esc(c.item) + '">' + esc(c.item) + '</option>') +
+    S.data.cv.items.map(function (i) { return '<option value="' + esc(i.code) + '"' + (i.code === c.item ? ' selected' : '') + '>' + esc(i.code) + '</option>'; }).join('') + '</select>' +
+    '<label class="f">Quantity (pieces)</label><input id="ceQ" type="number" inputmode="numeric" min="1" value="' + c.qty + '" oninput="cutEditHint(\'' + esc(id) + '\')">' +
+    '<div id="ceH" style="margin-top:8px"></div><button class="btn block" onclick="cutEditSave(\'' + esc(id) + '\',this)">💾 Save change</button>');
+}
+function cutEditHint(id) {
+  var c = S.data.cv.list.filter(function (x) { return x.id === id; })[0], it = val('ceI'), n = Number(val('ceQ')) || 0, h = $('ceH');
+  if (!(n > 0) || (it === c.item && n === c.qty)) { h.innerHTML = ''; return; }
+  var b = S.data.cv.block.filter(function (x) { return x.item === c.item; })[0] || { available: 0 }, used = Math.max(0, (it === c.item ? c.qty - n : c.qty) - b.available);
+  h.innerHTML = '<div class="msg ' + (used ? 'warn' : 'info') + '"><b>' + esc(c.item) + ' × ' + c.qty + ' → ' + esc(it) + ' × ' + n + '</b><br>' +
+    (used ? num(used) + ' of these pieces are already used by jobs of ' + esc(c.item) + ': they are taken off those jobs, the newest first. The jobs themselves (product, pieces, pay) stay as they are.' : 'Available is updated at once.') + '</div>';
+}
+function cutEditSave(id, btn) {
+  var c = S.data.cv.list.filter(function (x) { return x.id === id; })[0], it = val('ceI'), n = Number(val('ceQ'));
+  if (!(n > 0) || n % 1) return toast('Enter the pieces.');
+  if (it === c.item && n === c.qty) return toast('Nothing was changed.');
+  busy(btn, true);
+  api('editCutting', S.token, id, { item: it, qty: n }).then(function (r) { toast(id + ' is now ' + it + ' × ' + n); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 function cutUndo(id, a) {
   if (!confirm('Undo: ' + id + ' goes back to "Cutting today"?')) return;
