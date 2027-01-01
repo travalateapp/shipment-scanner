@@ -10,7 +10,7 @@ export default {
     { id: 'batches', name: 'Batches', what: 'All counted batches with photos', lv: 'v' },
     { id: 'orders', name: 'Work orders', what: 'Open and closed jobs. Edit: close, reopen, target date', lv: 've', he: 'woStatus woResume woNextStart woNextRemove', acts: [['old', 'Old entry (up to 30 days back)', 'oldEntry']] },
     { id: 'machines', name: 'Machine Dashboard', what: 'Start jobs, plan the next ones, hold and finish', lv: 'e', acts: [['setup', 'Add, rename and remove machines', 'machAdd machRename machRemove machFix']] },
-    { id: 'cutting', name: 'Cutting Room', what: 'Cutting today, required and ready. Edit: enter and complete', lv: 've', he: '#cuNew cutPrefill cutTodayAdd cutTodayDone cutNotToday cutOpening cutActual cutMove' },
+    { id: 'cutting', name: 'Cutting Room', what: 'Cutting today, required and ready. Edit: enter and complete', lv: 've', he: '#cuNew cutPrefill cutTodayAdd cutTodayDone cutNotToday cutOpening cutActual cutMove cutEdit' },
     { id: 'cutstock', name: 'Material Room', what: 'Material left and needed. Edit: order it, set groups', lv: 've', he: 'mrSuggest mrOrder mrGroup mrComplete mrRemove mrPo' },
     { id: 'proj', name: 'Projections', what: 'Channel sales and stock. Edit: plan in Jaipur or order from a vendor', lv: 've', he: 'pjPlan pjPlanEdit pjMap pjRemap pjClose pjLinkPo pjLink pjAddItem pjMinutes' },
     { id: 'material', name: 'Material issue', what: 'Issues and returns', lv: 'v', acts: [['issue', 'Enter issues and returns', 'addMvLine saveMv'], ['confirm', 'Confirm or reject them', 'confirmLot decide']] },
@@ -25,7 +25,7 @@ export default {
     { id: 'alerts', name: 'Alerts', what: 'The bell: counts differ, material short, big advances', lv: 'v' },
   ],
   need: {
-    ...L('', 'maintStatus maintImage publicInfo login logout changePin getHome'), ...L(ADMIN, 'correctBatch deleteJobs unapprovePay staffList saveStaff changeLog addUnit myWork myPayslip myAdvances'),
+    ...L('', 'maintStatus maintImage publicInfo login logout changePin getHome'), ...L(ADMIN, 'correctBatch deleteJobs editCutting unapprovePay staffList saveStaff changeLog addUnit myWork myPayslip myAdvances'),
     adminDashboard: 'dash.v', ...L('alerts.v', 'alertList alertsSeen'),
     countQueue: 'count.v', countedJobs: COUNTED + '|dash.v', batchList: 'batches.v', batchDetail: COUNTED + '|orders.v|payroll.v|ledger.v|dash.v|alerts.v', batchPhoto: COUNTED + '|orders.v|payroll.v|ledger.v|dash.v', retryInventory: COUNTED,
     startBatch: 'count.c1', cancelBatch: 'count.c1', saveCount: 'count.c1|count.c2', repairView: 'repairs.v', ...L('repairs.e', 'saveRepair repairDone halfMadeDone'),

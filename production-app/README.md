@@ -147,6 +147,10 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (Cuttings → column Opening = YES): available for the jobs at once (Next jobs, a job takes them when it starts), and
   they never take fabric from the store. Shown in Completed as "📦 Opening stock"; they can only be removed (not
   undone), and not once a job has used them.
+- **✏️ Edit a completed cutting (Cutting Room → Completed, super admin only, Jan 2027):** **edit** on a line changes its SKU and / or
+  pieces, for opening stock too. Pieces already used by jobs follow: what is now too much is taken off those jobs (Cut Used),
+  running ones first, then finished ones, the newest first; more pieces, or the new SKU, go to running jobs still short of cutting.
+  The jobs' own product, pieces and pay stay. The actual cut entered stays; the calculation follows. Logged as CUTTING_EDIT.
 - **✏️ Change a running job's product / quantity (Machine Dashboard → machine, Dec 2026):** a super admin changes
   it at once (with a reason); anyone else (machines / orders staff) sends a request: 🔔 alert, a notice on the
   dashboard and in the machine window, and only a super admin approves or rejects it (the person who asked can

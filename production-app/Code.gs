@@ -214,7 +214,7 @@ const API_FUNCTIONS = {
   machineView, saveNextOrder, startNextOrder, removeNextOrder, setOrderTarget, machineSave, machineRemove, machineSetting, setKarigarAway,
   addOrderQty, giveOrderMaterial, setCount2, requestQtyChange, decideQtyChange, setCuttingPriority, saveOpeningCuttings, saveOldEntry, setBillNo, projectionSkus, karigarLedger, setMachineKarigar, poAppSync,
   completeShort, holdJob, resumeJob, deleteJobs, saveFgBill, fgBillsOn, fgBillsSent, fgBillAdjust, fgSkuList, repairView, saveRepair, repairDone, halfMadeDone, countedJobs,
-  cuttingView, saveCutting, setCuttingStatus, setCuttingActual, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
+  cuttingView, saveCutting, setCuttingStatus, setCuttingActual, editCutting, materialRoom, placeOrder, completeOrder, removeOrder, setMaterialGroup, setKarigarTeam, setManHourSettings, poAppLink, poAppPrefill, createPoForOrders, poAppPdf,
   projectionView, uploadSales, mapSku, setBlinkitLink, setProduct, planJaipur, productOrder, closeProductOrder, setProjectionDays, setMaterialTag,
   payroll, payslip, setPayAdvance, approvePay, unapprovePay, markPaid, advances, saveAdvance, topUpAdvance, setAdvancePeriod,
   setAdvanceStatus, saveAdjustment, removeAdjustment, karigarList, saveKarigar, resetPin, rateList, saveRate, saveStandardRate, setOrderRate, itemList, saveItem, deleteItem, inventorySkus,
@@ -2045,6 +2045,27 @@ function settleCutting_(u, item) {
   forget_('orders');
 }
 
+/**
+ * A completed cutting had fewer pieces, or was another SKU (an admin corrected it, Jan 2027): the jobs that used those
+ * pieces give them back, running ones first, then finished ones, the newest first. Returns [{ id, back }].
+ */
+function correctCutUsed_(u, item, need, ref) {
+  const out = [];
+  ordersWithProgress_().filter(o => o.item === item && o.cutUsed > 0)
+    .sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || String(b.date).localeCompare(String(a.date)) || b.row - a.row).forEach(o => {
+      const back = Math.min(o.cutUsed, need);
+      if (!(back > 0)) return;
+      const sh = sheet_(SHEET.ORDERS);
+      ensureHeaders_(sh, HEADERS[SHEET.ORDERS]);
+      sh.getRange(o.row, 16, 1, 2).setValues([[o.cutUsed - back, Math.max(0, o.cutLate - back)]]);
+      need -= back;
+      out.push({ id: o.id, back: back });
+      log_(u, 'CUTTING_USED', o.id, o.item + ': ' + back + ' cut pieces taken off (' + ref + ' was corrected)');
+    });
+  forget_('orders');
+  return out;
+}
+
 /** A completed cutting is undone: running jobs give back what they took late, the newest job first. */
 function releaseLateCutting_(u, item, need) {
   cutJobs_(item).filter(o => o.cutLate).sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.row - a.row).forEach(o => {
@@ -2925,6 +2946,50 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
   forget_('cuttings');
   log_(u, 'CUTTING_' + status, id, c.item + ' × ' + c.qty + (status === 'TODAY' ? ' cutting today' : status === 'PLANNED' ? ' planned for ' + day : status === 'DONE' ? ' completed on ' + doneDay : '') + ' (was ' + c.status + ')');
   if (status === 'DONE') settleCutting_(u, c.item);
+  return cuttingView(token);
+}
+
+/**
+ * Super admin (Jan 2027): corrects the SKU and / or the pieces of a completed cutting or opening stock. What the jobs
+ * used of it follows: too much used → taken off the jobs; more pieces or the new SKU → running jobs still short take
+ * them. The job's own product, quantity and pay do not change. The actual cut entered stays (of the materials the new
+ * SKU has too); the calculation follows the pieces. data = { item, qty }.
+ */
+function editCutting(token, id, data) {
+  const u = authStaff_(token, 'cutting');
+  if (u.role !== 'SUPER') throw new Error('Only an admin (super admin) can edit a completed cutting.');
+  data = data || {};
+  const before = storeStockMap_();
+  withLock_(() => {
+    const c = readCuttings_().filter(x => x.id === String(id || ''))[0];
+    if (!c || c.status !== 'DONE') throw new Error('Only a completed cutting can be edited here. Open the Cutting Room again.');
+    const typed = String(data.item || '').trim(), item = typed.toUpperCase() === c.item.toUpperCase() ? c.item : cutSkuName_(typed), q = Number(data.qty);
+    if (!item) throw new Error(typed ? 'Unknown SKU: ' + typed : 'Choose the SKU.');
+    if (!(q > 0) || q % 1) throw new Error('Enter the pieces.');
+    const other = item !== c.item;
+    if (!other && q === c.qty) throw new Error('Nothing was changed.');
+    let mats;
+    if (other) {
+      const cr = crMaterials_(item);
+      if (!cr.length && !c.opening) throw new Error('⚠ Update the BOM of ' + item + ' first (' + cutSetupGap_(item) + ').');
+      mats = cr.map(x => {
+        const m = { code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * q) }, old = c.materials.filter(y => y.code === x.code)[0] || {};
+        ['rolls', 'perRoll', 'actual'].forEach(k => { if (old[k] !== undefined) m[k] = old[k]; });
+        return m;
+      });
+    } else mats = c.materials.map(m => Object.assign({}, m, { qty: round3_((Number(m.qty) || 0) * q / c.qty) }));
+    const gone = other ? c.qty : c.qty - q; // pieces this SKU no longer has
+    const need = gone > 0 ? gone - Math.max(0, cutAvailable_()[c.item] || 0) : 0;
+    sheet_(SHEET.CUTTINGS).getRange(c.row, 3, 1, 3).setValues([[item, q, JSON.stringify(mats)]]);
+    forget_('cuttings');
+    const jobs = need > 0 ? correctCutUsed_(u, c.item, need, c.id) : [];
+    log_(u, 'CUTTING_EDIT', c.id, c.item + ' × ' + c.qty + ' → ' + item + ' × ' + q + (c.opening ? ' (opening stock)' : '') +
+      (jobs.length ? '; already used, taken off ' + jobs.map(j => j.id + ' ' + j.back).join(', ') : ''));
+    settleCutting_(u, item);
+  });
+  forget_('orderprog');
+  forget_('storemap');
+  lowStockAlerts_(before);
   return cuttingView(token);
 }
 
