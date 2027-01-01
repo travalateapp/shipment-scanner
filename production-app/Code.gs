@@ -2761,7 +2761,9 @@ function cuttingView(token) {
   const list = open.concat(readCuttings_().filter(c => c.status === 'DONE' && String(c.doneAt || c.date).slice(0, 10) >= since).reverse())
     .map(c => Object.assign({}, c, { materials: cutActual_(c.materials.length || c.opening ? c : Object.assign({}, c, { materials: crMaterials_(c.item).map(x => ({ code: x.code, name: x.name, unit: x.unit, qty: round3_(x.perPiece * c.qty) })) })), byName: staffName_(c.by), doneByName: c.doneBy ? staffName_(c.doneBy) : '',
       gap: c.status === 'DONE' || c.materials.length ? '' : cutSetupGap_(c.item) }));
+  const names = karigarNames_();
   return { items: items, list: list, block: nextJobsBlock_(), canCut: can_(u, 'cutting'), today: todayStr_(),
+    finished: u.role === 'SUPER' ? finishedNoCut_('').map(o => ({ id: o.id, item: o.item, qty: o.qty, short: o.qty - o.cutUsed, date: o.date, done: o.completedOn, karigar: names[o.karigarId] || o.karigarId })) : [], // for ✏️ edit
     crCount: readMaterials_().filter(m => m.active && m.tags.indexOf('CR') >= 0).length };
 }
 
@@ -2949,11 +2951,20 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
   return cuttingView(token);
 }
 
+/** Finished jobs (not old entries) that took less cutting than their pieces, of the last 60 days, oldest first. item = '' : every SKU. */
+function finishedNoCut_(item) {
+  const since = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), tz_(), 'yyyy-MM-dd');
+  return ordersWithProgress_().filter(o => o.done && !o.live && (!item || o.item === item) && o.cutUsed < o.qty && o.completedOn >= since && !/^Old entry/.test(o.note))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.row - b.row);
+}
+
 /**
  * Super admin (Jan 2027): corrects the SKU and / or the pieces of a completed cutting or opening stock. What the jobs
  * used of it follows: too much used → taken off the jobs; more pieces or the new SKU → running jobs still short take
  * them. The job's own product, quantity and pay do not change. The actual cut entered stays (of the materials the new
- * SKU has too); the calculation follows the pieces. data = { item, qty }.
+ * SKU has too); the calculation follows the pieces. data = { item, qty, jobs }: jobs = finished jobs of that SKU that
+ * were made from these pieces but never took them (the entry had another SKU then); they take them now, before the
+ * running jobs. Only the ones the admin ticks: finished jobs of before cutting was deducted stay as they are.
  */
 function editCutting(token, id, data) {
   const u = authStaff_(token, 'cutting');
@@ -2967,7 +2978,11 @@ function editCutting(token, id, data) {
     if (!item) throw new Error(typed ? 'Unknown SKU: ' + typed : 'Choose the SKU.');
     if (!(q > 0) || q % 1) throw new Error('Enter the pieces.');
     const other = item !== c.item;
-    if (!other && q === c.qty) throw new Error('Nothing was changed.');
+    const pick = (data.jobs || []).map(String), fin = pick.length ? finishedNoCut_(item).filter(o => pick.indexOf(o.id) >= 0) : [];
+    if (fin.length < pick.filter((x, i) => pick.indexOf(x) === i).length) throw new Error('A chosen job changed: open the Cutting Room again.');
+    const same = !other && q === c.qty;
+    if (same && !fin.length) throw new Error('Nothing was changed.');
+    if (same && !((cutAvailable_()[item] || 0) > 0)) throw new Error('No cutting of ' + item + ' is available for these jobs.');
     let mats;
     if (other) {
       const cr = crMaterials_(item);
@@ -2983,8 +2998,19 @@ function editCutting(token, id, data) {
     sheet_(SHEET.CUTTINGS).getRange(c.row, 3, 1, 3).setValues([[item, q, JSON.stringify(mats)]]);
     forget_('cuttings');
     const jobs = need > 0 ? correctCutUsed_(u, c.item, need, c.id) : [];
-    log_(u, 'CUTTING_EDIT', c.id, c.item + ' × ' + c.qty + ' → ' + item + ' × ' + q + (c.opening ? ' (opening stock)' : '') +
+    if (!same) log_(u, 'CUTTING_EDIT', c.id, c.item + ' × ' + c.qty + ' → ' + item + ' × ' + q + (c.opening ? ' (opening stock)' : '') +
       (jobs.length ? '; already used, taken off ' + jobs.map(j => j.id + ' ' + j.back).join(', ') : ''));
+    let left = Math.max(0, cutAvailable_()[item] || 0);
+    fin.forEach(o => {
+      const take = Math.min(o.qty - o.cutUsed, left);
+      if (!(take > 0)) return;
+      const sh = sheet_(SHEET.ORDERS);
+      ensureHeaders_(sh, HEADERS[SHEET.ORDERS]);
+      sh.getRange(o.row, 16, 1, 2).setValues([[o.cutUsed + take, o.cutLate + take]]);
+      left -= take;
+      log_(u, 'CUTTING_USED', o.id, o.item + ': ' + take + ' cut pieces of ' + c.id + ' deducted (the job was already finished)');
+    });
+    forget_('orders');
     settleCutting_(u, item);
   });
   forget_('orderprog');
