@@ -2974,10 +2974,26 @@ function cutEdit(id) {
     '<label class="f">SKU</label><select id="ceI" onchange="cutEditHint(\'' + esc(id) + '\')">' + (has ? '' : '<option value="' + esc(c.item) + '">' + esc(c.item) + '</option>') +
     S.data.cv.items.map(function (i) { return '<option value="' + esc(i.code) + '"' + (i.code === c.item ? ' selected' : '') + '>' + esc(i.code) + '</option>'; }).join('') + '</select>' +
     '<label class="f">Quantity (pieces)</label><input id="ceQ" type="number" inputmode="numeric" min="1" value="' + c.qty + '" oninput="cutEditHint(\'' + esc(id) + '\')">' +
-    '<div id="ceH" style="margin-top:8px"></div><button class="btn block" onclick="cutEditSave(\'' + esc(id) + '\',this)">💾 Save change</button>');
+    '<div id="ceJ"></div><div id="ceH" style="margin-top:8px"></div><button class="btn block" onclick="cutEditSave(\'' + esc(id) + '\',this)">💾 Save change</button>');
+  S.data.ceT = {}; cutEditHint(id);
+}
+/* Finished jobs of the SKU that never took any cutting: ticked when they started on or after the day of this cutting and its pieces reach. */
+function cutEditJobs(c, it, n) {
+  var b = S.data.cv.block.filter(function (x) { return x.item === it; })[0] || { available: 0 }, left = b.available + n - (it === c.item ? c.qty : 0), day = String(c.opening ? c.date : c.doneAt || c.date).slice(0, 10), t = S.data.ceT;
+  var l = (S.data.cv.finished || []).filter(function (j) { return j.item === it && left > 0; });
+  l.forEach(function (j) {
+    // Jobs of before 19 Dec 2026 were made before cutting was deducted: never ticked by itself.
+    j.on = t[j.id] !== undefined ? t[j.id] : j.date >= day && j.date >= '2026-12-19' && left > 0;
+    j.take = j.on ? Math.min(j.short, Math.max(0, left)) : 0; left -= j.take;
+  });
+  return l;
 }
 function cutEditHint(id) {
-  var c = S.data.cv.list.filter(function (x) { return x.id === id; })[0], it = val('ceI'), n = Number(val('ceQ')) || 0, h = $('ceH');
+  var c = S.data.cv.list.filter(function (x) { return x.id === id; })[0], it = val('ceI'), n = Number(val('ceQ')) || 0, h = $('ceH'), js = n > 0 ? cutEditJobs(c, it, n) : [];
+  $('ceJ').innerHTML = js.length ? '<label class="f">Finished jobs of ' + esc(it) + ' without cutting deducted: tick the ones made from these pieces</label><div style="max-height:190px;overflow:auto">' + js.map(function (j) {
+    return '<label class="pmpo"><input type="checkbox" value="' + esc(j.id) + '"' + (j.on ? ' checked' : '') + ' onchange="S.data.ceT[this.value]=this.checked;cutEditHint(\'' + esc(id) + '\')"><div><b>' + esc(j.id) + '</b> · ' + esc(j.karigar) + ' · ' + num(j.short) + ' pcs' +
+      '<div class="muted" style="font-size:12.5px">started ' + d(j.date) + ', finished ' + d(j.done) + (j.on ? ' · <b>' + num(j.take) + ' deducted</b>' : '') + '</div></div></label>';
+  }).join('') + '</div>' : '';
   if (!(n > 0) || (it === c.item && n === c.qty)) { h.innerHTML = ''; return; }
   var b = S.data.cv.block.filter(function (x) { return x.item === c.item; })[0] || { available: 0 }, used = Math.max(0, (it === c.item ? c.qty - n : c.qty) - b.available);
   h.innerHTML = '<div class="msg ' + (used ? 'warn' : 'info') + '"><b>' + esc(c.item) + ' × ' + c.qty + ' → ' + esc(it) + ' × ' + n + '</b><br>' +
@@ -2986,9 +3002,10 @@ function cutEditHint(id) {
 function cutEditSave(id, btn) {
   var c = S.data.cv.list.filter(function (x) { return x.id === id; })[0], it = val('ceI'), n = Number(val('ceQ'));
   if (!(n > 0) || n % 1) return toast('Enter the pieces.');
-  if (it === c.item && n === c.qty) return toast('Nothing was changed.');
+  var js = cutEditJobs(c, it, n).filter(function (j) { return j.take > 0; }), same = it === c.item && n === c.qty;
+  if (same && !js.length) return toast('Nothing was changed.');
   busy(btn, true);
-  api('editCutting', S.token, id, { item: it, qty: n }).then(function (r) { toast(id + ' is now ' + it + ' × ' + n); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
+  api('editCutting', S.token, id, { item: it, qty: n, jobs: js.map(function (j) { return j.id; }) }).then(function (r) { toast(same ? 'Deducted for ' + js.map(function (j) { return j.id; }).join(', ') : id + ' is now ' + it + ' × ' + n); preload('cuttingView', r); closeModal(); go('cutting'); }).catch(function (e) { fail(e, btn); });
 }
 function cutUndo(id, a) {
   if (!confirm('Undo: ' + id + ' goes back to "Cutting today"?')) return;

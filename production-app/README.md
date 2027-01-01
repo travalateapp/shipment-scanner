@@ -150,6 +150,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
 - **✏️ Edit a completed cutting (Cutting Room → Completed, super admin only, Jan 2027):** **edit** on a line changes its SKU and / or
   pieces, for opening stock too. Pieces already used by jobs follow: what is now too much is taken off those jobs (Cut Used),
   running ones first, then finished ones, the newest first; more pieces, or the new SKU, go to running jobs still short of cutting.
+  **Finished jobs** of the SKU that never took any cutting (the entry had another SKU then) are listed with a tick: ticked ones are
+  deducted too, also when nothing else changes. Ticked by itself: started on or after the day of the cutting (never before 19 Dec 2026).
   The jobs' own product, pieces and pay stay. The actual cut entered stays; the calculation follows. Logged as CUTTING_EDIT.
 - **✏️ Change a running job's product / quantity (Machine Dashboard → machine, Dec 2026):** a super admin changes
   it at once (with a reason); anyone else (machines / orders staff) sends a request: 🔔 alert, a notice on the
