@@ -10,10 +10,11 @@ import * as maintenance from './maintenance.js';
 import * as timed from './timed.js';
 import * as sop from './sop.js';
 import * as po from './po.js';
+import cat from '../../../shared/rights/travalbook.js';
 import { afterImport, backupInfo, sheets } from './sheets.js';
 
 const app = {
-  name: 'TravalBook', portal: people.portal,
+  name: 'TravalBook', portal: people.portal, rights: { cat, ...people.rights },
   /** Only these can be called from outside: the same 68 names as in Code.gs, the Tasks board's own lists, SOP and the PO tracker. */
   api: {
     ...pick(people, 'needsBootstrap bootstrapFirstAdmin login logout validateSession listDepartments listAllDepartmentsForAdmin createDepartment renameDepartment listEmployees addEmployee updateEmployee setEmployeePassword changeOwnPassword listTaggableEmployees requestPasswordReset resetPasswordWithCode appStart setMyStatus setMeetLink'),

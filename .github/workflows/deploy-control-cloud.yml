@@ -5,7 +5,7 @@ name: Deploy Control Room (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/control/**', 'cloud/shared/server.js', 'cloud/shared/portal.js', 'cloud/shared/lib.js', 'cloud/tools/install.mjs', '.github/workflows/deploy-control-cloud.yml']
+    paths: ['cloud/apps/control/**', 'cloud/shared/server.js', 'cloud/shared/portal.js', 'cloud/shared/rights/**', 'cloud/shared/lib.js', 'cloud/tools/install.mjs', '.github/workflows/deploy-control-cloud.yml']
   workflow_dispatch:
 
 permissions:

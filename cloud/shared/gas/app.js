@@ -21,6 +21,7 @@
 //   ping            true: Code.gs answers GET itself (doGet with ping / perf)
 //   gate            who may ask what before signing in (gate.js)
 //   portal          signing in from portals.travalate.workers.dev (portal.js)
+//   rights          what each person may do, set in Portals (rights.js)
 //   wanted(engine)  Drive file ids that the moved tabs still point to
 //   secretColumns   { Tab: ['Header'] } and privateTabs: never in the nightly copy
 import { sameSecret } from '../lib.js';
@@ -28,7 +29,9 @@ import { Engine, shown } from './engine.js';
 import { Gate } from './gate.js';
 import { Follow } from './follow.js';
 import { Portal } from './portal.js';
+import { Rights } from './rights.js';
 import { answerLink, failPage, openPage } from '../portal.js';
+import { hide } from '../rights/engine.js';
 
 const HOUR = 3600000, IST = 19800000, DAY = 86400000, blobOf = async r => new Uint8Array(await r.arrayBuffer());
 async function allow(env, request, name) {
@@ -46,8 +49,8 @@ export function gasApp(app) {
   const jobs = app.jobs || [];
   class Book {
     constructor(ctx, env) {
-      this.ctx = ctx; this.env = env; this.maintAt = 0;
-      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null; this.follow = app.follow ? new Follow(this, app.follow) : null; this.turn = Promise.resolve(); this.signIn = app.portal ? new Portal(this, app) : null;
+      this.ctx = ctx; this.env = env; this.app = app; this.maintAt = 0;
+      this.eng = new Engine(ctx.storage.sql, env, app); this.code = app.code(this.eng.google()); this.gate = app.gate ? new Gate(this.eng, app.gate) : null; this.follow = app.follow ? new Follow(this, app.follow) : null; this.turn = Promise.resolve(); this.signIn = app.portal ? new Portal(this, app) : null; this.rights = app.rights ? new Rights(this, app) : null;
       ctx.blockConcurrencyWhile(async () => { if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(nextTime(jobs, Date.now())); });
     }
     get live() { return this.eng.meta.get('live') === '1'; }
@@ -149,11 +152,17 @@ export function gasApp(app) {
       if (!j || !j.ok || !j.pdf) throw new Error('The PDF could not be made. Please try again.');
       return new Uint8Array(Buffer.from(j.pdf, 'base64'));
     }
-    async exec(contents, ip) {
+    /** x.head: what this person may do, for the page (shared/rights). */
+    async exec(contents, ip, x = {}) {
       let b = null; try { b = JSON.parse(contents); } catch { /* Code.gs answers */ }
+      if (b && b.fn !== undefined && typeof b.fn !== 'string') return JSON.stringify({ ok: false, error: 'Unknown action.' }); // ["name"] would pass every check here and still be found by Code.gs
       if (b && this.signIn) contents = this.signIn.withPin(b, contents);
       if (this.eng.meta.get('back') === '1') return JSON.stringify({ ok: false, success: false, error: app.name + ' has moved back. Please open the app again.' });
       const fn = b && b.fn, g = this.gate && typeof fn === 'string' ? this.gate.before(b, ip) : null; if (g && g.no) return JSON.stringify({ ok: false, error: g.no });
+      const R = typeof fn === 'string' ? this.rights : null, no = R ? await R.before(b) : ''; if (no) { x.head = R.after(b, ''); return JSON.stringify({ ok: false, error: no }); }
+      const out = await this.ready(b, contents, fn, g); if (R) x.head = R.after(b, out); return out;
+    }
+    async ready(b, contents, fn, g) {
       await this.readMaint(fn === 'maintImage');
       if (this.follow && this.follow.on) { this.follow.usedAt = Date.now(); await this.turn; if (app.follow.fresh && app.follow.fresh.fn === fn) await this.follow.newest(); else this.ctx.waitUntil(this.follow.tick()); if (app.follow.google.includes(fn) && Array.isArray(b.args)) return this.inSheet(b); }
       const go = () => this.run(c => c.doPost({ postData: { contents } })), inner = fn === 'maintCall' && Array.isArray(b.args) ? String(b.args[1]) : fn;
@@ -196,10 +205,10 @@ export function gasApp(app) {
       try {
         if (path === '/live') return json({ ok: true, app: app.name, live: this.live }); // the other apps ask when to change over
         if (path === '/portal/use' && this.signIn) return json({ ok: true, result: this.signIn.use(q('code')) }); // the front door lets only these two pass
-        if (path === '/portal/ask' && this.signIn) { const { step, b } = await request.json(); return json({ ok: true, result: app.portal.more && step in app.portal.more ? await app.portal.more[step](this, b) : this.signIn.ask(step, b) }); }
+        if (path === '/portal/ask' && this.signIn) { const { step, b } = await request.json(); if (/^(r|setR)ights$/.test(step) && this.rights) return json({ ok: true, result: await this.rights.ask(step, b) }); return json({ ok: true, result: app.portal.more && step in app.portal.more ? await app.portal.more[step](this, b) : this.signIn.ask(step, b) }); }
         if (path === '/sync') return json({ ok: true, ...(this.follow ? this.follow.waiting() : { on: false }) });
         if (path === '/exec') {
-          if (request.method === 'POST') return new Response(await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || ''), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          if (request.method === 'POST') { const x = {}, text = await this.exec(await request.text(), request.headers.get('CF-Connecting-IP') || '', x); return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...(x.head ? { 'X-Rights': x.head } : {}) } }); }
           for (const [n, o] of Object.entries(app.gets || {})) if (q(n) === '1') { // at most once in so many minutes, whoever opens it
             if (!this.live) return json({ ok: false, error: 'Only a test copy.' }); this.lastGet = this.lastGet || {}; if (Date.now() - (this.lastGet[n] || 0) < (o.every || 5) * 60000) return json({ success: true, message: 'Just done.' }); this.lastGet[n] = Date.now();
             if (this.follow && this.follow.on) await this.follow.pull().catch(e => console.error('pull: ' + e.message)); const go = () => this.run(c => c.doGet({ parameter: { [n]: '1' } })); return new Response((await (app.reads ? this.alone(go) : go())).text, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
@@ -272,9 +281,10 @@ export function gasApp(app) {
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname, origin = request.headers.get('Origin') || '', allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
       const h = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
-      if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
+      if (origin && (allowed.includes(origin) || origin === url.origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Expose-Headers': 'X-Rights', 'Access-Control-Max-Age': '86400' });
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
       if (path === '/health') return Response.json({ ok: true, app: app.name, portal: !!app.portal }, { headers: h });
+      if (path === '/rights' && request.method === 'GET' && app.rights) return Response.json(hide(app.rights.cat, url.searchParams.get('r')), { headers: h });
       if (path === '/portal' && request.method === 'GET' && app.portal) { const a = await (await book(env).fetch('https://book/portal/use?code=' + encodeURIComponent(url.searchParams.get('code') || ''))).json(); return a.ok ? openPage(a.result) : failPage(a.error); }
       if (path !== '/exec' && path !== '/live' && path !== '/sync' && !/^\/(import|backup)\/\w+$/.test(path)) return Response.json({ ok: false, error: 'Not found.' }, { status: 404, headers: h });
       const r = await book(env).fetch(request), out = new Response(r.body, r); for (const [k, v] of Object.entries(h)) out.headers.set(k, v); return out;

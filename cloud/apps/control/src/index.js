@@ -3,6 +3,7 @@
 // The page opens from Portals, for Pramil and the people he gives it to there; the extension comes in with its own key at /collect.
 import { change, metas, nowIso, parseJson, row, rows, sha256, localTime, setMeta, write } from '../../../shared/lib.js';
 import { newCode } from '../../../shared/portal.js';
+import cat from '../../../shared/rights/control.js';
 import { portalLink, server } from '../../../shared/server.js';
 import { LIMITS, PLATFORMS } from '../public/rules.js';
 
@@ -279,6 +280,8 @@ async function collect(cx, request) {
 
 const app = {
   name: 'Control Room', api, reads: 'home notes poList poLines board report approve again undo', user, sheets: {},
+  /** Set in Portals: People → Permissions. Everybody but Pramil has the login 'staff': their permissions go by the person's number, which is in their token. Nothing set = everything. */
+  rights: { cat, id: "CASE WHEN s.person = 'staff' THEN substr(s.token, 8, 12) ELSE '' END", get: async () => ({ role: 'staff', perms: [] }), set: () => {} },
   /** One login. Portals opens it only for its owner, Pramil, and offers it to nobody else (owner: true in apps/portals/src/index.js). */
   portal: {
     list: async () => [{ id: 'owner', name: 'Pramil', role: 'Owner' }, { id: 'staff', name: 'Given by Pramil', role: 'Staff' }], // both see and do everything

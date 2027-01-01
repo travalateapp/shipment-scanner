@@ -280,7 +280,7 @@ function packagingLinkList_() {
 
 function getPackagingLinks(adminCode) {
   maint_();
-  const adminCheck = verifyAdminCode(adminCode);
+  const adminCheck = verifyAdminCode(adminCode, 'pack');
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
   return { success: true, links: packagingLinkList_() };
 }
@@ -289,7 +289,7 @@ function getPackagingLinks(adminCode) {
  *  (qty 0). Requires a valid Admin PIN. Returns the new link list. */
 function setPackagingLink(adminCode, productSku, packagingSku, qty) {
   maint_();
-  const adminCheck = verifyAdminCode(adminCode);
+  const adminCheck = verifyAdminCode(adminCode, 'pack');
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
   const canonicalCase = getSkuCanonicalCaseMap_();
@@ -376,7 +376,7 @@ function getFavorites() {
 /** Toggles a SKU's favorite status. Requires a valid Admin PIN. */
 function toggleFavorite(adminCode, sku) {
   maint_();
-  const adminCheck = verifyAdminCode(adminCode);
+  const adminCheck = verifyAdminCode(adminCode, 'fav');
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
   const skuName = String(sku).trim();
@@ -1341,7 +1341,7 @@ function getMyTodayEntries(employeeName) {
  *  future, regardless of what the client sends. */
 function getAllEntriesForAdmin(adminCode, startDateStr, endDateStr) {
   maint_();
-  const adminCheck = verifyAdminCode(adminCode);
+  const adminCheck = verifyAdminCode(adminCode, 'all');
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
   // ── Build start/end as plain local midnight Dates, then validate ──
@@ -1479,7 +1479,7 @@ function editTransaction(params) {
 
     const isAdminEdit = !!params.adminCode;
     if (isAdminEdit) {
-      const adminCheck = verifyAdminCode(params.adminCode);
+      const adminCheck = verifyAdminCode(params.adminCode, 'all');
       if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
     }
 
@@ -1612,7 +1612,7 @@ function editTransactionGroup(params) {
 
     const isAdminEdit = !!params.adminCode;
     if (isAdminEdit) {
-      const adminCheck = verifyAdminCode(params.adminCode);
+      const adminCheck = verifyAdminCode(params.adminCode, 'all');
       if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
     }
 
@@ -2817,11 +2817,30 @@ function verifyEmployeeCode(name, code) {
 
 /** Verifies a PIN belongs to an Admin specifically. Used to gate the
  *  Add/Remove Employee panel. Does NOT reveal which names are admins. */
-function verifyAdminCode(code) {
+function verifyAdminCode(code, part) {
   maint_();
-  const emp = loadEmployees().find(e => e.isAdmin && !e.disabled && e.code === String(code).trim());
+  const emp = loadEmployees().find(e => !e.disabled && e.code === String(code).trim() && (e.isAdmin || rightsPart_(e.name, part)));
   if (!emp) return { valid: false, message: "Incorrect Admin PIN." };
   return { valid: true, name: emp.name };
+}
+
+/** Work that only admins could do, given to somebody in Portals (People → Permissions): part 'all' (everyone's entries), 'fav', 'pack';
+ *  '*' = any of them, for the PIN question of the page. The front door has already checked view or edit (cloud/shared/rights). */
+function rightsPart_(name, part) {
+  let r = null;
+  try { r = JSON.parse(PropertiesService.getScriptProperties().getProperty('rights_' + name) || 'null'); } catch (e) { r = null; }
+  return !!r && (part === '*' ? ['all', 'fav', 'pack'] : String(part || '').split('|')).some(p => r[p] >= 1);
+}
+/**
+ * For Portals (People → Permissions), asked inside Cloudflare only; never add it to PAGE_API_. What this login may do here:
+ * { role, perms }, or null when it is gone. set = the new { role, perms }. What is finer than this is kept and checked by the front door
+ * (cloud/shared/rights).
+ */
+function rightsNative_(id, set) {
+  const emp = loadEmployees().find(e => e.name === id);
+  if (!emp) return null;
+  if (set) { getOrCreateEmployeesSheet().getRange(emp.rowNum, 3).setValue(set.role === 'admin'); return set; }
+  return { role: emp.isAdmin ? 'admin' : 'employee', perms: [] };
 }
 
 /** Persistent-login entry point for the topbar/sidebar app shell (mirrors
@@ -2981,7 +3000,7 @@ function getEmployeeNamesForAdmin(adminCode) {
  *  3 separate google.script.run calls when the Admin panel unlocks. */
 function getAdminPanelInitData(adminCode) {
   maint_();
-  const adminCheck = verifyAdminCode(adminCode);
+  const adminCheck = verifyAdminCode(adminCode, 'fav|pack');
   if (!adminCheck.valid) return { success: false, error: "Not authorised. Admin PIN required." };
 
   // NOTE: this used to also fetch a 7-day Transactions window for the
@@ -2990,7 +3009,7 @@ function getAdminPanelInitData(adminCode) {
   // showTab('editany')), which fetches its own data on demand — so this
   // no longer needs to touch the Transactions sheet at all, making
   // Admin Panel load close to instant.
-  const employees = adminEmployeeRows_();
+  const employees = verifyAdminCode(adminCode).valid ? adminEmployeeRows_() : []; // the logins are for admins only
   const employeeNames = employees.map(e => e.name);
   const favorites = loadFavorites();
 

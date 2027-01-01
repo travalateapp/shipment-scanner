@@ -15,6 +15,9 @@ const nbYmd = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) 
 const nbAgo = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
 const nbToday = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: nbPhone() ? 'short' : 'long' }).replace(',', '');
 const nbAdmin = () => !!(currentUser && currentUser.isAdmin);
+/** Which screens this person has (Portals: People → Permissions); nothing set there = as always. */
+const nbCan = t => (t === 'admin' ? nbAdmin() || tvGiven('fav.e|pack.e') : t === 'editany' ? nbAdmin() || tvGiven('all.v') : tvMay({ dashboard: 'stock.v', snapshot: 'stock.v', entry: 'entry.e', addsku: 'new.e', reports: 'reports.v', myentries: 'mine.v' }[t] || 'stock.v'));
+const nbSets = () => ['People', 'Favourites', 'Packaging'].filter(x => nbAdmin() || tvGiven({ Favourites: 'fav.e', Packaging: 'pack.e' }[x] || 'people.e'));
 const nbKeep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* no storage */ } };
 try { if (localStorage.getItem('ti_stockview') === 'days') NB.view = 'days'; NB.set = sessionStorage.getItem('ti_set') || NB.set; } catch (e) { /* no storage */ }
 
@@ -69,7 +72,7 @@ const NB_NAME = { dashboard: 'Home', snapshot: 'Stock', entry: 'New entry', repo
   nb$('publicSnapshotSearchInput').placeholder = 'Find an item';
 
   const shell = nb$('appShell'); shell.addEventListener('click', nbClick);
-  nb$('nbSetB').onclick = () => showTab(nbAdmin() ? 'admin' : 'addsku'); nb$('nbOut').onclick = () => doLogout();
+  nb$('nbSetB').onclick = () => (nbCan('admin') ? showTab('admin') : nbCan('addsku') ? showTab('addsku') : openSettingsModal_()); nb$('nbOut').onclick = () => doLogout();
   nb$('nbFind').addEventListener('input', () => { q.value = nb$('nbFind').value; NB.f = 'all'; showTab('snapshot'); q.focus(); filterSnapshotRows('app'); });
   nb$('nbSort').onchange = () => { NB.sort = nb$('nbSort').value; nbStock(); };
   nb$('nbEntQ').oninput = () => { NB.q = nb$('nbEntQ').value.trim().toLowerCase(); nbEveryone(); };
@@ -78,14 +81,14 @@ const NB_NAME = { dashboard: 'Home', snapshot: 'Stock', entry: 'New entry', repo
 function nbPlaceNav() { const n = nb$('nbNav'); if (nbPhone()) { if (n.parentNode !== nb$('appShell')) nb$('appShell').appendChild(n); } else if (n.parentNode !== nb$('nbTop')) nb$('nbName').after(n); }
 function nbFrame() {
   nbPlaceNav(); const t = NB.tab, on = { editany: 'myentries' }[t] || t;
-  document.querySelectorAll('#nbNav [data-go]').forEach(b => { if (b.dataset.go === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('#nbNav [data-go]').forEach(b => { if (b.dataset.go === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); b.hidden = !nbCan(b.dataset.go) && !(b.dataset.go === 'myentries' && nbCan('editany')); });
   nb$('nbName').textContent = nbPhone() ? (t === 'dashboard' ? nbToday() : NB_NAME[t]) : 'Inventory';
-  document.querySelectorAll('.nwho').forEach(x => { x.hidden = !nbAdmin(); }); document.querySelectorAll('.nwho [data-go]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.go === t)));
+  document.querySelectorAll('.nwho').forEach(x => { x.hidden = !nbCan('editany') || !nbCan('myentries'); }); document.querySelectorAll('.nwho [data-go]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.go === t)));
   const set = t === 'addsku' || t === 'admin'; nb$('nbFind').hidden = t === 'snapshot'; nb$('nbSet').classList.toggle('hidden', !set); if (set) nbSet();
 }
 window.addEventListener('resize', () => { if (currentUser) nbFrame(); });
 showTab = window.showTab = (old => function (name, el) {
-  if ((name === 'admin' || name === 'editany') && !nbAdmin()) name = 'dashboard';
+  if (!nbCan(name)) name = name === 'myentries' && nbCan('editany') ? 'editany' : ['dashboard', 'entry', 'myentries', 'editany', 'reports', 'addsku', 'admin'].find(nbCan) || 'dashboard';
   NB.tab = name; if (name !== 'snapshot') { NB.sel = ''; nb$('nbFind').value = ''; }
   old(name, el); nbFrame();
 })(showTab);
@@ -255,9 +258,9 @@ function nbEveryone() { const q = NB.q, l = NB.all.filter(g => !q || [g.employee
 
 /* ---- Settings ---- */
 function nbSet() {
-  const now = NB.tab === 'addsku' ? 'New' : ['People', 'Favourites', 'Packaging'].includes(NB.set) ? NB.set : (NB.set = 'People'), b = (t, s, at, on) => `<button type="button" ${at}${on ? ' aria-current="page"' : ''}><b>${t}</b><small>${s}</small></button>`;
+  const now = NB.tab === 'addsku' ? 'New' : nbSets().includes(NB.set) ? NB.set : (NB.set = nbSets()[0] || 'People'), b = (t, s, at, on) => `<button type="button" ${at}${on ? ' aria-current="page"' : ''}><b>${t}</b><small>${s}</small></button>`;
   nb$('nbMe').textContent = 'Signed in as ' + currentUser.name + (nbAdmin() ? ', admin' : '');
-  nb$('nbSetNav').innerHTML = b('New item', 'Single, combo or set', 'data-go="addsku"', now === 'New') + (nbAdmin() ? b('People', 'Logins and PINs', 'data-set="People"', now === 'People') + b('Favourites', 'Items in the weekly report', 'data-set="Favourites"', now === 'Favourites') + b('Packaging', 'Boxes that go out with an item', 'data-set="Packaging"', now === 'Packaging') : '') + b('My PIN', 'Change it', 'data-do="pin"');
+  nb$('nbSetNav').innerHTML = (nbCan('addsku') ? b('New item', 'Single, combo or set', 'data-go="addsku"', now === 'New') : '') + (nbSets().includes('People') ? b('People', 'Logins and PINs', 'data-set="People"', now === 'People') : '') + (nbSets().includes('Favourites') ? b('Favourites', 'Items in the weekly report', 'data-set="Favourites"', now === 'Favourites') : '') + (nbSets().includes('Packaging') ? b('Packaging', 'Boxes that go out with an item', 'data-set="Packaging"', now === 'Packaging') : '') + b('My PIN', 'Change it', 'data-do="pin"');
   document.querySelectorAll('#adminActionsStep [data-set]').forEach(x => { x.hidden = x.dataset.set !== now; });
 }
 setNewSkuType = (old => function (t) { old(t); nb$('modalTitle').textContent = t === 'combo' ? 'New combo' : t === 'set' ? 'New set of one item' : 'New item'; })(setNewSkuType);

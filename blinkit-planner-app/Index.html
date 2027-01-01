@@ -193,6 +193,44 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 </style>
 </head>
 <body>
+<!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
+<script>
+/* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
+   says it with every answer (X-Rights); here the tabs and buttons that would only be refused are left out. Nothing set: as always. */
+(function () {
+  'use strict';
+  var KEY = 'tv_rights', cur = { v: '-', r: null, h: '' }, asked = '', real = window.fetch, start = Date.now(); if (!real) return;
+  function keep(s, v) { try { if (v === undefined) return s().getItem(KEY); s().setItem(KEY, v); return v; } catch (e) { return null; } }
+  function tab() { return sessionStorage; } function all() { return localStorage; }
+  function read(t) { try { var x = JSON.parse(t); return x && x.v ? x : null; } catch (e) { return null; } }
+  function paint() {
+    var id = 'tvRights', s = document.getElementById(id); if (!s) { s = document.createElement('style'); s.id = id; (document.head || document.documentElement).appendChild(s); }
+    s.textContent = cur.r && cur.h ? cur.h + '{display:none!important}' : '';
+  }
+  function save() { var t = JSON.stringify(cur); keep(tab, t); return keep(all, t) === t && keep(tab) === t; }
+  function set(v, origin, login) {
+    var was = cur.v; if (v !== was) { cur = { v: v, r: null, h: '' }; if (v !== '-') try { cur.r = JSON.parse(decodeURIComponent(v)); } catch (e) { cur.r = {}; } asked = ''; }
+    if (cur.r && !cur.h && asked !== v) { asked = v; real(origin + '/rights?r=' + v).then(function (x) { return x.json(); }).then(function (x) { if (cur.v === v) { cur.h = x.h || ' '; save(); paint(); } }).catch(function () { asked = ''; }); }
+    if (v === was) return; var ok = save(); paint(); if (!ok || login) return;
+    // Changed while the page is open: drawn again, at the same place, but never under somebody's fingers.
+    var go = function () { var a = document.activeElement, last = 0; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false; try { last = Number(sessionStorage.getItem(KEY + '_at')) || 0; if (Date.now() - last < 8000) return false; sessionStorage.setItem(KEY + '_at', String(Date.now())); } catch (e) { return true; } location.reload(); return true; };
+    setTimeout(function () { if (go()) return; var t = setInterval(function () { if (go()) clearInterval(t); }, 5000); }, Date.now() - start < 4000 ? 600 : 1500);
+  }
+  function has(need) { return String(need).split('|').some(function (k) { var p = k.split('.'), r = cur.r; return p[1] === 'v' ? r[p[0]] >= 1 : p[1] === 'e' ? r[p[0]] === 2 : !!(r[p[0]] && r[k]); }); }
+  /** May this be shown? 'stock.v', 'stock.e', 'stock.print', or several with |. True when nothing was set for this person. */
+  window.tvMay = function (need) { return !cur.r || has(need); };
+  /** Was this given in Portals? For what only an admin could do before. */
+  window.tvGiven = function (need) { return !!cur.r && has(need); };
+  cur = read(keep(tab)) || read(keep(all)) || cur; paint();
+  window.fetch = function (a, o) {
+    var p = real.apply(this, arguments); p.then(function (x) {
+      var v = x.headers && x.headers.get('X-Rights'); if (!v) return; var at = location.origin; try { at = new URL(x.url).origin; } catch (e) { /* as it is */ }
+      set(v, at, /"fn":"login/.test(String((o && o.body) || '').replace(/^([^]{300})[^]*([^]{300})$/, '$1$2')));
+    }).catch(function () { /* the page says so itself */ }); return p;
+  };
+})();
+</script>
+<!-- ═══ End of permissions ═══ -->
 <!-- ═══ Dark mode (the same block in every Travalate app; made from dark-mode/block.html, do not edit here) ═══ -->
 <script>
 /* A switch in the top bar. Off at first; what was chosen is kept on this device, per app. The dark colours are worked out from the
@@ -885,7 +923,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (WH_TAB.src !== w) WH_TAB = { src: w, keys: w.map(function (x) { return PlanCore.whNorm(x); }) };
     return WH_TAB.keys;
   }
-  function whSharedOrder() { return !!(S.boot && can('Planner')); }
+  function whSharedOrder() { return !!(S.boot && can('Planner') && tvMay('plan.e|set.e')); }
   function whCmp(a, b) {
     var o = S.whPending || (whSharedOrder() ? null : S.whOrder), ia, ib;
     if (o) { ia = o.indexOf(a); ib = o.indexOf(b); }
@@ -1043,6 +1081,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   var dayLabel = memoDay(new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }));
   function toast(msg, ms) { Array.prototype.forEach.call(document.querySelectorAll('.toast'), function (o) { o.remove(); }); var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, ms || 3200); }
   function role() { return S.boot ? S.boot.user.role : 'Viewer'; }
+  /** Orders may be seen by somebody who may not change them (Portals: People → Permissions). */
+  function canOrder() { return can('Planner') && tvMay('orders.e'); }
   function can(r) { var order = ['Super Admin', 'Admin', 'Planner', 'Viewer']; var i = order.indexOf(role()); return i >= 0 && i <= order.indexOf(r); }
   /** Items are shown by SKU and Item ID only (no product names). */
   /**
@@ -1380,7 +1420,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (!can('Planner')) tabs = tabs.filter(function (t) { return t[0] !== 'plan' && t[0] !== 'add'; });
     if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
     // A plan saved before the page was refreshed needs the Excel tools: put back as soon as they have loaded.
-    if (can('Planner') && !S.bulk && load(DRAFT_FILES)) needLib('xlsx').then(function () {
+    if (can('Planner') && tvMay('plan.e') && !S.bulk && load(DRAFT_FILES)) needLib('xlsx').then(function () {
       if (S.bulk || !restoreDraft()) return;
       if (S.inv) { S.keepEditsOnce = false; freshPlan(true); }
       if (S.tab === 'plan') renderPlan();
@@ -3574,7 +3614,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var other = all.filter(function (x) { return !x.err && x.platform !== S.tab; });
     if (!list.length && !other.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
     box.style.display = '';
-    var ed = can('Planner');
+    var ed = canOrder();
     box.innerHTML = '<h3 style="margin-top:0">📄 ' + QC_NAMES[S.tab] + ' PO PDFs read — check, then write them to the ' + (S.tab === 'swiggy' ? 'Swiggy Planning' : 'Zepto') + ' tab</h3>' +
       (other.length ? '<div class="msg info small">' + other.length + ' ' + QC_NAMES[other[0].platform] + ' PO PDF(s) were in this upload too — they wait in the ' + QC_NAMES[other[0].platform] + ' tab.</div>' : '') +
       (list.filter(function (x) { return !x.err; }).length > 1 && ed ? '<button class="btn p" id="qcPdfAll">Write all ' + list.filter(function (x) { return !x.err; }).length + ' to the tab</button>' : '') +
@@ -4549,7 +4589,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     refreshBoot().then(function () { if (S.tab === 'log' && S.logPlat === 'manual' && $('mlList')) drawManLog(); }, function () {});
   }
   function drawManLog() {
-    var f = S.manLogF, words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean), open = S.manOpenCards = S.manOpenCards || {}, ed = can('Planner');
+    var f = S.manLogF, words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean), open = S.manOpenCards = S.manOpenCards || {}, ed = canOrder();
     var list = manGroups().filter(function (g) {
       if (words.length) { var hay = [g.platform, g.wh, g.no, g.id, g.status].concat(g.lines.map(function (l) { return l.sku + ' ' + l.item; })).join(' ').toLowerCase(); return words.every(function (w) { return hay.indexOf(w) >= 0; }); }
       return !f.st || (f.st === 'open' ? g.status !== 'Delivered' : g.status === f.st);
@@ -4642,7 +4682,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
         c.closed.map(function (po) { return 'PO ' + esc(po.po) + ' (' + esc(qcWhLabel(p, po.wh)) + ')'; }).join(', ') + '</div>' : '');
   }
   function qcLogCards(p, c, f) {
-    var words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean), open = S.qcLogOpen || {}, ed = can('Planner');
+    var words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean), open = S.qcLogOpen || {}, ed = canOrder();
     var stOf = function (po) { return po.closed ? 'closed' : !po.shipped ? 'open' : !po.arrived ? 'way' : 'delivered'; };
     var list = (c.x.pos || []).filter(function (po) {
       var st = stOf(po);
@@ -4802,7 +4842,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       var tabs = []; rs.forEach(function (r) { if (r.tabs && tabs.indexOf(r.tabs) < 0) tabs.push(r.tabs); });
       var units = rs.reduce(function (a, r) { return a + (r.status === 'Cancelled' ? 0 : sentQty(r)); }, 0);
       var notSentU = rs.reduce(function (a, r) { return a + (r.status === 'Cancelled' ? 0 : Math.max(0, (Number(r.qty) || 0) - sentQty(r))); }, 0);
-      var edit = can('Planner'), multi = groups.length > 1;
+      var edit = canOrder(), multi = groups.length > 1;
       return '<div class="ro' + (c.batches.some(function (b) { return open[b]; }) ? ' open' : '') + '" data-c="' + ci + '"><div class="h">' +
         '<span class="w">' + esc(r0.wh) + ' · ' + esc(groups.join(' + ')) + (multi ? ' <span class="pill info">Merged</span>' : '') + '</span>' + (st === 'Mixed' ? '<span class="pill">Mixed</span>' : st === 'Delivered' ? deliveredPill(r0, rs) : roStatusPill(st, r0.appt, r0.shippedOn)) +
         '<span class="small">RO ' + prettyDate(r0.roDate) + '</span><span class="small"><b>' + fmt(units) + '</b> units · ' + rs.length + ' lines</span>' + (notSentU ? '<span class="pill bad" title="Shipment Manager: shipped less; units above are what was sent">' + fmt(notSentU) + ' not sent</span>' : '') +
@@ -6017,7 +6057,7 @@ function getRoInvoiceStyles_() {
     };
     function apptCell(x) {
       var i = ros.indexOf(x);
-      if (!can('Planner') || x.status === 'Cancelled') return x.appt ? prettyDate(x.appt) : '—';
+      if (!canOrder() || x.status === 'Cancelled') return x.appt ? prettyDate(x.appt) : '—';
       return '<span class="nowrap"><input type="date" class="apIn" data-i="' + i + '" value="' + esc(x.appt || '') + '" style="width:140px;padding:5px 6px"> ' +
         '<button class="btn sm apSave" data-i="' + i + '">Save</button></span>';
     }
@@ -6112,7 +6152,7 @@ function getRoInvoiceStyles_() {
         wl('🕑', 'RO(s) awaiting appointment for more than 3 days', W.waiting, function (x) { return roLine(x, ' · RO ' + prettyDate(x.roDate)); }) +
         wl('⏳', 'RO(s) expire within 5 days without appointment', W.expiring, function (x) { return roLine(x, ' · expires ' + prettyDate(expiryOf(x))); }) +
         wl('📋', 'open RO(s) without a dispatch day', W.unsched, function (x) { return roLine(x, ''); }) +
-        (W.unsched.length && can('Planner') ? '<button class="btn sm" id="calSched">Give them dispatch days</button>' : '');
+        (W.unsched.length && canOrder() ? '<button class="btn sm" id="calSched">Give them dispatch days</button>' : '');
       var sel = S.dashCalDay && days[S.dashCalDay], info = '';
       if (S.dashCalDay) {
         var x = sel || { disp: [], pack: [], arr: [], ros: [], out: [], exp: [], dlv: [], load: 0 };
@@ -6125,38 +6165,38 @@ function getRoInvoiceStyles_() {
         var ag = function (label, inner) { return '<span class="ag"><span class="agl">' + label + '</span>' + inner + '</span>'; };
         // Mark an arriving RO as delivered (asks the date; it leaves the month tab on Blinkit's stock from 1 day after, by 5 days later).
         var delv = function (r) {
-          if (!can('Planner')) return '';
+          if (!canOrder()) return '';
           var dv = S.dashCalDay < todayS ? S.dashCalDay : todayS;
           return ag('Delivered on', '<input type="date" class="dlIn" data-k="' + esc(r.key) + '" value="' + dv + '" max="' + todayS + '"> <button class="btn sm g dlGo" data-k="' + esc(r.key) + '">Mark delivered</button>');
         };
         // An RO awaiting its appointment: enter it here (its dispatch day then follows the appointment).
         var apptAdd = function (r) {
-          if (r.appt || !can('Planner')) return '';
+          if (r.appt || !canOrder()) return '';
           return ag('Appointment', '<input type="date" class="apIn2" data-k="' + esc(r.key) + '" min="' + todayS + '"> <button class="btn sm apGo2" data-k="' + esc(r.key) + '">Save</button>');
         };
         // ✕ = take the RO off this day: its dispatch day (and appointment, if it has one) is cleared in the RO Log and the
         // month-tab heading.
         var rmBtn = function (r) {
-          if (!can('Planner')) return '';
+          if (!canOrder()) return '';
           return '<button class="btn sm rmD" data-k="' + esc(r.key) + '" title="Remove from this day (clears its ' + (r.appt ? 'appointment and ' : '') + 'dispatch day in the sheet)">✕</button>';
         };
         // Swiggy / Zepto PO (not a manual plan): Move to (its planned dispatch day) while not shipped, and its appointment.
         var qcActs = function (r, apptOnly) {
-          if (!r.qc || r.man || !can('Planner')) return '';
+          if (!r.qc || r.man || !canOrder()) return '';
           var ap = ag('Appointment', '<input type="date" class="apIn2" data-k="' + esc(r.key) + '" value="' + esc(r.appt || '') + '"' + (r.appt ? '' : ' min="' + todayS + '"') + '> <button class="btn sm apGo2" data-k="' + esc(r.key) + '">' + (r.appt ? 'Change' : 'Save') + '</button>');
           if (apptOnly || r.shippedOn) return ap;
           return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(r.ship || '') + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') +
             (r.plan ? '<button class="btn sm unfixD" data-k="' + esc(r.key) + '" title="Use the dispatch day worked out from the appointment again">↺ Follow appointment</button>' : '') + ap;
         };
         var mv = function (r) {
-          if (!can('Planner')) return '';
+          if (!canOrder()) return '';
           if (r.appt) return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(dispatchOf(r)) + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') +
             (r.dispatchFixed ? '<button class="btn sm unfixD" data-k="' + esc(r.key) + '" title="Use the dispatch day worked out from the appointment again">↺ Follow appointment</button>' : '') +
             ag('Appointment', '<input type="date" class="apIn2" data-k="' + esc(r.key) + '" value="' + esc(r.appt) + '" min="' + todayS + '"> <button class="btn sm apGo2" data-k="' + esc(r.key) + '">Change</button>');
           return ag('Move to', '<input type="date" class="mvIn" data-k="' + esc(r.key) + '" value="' + esc(dispatchOf(r)) + '" min="' + todayS + '"> <button class="btn sm mvGo" data-k="' + esc(r.key) + '">Move</button>') + apptAdd(r);
         };
         info = '<div class="calinfo"><b>' + dlab(S.dashCalDay) + '</b>' + (isWorkDay(S.dashCalDay) ? '' : ' <span class="small muted">(no dispatch day)</span>') +
-          (x.disp.length ? '<div class="small" style="margin-top:6px"><b>🚚 Dispatch: ' + fmt(x.load) + ' / ' + fmt(c.cap) + ' units</b>' + (x.load > c.cap ? ' <span class="pill bad">over capacity</span>' : '') + '</div><ul class="rls">' + x.disp.map(function (r) { return r.qc ? roRow(r, r.qc !== 'man' && !r.shippedOn && r.plan ? 'dispatch set by hand' : '', '', qcActs(r)) : r.done ? roRow(r, 'delivered ' + prettyDate(r.lines[0].deliveredOn), '', '') : roRow(r, r.appt ? (r.dispatchFixed ? 'dispatch set by hand' : !can('Planner') ? 'dispatch from appointment' : '') : '', rmBtn(r), mv(r)); }).join('') + '</ul>' : '') +
+          (x.disp.length ? '<div class="small" style="margin-top:6px"><b>🚚 Dispatch: ' + fmt(x.load) + ' / ' + fmt(c.cap) + ' units</b>' + (x.load > c.cap ? ' <span class="pill bad">over capacity</span>' : '') + '</div><ul class="rls">' + x.disp.map(function (r) { return r.qc ? roRow(r, r.qc !== 'man' && !r.shippedOn && r.plan ? 'dispatch set by hand' : '', '', qcActs(r)) : r.done ? roRow(r, 'delivered ' + prettyDate(r.lines[0].deliveredOn), '', '') : roRow(r, r.appt ? (r.dispatchFixed ? 'dispatch set by hand' : !canOrder() ? 'dispatch from appointment' : '') : '', rmBtn(r), mv(r)); }).join('') + '</ul>' : '') +
           (x.pack.length ? '<div class="small" style="margin-top:6px"><b>📦 Packing</b> for</div><ul class="rls">' + x.pack.map(function (r) { return roRow(r, 'dispatch ' + prettyDate(dispatchOf(r)), '', ''); }).join('') + '</ul>' : '') +
           (x.arr.length ? '<div class="small" style="margin-top:6px"><b>📍 Arriving</b></div><ul class="rls">' + x.arr.map(function (r) { return r.qc ? roRow(r, 'appointment', '', r.appt >= todayS ? qcActs(r, true) : '') : roRow(r, r.appt ? '' : 'expected', '', apptAdd(r) + delv(r)); }).join('') + '</ul>' : '') +
           (x.out.length ? '<details style="margin-top:6px"><summary class="small" style="cursor:pointer"><b>⚠ Running out before the next arrival</b> <span class="muted">(' + x.out.length + ' item' + (x.out.length > 1 ? 's' : '') + ' · click to show)</span></summary><ul>' + x.out.map(function (w) { return '<li>' + esc(short(w.r.wh)) + ' · ' + esc(skuText(skuOf(w.r.item), w.r.item)) + ' · next arrival ' + dlab(w.next) + ' · <b>' + w.gap + ' day(s) out</b></li>'; }).join('') + '</ul></details>' : '') +
@@ -6206,7 +6246,7 @@ function getRoInvoiceStyles_() {
       lst.onmousedown = function (e) { var r = e.target.closest('[data-i]'); if (!r) return; e.preventDefault(); pick(shown[Number(r.getAttribute('data-i'))]); };
     };
     var addHtml = function (k) {
-      if (!can('Planner') || !isWorkDay(k)) return '';
+      if (!canOrder() || !isWorkDay(k)) return '';
       var cand = roGroups(openNow()).filter(function (x) { return inWh(x.wh) && !x.appt && (x.status === 'Created' || x.status === 'Planned') && dispatchOf(x) !== k; })
         .sort(function (a, b) { return (dispatchOf(a) || '0').localeCompare(dispatchOf(b) || '0') || a.wh.localeCompare(b.wh); });
       addCand = cand.map(function (x) {
@@ -6309,7 +6349,7 @@ function getRoInvoiceStyles_() {
      */
     var remind = function (force) {
       var snooze = Number(load('bp_remind_until') || 0);
-      if (!can('Planner') || (!force && (snooze > Date.now() || S.remindShown))) return;
+      if (!canOrder() || (!force && (snooze > Date.now() || S.remindShown))) return;
       S.remindShown = true; // once per opening (the Dashboard redraws when fresh data arrives)
       var due = roGroups(openNow()).filter(function (x) { return x.status === 'Created' && x.appt && x.appt < todayS; })
         .sort(function (a, b) { return a.appt.localeCompare(b.appt); });

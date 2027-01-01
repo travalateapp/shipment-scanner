@@ -2,6 +2,7 @@
 // everybody's notes carry their name and the server's time. Not started before the end time = missed, for good.
 import { change, nowIso, parseArray, row, rows, uniq, uuid, write } from '../../../shared/lib.js';
 import { directory, requireAdmin, requireSession } from './people.js';
+import { granted } from '../../../shared/rights/table.js';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/, DAY = /^\d{4}-\d{2}-\d{2}$/;
 let fmt = null;
@@ -54,7 +55,7 @@ export async function sopDay(cx, token, day) {
   const emp = await requireSession(cx, token), now = clock(cx), today = now.slice(0, 10);
   day = DAY.test(String(day || '')) && day < today ? String(day) : today;
   const runs = (await rows(cx, 'SELECT * FROM sop_runs WHERE day = ? ORDER BY n', day)).map(toRun), have = new Set(runs.map(r => r.id));
-  const live = new Set((await directory(cx)).people.map(p => p.id)), sops = await active(cx), sees = r => emp.role === 'admin' || r.people.includes(emp.id);
+  const live = new Set((await directory(cx)).people.map(p => p.id)), sops = await active(cx), boss = emp.role === 'admin' || await granted(cx, 'sop.e'), sees = r => boss || r.people.includes(emp.id);
   const rest = sops.filter(s => !have.has(s.id) && isOn(s, day) && s.people.some(p => live.has(p)))
     .map(s => ({ id: s.id, day, name: s.name, people: s.people, from: s.from, to: s.to, state: day + 'T' + s.to <= now ? 'missed' : 'todo', log: [] }));
   const next = day !== today ? [] : sops.filter(s => sees(s) && !have.has(s.id) && !isOn(s, today))
@@ -92,9 +93,9 @@ export const sopStep = (cx, token, id, act, text) => write(cx, async () => {
 function mine(emp, x) { if (!x.people.includes(emp.id)) throw new Error('This is for other people.'); return x; }
 
 /* ── Only admins ── */
-export async function sopList(cx, token) { await requireAdmin(cx, token); return (await active(cx)).map(({ since, told, ...s }) => s); }
+export async function sopList(cx, token) { await requireAdmin(cx, token, 'sop.e'); return (await active(cx)).map(({ since, told, ...s }) => s); }
 export const saveSop = (cx, token, x) => write(cx, async () => {
-  const emp = await requireAdmin(cx, token), now = clock(cx), { people: all } = await directory(cx); x = x || {};
+  const emp = await requireAdmin(cx, token, 'sop.e'), now = clock(cx), { people: all } = await directory(cx); x = x || {};
   const name = String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 200), from = String(x.from || ''), to = String(x.to || '');
   const dates = uniq((Array.isArray(x.dates) ? x.dates : []).map(Number).filter(d => Number.isInteger(d) && d >= 1 && d <= LAST)).sort((p, q) => p - q);
   const days = dates.length ? '' : uniq(String(x.days || '').split('').filter(d => /[0-6]/.test(d))).sort().join('');
@@ -118,7 +119,7 @@ export const saveSop = (cx, token, x) => write(cx, async () => {
 });
 /** The days that were done or missed stay visible. */
 export const deleteSop = (cx, token, id) => write(cx, async () => {
-  await requireAdmin(cx, token); await settle(cx, 14);
+  await requireAdmin(cx, token, 'sop.e'); await settle(cx, 14);
   change(cx, 'UPDATE sops SET active = 0, updated_at = ? WHERE id = ?', nowIso(), String(id));
   return true;
 });

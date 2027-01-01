@@ -7,7 +7,7 @@ name: Deploy Attendance (Cloudflare)
 on:
   push:
     branches: [main]
-    paths: ['cloud/apps/attendance/**', 'cloud/shared/gas/**', 'cloud/shared/portal.js', 'cloud/tools/build-gas.mjs', 'cloud/package*.json', 'attendance-app/Code.gs', 'attendance-app/Index.html', '.github/workflows/deploy-attendance-cloud.yml']
+    paths: ['cloud/apps/attendance/**', 'cloud/shared/gas/**', 'cloud/shared/portal.js', 'cloud/shared/rights/**', 'cloud/tools/build-gas.mjs', 'cloud/package*.json', 'attendance-app/Code.gs', 'attendance-app/Index.html', '.github/workflows/deploy-attendance-cloud.yml']
   workflow_dispatch:
 
 permissions:

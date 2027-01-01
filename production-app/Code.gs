@@ -4670,6 +4670,22 @@ function saveStaff(token, data) {
   return staffList(token);
 }
 
+/**
+ * For Portals (People → Permissions), asked inside Cloudflare only; never add it to API_FUNCTIONS. What this login may do here:
+ * { role, perms }, or null when it is gone. set = the new { role, perms }. What is finer than this is kept and checked by the front door
+ * (cloud/shared/rights).
+ */
+function rightsNative_(id, set) {
+  const karigar = id.slice(0, 2) === 'K:', p = (karigar ? readKarigars_() : readStaff_()).filter(x => x.id === id.slice(2))[0];
+  if (!p) return null;
+  if (karigar) return { kind: 'K', role: '', perms: [] };
+  if (!set) return { kind: 'S', role: p.role, perms: p.role === 'SUPER' ? [] : permsOf_(p) };
+  sheet_(SHEET.STAFF).getRange(p.row, 5, 1, 2).setValues([[set.role, set.perms.join(',')]]);
+  log_(null, 'EDIT_STAFF', p.id, 'Portals: ' + set.role + ' ' + set.perms.join(','));
+  forget_('staff');
+  return set;
+}
+
 function changeLog(token, ref) {
   const u = authStaff_(token, 'super');
   if (u.role !== 'SUPER') throw new Error('Only for super admins.');

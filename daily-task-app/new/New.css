@@ -95,3 +95,6 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
  #boardToast{bottom:calc(84px + env(safe-area-inset-bottom))}#maintBar{bottom:calc(61px + env(safe-area-inset-bottom))!important}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* Only the PO tracker was given (Portals: People → Permissions) */
+.nfeed.onlypo>.nh,.nfeed.onlypo>.po-t,.nfeed.onlypo #feedPinned,.nfeed.onlypo .n2>div{display:none}
+#poBox.ro table button,#poBox.ro table select,#poBox.ro table input{pointer-events:none}

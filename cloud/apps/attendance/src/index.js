@@ -2,9 +2,11 @@
 import code from './code.js';
 import { gasApp } from '../../../shared/gas/app.js';
 import { people } from '../../../shared/gas/portal.js';
+import cat from '../../../shared/rights/attendance.js';
 const DAYS = 62; // older photos were already deleted ("Keep Selfies (days)" is 60)
 export const { worker, Book, PortalLink } = gasApp({
   name: 'Attendance', app: 'attendance', code, address: 'https://attendance.travalate.workers.dev', hourly: 'autoCheckout', ping: true,
+  rights: { cat, native: { fn: 'rightsNative_' }, who: x => x.e }, // set in Portals: People → Permissions
   /** Signing in from portals.travalate.workers.dev: the login is written as Code.gs writes it. */
   portal: {
     list: E => people(E, 'Employees').filter(c => c(0) && !/^(n|no|false|0|inactive)$/i.test(c(5))).map(c => ({ id: c(0).toUpperCase(), name: c(1), role: /^super[\s_-]*admin$/i.test(c(4)) ? 'Super admin' : /^admin$/i.test(c(4)) ? 'Admin' : /^(guard|security)$/i.test(c(4)) ? 'Guard' : 'Employee' })),

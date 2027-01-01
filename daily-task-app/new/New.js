@@ -83,6 +83,7 @@ function nbShut() { const d = nb$('taskDetail'); if (d) d.remove(); document.bod
 enterApp = function (t, employee, pre) {
   NB.first = true; NB_OLD.enterApp(t, employee, pre);
   document.querySelectorAll('[data-admin-tab="employees"],[data-admin-tab="departments"]').forEach(b => { b.style.display = me.role === 'admin' ? '' : 'none'; });
+  document.querySelectorAll('#viewTabs .tab').forEach(b => { b.style.display = nbMay(b.getAttribute('data-view')) ? '' : 'none'; });
   nb$('lockedTab').style.display = me.role === 'admin' ? '' : 'none';
 };
 setPinUnlocked = function (on) {
@@ -93,7 +94,11 @@ setPinUnlocked = function (on) {
 returnToLogin = function () { try { sessionStorage.removeItem(NB_AT); } catch (e) { /* no storage */ } nbShut(); sopReset(); poReset(); document.querySelectorAll('body > .overlay.show:not(#adminOverlay)').forEach(x => x.remove()); Object.assign(NB, { all: {}, rem: { at: 0, list: [] }, hits: null, note: {}, wb: '' }); ['nbMain', 'nbSide'].forEach(x => { nb$(x).innerHTML = ''; }); NB_OLD.returnToLogin(); };
 applySplit = function () { SPLIT = false; };
 tasksOnScreen = function () { return currentView !== 'feed'; }; // the Whiteboard asks for the tasks itself (loadWbTasks)
+/** Which screens this person has (Portals: People → Permissions). The PO tracker is on the Whiteboard. */
+const nbMay = v => tvMay({ table: 'tasks.v', calendar: 'tasks.v', feed: 'feed.v|po.v', chats: 'chats.v', sop: 'sop.v' }[v] || '.') || v === 'home';
+const nbSopAll = () => me.role === 'admin' || tvGiven('sop.e');
 switchView = function (view) {
+  if (!nbMay(view)) view = 'home';
   if (NB.first) { NB.first = false; if (view === 'feed') { const w = nbWas(); if (w) return nbWasOn(w); view = 'home'; } }
   if (view === 'calendar') { BOARD.view = 'cal'; view = 'table'; }
   if (view !== 'table' && (SEARCH.q || NB.find.value)) { SEARCH.q = ''; SEARCH.rid++; searchQuery = ''; NB.find.value = ''; NB.hits = null; document.body.classList.remove('finding'); tasks = []; NB.seen.tasks = ''; }
@@ -335,6 +340,7 @@ renderFeed = function (keep) {
     wrap.querySelector('.po-t').onclick = e => { const w = e.target.getAttribute('data-w'); if (w !== null) { poTab(!!w); content.scrollTop = 0; } };
     poMount(); renderPo();
   }
+  wrap.querySelector('.nfeed').classList.toggle('onlypo', !tvMay('feed.v')); if (!tvMay('feed.v')) poTab(true); nb$('poBox').classList.toggle('ro', !tvMay('po.e'));
   const sel = nb$('nbPosts'), opt = '<option value="">All posts</option><option value="me">Posts that name me</option><option value="task">Posts with tasks</option>' + quickPeople().sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${escapeHtml(p.id)}">From or for ${escapeHtml(p.id === me.id ? 'me' : p.name)}</option>`).join('');
   if (sel._h !== opt && document.activeElement !== sel) { sel.innerHTML = opt; sel._h = opt; } sel.value = NB.wb;
   const says = (m, id) => String(m.from) === id || ((m.mentions || {}).people || []).includes(id), pick = m => !NB.wb || (NB.wb === 'task' ? (m.taskIds || []).length : NB.wb === 'me' ? [m].concat(FEED_THREADS[m.id] || []).some(x => ((x.mentions || {}).people || []).includes(me.id) || ((x.mentions || {}).depts || []).some(d => (me.departments || []).includes(d))) : [m].concat(FEED_THREADS[m.id] || []).some(x => says(x, NB.wb)));
@@ -501,7 +507,7 @@ function sopState(r) {
 function sopLoad() {
   if (!me) return; SOP.at = Date.now(); const u = token, day = SOP.day, n = ++SOP.n, bad = e => { if (u === token && currentView === 'sop') handleServerError(e); };
   srv('sopDay', token, day).then(r => { if (u !== token || n !== SOP.n) return; SOP.days[day] = r.list; if (!day) SOP.next = r.next || []; renderSop(); }).catch(bad);
-  if (SOP.all && me.role === 'admin') srv('sopList', token).then(l => { if (u !== token) return; SOP.list = l; renderSop(); }).catch(bad);
+  if (SOP.all && nbSopAll()) srv('sopList', token).then(l => { if (u !== token) return; SOP.list = l; renderSop(); }).catch(bad);
 }
 function sopBadge() { setTabBadge('sop', (SOP.days[''] || []).filter(r => r.day === todayStr() && r.people.includes(me.id) && ['now', 'doing', 'late'].includes(sopState(r))).length); }
 function sopRow(r) {
@@ -518,7 +524,7 @@ function sopNext(s) {
 }
 function renderSop() {
   if (!me) return; sopBadge(); if (currentView !== 'sop') return;
-  const v = nb$('sopView'), admin = me.role === 'admin', day = SOP.day || todayStr(), list = SOP.days[SOP.day], all = SOP.all && admin, wait = Array(5).fill('<div class="nsk"><i></i><i></i></div>').join('');
+  const v = nb$('sopView'), admin = nbSopAll(), day = SOP.day || todayStr(), list = SOP.days[SOP.day], all = SOP.all && admin, wait = Array(5).fill('<div class="nsk"><i></i><i></i></div>').join('');
   const n = {}; (list || []).forEach(r => { const s = sopState(r); n[s] = (n[s] || 0) + 1; });
   const sum = all ? 'Everything that is set. Tap one to change it.' : !list ? '' : [[n.now, 'to start now'], [(n.doing || 0) + (n.late || 0), 'doing'], [n.later, 'later'], [n.done, 'done'], [n.left, 'not finished'], [n.missed, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
   const body = all ? (!SOP.list ? wait : SOP.list.map(s => `<button type="button" class="sr" data-edit="${s.id}"><span class="sr-t">${sopTime(s)}</span><span class="nt"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(sopWho(s))}</span></span><span class="mut">${sopDaysText(s)}</span></button>`).join('') || '<p class="mut">No SOP yet. Add the first one with New SOP.</p>')

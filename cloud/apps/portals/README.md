@@ -17,6 +17,11 @@ the app inside Portals, already signed in as that person, with the rights that l
   ("Forgot your password?") gives him a new password later. Nobody else can use it.
 - **People** (admins): make a login from a suggestion or by hand, and choose which login of each app opens. The names are read live from the
   apps; nothing about people is in this repository. The apps' own logins and PINs stay and keep working, also in the Android apps.
+- **Permissions** (People → Permissions): for one person, every tab of every app with None, View or Edit, and tick boxes for single actions. What can be chosen, and which
+  question to the server needs what, is in `cloud/shared/rights/<app>.js`; how it works is at the top of `engine.js` there. Kept by each app itself (script property `rights_<login>`, or the table `rights`) and checked by its server
+  for every request; the page is told with the header `X-Rights` and leaves the rest out (`block.html`, put into all pages by `node cloud/shared/rights/put.mjs`). Nothing saved for somebody: everything stays as it was in the app.
+  Once saved, the app's own screens can no longer change that person's role or rights. Full access and the Control Room are given only by Pramil, nobody changes their own; in Attendance a super admin is made in the app itself.
+  **A new function or tab in an app needs a line in its file**, or people with saved permissions cannot use it: `npm run test:portals` says so. "Start from a job": `jobs.js`. Tried in a browser with `test/rights-page.mjs`.
 - **Open apps**: once an app is open, all apps are a menu at the left (icons, or with names) and the open ones are tabs above: close, drag to another place,
   *Side by side* (up to 4 as tiles), *Pop out* (moves the app into its own browser tab). A reload keeps all of it (`sessionStorage`, `prt_open`). Other links always open in a browser tab.
   Each app is an `<iframe>` that never moves in the document, because it would load again. Things to know for an app shown this way:
