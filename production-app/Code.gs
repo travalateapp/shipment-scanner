@@ -1843,7 +1843,7 @@ function machineView(token) {
     karigars: readKarigars_().filter(k => k.active).map(k => ({ id: k.id, name: k.name, on: on[k.id] || '', away: k.away, team: k.team, label: k.label, machines: k.machines,
       fixed: fx.byKarigar[k.id] ? mn[fx.byKarigar[k.id]] || fx.byKarigar[k.id] : '', fixedId: fx.byKarigar[k.id] || '', balances: balanceLines_(k.id, making[k.id]) })),
     items: activeItems_(), nextAt: getSettings_().nextAt, canSetup: can_(u, 'machinesetup'), canCount: can_(u, 'count'), canCount2: can_(u, 'count2'), canRate: can_(u, 'masters'),
-    me: u.id, today: todayStr_(), count2: getSettings_().count2,
+    me: u.id, today: todayStr_(), count2: getSettings_().count2, cut: cutReserve_(),
     bom: (() => { const b = bomMap_(), mats = materialMap_(), out = {}; Object.keys(b).forEach(i => { out[i] = b[i].map(x => ({ code: x.material,
       name: (mats[x.material] || {}).name || x.material, unit: (mats[x.material] || {}).unit || '', perPiece: x.qty, cr: ((mats[x.material] || {}).tags || []).indexOf('CR') >= 0 })); }); return out; })(),
     store: (() => { const st = storeStockMap_(), out = {}; Object.keys(st).forEach(c => { if (st[c].tracked) out[c] = round3_(st[c].inStore); }); return out; })() };
@@ -2045,6 +2045,44 @@ function settleCutting_(u, item) {
   forget_('orders');
 }
 
+// Jobs of before this day were made before every job took its cutting: a finished one is never deducted by itself.
+const CUT_FROM = '2026-12-19';
+
+/** Finished jobs take up to left cut pieces of the cutting ref, in the order given. */
+function deductFinished_(u, list, left, ref) {
+  list.forEach(o => {
+    const take = Math.min(o.qty - o.cutUsed, left);
+    if (!(take > 0)) return;
+    const sh = sheet_(SHEET.ORDERS);
+    ensureHeaders_(sh, HEADERS[SHEET.ORDERS]);
+    sh.getRange(o.row, 16, 1, 2).setValues([[o.cutUsed + take, o.cutLate + take]]);
+    left -= take;
+    log_(u, 'CUTTING_USED', o.id, o.item + ': ' + take + ' cut pieces of ' + ref + ' deducted (the job was already finished)');
+  });
+  forget_('orders');
+}
+
+/**
+ * A job owes its cutting from its start (Jan 2027): one that finished before its cutting was marked completed takes it
+ * now, before the running jobs. Only when the cutting was entered (or cut) by the day the job finished; opening stock:
+ * the job started after the day the pieces were counted. So a later cutting for stock is not used up by old jobs.
+ */
+function settleFinished_(u, id) {
+  const c = readCuttings_().filter(x => x.id === id && x.status === 'DONE')[0];
+  if (!c) return;
+  const day = [c.at, c.doneAt].map(x => String(x || '').slice(0, 10)).filter(String).sort()[0] || c.date;
+  deductFinished_(u, finishedNoCut_(c.item).filter(o => o.date >= CUT_FROM && (c.opening ? o.date > c.date : o.completedOn >= day)),
+    Math.min(c.qty, Math.max(0, cutAvailable_()[c.item] || 0)), c.id);
+}
+
+/** Cut pieces per SKU: there (completed, not used) and how many of them are reserved for its Next jobs (and which). */
+function cutReserve_() {
+  const avail = cutAvailable_(), out = {};
+  Object.keys(avail).forEach(i => { if (avail[i] > 0) out[i] = { available: avail[i], reserved: 0, jobs: [] }; });
+  readOrders_().filter(o => o.status === 'NEXT' && out[o.item]).forEach(o => { const x = out[o.item]; x.reserved = Math.min(x.available, x.reserved + o.qty); x.jobs.push(o.id); });
+  return out;
+}
+
 /**
  * A completed cutting had fewer pieces, or was another SKU (an admin corrected it, Jan 2027): the jobs that used those
  * pieces give them back, running ones first, then finished ones, the newest first. Returns [{ id, back }].
@@ -2066,9 +2104,15 @@ function correctCutUsed_(u, item, need, ref) {
   return out;
 }
 
-/** A completed cutting is undone: running jobs give back what they took late, the newest job first. */
+/** Jobs that took cutting after their start: running ones first, then finished ones, the newest first. */
+function lateJobs_(item) {
+  return ordersWithProgress_().filter(o => o.item === item && o.cutLate > 0 && !o.cancelled)
+    .sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || String(b.date).localeCompare(String(a.date)) || b.row - a.row);
+}
+
+/** A completed cutting is undone: the jobs give back what they took late. */
 function releaseLateCutting_(u, item, need) {
-  cutJobs_(item).filter(o => o.cutLate).sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.row - a.row).forEach(o => {
+  lateJobs_(item).forEach(o => {
     const back = Math.min(o.cutLate, need);
     if (!(back > 0)) return;
     sheet_(SHEET.ORDERS).getRange(o.row, 16, 1, 2).setValues([[o.cutUsed - back, o.cutLate - back]]);
@@ -2101,6 +2145,8 @@ function nextJobsBlock_() {
     r.cr = crMaterials_(i).map(x => x.name);
     r.planned.sort((a, b) => a.date.localeCompare(b.date));
     r.status = r.next ? (r.available >= r.next ? 'OK' : 'SHORT') : '';
+    r.reserved = Math.min(r.available, r.next); // kept for the Next jobs; deducted when they start
+    r.free = r.available - r.reserved;
     r.short = r.next > r.available ? r.next - r.available : 0;
     return r;
   }).sort((a, b) => (b.next ? 1 : 0) - (a.next ? 1 : 0) || a.item.localeCompare(b.item));
@@ -2831,6 +2877,7 @@ function saveOpeningCuttings(token, data) {
     });
   });
   log_(u, 'CUTTING_OPENING', ids.join(','), lines.map(l => l.item + ' × ' + l.qty).join(', ') + ' (cut before the app, as of ' + date + ')');
+  ids.forEach(id => settleFinished_(u, id));
   lines.map(l => l.item).filter((x, i, all) => all.indexOf(x) === i).forEach(x => settleCutting_(u, x));
   return cuttingView(token);
 }
@@ -2902,7 +2949,7 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
   if (date && !day) throw new Error('Enter a valid date.');
   if (status === 'PLANNED' && !day) throw new Error('Choose the planned date.');
   const lacks = c.status === 'DONE' && status !== 'DONE' ? c.qty - (cutAvailable_()[c.item] || 0) : 0; // used by jobs
-  if (lacks > cutJobs_(c.item).reduce((n, o) => n + o.cutLate, 0)) throw new Error('This cutting is already used by a job; it cannot be changed.');
+  if (lacks > lateJobs_(c.item).reduce((n, o) => n + o.cutLate, 0)) throw new Error('This cutting is already used by a job; it cannot be changed.');
   // Only part of it is cut now (Cutting today / Completed with fewer pieces, Dec 2026): this cutting becomes those
   // pieces and the rest stays as it was, as a new cutting (same place in Cutting Required).
   // Fewer pieces: the balance stays to cut, as a new line (completed with fewer, or rest 'DRAFT': a Draft in Cutting
@@ -2947,7 +2994,7 @@ function setCuttingStatus(token, id, status, date, lines, qty, rest) {
     status === 'PLANNED' ? "'" + day : status === 'DONE' || status === 'CANCELLED' ? (c.planned ? "'" + c.planned : '') : '']]);
   forget_('cuttings');
   log_(u, 'CUTTING_' + status, id, c.item + ' × ' + c.qty + (status === 'TODAY' ? ' cutting today' : status === 'PLANNED' ? ' planned for ' + day : status === 'DONE' ? ' completed on ' + doneDay : '') + ' (was ' + c.status + ')');
-  if (status === 'DONE') settleCutting_(u, c.item);
+  if (status === 'DONE') { if (c.status !== 'DONE') settleFinished_(u, id); settleCutting_(u, c.item); }
   return cuttingView(token);
 }
 
@@ -3000,17 +3047,7 @@ function editCutting(token, id, data) {
     const jobs = need > 0 ? correctCutUsed_(u, c.item, need, c.id) : [];
     if (!same) log_(u, 'CUTTING_EDIT', c.id, c.item + ' × ' + c.qty + ' → ' + item + ' × ' + q + (c.opening ? ' (opening stock)' : '') +
       (jobs.length ? '; already used, taken off ' + jobs.map(j => j.id + ' ' + j.back).join(', ') : ''));
-    let left = Math.max(0, cutAvailable_()[item] || 0);
-    fin.forEach(o => {
-      const take = Math.min(o.qty - o.cutUsed, left);
-      if (!(take > 0)) return;
-      const sh = sheet_(SHEET.ORDERS);
-      ensureHeaders_(sh, HEADERS[SHEET.ORDERS]);
-      sh.getRange(o.row, 16, 1, 2).setValues([[o.cutUsed + take, o.cutLate + take]]);
-      left -= take;
-      log_(u, 'CUTTING_USED', o.id, o.item + ': ' + take + ' cut pieces of ' + c.id + ' deducted (the job was already finished)');
-    });
-    forget_('orders');
+    deductFinished_(u, fin, Math.max(0, cutAvailable_()[item] || 0), c.id);
     settleCutting_(u, item);
   });
   forget_('orderprog');
