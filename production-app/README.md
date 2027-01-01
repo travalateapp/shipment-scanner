@@ -147,8 +147,8 @@ Karigars make bags and parts for you. This app keeps track of everything from ra
   (Cuttings → column Opening = YES): available for the jobs at once (Next jobs, a job takes them when it starts), and
   they never take fabric from the store. Shown in Completed as "📦 Opening stock"; they can only be removed (not
   undone), and not once a job has used them.
-- **Reserved cut pieces (Jan 2027):** Available and Planned (Cutting Room and Dashboard) has a **Reserved** column: completed cutting kept
-  for the SKU's Next jobs. **Available** = completed, not used and not reserved. Nothing is deducted until a job starts. Changing or
+- **Reserved cut pieces (Jan 2027):** completed cutting is kept for the SKU's Next jobs. **Available** (Available and Planned, Cutting Room
+  and Dashboard) = what is left after the Current and the Next jobs (the Reserved column was taken out again on 1 Jan 2027). Nothing is deducted until a job starts. Changing or
   removing a Next job frees its pieces; changing or deleting a running job gives its pieces back. A started job always gets the pieces
   that are there: a new job that would take reserved ones says so before it is started.
   A job **finished before its cutting was marked Completed** takes it at that moment, when the cutting was entered by the day the job
