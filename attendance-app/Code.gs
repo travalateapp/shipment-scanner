@@ -28,6 +28,9 @@ const SHEET = {
   INCREMENTS: 'Salary Increments',
   FACES: 'Faces',
   CELEBRATIONS: 'Celebrations',
+  TRAVEL: 'Travel Claims',
+  TRAVEL_PEOPLE: 'Travel People',
+  TRAVEL_RATES: 'Travel Rates',
 };
 // Festival animations on the app (Admin → Holidays → Celebrations).
 const CELEB_HEADERS = ['From', 'To', 'Animation', 'Seconds', 'Message', 'By', 'At', 'Music'];
@@ -44,7 +47,7 @@ const ROLES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN', 'GUARD'];
 // Raised with every change to this file or to Index.html (keep NEEDS_SERVER in Index.html the same). The page
 // compares it with the version it needs: an older server → the super admin is told to deploy Code.gs; a newer
 // server → the page reloads itself to get the new Index.html (newVersionReload).
-const SERVER_VERSION = 20261079;
+const SERVER_VERSION = 20261080;
 
 /** What a super admin can allow each admin to do. */
 const PERMISSIONS = [
@@ -56,6 +59,7 @@ const PERMISSIONS = [
   { key: 'editPf', label: 'Edit PF', help: 'Turn PF on/off and change PF amounts' },
   { key: 'manageEmployees', label: 'Manage Employees', help: 'Add employees, change salary/details, reset PINs' },
   { key: 'manageAdvances', label: 'Manage Advances', help: 'Give advances and set monthly deductions' },
+  { key: 'manageTravel', label: 'Trips & Travel', help: 'Approve and pay bike trips and bus / train tickets, choose who may enter them, set the rate per km' },
   { key: 'viewSplit', label: 'View Bank / Cash Split', help: 'See In Bank and In Cash amounts (others only see Total Salary)' },
   { key: 'exportPayroll', label: 'Export Payroll', help: 'Download the monthly payroll as an Excel file' },
   { key: 'lockPayroll', label: 'Lock Payroll', help: 'Lock a finished month so nothing can change it' },
@@ -200,7 +204,7 @@ function forget_() {
 const CACHED_SHEETS = {
   settings: 'Settings', employees: 'Employees', holidays: 'Holidays', perms: 'Admin Permissions', locks: 'Payroll Locks',
   employment: 'Employment History', increments: 'Salary Increments', faces: 'Faces', celebrations: 'Celebrations',
-  arrears: 'Arrears', purchases: 'Purchases', groups: 'Employee Groups',
+  arrears: 'Arrears', purchases: 'Purchases', groups: 'Employee Groups', travelPeople: 'Travel People', travelRates: 'Travel Rates',
 };
 
 /** All values of a tab (dates as 'yyyy-MM-dd', times as 'HH:mm'); null when the tab does not exist. */
@@ -326,6 +330,8 @@ const API_FUNCTIONS = {
   superListAdmins, superSavePermissions, superSetRole, superAuditLog, superSetLeaderboard, superRefreshApps,
   adminSaveFace, adminDeleteFace, proxyFaces, adminCelebrations, adminSaveCelebration, adminDeleteCelebration, adminSaveBirthdaySettings,
   walkiePass,
+  getTravel, tripStart, tripStop, tripBill, tripEnd, tripCancel, ticketSave, travelAsk, travelFile,
+  adminTravel, adminTravelDecide, adminTravelOkAll, adminTravelPaid, adminTravelPerson, adminTravelRate, adminTravelKey,
 };
 
 function doPost(e) {
@@ -675,6 +681,7 @@ function getHome(token) {
     missedCheckouts: readAttendance_().filter(r => r.empId === emp.id && r.review === 'PENDING')
       .map(r => ({ date: r.date, in: r.in })),
     adminMissed: adminMissedCount_(emp),
+    travel: travelHome_(emp), travelWaiting: travelWaiting_(emp, permsFor_(emp)),
     serverVersion: SERVER_VERSION,
     minAppVersion: s.minAppVersion, appLink: s.appLink,
   };
@@ -1548,6 +1555,7 @@ function adminDashboard(token) {
     out.requests = { total: pend.length, leave: pend.filter(r => r.type === 'LEAVE').length,
       correction: pend.filter(r => r.type === 'CORRECTION').length, advance: pend.filter(r => r.type === 'ADVANCE').length };
   }
+  out.travel = travelWaiting_(ctx.emp, ctx.perms);
   const b = birthdayOn_(today, ctx.emp);
   if (b) out.birthdays = (b.me ? [ctx.emp.name] : []).concat(b.names);
   out.employees = getEmployees_().filter(e => e.active && canManage_(ctx, e.id)).map(e => ({ id: e.id, name: e.name })); // for search
@@ -1586,9 +1594,9 @@ function payrollRows_(ctx, ym) {
   const withRecords = attMonth_(ym).byEmp;
   const lock = getLocks_()[ym];
 
-  const rows = getEmployees_().filter(e => (employedInMonth_(e, ym) || withRecords[e.id]) && canManage_(ctx, e.id)).map(e => {
+  const rows = getEmployees_().filter(e => (employedInMonth_(e, ym) || withRecords[e.id] || travelFor_(e.id, ym).length) && canManage_(ctx, e.id)).map(e => {
     const m = buildMonth_(e, ym);
-    return hideSplit_(Object.assign({ id: e.id, name: e.name, advances: m.advances || [], arrearItems: m.arrearItems || [], purchaseItems: m.purchaseItems || [],
+    return hideSplit_(Object.assign({ id: e.id, name: e.name, advances: m.advances || [], arrearItems: m.arrearItems || [], purchaseItems: m.purchaseItems || [], travelItems: m.travelItems || [],
       upcomingAdvances: m.upcomingAdvances || [] }, m.totals, m.pay), ctx.perms.viewSplit);
   });
   return {
@@ -1617,7 +1625,7 @@ function adminSummary(token, ym) {
     monthlySalary: sum(rows, 'salary'), earned: sum(rows, 'earned'), prorated: rows.some(r => r.prorated), otPay: sum(rows, 'otPay'),
     offDayPay: sum(rows, 'offDayPay'), arrears: sum(rows, 'arrears'), offWorkCredit: sum(rows, 'offWorkCredit'), leaveDed: sum(rows, 'leaveDed'),
     halfDayDed: sum(rows, 'halfDayDed'), lateCutDed: sum(rows, 'lateCutDed'), shortCutDed: sum(rows, 'shortCutDed'), advance: sum(rows, 'advance'),
-    purchases: sum(rows, 'purchaseDed'),
+    purchases: sum(rows, 'purchaseDed'), travel: sum(rows, 'travel'),
     total: sum(rows, 'net'),
     present: sum(rows, 'present'), absent: rows.reduce((a, r) => a + r.absent + r.notJoined, 0), halfDay: sum(rows, 'halfDay'),
     leave: sum(rows, 'leave'), late: sum(rows, 'late'), lateMin: sum(rows, 'lateMin'), earlyMin: sum(rows, 'earlyMin'),
@@ -2687,7 +2695,7 @@ function cleanupSelfies_() {
   let n = 0;
   while (files.hasNext() && Date.now() - started < 240000) { // stay well inside the 6-minute limit; the rest goes tomorrow
     const f = files.next();
-    if (f.getDateCreated().getTime() < cutoff) { f.setTrashed(true); n++; }
+    if (f.getDateCreated().getTime() < (String(f.getName()).indexOf(TRAVEL_FILE) === 0 ? Math.min(cutoff, Date.now() - TRAVEL_KEEP_DAYS * 86400000) : cutoff)) { f.setTrashed(true); n++; }
   }
   if (n) audit_({ id: 'AUTO', name: 'Clean-up' }, 'DELETE_OLD_SELFIES', '', today, n + ' photo(s) older than ' + s.keepSelfieDays + ' days moved to the Drive trash');
   return n;
@@ -2841,10 +2849,10 @@ function lockMonthCore_(by, ym) {
     const withRecords = {};
     att.forEach(r => { withRecords[r.empId] = true; });
     const lockedNow = {};
-    const rows = getEmployees_().filter(e => employedInMonth_(e, ym) || withRecords[e.id]).map(e => {
+    const rows = getEmployees_().filter(e => employedInMonth_(e, ym) || withRecords[e.id] || travelFor_(e.id, ym).length).map(e => {
       const m = computeMonth_(e, ym);
       lockedNow[e.id] = m.pay.gross;
-      return ["'" + ym, e.id, e.name, JSON.stringify({ totals: m.totals, pay: m.pay, days: m.days, advances: m.advances, arrearItems: m.arrearItems, purchaseItems: m.purchaseItems })];
+      return ["'" + ym, e.id, e.name, JSON.stringify({ totals: m.totals, pay: m.pay, days: m.days, advances: m.advances, arrearItems: m.arrearItems, purchaseItems: m.purchaseItems, travelItems: m.travelItems })];
     });
     const snap = sheetOrCreate_(SHEET.SNAPSHOTS, SNAP_HEADERS);
     if (rows.length) snap.getRange(snap.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
@@ -3000,7 +3008,7 @@ function adminExportPayroll(token, ym) {
   const header = ['Emp ID', 'Name', 'Monthly Salary', 'Days Counted', 'Salary Earned', 'Present', 'Half Days',
     'Absent (Leaves)', 'Paid Leave', 'Week Off', 'Holidays', 'Worked on Off-Day', 'Late Marks', 'Late Mins',
     'Early Leaving Mins', 'OT Mins (gross)', 'OT Taken for Late/Early (mins)', 'OT Mins (net)', 'OT Hrs (net)', 'Per Day', 'Per Hour', 'Per Min',
-    'OT Pay', 'Week-Off Work Days', 'Week-Off Work Pay', 'Arrears', 'Arrears Reason', 'Leave Deduction', 'Half Day Deduction', 'Late Cut Deduction', 'Late/Early Cut', 'Advance Deduction', 'Purchases', 'Purchase Items', 'Gross Payable',
+    'OT Pay', 'Week-Off Work Days', 'Week-Off Work Pay', 'Arrears', 'Arrears Reason', 'Leave Deduction', 'Half Day Deduction', 'Late Cut Deduction', 'Late/Early Cut', 'Advance Deduction', 'Purchases', 'Purchase Items', 'Gross Payable', 'Trips & Travel',
     'PF', 'Basic Salary (PF)', 'PF Employee', 'PF Employer']
     .concat(split ? ['In Bank', 'In Cash'] : []).concat(['Total Salary']);
   const rows = data.rows.map(r => [r.id, r.name, r.salary,
@@ -3009,7 +3017,7 @@ function adminExportPayroll(token, ym) {
     r.weekOff, r.holiday, r.offWork, r.late, r.lateMin, r.earlyMin || 0, otGross_(r), otGross_(r) - r.otMin, r.otMin, r.otHours, r.perDay,
     r.hourly, r.perMin, r.otPay, r.offWorkCredit || 0, r.offDayPay || 0, r.arrears || 0,
     (r.arrearItems || []).map(a => a.reason + ' ' + a.amount).join('; '), r.leaveDed, r.halfDayDed, r.lateCutDed, r.shortCutDed || 0, r.advance || 0, r.purchaseDed || 0,
-    (r.purchaseItems || []).map(x => x.item + ' ' + x.qty + ' × ' + x.price).join('; '), r.gross,
+    (r.purchaseItems || []).map(x => x.item + ' ' + x.qty + ' × ' + x.price).join('; '), r.gross, r.travel || 0,
     r.pf ? 'Yes' : 'No', r.pf ? r.pfBankSalary : '', r.pf ? r.pfEmployee : '', r.pf ? r.pfEmployer : '',
   ].concat(split ? [r.pf ? r.bank : '', r.pf ? r.cash : ''] : []).concat([r.net]));
   const status = data.locked ? 'Final (locked by ' + data.locked.by + ' on ' + data.locked.at + ')'
@@ -3064,8 +3072,9 @@ function payrollFormulas_(r, split) {
   add('Late/Early Cut', RF((r.shortMin || 0) + '*[Per Min]'), R((r.shortMin || 0) * perMin), r.shortCutDed || 0);
   add('Gross Payable', 'ROUND([Salary Earned]-MIN([Salary Earned],[Leave Deduction]+[Half Day Deduction]+[Late Cut Deduction]+[Late/Early Cut])+[OT Pay]+[Week-Off Work Pay]+[Arrears],2)',
     round2_(r.earned - Math.min(r.earned, r.leaveDed + r.halfDayDed + r.lateCutDed + (r.shortCutDed || 0)) + r.otPay + (r.offDayPay || 0) + (r.arrears || 0)), r.gross);
+  const tV = r.travel || 0, tF = tV ? '+[Trips & Travel]' : ''; // on top of the salary, never part of Gross
   if (!r.pf) {
-    add('Total Salary', 'ROUND([Gross Payable]-[Purchases]-[Advance Deduction],2)', round2_(r.gross - (r.purchaseDed || 0) - (r.advance || 0)), r.net);
+    add('Total Salary', 'ROUND([Gross Payable]-[Purchases]-[Advance Deduction]' + tF + ',2)', round2_(r.gross - (r.purchaseDed || 0) - (r.advance || 0) + tV), r.net);
     return f;
   }
   // PF: bank / cash as in calcPay_ (a part that goes below zero is taken from the other part).
@@ -3077,11 +3086,11 @@ function payrollFormulas_(r, split) {
   const cv = bank ? r.earned - r.pfBankSalary : r.gross - r.pfBankSalary - take;
   const bv = bank ? r.gross - cv - r.pfEmployee - erV - take : r.pfBankSalary - r.pfEmployee - erV;
   if (split) {
-    add('In Bank', 'ROUND(MAX(0,' + b1 + '+MIN(0,' + c1 + ')),2)', round2_(Math.max(0, bv + Math.min(0, cv))), r.bank);
-    add('In Cash', 'ROUND(MAX(0,MAX(0,' + c1 + ')+MIN(0,' + b1 + '+MIN(0,' + c1 + '))),2)', round2_(Math.max(0, Math.max(0, cv) + Math.min(0, bv + Math.min(0, cv)))), r.cash);
+    add('In Bank', 'ROUND(MAX(0,' + b1 + '+MIN(0,' + c1 + '))' + (bank ? tF : '') + ',2)', round2_(Math.max(0, bv + Math.min(0, cv)) + (bank ? tV : 0)), r.bank);
+    add('In Cash', 'ROUND(MAX(0,MAX(0,' + c1 + ')+MIN(0,' + b1 + '+MIN(0,' + c1 + ')))' + (bank ? '' : tF) + ',2)', round2_(Math.max(0, Math.max(0, cv) + Math.min(0, bv + Math.min(0, cv))) + (bank ? 0 : tV)), r.cash);
     add('Total Salary', 'ROUND([In Bank]+[In Cash],2)', round2_((r.bank || 0) + (r.cash || 0)), r.net);
   } else {
-    add('Total Salary', 'ROUND(MAX(0,[Gross Payable]-[PF Employee]' + erF + '-[Purchases]-[Advance Deduction]),2)', round2_(Math.max(0, r.gross - r.pfEmployee - erV - take)), r.net);
+    add('Total Salary', 'ROUND(MAX(0,[Gross Payable]-[PF Employee]' + erF + '-[Purchases]-[Advance Deduction])' + tF + ',2)', round2_(Math.max(0, r.gross - r.pfEmployee - erV - take) + tV), r.net);
   }
   return f;
 }
@@ -3420,11 +3429,12 @@ function computeMonth_(emp, ym) {
   const s = getSettings_();
   const adv = advancesForMonth_(emp.id, ym);
   emp = Object.assign({}, emp, { salary: salaryFor_(emp, ym), baseSalary: baseSalary_(emp) }); // increments in effect that month
-  const arr = arrearsFor_(emp.id, ym), pur = purchasesFor_(emp.id, ym);
+  const arr = arrearsFor_(emp.id, ym), pur = purchasesFor_(emp.id, ym), trv = travelFor_(emp.id, ym);
   const m = monthSummary_(emp, ym, s, attMonth_(ym).byEmp[emp.id] || {}, getHolidays_(), adv.total, arr.reduce((n, a) => n + a.amount, 0),
-    pur.reduce((n, x) => n + x.amount, 0));
+    pur.reduce((n, x) => n + x.amount, 0), trv.reduce((n, c) => n + c.approved, 0));
   m.arrearItems = arr.map(a => ({ id: a.id, amount: a.amount, reason: a.reason, auto: a.auto }));
   m.purchaseItems = pur.map(x => ({ id: x.id, item: x.item, qty: x.qty, price: x.price, amount: x.amount, date: x.date }));
+  m.travelItems = trv.map(c => ({ id: c.id, text: travelLabel_(c), amount: c.approved }));
   // The salary may not cover every instalment: recover what it can, in order.
   let left = m.pay.advance;
   adv.items.forEach(a => {
@@ -3549,7 +3559,7 @@ function evaluateDay_(rec, s, offType, isToday) {
   return d;
 }
 
-function monthSummary_(emp, ym, s, attByDate, holidays, advanceTotal, arrearsTotal, purchasesTotal) {
+function monthSummary_(emp, ym, s, attByDate, holidays, advanceTotal, arrearsTotal, purchasesTotal, travelTotal) {
   const y = Number(ym.slice(0, 4));
   const m = Number(ym.slice(5, 7));
   const dim = new Date(y, m, 0).getDate();
@@ -3672,7 +3682,7 @@ function monthSummary_(emp, ym, s, attByDate, holidays, advanceTotal, arrearsTot
   }
   t.elapsedUntil = t.elapsedDays ? ym + '-' + pad2_(t.elapsedDays) : '';
 
-  return { totals: t, pay: calcPay_(emp, s, t, dim, advanceTotal || 0, arrearsTotal || 0, purchasesTotal || 0), days: days };
+  return { totals: t, pay: calcPay_(emp, s, t, dim, advanceTotal || 0, arrearsTotal || 0, purchasesTotal || 0, travelTotal || 0), days: days };
 }
 
 /**
@@ -3686,7 +3696,7 @@ function monthSummary_(emp, ym, s, attByDate, holidays, advanceTotal, arrearsTot
  * (Basic Salary and both PF shares are for the days paid only: absent / not-yet-joined days reduce them in proportion)
  * are applied to Cash (or Bank, per the "OT & Deductions Paid In" setting).
  */
-function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases) {
+function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases, travel) {
   s = empSettings_(emp, s);
   const R = s.roundRupee ? Math.round : round2_;
   const basis = s.salaryDays > 0 ? s.salaryDays : dim;
@@ -3708,6 +3718,7 @@ function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases) {
   const deduction = Math.min(earned, leaveDed + halfDayDed + lateCutDed + shortCutDed);
   const otPay = R(t.otMin * perMin * s.otMultiplier);
   const offDayPay = R((t.offWorkCredit || 0) * perDay); // extra pay for working on the weekly off
+  travel = round2_(travel || 0); // money back for trips and tickets: on top of the net salary, not part of Gross, PF or what deductions are taken from
   arrears = round2_(arrears || 0); // money owed from earlier months, paid with this salary
   const gross = round2_(earned - deduction + otPay + offDayPay + arrears);
 
@@ -3717,7 +3728,7 @@ function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases) {
     leaveDed: leaveDed, halfDayDed: halfDayDed, lateCutDed: lateCutDed, shortCutDed: shortCutDed, deduction: round2_(deduction),
     otPay: otPay, offDayPay: offDayPay, arrears: arrears, gross: gross, advance: 0,
     purchases: round2_(purchases || 0), purchaseDed: 0, purchaseShort: 0,
-    pf: false, pfBankSalary: 0, pfEmployee: 0, pfEmployer: 0, bank: 0, cash: 0, net: gross,
+    travel: travel, pf: false, pfBankSalary: 0, pfEmployee: 0, pfEmployer: 0, bank: 0, cash: 0, net: gross,
   };
 
   const takeOff = left => { // purchases first, then the advance, as far as `left` goes
@@ -3727,7 +3738,7 @@ function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases) {
     return pay.purchaseDed + pay.advance;
   };
   if (!emp.pf.active) {
-    pay.net = round2_(gross - takeOff(gross));
+    pay.net = round2_(gross - takeOff(gross) + travel);
     return pay;
   }
 
@@ -3753,6 +3764,7 @@ function calcPay_(emp, s, t, dim, advanceWanted, arrears, purchases) {
   if (cash < 0) { bank += cash; cash = 0; }
   if (bank < 0) { cash += bank; bank = 0; }
   cash = Math.max(0, cash);
+  if (s.adjustIn === 'BANK') bank += travel; else cash += travel;
 
   return Object.assign(pay, {
     pf: true, pfBankSalary: bankSalary, pfEmployee: pfEmp, pfEmployer: pfEr, pfEmployerDed: pfEr,
@@ -3932,6 +3944,549 @@ function getSnapshot_(ym, empId) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Trips and travel (money back for bike trips, bus and train tickets) */
+/* ------------------------------------------------------------------ */
+/*
+ * Only people chosen in Admin → Trips & travel may enter them.
+ *   LOCAL      a trip on the own bike: GPS + a live photo of the meter at the start and the end, one tap at every stop.
+ *              Money = km on the meter × the rate of that day + toll / parking.
+ *   INTERCITY  a bus or train ticket (photo, screenshot or PDF): the money asked for is the fare.
+ * An admin approves each one; the approved amount may differ from the asked one. Approved money is paid with the salary of
+ * "Pay Month" (its own line, never part of Gross or PF), or paid directly ("Mark as paid").
+ */
+const TRAVEL_HEADERS = ['ID', 'Kind', 'Emp ID', 'Name', 'Date', 'Status', 'Purpose', 'Km', 'Map Km', 'Map Check', 'Rate', 'Toll / Parking',
+  'Asked Amount', 'Approved Amount', 'Pay Month', 'Payment Asked At', 'Paid At', 'Paid By', 'Decided By', 'Decided At', 'Remark', 'Flags', 'Created', 'Data (do not edit)'];
+const TRAVEL_PEOPLE_HEADERS = ['Emp ID', 'Name', 'Local Trips', 'Bus / Train', 'Payment', 'Monthly Limit', 'Bike Number', 'By', 'At'];
+const TRAVEL_RATE_HEADERS = ['Vehicle', 'From', 'Rate Per Km', 'By', 'At'];
+const TRAVEL_DEFAULT_RATE = 4; // ₹ per km on a bike until an admin sets another one
+const TRAVEL_PAY = ['MONTHLY', 'ASK', 'BOTH'];
+const TRAVEL_MAX_STOPS = 10; // a route with more stops costs twice as much at Google
+const TRAVEL_KEEP_DAYS = 400; // tickets and meter photos are kept longer than check-in photos
+const TRAVEL_FILE = 'travel_'; // how their file names start (see cleanupSelfies_)
+const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+
+function nowStamp_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'); }
+function stampStr_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd HH:mm') : String(v || '').replace(/^'/, ''); }
+function travelText_(v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().replace(/^[=+\-@]+/, '').slice(0, max || 120); }
+
+function readTravel_() {
+  return memo_('travel', () => {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.TRAVEL);
+    if (!sh || sh.getLastRow() < 2) return [];
+    return sh.getRange(2, 1, sh.getLastRow() - 1, TRAVEL_HEADERS.length).getValues().map((r, i) => {
+      let data = {};
+      try { data = JSON.parse(r[23] || '{}'); } catch (e) { /* edited by hand: the figures in the columns still count */ }
+      if (String(r[1]).trim() === 'LOCAL') data = Object.assign({ points: [], bills: [], start: { reading: 0 } }, data);
+      return {
+        id: String(r[0]).trim(), kind: String(r[1]).trim(), empId: String(r[2]).trim().toUpperCase(), name: String(r[3]), date: toDateStr_(r[4]),
+        status: String(r[5]).trim(), purpose: String(r[6] || ''), km: Number(r[7]) || 0, mapKm: r[8] === '' ? null : Number(r[8]), mapHow: String(r[9] || ''),
+        rate: Number(r[10]) || 0, extra: Number(r[11]) || 0, asked: Number(r[12]) || 0, approved: r[13] === '' ? null : Number(r[13]), payMonth: toYm_(r[14]),
+        askedAt: stampStr_(r[15]), paidAt: stampStr_(r[16]), paidBy: String(r[17] || ''), decidedBy: String(r[18] || ''), decidedAt: stampStr_(r[19]),
+        remark: String(r[20] || ''), flags: String(r[21] || '').split(' ').filter(String), created: stampStr_(r[22]), data: data, row: i + 2,
+      };
+    }).filter(c => c.id && c.empId && c.date);
+  });
+}
+
+/** Writes one trip / ticket (a new one when it has no row yet). Callers hold the script lock. */
+function writeTravel_(c) {
+  const sh = sheetOrCreate_(SHEET.TRAVEL, TRAVEL_HEADERS), q = v => (v ? "'" + v : ''), n = v => (v === null || v === undefined ? '' : v);
+  sh.getRange(c.row || sh.getLastRow() + 1, 1, 1, TRAVEL_HEADERS.length).setValues([[c.id, c.kind, c.empId, c.name, q(c.date), c.status, c.purpose || '', c.km || '', n(c.mapKm),
+    c.mapHow || '', c.rate || '', c.extra || '', c.asked || '', n(c.approved), q(c.payMonth), q(c.askedAt), q(c.paidAt), c.paidBy || '', c.decidedBy || '',
+    q(c.decidedAt), c.remark || '', (c.flags || []).join(' '), q(c.created), JSON.stringify(c.data || {})]]);
+  forget_('travel');
+}
+
+/** Runs fn with the script lock and a fresh copy of the list. */
+function travelLocked_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { forget_('travel'); return fn(); } finally { lock.releaseLock(); }
+}
+
+function travelById_(id) {
+  const c = readTravel_().filter(x => x.id === String(id || ''))[0];
+  if (!c) throw new Error('This trip was not found. Reload and try again.');
+  return c;
+}
+
+/** { empId: { local, intercity, pay, limit, bike } } for everyone who was ever chosen. */
+function travelPeople_() {
+  return memo_('travelPeople', () => {
+    const map = {}, yes = v => /^(y|yes|true|1)$/i.test(String(v).trim());
+    (sheetValues_(SHEET.TRAVEL_PEOPLE) || []).slice(1).forEach((r, i) => {
+      const id = String(r[0]).trim().toUpperCase();
+      if (id) map[id] = { local: yes(r[2]), intercity: yes(r[3]), pay: TRAVEL_PAY.indexOf(String(r[4])) >= 0 ? String(r[4]) : 'BOTH', limit: Number(r[5]) || 0, bike: String(r[6] || ''), row: i + 2 };
+    });
+    return map;
+  });
+}
+function travelPerson_(empId) { return travelPeople_()[empId] || { local: false, intercity: false, pay: 'BOTH', limit: 0, bike: '' }; }
+
+/** Rates, oldest first. */
+function travelRates_() {
+  return memo_('travelRates', () => (sheetValues_(SHEET.TRAVEL_RATES) || []).slice(1)
+    .map((r, i) => ({ from: toDateStr_(r[1]), rate: Number(r[2]) || 0, by: String(r[3] || ''), row: i + 2 })).filter(r => r.from && r.rate > 0)
+    .sort((a, b) => (a.from < b.from ? -1 : 1)));
+}
+function travelRateOn_(date) {
+  const r = travelRates_().filter(x => x.from <= date).pop();
+  return r ? r.rate : TRAVEL_DEFAULT_RATE;
+}
+
+/** Was the salary of this month already paid? (Locked, or unlocked again after it had been locked.) */
+function salaryPaid_(ym) { return isLocked_(ym) || !!PropertiesService.getScriptProperties().getProperty('paidBefore_' + ym); }
+
+/** The salary that pays a trip of this date: its own month, or the running one when that was already paid (or has not begun). */
+function travelPayMonth_(date) {
+  const ym = date.slice(0, 7), cur = todayStr_().slice(0, 7);
+  return ym > cur || salaryPaid_(ym) ? cur : ym;
+}
+
+/** Approved money that goes with emp's salary of ym. */
+function travelFor_(empId, ym) { return readTravel_().filter(c => c.empId === empId && c.status === 'APPROVED' && c.payMonth === ym && c.approved > 0); }
+
+function travelLabel_(c) {
+  const d = Utilities.formatDate(new Date(c.date + 'T12:00:00Z'), 'UTC', 'dd MMM');
+  return c.kind === 'LOCAL' ? 'Bike trip ' + d + ', ' + c.km + ' km' : (c.data.mode === 'TRAIN' ? 'Train ' : 'Bus ') + d + (c.data.from || c.data.to ? ', ' + c.data.from + ' – ' + c.data.to : '');
+}
+
+/** How it is shown: PAID also when it went with a salary that is paid. */
+function travelView_(c) {
+  const withSalary = c.status === 'APPROVED' && !!c.payMonth && salaryPaid_(c.payMonth);
+  const v = { id: c.id, kind: c.kind, empId: c.empId, name: c.name, date: c.date, status: withSalary ? 'PAID' : c.status, withSalary: withSalary, purpose: c.purpose, km: c.km, mapKm: c.mapKm,
+    mapHow: c.mapHow, rate: c.rate, extra: c.extra, asked: c.asked, approved: c.approved, payMonth: c.payMonth, payLabel: c.payMonth ? ymLabel_(c.payMonth) : '', askedAt: c.askedAt,
+    paidAt: c.paidAt, paidBy: c.paidBy, decidedBy: c.decidedBy, decidedAt: c.decidedAt, remark: c.remark, flags: c.flags, created: c.created };
+  ['points', 'start', 'end', 'bills', 'mode', 'from', 'to', 'operator', 'ticketNo', 'files', 'read', 'changes', 'sameAs'].forEach(k => { if (c.data[k] !== undefined) v[k] = c.data[k]; });
+  return v;
+}
+
+/** What the home screen needs: null when this person has nothing to do with trips. */
+function travelHome_(emp) {
+  const p = travelPerson_(emp.id), mine = readTravel_().filter(c => c.empId === emp.id), run = mine.filter(c => c.status === 'RUNNING')[0];
+  if (!p.local && !p.intercity && !mine.length) return null;
+  return { local: p.local, intercity: p.intercity, running: run ? { id: run.id, since: run.created, stops: Math.max(0, run.data.points.length - 1) } : null };
+}
+
+/** How many wait for this admin: to approve, or approved and asked to be paid now. */
+function travelWaiting_(emp, perms) {
+  if (!perms.manageTravel) return 0;
+  const ctx = { emp: emp, perms: perms };
+  return readTravel_().filter(c => (c.status === 'PENDING' || (c.status === 'APPROVED' && c.askedAt && !(c.payMonth && salaryPaid_(c.payMonth)))) && canEditEmployee_(ctx, c.empId)).length;
+}
+
+/* ------------------------ For the employee ------------------------- */
+
+function getTravel(token) {
+  const emp = auth_(token), p = travelPerson_(emp.id), today = todayStr_(), from = addDays_(today, -370), rec = recOn_(emp.id, today), s = getSettings_();
+  const mine = readTravel_().filter(c => c.empId === emp.id && c.status !== 'CANCELLED'), run = mine.filter(c => c.status === 'RUNNING')[0];
+  return {
+    local: p.local, intercity: p.intercity, pay: p.pay, limit: p.limit, bike: p.bike, rate: travelRateOn_(today), currency: s.currency, today: today, ym: today.slice(0, 7),
+    maxStops: TRAVEL_MAX_STOPS, checkedIn: !!(rec && rec.in && !rec.out), lastReading: lastReading_(emp.id, ''), running: run ? travelView_(run) : null,
+    list: mine.filter(c => c !== run && c.date >= from).sort((a, b) => (a.date + a.created < b.date + b.created ? 1 : -1)).map(travelView_),
+  };
+}
+
+/** The highest meter reading at the end of this person's earlier trips (null = none). */
+function lastReading_(empId, exceptId) {
+  const ends = readTravel_().filter(c => c.empId === empId && c.kind === 'LOCAL' && c.id !== exceptId && c.status !== 'CANCELLED' && c.data.end)
+    .sort((a, b) => (a.created < b.created ? -1 : 1));
+  return ends.length ? ends[ends.length - 1].data.end.reading : null;
+}
+
+function cleanReading_(v) {
+  const n = Math.round(Number(v) * 10) / 10;
+  if (String(v == null ? '' : v).trim() === '' || !(n >= 0) || n > 999999) throw new Error('Enter the km shown on the meter.');
+  return n;
+}
+
+function travelPoint_(s, loc, phoneClock) {
+  loc = loc || {};
+  checkPhoneClock_(s, phoneClock);
+  const at = checkLocation_(s, loc.lat, loc.lng, loc.acc, true);
+  return { d: todayStr_(), t: Utilities.formatDate(new Date(), tz_(), 'HH:mm'), lat: at.lat, lng: at.lng, acc: at.acc };
+}
+
+/** Saves a photo (or, for tickets, a PDF) and returns { id, mime }. */
+function saveTravelFile_(dataUrl, name, s, allowPdf) {
+  const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+\/=]+)$/.exec(String(dataUrl || ''));
+  if (!m || (m[1] === 'application/pdf' && !allowPdf)) throw new Error(allowPdf ? 'This file cannot be used. Choose a photo, a screenshot or a PDF.' : 'The photo is missing. Please take it again.');
+  if (m[2].length > 5600000) throw new Error('This file is too large (more than 4 MB). Choose a smaller one or a screenshot.');
+  const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' }[m[1]];
+  const f = getSelfieFolder_(s).createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], TRAVEL_FILE + name + ext));
+  return { id: f.getId(), mime: m[1] };
+}
+
+/** x = { purpose, reading, loc: { lat, lng, acc }, photo } */
+function tripStart(token, x, phoneClock) {
+  const emp = auth_(token), s = getSettings_(), today = todayStr_();
+  x = x || {};
+  if (!travelPerson_(emp.id).local) throw new Error('Trips are not switched on for you. Ask your admin.');
+  const rec = recOn_(emp.id, today);
+  if (!rec || !rec.in || rec.out) throw new Error(rec && rec.out ? 'You have already checked out today. A trip can be started only while you are at work.' : 'Check in first. A trip can be started only on a day you are at work.');
+  const purpose = travelText_(x.purpose);
+  if (!purpose) throw new Error('Write where you are going and why.');
+  const reading = cleanReading_(x.reading), point = travelPoint_(s, x.loc, phoneClock);
+  const running = () => readTravel_().some(c => c.empId === emp.id && c.status === 'RUNNING');
+  const again = 'A trip is already running. End it first.';
+  if (running()) throw new Error(again);
+  const photo = saveTravelFile_(x.photo, emp.id + '_' + today + '_start', s);
+  travelLocked_(() => {
+    if (running()) throw new Error(again);
+    const last = lastReading_(emp.id, '');
+    writeTravel_({ id: 'T' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase(), kind: 'LOCAL', empId: emp.id, name: emp.name, date: today, status: 'RUNNING', purpose: purpose,
+      flags: last !== null && reading < last ? ['METER_BACK'] : [], created: nowStamp_(), data: { points: [point], start: { reading: reading, photo: photo.id }, bills: [] } });
+  });
+  return getTravel(token);
+}
+
+function myTrip_(emp, id, statuses) {
+  const c = travelById_(id);
+  if (c.empId !== emp.id) throw new Error('Not allowed.');
+  if (statuses.indexOf(c.status) < 0) throw new Error(c.status === 'RUNNING' ? 'End the trip first.' : c.status === 'PENDING' ? 'This trip has already ended.' : 'This was already decided and cannot be changed any more.');
+  return c;
+}
+
+/** One tap at a place on the way. place = its name (optional). */
+function tripStop(token, id, loc, place, phoneClock) {
+  const emp = auth_(token), point = travelPoint_(getSettings_(), loc, phoneClock);
+  travelLocked_(() => {
+    const c = myTrip_(emp, id, ['RUNNING']);
+    if (c.data.points.length > TRAVEL_MAX_STOPS) throw new Error('A trip can have ' + TRAVEL_MAX_STOPS + ' stops. End this trip and start a new one.');
+    if (travelText_(place, 60)) point.place = travelText_(place, 60);
+    c.data.points.push(point);
+    writeTravel_(c);
+  });
+  return getTravel(token);
+}
+
+/** A toll or parking bill: b = { type: 'TOLL' | 'PARKING', amount, photo }, or { remove: its number in the list }. */
+function tripBill(token, id, b) {
+  const emp = auth_(token), s = getSettings_();
+  b = b || {};
+  const open = ['RUNNING', 'PENDING'], amount = round2_(Number(b.amount));
+  let photo = null;
+  if (b.remove === undefined) {
+    if (!(amount > 0) || amount > 5000) throw new Error('Enter the amount on the bill.');
+    if (myTrip_(emp, id, open).data.bills.length >= 6) throw new Error('A trip can have 6 bills.');
+    photo = saveTravelFile_(b.photo, emp.id + '_' + todayStr_() + '_bill', s);
+  }
+  travelLocked_(() => {
+    const c = myTrip_(emp, id, open);
+    if (c.kind !== 'LOCAL') throw new Error('Not allowed.');
+    if (photo) c.data.bills.push({ type: b.type === 'PARKING' ? 'PARKING' : 'TOLL', amount: amount, photo: photo.id });
+    else c.data.bills.splice(Number(b.remove), 1);
+    c.extra = round2_(c.data.bills.reduce((n, y) => n + y.amount, 0));
+    if (c.status === 'PENDING') c.asked = tripMoney_(c, s);
+    writeTravel_(c);
+  });
+  return getTravel(token);
+}
+
+function tripMoney_(c, s) { return (s.roundRupee ? Math.round : round2_)(c.km * c.rate + c.extra); }
+
+/** Km of the way through these points: by road (Google, when its key is set), otherwise the straight lines between them. */
+function mapKm_(points) {
+  let air = 0;
+  for (let i = 1; i < points.length; i++) air += distanceM_(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng) / 1000;
+  const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_MAPS_KEY');
+  if (key && air >= 0.3) {
+    const r = routeKm_(key, points);
+    if (r.km !== null) return { km: r.km, how: 'ROAD', air: air };
+  }
+  return { km: Math.round(air * 10) / 10, how: 'AIR', air: air };
+}
+
+/** Asks Google Routes. Nothing may be written before this is called: the request starts again once the answer is there. */
+function routeKm_(key, points) {
+  const at = p => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+  let res;
+  try {
+    res = UrlFetchApp.fetch(ROUTES_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.distanceMeters' },
+      payload: JSON.stringify({ origin: at(points[0]), destination: at(points[points.length - 1]), intermediates: points.slice(1, -1).map(at), travelMode: 'DRIVE' }) });
+  } catch (e) {
+    if (!/^Address unavailable/.test(String(e && e.message))) throw e;
+    return { km: null, error: 'Google could not be reached.' };
+  }
+  let j = {};
+  try { j = JSON.parse(res.getContentText()); } catch (e) { /* no answer worth reading */ }
+  const m = j.routes && j.routes[0] && j.routes[0].distanceMeters;
+  return m > 0 ? { km: Math.round(m / 100) / 10 } : { km: null, error: String((j.error && j.error.message) || 'Google found no route.').slice(0, 200) };
+}
+
+/** x = { reading, loc, photo }. The trip goes to the admin. */
+function tripEnd(token, id, x, phoneClock) {
+  const emp = auth_(token), s = getSettings_();
+  x = x || {};
+  const before = myTrip_(emp, id, ['RUNNING']), reading = cleanReading_(x.reading), point = travelPoint_(s, x.loc, phoneClock);
+  const km = Math.round((reading - before.data.start.reading) * 10) / 10;
+  if (km < 0) throw new Error('The meter shows less than at the start (' + before.data.start.reading + ' km). Check the number.');
+  if (km > 500) throw new Error('That would be ' + km + ' km. Check the number on the meter.');
+  if (!/^data:image\//.test(String(x.photo || ''))) throw new Error('The photo is missing. Please take it again.');
+  const map = mapKm_(before.data.points.concat([point])); // first of all: see routeKm_
+  const photo = saveTravelFile_(x.photo, emp.id + '_' + todayStr_() + '_end', s);
+  travelLocked_(() => {
+    const c = myTrip_(emp, id, ['RUNNING']);
+    c.data.points.push(point);
+    c.data.end = { reading: reading, photo: photo.id };
+    c.km = km; c.mapKm = map.km; c.mapHow = map.how; c.rate = travelRateOn_(c.date); c.asked = tripMoney_(c, s); c.status = 'PENDING';
+    const f = c.flags;
+    if (c.data.points.length === 2 && map.air < 1) { if (km >= 1) f.push('NO_STOP'); } // there and back with no stop: nothing to compare the meter with
+    else if (map.how === 'ROAD' ? Math.abs(km - map.km) > Math.max(2, map.km * 0.1) : km < map.air - 1 || km > map.air * 1.7 + 2) f.push('MAP_DIFF');
+    if (point.d !== c.date) f.push('LATE_END');
+    if (c.data.points.some(p => p.acc > 100)) f.push('WEAK_GPS');
+    const limit = travelPerson_(emp.id).limit, ym = c.date.slice(0, 7);
+    if (limit > 0 && readTravel_().filter(o => o.empId === emp.id && o.kind === 'LOCAL' && o.id !== c.id && o.date.slice(0, 7) === ym && ['PENDING', 'APPROVED', 'PAID'].indexOf(o.status) >= 0)
+      .reduce((n, o) => n + (o.approved === null ? o.asked : o.approved), c.asked) > limit) f.push('OVER_LIMIT');
+    writeTravel_(c);
+  });
+  return getTravel(token);
+}
+
+/** The employee takes back a running trip or one that waits for the admin. */
+function tripCancel(token, id) {
+  const emp = auth_(token);
+  travelLocked_(() => {
+    const c = myTrip_(emp, id, ['RUNNING', 'PENDING']);
+    c.status = 'CANCELLED';
+    writeTravel_(c);
+    audit_(emp, 'TRAVEL_CANCEL', emp.id, c.date, travelLabel_(c) + (c.asked ? ' · ' + c.asked : ''));
+  });
+  return getTravel(token);
+}
+
+/** The details of a ticket, checked. */
+function cleanTicket_(x) {
+  const t = { mode: x.mode === 'TRAIN' ? 'TRAIN' : 'BUS', date: toDateStr_(x.date), from: travelText_(x.from, 60), to: travelText_(x.to, 60), operator: travelText_(x.operator, 60), ticketNo: travelText_(x.ticketNo, 40) };
+  const today = todayStr_();
+  if (!t.date) throw new Error('Enter the date of travel.');
+  if (t.date < addDays_(today, -120) || t.date > addDays_(today, 120)) throw new Error('Check the date of travel: ' + t.date + '.');
+  if (!t.from || !t.to) throw new Error('Enter from where to where.');
+  return t;
+}
+function ticketKey_(no) { return String(no || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+/** Marks what the admin should look at: the same ticket handed in twice, or a fare other than the one read from it. */
+function ticketFlags_(c) {
+  const key = ticketKey_(c.data.ticketNo), same = readTravel_().filter(o => o.id !== c.id && o.kind === 'INTERCITY' && ['CANCELLED', 'REJECTED'].indexOf(o.status) < 0 &&
+    (key.length >= 5 ? ticketKey_(o.data.ticketNo) === key : !ticketKey_(o.data.ticketNo) && o.empId === c.empId && o.date === c.date && o.asked === c.asked))[0];
+  c.flags = [];
+  delete c.data.sameAs;
+  if (same) { c.flags.push('SAME_TICKET'); c.data.sameAs = same.name + ', ' + same.date; }
+  const read = c.data.read || {};
+  if (read.amount > 0 && Math.abs(read.amount - c.asked) >= 1) c.flags.push('FARE_DIFF');
+  if (read.date && read.date !== c.date) c.flags.push('DATE_DIFF');
+}
+
+/**
+ * A bus or train ticket, new or (while it waits) changed.
+ * x = { id (change), mode, date, from, to, operator, ticketNo, amount, purpose, files: [data URLs], keep: [ids of files that stay], read: { amount, date, … as read from the ticket } }
+ */
+function ticketSave(token, x) {
+  const emp = auth_(token), s = getSettings_();
+  x = x || {};
+  const old = x.id ? myTrip_(emp, x.id, ['PENDING']) : null;
+  if (old && old.kind !== 'INTERCITY') throw new Error('Not allowed.');
+  if (!old && !travelPerson_(emp.id).intercity) throw new Error('Bus and train tickets are not switched on for you. Ask your admin.');
+  const t = cleanTicket_(x), amount = round2_(Number(x.amount)), purpose = travelText_(x.purpose);
+  if (!(amount > 0) || amount > 50000) throw new Error('Enter the fare on the ticket.');
+  if (!purpose) throw new Error('Write why you travelled.');
+  const fresh = [].concat(x.files || []), keep = [].concat(x.keep || []).map(String);
+  const stay = old ? (old.data.files || []).filter(f => keep.indexOf(f.id) >= 0) : [];
+  if (!fresh.length && !stay.length) throw new Error('Add the ticket: a photo, a screenshot or a PDF.');
+  if (fresh.length + stay.length > 3) throw new Error('At most 3 files for one ticket.');
+  const saved = fresh.map((d, i) => saveTravelFile_(d, emp.id + '_' + t.date + '_ticket' + (i + 1), s, true)), r = x.read || {};
+  const read = { amount: round2_(Number(r.amount)) || 0, date: toDateStr_(r.date), ticketNo: travelText_(r.ticketNo, 40) };
+  travelLocked_(() => {
+    const c = x.id ? myTrip_(emp, x.id, ['PENDING']) : { id: 'K' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase(), kind: 'INTERCITY', empId: emp.id, name: emp.name, status: 'PENDING', created: nowStamp_(), data: {} };
+    c.date = t.date; c.purpose = purpose; c.asked = amount;
+    Object.assign(c.data, { mode: t.mode, from: t.from, to: t.to, operator: t.operator, ticketNo: t.ticketNo, files: stay.concat(saved) });
+    if (fresh.length) c.data.read = read;
+    ticketFlags_(c);
+    writeTravel_(c);
+  });
+  return getTravel(token);
+}
+
+/** "Pay me now": everything approved and not paid yet, for people who may ask. */
+function travelAsk(token) {
+  const emp = auth_(token);
+  if (travelPerson_(emp.id).pay === 'MONTHLY') throw new Error('Your trips are paid with the salary.');
+  travelLocked_(() => {
+    const due = readTravel_().filter(c => c.empId === emp.id && c.status === 'APPROVED' && c.approved > 0 && !c.askedAt && !(c.payMonth && salaryPaid_(c.payMonth)));
+    if (!due.length) throw new Error('There is nothing to ask for: no approved trip is waiting to be paid.');
+    due.forEach(c => { c.askedAt = nowStamp_(); writeTravel_(c); });
+  });
+  return getTravel(token);
+}
+
+/** A meter photo, bill or ticket as a data URL: for the person it belongs to and for admins with "Trips & Travel". */
+function travelFile(token, id, fileId) {
+  const emp = auth_(token), c = travelById_(id);
+  if (c.empId !== emp.id && !canManage_(authAdmin_(token, 'manageTravel'), c.empId)) throw new Error('Not allowed.');
+  const d = c.data, ids = [d.start && d.start.photo, d.end && d.end.photo].concat((d.bills || []).map(b => b.photo), (d.files || []).map(f => f.id));
+  if (!fileId || ids.indexOf(String(fileId)) < 0) throw new Error('Not allowed.');
+  const gone = 'This file was deleted automatically (kept for ' + TRAVEL_KEEP_DAYS + ' days).';
+  let file;
+  try { file = DriveApp.getFileById(String(fileId)); } catch (e) { throw new Error(gone); }
+  if (file.isTrashed()) throw new Error(gone);
+  const blob = file.getBlob();
+  return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+}
+
+/* -------------------------- For the admin -------------------------- */
+
+/** Everything of month ym, plus whatever still waits (to be approved or paid) from any month. */
+function adminTravel(token, ym) {
+  const ctx = authAdmin_(token, 'manageTravel'), s = getSettings_(), today = todayStr_(), people = travelPeople_();
+  ym = validYm_(ym);
+  const list = readTravel_().filter(c => c.status !== 'CANCELLED' && canManage_(ctx, c.empId)).map(c => Object.assign(travelView_(c), { canEdit: canEditEmployee_(ctx, c.empId), pay: travelPerson_(c.empId).pay }))
+    .filter(c => c.date.slice(0, 7) === ym || ['RUNNING', 'PENDING', 'APPROVED'].indexOf(c.status) >= 0);
+  return {
+    ym: ym, label: ymLabel_(ym), thisYm: today.slice(0, 7), today: today, currency: s.currency, list: list.sort((a, b) => (a.date + a.created < b.date + b.created ? 1 : -1)),
+    rate: travelRateOn_(today), rates: travelRates_().map(r => ({ from: r.from, rate: r.rate, by: r.by })).reverse(), defaultRate: TRAVEL_DEFAULT_RATE,
+    mapKey: !!PropertiesService.getScriptProperties().getProperty('GOOGLE_MAPS_KEY'), superAdmin: !!ctx.perms.superAdmin,
+    people: getEmployees_().filter(e => e.active && e.role !== 'GUARD' && canManage_(ctx, e.id)).map(e => {
+      const p = travelPerson_(e.id);
+      return { id: e.id, name: e.name, chosen: !!people[e.id] && (p.local || p.intercity), local: p.local, intercity: p.intercity, pay: p.pay, limit: p.limit, bike: p.bike, canEdit: canEditEmployee_(ctx, e.id) };
+    }),
+  };
+}
+
+/** A trip this admin may decide on and that was not paid yet. */
+function travelToDecide_(ctx, id, statuses) {
+  const c = travelById_(id);
+  managedEmployee_(ctx, c.empId, true);
+  if (c.status === 'APPROVED' && c.payMonth && salaryPaid_(c.payMonth)) throw new Error('This was already paid with the salary of ' + ymLabel_(c.payMonth) + '.');
+  if (statuses.indexOf(c.status) < 0) throw new Error({ RUNNING: 'This trip has not ended yet.', PAID: 'This was already paid. Undo the payment first.', CANCELLED: 'The employee took this back.' }[c.status] || 'This was already decided. Reload the list.');
+  return c;
+}
+
+function approveTravel_(ctx, c, amount, remark) {
+  c.status = 'APPROVED'; c.approved = amount; c.remark = remark;
+  c.decidedBy = ctx.emp.id + ' ' + ctx.emp.name; c.decidedAt = nowStamp_();
+  c.payMonth = travelPerson_(c.empId).pay === 'ASK' ? '' : travelPayMonth_(c.date);
+}
+
+/**
+ * x = { action: 'approve' | 'reject' | 'reopen' | 'details', amount (approve; may differ from the asked one), remark (the employee reads it),
+ *       ticket: { mode, date, from, to, operator, ticketNo } (tickets: corrected details) }
+ */
+function adminTravelDecide(token, id, x, ym) {
+  const ctx = authAdmin_(token, 'manageTravel');
+  x = x || {};
+  const remark = travelText_(x.remark, 200), amount = round2_(Number(x.amount));
+  if (['approve', 'reject', 'reopen', 'details'].indexOf(x.action) < 0) throw new Error('Unknown action.');
+  if (x.action === 'approve' && (!(amount > 0) || amount > 100000)) throw new Error('Enter the amount to approve. To pay nothing, reject it.');
+  if (x.action === 'reject' && !remark) throw new Error('Write the reason: the employee sees it.');
+  travelLocked_(() => {
+    const c = travelToDecide_(ctx, id, ['PENDING', 'APPROVED', 'REJECTED']), was = c.status + (c.approved !== null ? ' ' + c.approved : '');
+    if (x.ticket && c.kind === 'INTERCITY') {
+      const t = cleanTicket_(x.ticket), ch = [];
+      ['mode', 'from', 'to', 'operator', 'ticketNo'].forEach(k => { if (String(c.data[k] || '') !== t[k]) { ch.push({ k: k, old: c.data[k] || '', now: t[k] }); c.data[k] = t[k]; } });
+      if (c.date !== t.date) { ch.push({ k: 'date', old: c.date, now: t.date }); c.date = t.date; if (c.payMonth) c.payMonth = travelPayMonth_(c.date); }
+      if (ch.length) {
+        c.data.changes = (c.data.changes || []).concat([{ by: ctx.emp.name, at: nowStamp_(), what: ch }]).slice(-10);
+        ticketFlags_(c);
+        audit_(ctx.emp, 'TRAVEL_DETAILS', c.empId, c.date, c.id + ' · ' + ch.map(y => y.k + ': ' + y.old + ' → ' + y.now).join(', '));
+      }
+    }
+    if (x.action === 'approve') approveTravel_(ctx, c, amount, remark);
+    else if (x.action === 'reject') Object.assign(c, { status: 'REJECTED', approved: null, payMonth: '', askedAt: '', remark: remark, decidedBy: ctx.emp.id + ' ' + ctx.emp.name, decidedAt: nowStamp_() });
+    else if (x.action === 'reopen') Object.assign(c, { status: 'PENDING', approved: null, payMonth: '', askedAt: '', remark: '', decidedBy: '', decidedAt: '' });
+    writeTravel_(c);
+    if (x.action !== 'details') audit_(ctx.emp, 'TRAVEL_' + x.action.toUpperCase(), c.empId, c.date, c.id + ' · ' + travelLabel_(c) + ' · asked ' + c.asked + ' · ' + was + ' → ' + c.status + (c.approved !== null ? ' ' + c.approved : '') + (remark ? ' · ' + remark : ''));
+  });
+  return adminTravel(token, ym);
+}
+
+/** Approves these bike trips at the asked amount, only those without any warning. */
+function adminTravelOkAll(token, ids, ym) {
+  const ctx = authAdmin_(token, 'manageTravel');
+  travelLocked_(() => {
+    let n = 0, sum = 0;
+    [].concat(ids || []).slice(0, 300).forEach(id => {
+      const c = readTravel_().filter(y => y.id === id)[0];
+      if (!c || c.status !== 'PENDING' || c.kind !== 'LOCAL' || c.flags.length || !(c.asked > 0) || !canEditEmployee_(ctx, c.empId)) return;
+      approveTravel_(ctx, c, c.asked, '');
+      writeTravel_(c);
+      n++; sum += c.asked;
+    });
+    if (!n) throw new Error('None of these can be approved together. Open them one by one.');
+    audit_(ctx.emp, 'TRAVEL_APPROVE', '', todayStr_(), n + ' trips without a warning · ' + round2_(sum));
+  });
+  return adminTravel(token, ym);
+}
+
+/** Money given directly (cash, UPI), not with the salary. undo = it was not paid after all. */
+function adminTravelPaid(token, ids, undo, note, ym) {
+  const ctx = authAdmin_(token, 'manageTravel');
+  travelLocked_(() => {
+    const list = [].concat(ids || []).slice(0, 300).map(id => travelToDecide_(ctx, id, [undo ? 'PAID' : 'APPROVED']));
+    if (!list.length) throw new Error('Choose what was paid.');
+    list.forEach(c => {
+      if (undo) Object.assign(c, { status: 'APPROVED', paidAt: '', paidBy: '', payMonth: travelPerson_(c.empId).pay === 'ASK' ? '' : travelPayMonth_(c.date) });
+      else Object.assign(c, { status: 'PAID', paidAt: nowStamp_(), paidBy: ctx.emp.name + (travelText_(note, 60) ? ' · ' + travelText_(note, 60) : ''), payMonth: '' });
+      writeTravel_(c);
+    });
+    const by = {};
+    list.forEach(c => { by[c.empId] = round2_((by[c.empId] || 0) + c.approved); });
+    Object.keys(by).forEach(id => audit_(ctx.emp, undo ? 'TRAVEL_UNPAID' : 'TRAVEL_PAID', id, todayStr_(), by[id] + (note && !undo ? ' · ' + travelText_(note, 60) : '')));
+  });
+  return adminTravel(token, ym);
+}
+
+/** Who may enter trips: x = { local, intercity, pay: MONTHLY | ASK | BOTH, limit, bike } */
+function adminTravelPerson(token, empId, x, ym) {
+  const ctx = authAdmin_(token, 'manageTravel');
+  x = x || {};
+  travelLocked_(() => {
+    forget_('travelPeople');
+    const emp = managedEmployee_(ctx, empId, true), old = travelPeople_()[emp.id], pay = TRAVEL_PAY.indexOf(x.pay) >= 0 ? x.pay : 'BOTH', limit = Math.max(0, round2_(Number(x.limit) || 0));
+    if (emp.role === 'GUARD') throw new Error('Guards only mark attendance for others.');
+    const row = [emp.id, emp.name, x.local ? 'Yes' : 'No', x.intercity ? 'Yes' : 'No', pay, limit || '', travelText_(x.bike, 20), ctx.emp.id + ' ' + ctx.emp.name, "'" + nowStamp_()];
+    const sh = sheetOrCreate_(SHEET.TRAVEL_PEOPLE, TRAVEL_PEOPLE_HEADERS);
+    sh.getRange(old ? old.row : sh.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+    forget_('travelPeople');
+    // Approved money that was not paid yet follows the new way of paying.
+    if (old && old.pay !== pay) readTravel_().filter(c => c.empId === emp.id && c.status === 'APPROVED' && !(c.payMonth && salaryPaid_(c.payMonth)) && (pay === 'ASK') !== !c.payMonth)
+      .forEach(c => { c.payMonth = pay === 'ASK' ? '' : travelPayMonth_(c.date); writeTravel_(c); });
+    audit_(ctx.emp, 'TRAVEL_PERSON', emp.id, todayStr_(), 'Local ' + row[2] + ', bus/train ' + row[3] + ', ' + pay + (limit ? ', limit ' + limit : ''));
+  });
+  return adminTravel(token, ym);
+}
+
+/** A new rate per km from a date on. Trips that have ended keep the rate they were counted with. */
+function adminTravelRate(token, rate, from, ym) {
+  const ctx = authAdmin_(token, 'manageTravel');
+  rate = round2_(Number(rate)); from = toDateStr_(from);
+  if (!(rate > 0) || rate > 100) throw new Error('Enter the rate per km.');
+  if (!from) throw new Error('Choose from which day it counts.');
+  travelLocked_(() => {
+    forget_('travelRates');
+    const old = travelRates_().filter(r => r.from === from)[0], was = travelRateOn_(from), sh = sheetOrCreate_(SHEET.TRAVEL_RATES, TRAVEL_RATE_HEADERS);
+    sh.getRange(old ? old.row : sh.getLastRow() + 1, 1, 1, 5).setValues([['Bike', "'" + from, rate, ctx.emp.id + ' ' + ctx.emp.name, "'" + nowStamp_()]]);
+    forget_('travelRates');
+    audit_(ctx.emp, 'TRAVEL_RATE', '', from, was + ' → ' + rate + ' per km');
+  });
+  return adminTravel(token, ym);
+}
+
+/** Super admin: the Google Maps key for the km by road. It is tried out first and never shown again. '' = remove it. */
+function adminTravelKey(token, key, ym) {
+  const ctx = authAdmin_(token, 'superAdmin'), props = PropertiesService.getScriptProperties();
+  key = String(key || '').trim();
+  if (key) {
+    if (!/^[\w-]{20,200}$/.test(key)) throw new Error('This does not look like a Google Maps key.');
+    const r = routeKm_(key, [{ lat: 28.6129, lng: 77.2295 }, { lat: 28.6562, lng: 77.241 }]); // India Gate – Red Fort
+    if (r.km === null) throw new Error('Google does not accept this key: ' + r.error);
+    props.setProperty('GOOGLE_MAPS_KEY', key);
+  } else props.deleteProperty('GOOGLE_MAPS_KEY');
+  audit_(ctx.emp, 'TRAVEL_MAPS_KEY', '', todayStr_(), key ? 'Saved' : 'Removed');
+  return adminTravel(token, ym);
+}
+
+/* ------------------------------------------------------------------ */
 /* Payslip                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -3980,6 +4535,8 @@ function payslipHtml_(emp, m) {
     '<h2>Earnings</h2><table>' + earn + '</table>' +
     '<h2>Deductions</h2><table>' + ded + '<tr class="tot"><td>Total deductions</td><td class="r">' + money(totalDed) + '</td></tr></table>' +
     (p.pf && !erDed ? '<h2>PF</h2><table>' + row('PF Employer contribution (paid by company)', money(p.pfEmployer)) + '</table>' : '') +
+    (p.travel ? '<h2>Trips &amp; travel (money back)</h2><table>' + (m.travelItems || []).map(x => row(e(x.text), money(x.amount))).join('') +
+      '<tr class="tot"><td>Total trips &amp; travel</td><td class="r">' + money(p.travel) + '</td></tr></table>' : '') +
     (p.pf && p.bank !== undefined ? '<h2>Payment split</h2><table>' + row('In Bank', money(p.bank)) + row('In Cash', money(p.cash)) + '</table>' : '') +
     '<table style="margin-top:14px"><tr class="tot"><td>Total Salary</td><td class="r">' + money(p.net) + '</td></tr></table>' +
     ((m.advances || []).length ? '<p class="muted">Advance balance after this month: ' +

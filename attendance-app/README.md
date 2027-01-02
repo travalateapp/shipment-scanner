@@ -289,6 +289,15 @@ On a screen at least 1100 px wide (laptop / desktop browser) the app switches to
 - Order: purchases first, then the advance instalment, each only as far as the salary goes. If the salary is too low the rest shows as "could not be cut" — edit the purchase to a later month for the rest.
 - Pending ones can be edited or deleted (tap **Pending ›**); once the month is locked they show "✓ Cut". Stored in the *Purchases* tab.
 
+### 🏍 Trips & travel (money back for bike trips, bus and train tickets)
+- **Who:** only people chosen in *Admin → Trips & travel → People & rate*. Per person: bike trips and / or tickets, how they are paid (with the salary, when asked, or both), a monthly limit for bike trips.
+- **Bike trip:** start and end need GPS, the km on the meter and a live photo of it; one tap at every stop (at most 10). Only while checked in. Money = km × the rate of that day (₹4 until another rate is saved) + toll / parking with a photo of the bill.
+- **Check of the km:** with a Google Maps key (*People & rate → Km by road*, super admin; needs the Routes API and billing) the meter is compared with the road through all stops: a warning when they differ by more than 10 % and 2 km. Without a key only with the straight lines between the stops. The key is kept in the script properties (`GOOGLE_MAPS_KEY`) and is never sent to a page.
+- **Tickets:** photo, screenshot or PDF (the only place where a file may be chosen; meters and bills are live camera only). The phone itself reads date, route, number and fare (pdf.js, Tesseract; `readTicket` in `Index.html`). The employee can change everything until it is decided, an admin also later. The same ticket twice, or a fare other than the one on the ticket, gets a warning.
+- **Approving:** permission *Trips & Travel*. The approved amount may differ from the asked one. Trips without a warning can be approved together.
+- **Paying:** approved money is its own line on the salary of that month ("Trips & travel"), not part of Gross or PF; for PF employees it goes into the part chosen in *OT & Deductions Paid In*. *Mark as paid* takes it out of the salary. A locked month counts as paid; what is approved later goes with the next salary.
+- Tabs: `Travel Claims`, `Travel People`, `Travel Rates`. Their photos and tickets are kept 400 days.
+
 ### 📲 Share payslip on WhatsApp
 - Payslip → **📲 Share on WhatsApp**. In the Android app (new version) the PDF goes straight to WhatsApp (or WhatsApp Business), where you pick the chat. In a phone browser the share list opens with the PDF; pick WhatsApp.
 - On a computer, or in older Android app versions, WhatsApp opens with a short text (month, name, Total Salary) instead of the file; when an admin shares an employee's slip it opens that employee's chat (their Phone in Employees).

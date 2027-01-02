@@ -4,7 +4,7 @@
     "page:cashbook": "node tools/build-page.mjs cashbook ../cashbook-app/Index.html",
     "test:cashbook": "node apps/cashbook/test/compare.test.mjs ../cashbook-app/Code.gs && node apps/cashbook/test/move.test.mjs ../cashbook-app/Code.gs",
     "build:attendance": "node tools/build-gas.mjs attendance ../attendance-app/Code.gs && node apps/attendance/build-page.mjs",
-    "test:attendance": "node apps/attendance/test/app.test.mjs && node apps/attendance/test/compare.test.mjs && SHEETS=1 node apps/attendance/test/compare.test.mjs && node apps/attendance/test/move.test.mjs",
+    "test:attendance": "node apps/attendance/test/app.test.mjs && node apps/attendance/test/travel.test.mjs && node apps/attendance/test/compare.test.mjs && SHEETS=1 node apps/attendance/test/compare.test.mjs && node apps/attendance/test/move.test.mjs",
     "build:inventory": "node tools/build-gas.mjs inventory ../inventory-app/Code.gs,../inventory-app/StockSnapshot.gs && node apps/inventory/build-page.mjs",
     "test:inventory": "node apps/inventory/test/app.test.mjs && node apps/inventory/test/compare.test.mjs && node apps/inventory/test/move.test.mjs",
     "build:planner": "node tools/build-gas.mjs planner ../blinkit-planner-app/Planner.gs && node apps/planner/build-page.mjs",
