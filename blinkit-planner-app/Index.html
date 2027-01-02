@@ -895,8 +895,35 @@ var PlanCore = (function () {
     return null;
   }
 
+  /**
+   * The planner's open RO without a number that this PDF nearly is: same warehouse, at least half of all items in both.
+   * One RO = one merged RO, one batch, or everything of one day. Returns { batches, roDate, items, units, planOnly,
+   * pdfOnly, diffs } of the nearest one, or null. Only the user can say whether it is the same RO.
+   */
+  function nearPlannerRo(pdf, openROs) {
+    var c = {}, want = {}, best = null;
+    (openROs || []).forEach(function (r) {
+      if (whNorm(r.wh) !== whNorm(pdf.wh) || r.roNo || r.status === 'Cancelled') return;
+      [r.merged ? 'M' + r.merged : 'B' + r.batch, 'D' + r.roDate].forEach(function (k) { (c[k] = c[k] || []).push(r); });
+    });
+    pdf.lines.forEach(function (l) { want[l.item] = (want[l.item] || 0) + l.qty; });
+    Object.keys(c).forEach(function (k) {
+      var have = {}, x = { batches: [], roDate: c[k][0].roDate, items: 0, units: 0, planOnly: [], pdfOnly: [], diffs: [] }, both = 0;
+      c[k].forEach(function (r) { have[r.item] = (have[r.item] || 0) + r.qty; x.units += r.qty; if (x.batches.indexOf(r.batch) < 0) x.batches.push(r.batch); });
+      Object.keys(have).forEach(function (i) {
+        x.items++;
+        if (want[i] === undefined) x.planOnly.push({ item: Number(i), qty: have[i] });
+        else { both++; if (want[i] !== have[i]) x.diffs.push({ item: Number(i), from: have[i], to: want[i] }); }
+      });
+      Object.keys(want).forEach(function (i) { if (have[i] === undefined) x.pdfOnly.push({ item: Number(i), qty: want[i] }); });
+      x.score = both / (x.items + x.pdfOnly.length);
+      if (x.score >= 0.5 && (!best || x.score > best.score || (x.score === best.score && x.roDate > best.roDate))) best = x;
+    });
+    return best;
+  }
+
   return { parseInventory: parseInventory, parseBulk: parseBulk, computePlan: computePlan, fillSheetXml: fillSheetXml, keepRowsXml: keepRowsXml,
-    colLetter: colLetter, median: median, whNorm: whNorm, stockInfo: stockInfo, readRoPdf: readRoPdf, matchPlannerRo: matchPlannerRo, matchWarehouse: matchWarehouse };
+    colLetter: colLetter, median: median, whNorm: whNorm, stockInfo: stockInfo, readRoPdf: readRoPdf, matchPlannerRo: matchPlannerRo, nearPlannerRo: nearPlannerRo, matchWarehouse: matchWarehouse };
 })();
 if (typeof module !== 'undefined') module.exports = PlanCore;
 /* ======================= CORE-END ======================= */
@@ -1001,7 +1028,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     ['.fillR', function () { return 'Put every Send quantity in this block back to the suggestion?'; }, 'Reset the block'],
     ['.pSave', function () { return 'Save this RO from the PDF into the RO Log and the month tab?'; }, 'Save RO'],
     ['#pdfAll', function () { return 'Save all the ROs read from the PDFs into the RO Log and the month tab?'; }, 'Save all'],
-    ['#mSave', function () { return 'Save this RO into the RO Log and the month tab?'; }, 'Save RO'],
+    ['#mSave', function () { var u = roNoUsed($('mNo').value, $('mWh').value, S.manual.map(function (l) { return Number(l.item); })); return (u ? u + '\n\n' : '') + 'Save this RO into the RO Log and the month tab?'; }, 'Save RO'],
     ['#cGo', function () { return 'Create these ROs?\n\nThey are saved in the RO Log and the month tab, and the file downloads.'; }, 'Create ROs'],
     ['#sSave, #shSave, #tiSave, #dpSave, #smApiSave, #qcSwSave, #qcZpSave', function () { return 'Save these settings?'; }, 'Save'],
     ['#sStartM', function () {
@@ -5601,6 +5628,9 @@ function getRoInvoiceStyles_() {
       var rd = new FileReader();
       rd.onload = function () {
         extractPdfText(rd.result).then(function (text) {
+          // With the ROs as they are now: a plan just saved on another device is found too.
+          return refreshBoot().then(function () { return text; }, function () { return text; });
+        }).then(function (text) {
           var d = PlanCore.readRoPdf(text, S.boot.warehouses);
           if (!d.ok) { e.state = 'err'; e.msg = d.message; }
           else {
@@ -5616,6 +5646,30 @@ function getRoInvoiceStyles_() {
   }
 
   function pdfMatch(e) { return e.d && e.d.wh ? PlanCore.matchPlannerRo(e.d, S.boot.openROs) : null; }
+  /** The planner RO this PDF nearly is, when none has exactly its items: "Is this the same RO?" is asked before saving. */
+  function pdfNear(e) { return e.d && e.d.wh && !pdfMatch(e) ? PlanCore.nearPlannerRo(e.d, S.boot.openROs) : null; }
+  /** The answer given for that RO: 'y', 'n' or '' (not answered yet). */
+  function pdfSame(e, near) { return e.same && e.same.of === near.batches.join() ? e.same.a : ''; }
+  function pdfAskOpen(e) { var x = pdfNear(e); return !!x && !pdfSame(e, x); }
+  function pdfAnswer(e, a) { var x = pdfNear(e); if (x) e.same = { of: x.batches.join(), a: a }; }
+  /** What importPdfRO is told: the batches of the planner's RO, and whether the user said so. */
+  function pdfJoin(e) { var mt = pdfMatch(e), x = mt ? null : pdfNear(e); return mt ? [mt.batches, false] : x && pdfSame(e, x) === 'y' ? [x.batches, true] : [[], false]; }
+  function pdfAskHtml(e, i) {
+    var x = pdfNear(e); if (!x) return '';
+    var m = skuMap(), a = pdfSame(e, x), list = function (t, l, f) { return l.length ? '<br>' + t + ': ' + l.map(function (y) { return esc((m[y.item] || {}).sku || 'Item ' + y.item) + ', ' + f(y) + ' units'; }).join('; ') : ''; }, q = function (y) { return fmt(y.qty); };
+    var b = function (v, t) { return '<button class="btn sm' + (a === v ? ' p' : '') + ' pSame" data-i="' + i + '" data-a="' + v + '" aria-pressed="' + (a === v) + '">' + t + '</button>'; };
+    return '<div class="msg warn"><b>Is this the same RO?</b><br>Your plan of ' + prettyDate(x.roDate) + ' for this warehouse has no RO number yet. It has ' + fmt(x.items) + ' items, ' + fmt(x.units) + ' units; the PDF has ' + e.d.lines.length + ' items, ' + fmt(e.d.sum) + ' units.' +
+      list('Only in the plan', x.planOnly, q) + list('Only in the PDF', x.pdfOnly, q) + list('Other quantity', x.diffs, function (y) { return fmt(y.from) + ' → ' + fmt(y.to); }) +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + b('y', 'Yes, same RO') + b('n', 'No, a new RO') + '</div>' +
+      (a === 'y' ? '<div style="margin-top:6px">The plan gets this RO number and the PDF\'s items and quantities.</div>' : a === 'n' ? '<div style="margin-top:6px">It is saved as a second RO. The plan stays as it is.</div>' : '') + '</div>';
+  }
+  /** Is this RO number on another RO already (another warehouse, or with one of these items)? The warning, or ''. An RO's own group batches share its number. */
+  function roNoUsed(no, wh, items, batches) {
+    no = String(no || '').replace(/\s+/g, ''); if (!no) return '';
+    var l = [].concat(S.boot.openROs || [], S.boot.delivered || []).filter(function (r) { return String(r.roNo || '').replace(/\s+/g, '') === no && r.status !== 'Cancelled' && (batches || []).indexOf(r.batch) < 0; });
+    if (!l.some(function (r) { return PlanCore.whNorm(r.wh) !== PlanCore.whNorm(wh) || items.indexOf(Number(r.item)) >= 0; })) return '';
+    return 'RO number ' + no + ' is already used: ' + l[0].wh + ', ' + l.length + ' item' + (l.length > 1 ? 's' : '') + ', ' + fmt(l.reduce(function (a, r) { return a + (Number(r.qty) || 0); }, 0)) + ' units, made ' + prettyDate(l[0].roDate) + '. Saving would count the same RO twice.';
+  }
 
   function drawPdfs() {
     var box = $('pdfList'); if (!box) return;
@@ -5633,22 +5687,22 @@ function getRoInvoiceStyles_() {
       if (noGroup.length) notes.push(['bad', 'No ' + groupList().join('/') + ' group yet for ' + noGroup.map(function (l) { return skuText((m[l.item] || {}).sku, l.item); }).join(', ') + '. An admin sets it in Settings → SKUs, then save.']);
       if (mt) notes.push(['info', 'This is the planner\'s RO of ' + prettyDate(mt.roDate) + ' for this warehouse: the RO number is added to it, no new RO.' +
         (mt.diffs.length ? ' Quantities change to the PDF\'s: ' + mt.diffs.map(function (x) { return skuText((m[x.item] || {}).sku, x.item) + ' ' + x.from + ' → ' + x.to; }).join(', ') + '.' : '')]);
-      else if (d.wh && e.state === 'ready') notes.push(['info', 'Saved as a new RO (Planned) dated ' + prettyDate(d.roDate) + (S.pdfLogOnly ? ' — RO Log only (Log only is ticked).' : ' — into the RO Log and the month tab.')]);
+      else if (d.wh && e.state === 'ready' && !pdfNear(e)) notes.push(['info', 'Saved as a new RO (Planned) dated ' + prettyDate(d.roDate) + (S.pdfLogOnly ? ' — RO Log only (Log only is ticked).' : ' — into the RO Log and the month tab.')]);
       var done = e.state === 'saved' || e.state === 'skipped';
       // Collapsed by default (click the header to open). A PDF that needs something fixed opens by itself.
-      var attention = !done && (!d.wh || noGroup.length > 0 || !d.totalOk);
+      var ask = !done && pdfAskOpen(e), attention = !done && (!d.wh || noGroup.length > 0 || !d.totalOk || ask);
       var isOpen = e.open !== undefined ? e.open : attention;
-      var canSave = d.wh && !noGroup.length && e.state === 'ready';
+      var canSave = d.wh && !noGroup.length && !ask && e.state === 'ready';
       return '<div class="ro' + (isOpen ? ' open' : '') + '" data-i="' + i + '"><div class="h"><span class="chev" style="color:var(--muted)">' + (isOpen ? '▾' : '▸') + '</span><span class="w">RO ' + esc(d.roNo) + '</span>' +
         '<span class="small">' + esc(d.whRaw) + '</span><span class="small">RO ' + prettyDate(d.roDate) + (d.expiry ? ' · expires ' + prettyDate(d.expiry) : '') + '</span>' +
         '<span class="small"><b>' + fmt(d.sum) + '</b> units · ' + d.lines.length + ' items ' + (d.totalOk ? '✓' : '⚠') + '</span>' +
         (done ? '<span class="pill ' + (e.state === 'saved' ? 'ok' : 'warn') + '">' + (e.state === 'saved' ? 'Saved' : 'Skipped') + '</span>' :
-          (attention ? '<span class="pill warn">' + (!d.wh ? 'choose warehouse' : noGroup.length ? 'SKU without group' : 'check total') + '</span>' : '') +
+          (attention ? '<span class="pill warn">' + (!d.wh ? 'choose warehouse' : noGroup.length ? 'SKU without group' : ask ? 'same RO?' : 'check total') + '</span>' : '') +
           '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm g pSave" data-i="' + i + '"' + (canSave ? '' : ' disabled') + '>' + (e.state === 'saving' ? '<span class="spin"></span>' : 'Save') + '</button>' +
           '<button class="btn sm pX" data-i="' + i + '">Remove</button></span>') + '</div><div class="b">' +
         (done ? msgs([e.msg], e.state === 'saved' ? 'ok' : 'warn') + msgs(e.warnings, 'warn') :
           '<div class="row"><div><label class="f">Warehouse</label><select class="pWh" data-i="' + i + '"><option value="">Choose…</option>' + (S.boot.warehouses || []).map(function (w) { return '<option' + (d.wh === w ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('') + '</select></div></div>' +
-          notes.map(function (n) { return '<div class="msg ' + n[0] + '">' + esc(n[1]) + '</div>'; }).join('')) +
+          pdfAskHtml(e, i) + notes.map(function (n) { return '<div class="msg ' + n[0] + '">' + esc(n[1]) + '</div>'; }).join('')) +
         '<div class="scroll"><table class="t"><tr><th>SKU</th><th>Item ID</th><th>Group</th><th class="right">Qty</th></tr>' + d.lines.map(function (l) {
           var x = m[l.item] || {};
           return '<tr><td>' + esc(x.sku || 'No SKU') + '</td><td>' + l.item + '</td><td>' + esc(x.group || '—') + '</td><td class="right">' + fmt(l.qty) + '</td></tr>';
@@ -5657,10 +5711,10 @@ function getRoInvoiceStyles_() {
   }
 
   function savePdf(i) {
-    var e = S.pdfs[i]; if (!e || e.state !== 'ready' || !e.d.wh) return Promise.resolve();
-    var mt = pdfMatch(e);
+    var e = S.pdfs[i]; if (!e || e.state !== 'ready' || !e.d.wh || pdfAskOpen(e)) return Promise.resolve();
+    var join = pdfJoin(e);
     e.state = 'saving'; drawPdfs();
-    return api('importPdfRO', S.token, { roNo: e.d.roNo, roDate: e.d.roDate, roAt: e.d.roAt, expiry: e.d.expiry, wh: e.d.wh, lines: e.d.lines }, mt ? mt.batches : [], !!S.pdfLogOnly)
+    return api('importPdfRO', S.token, { roNo: e.d.roNo, roDate: e.d.roDate, roAt: e.d.roAt, expiry: e.d.expiry, wh: e.d.wh, lines: e.d.lines }, join[0], !!S.pdfLogOnly, join[1])
       .then(function (r) {
         if (r.skipped) { e.state = 'skipped'; e.msg = r.message; drawPdfs(); return; }
         S.boot.openROs = r.openROs;
@@ -5705,6 +5759,7 @@ function getRoInvoiceStyles_() {
     };
     $('pdfList').onclick = function (ev) {
       var i = Number(ev.target.getAttribute('data-i'));
+      if (ev.target.classList.contains('pSame')) { S.pdfs[i].open = true; pdfAnswer(S.pdfs[i], ev.target.getAttribute('data-a')); drawPdfs(); return; }
       if (ev.target.classList.contains('pSave')) { savePdf(i); return; }
       if (ev.target.classList.contains('pX')) { S.pdfs.splice(i, 1); drawPdfs(); return; }
       // Click on a card's header (not on its buttons): open / close it.

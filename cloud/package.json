@@ -8,7 +8,7 @@
     "build:inventory": "node tools/build-gas.mjs inventory ../inventory-app/Code.gs,../inventory-app/StockSnapshot.gs && node apps/inventory/build-page.mjs",
     "test:inventory": "node apps/inventory/test/app.test.mjs && node apps/inventory/test/compare.test.mjs && node apps/inventory/test/move.test.mjs",
     "build:planner": "node tools/build-gas.mjs planner ../blinkit-planner-app/Planner.gs && node apps/planner/build-page.mjs",
-    "test:planner": "node apps/planner/test/move-ro.test.mjs && node apps/planner/test/compare.test.mjs && FOLLOW=1 SEEDS=4 node apps/planner/test/compare.test.mjs && node apps/planner/test/move.test.mjs && node apps/planner/test/switch.test.mjs",
+    "test:planner": "node apps/planner/test/same-ro.test.mjs && node apps/planner/test/move-ro.test.mjs && node apps/planner/test/compare.test.mjs && FOLLOW=1 SEEDS=4 node apps/planner/test/compare.test.mjs && node apps/planner/test/move.test.mjs && node apps/planner/test/switch.test.mjs",
     "build:shipment": "node tools/build-gas.mjs shipment ../shipment-app/Code.gs && node apps/shipment/build-page.mjs",
     "test:shipment": "node apps/shipment/test/swiggy-notes.test.mjs && node apps/shipment/test/app.test.mjs && node apps/shipment/test/compare.test.mjs && FOLLOW=1 SEEDS=5 node apps/shipment/test/compare.test.mjs && node apps/shipment/test/move.test.mjs && node apps/shipment/test/switch.test.mjs",
     "build:production": "node tools/build-gas.mjs production ../production-app/Code.gs && node apps/production/build-page.mjs",
