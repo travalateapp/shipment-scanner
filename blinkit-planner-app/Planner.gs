@@ -1702,10 +1702,12 @@ function createROs_(u, data) {
  * matchBatches = batch ids of the planner's RO(s) this PDF is (same warehouse, no RO number yet, same items).
  *   Given → those lines get the RO number and the PDF's quantities (the month tab follows); nothing new is added.
  *   Empty → saved as a new RO (status Created, source PDF).
+ * same = true: the user said this PDF is that planner RO although its items differ. Items that are not in the PDF are
+ *   cancelled in the RO; items only in the PDF are added to it.
  * An RO number that is already in the RO Log is never saved twice.
  * logOnly = the RO is already typed into the month tab by hand: it is only logged, the tab is not changed.
  */
-function importPdfRO(token, pdf, matchBatches, logOnly) {
+function importPdfRO(token, pdf, matchBatches, logOnly, same) {
   const u = auth_(token, 'Planner');
   pdf = pdf || {};
   const roNo = String(pdf.roNo || '').trim();
@@ -1734,8 +1736,12 @@ function importPdfRO(token, pdf, matchBatches, logOnly) {
       const ok = rows.length && rows.every(r => whNorm_(r.wh) === whNorm_(pdf.wh) && OPEN_STATUSES.indexOf(r.status) >= 0 && !r.roNo);
       const items = {};
       rows.forEach(r => { items[r.item] = 1; });
-      const same = ok && Object.keys(items).length === Object.keys(want).length && Object.keys(want).every(i => items[i]);
-      if (!same) throw new Error('The planner RO for RO ' + roNo + ' changed meanwhile. Reload and try again.');
+      const exact = Object.keys(items).length === Object.keys(want).length && Object.keys(want).every(i => items[i]);
+      if (!ok || !(exact || (same === true && Object.keys(want).some(i => items[i])))) throw new Error('The planner RO for RO ' + roNo + ' changed meanwhile. Reload and try again.');
+      const skus = {};
+      getSkus_().forEach(s => { skus[s.item] = s; });
+      const extra = Object.keys(want).filter(i => !items[i]), noGroup = extra.filter(i => GROUPS.indexOf(String((skus[i] || {}).group || '')) < 0);
+      if (noGroup.length) throw new Error('Item ' + noGroup.join(', ') + ' has no group. Set TBI or TBO for it in Settings → SKUs first.');
       const sh = sheet_(TAB.LOG), now = new Date(), left = Object.assign({}, want);
       rows.forEach(r => {
         const q = left[r.item] || 0;
@@ -1748,7 +1754,7 @@ function importPdfRO(token, pdf, matchBatches, logOnly) {
           });
           out.changes.push((r.sku || r.item) + ': ' + r.qty + ' → ' + q);
           sh.getRange(r.row, L['Qty'] + 1).setValue(q || r.qty);
-          if (!q) sh.getRange(r.row, L['Status'] + 1).setValue('Cancelled');
+          if (!q) { sh.getRange(r.row, L['Status'] + 1).setValue('Cancelled'); r.status = 'Cancelled'; }
         }
         if (q) sh.getRange(r.row, L['Status'] + 1).setValue('Created');
         sh.getRange(r.row, L['Blinkit RO No.'] + 1).setValue(roNo);
@@ -1758,7 +1764,10 @@ function importPdfRO(token, pdf, matchBatches, logOnly) {
       });
       // The RO heading in the month tab gets the RO number.
       rows.forEach(r => { r.roNo = roNo; });
-      refreshHeadings_(rows);
+      const live = rows.filter(r => r.status !== 'Cancelled');
+      refreshHeadings_(live);
+      if (extra.length) addToRo_(u, live, extra.map(i => ({ item: Number(i), sku: skus[i].sku, name: skus[i].name, group: skus[i].group, qty: want[i] })), { now: now, notes: notes, roAt: roAt }, out);
+      if (live.length < rows.length) tidyAfterRemoval_();
       out.matched = true;
     } else {
       const skuMap = {};
@@ -1778,6 +1787,44 @@ function importPdfRO(token, pdf, matchBatches, logOnly) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Adds items to an RO that is already in the RO Log (live = its open lines, with their RO number). An item of a group the RO
+ * has goes into that group's batch and month tab column; one of another group gets its own batch, linked to the same RO.
+ */
+function addToRo_(u, live, lines, o, out) {
+  const other = [];
+  lines.forEach(l => {
+    out.changes.push((l.sku || l.item) + ': 0 → ' + l.qty);
+    const home = live.filter(r => r.group === l.group)[0];
+    if (!home) { other.push(Object.assign({ wh: live[0].wh }, l)); return; }
+    home.refs.forEach(ref => {
+      const tsh = SpreadsheetApp.getActive().getSheetByName(ref.t);
+      const w = tsh ? adjustCell_(tsh, home.wh, home.group, l.item, l.sku, ref.c, l.qty) : '';
+      if (w) out.warnings.push(w);
+    });
+    const log = sheet_(TAB.LOG), r = log.getRange(home.row, 1, 1, LOG_HEAD.length).getValues()[0];
+    const n = readLog_().reduce((m, x) => x.batch === home.batch ? Math.max(m, Number(x.key.slice(home.batch.length + 1)) || 0) : m, 0);
+    r[L['RO Key']] = home.batch + '-' + (n + 1);
+    r[L['Created At']] = o.now; r[L['Created By']] = u.name || u.id;
+    r[L['Item ID']] = l.item; r[L['SKU']] = l.sku; r[L['Item Name']] = l.name; r[L['Qty']] = l.qty;
+    r[L['Source']] = 'PDF'; r[L['Notes']] = o.notes;
+    ['Shipped Qty', 'GRN Base', 'GRN Base Date', 'Short Note'].forEach(k => { r[L[k]] = ''; });
+    log.getRange(log.getLastRow() + 1, 1, 1, LOG_HEAD.length).setValues([r]);
+  });
+  if (!other.length) return;
+  const f = live[0], res = createROs_(u, { lines: other, roDate: fmtDate_(f.roDate), status: 'Created', source: 'PDF', appt: fmtDate_(f.appt),
+    roNo: f.roNo, notes: o.notes, logOnly: f.logOnly, blinkitAt: o.roAt });
+  res.warnings.forEach(w => out.warnings.push(w));
+  const ids = res.batches.map(b => b.batch), log = sheet_(TAB.LOG), added = readLog_().filter(r => ids.indexOf(r.batch) >= 0);
+  added.forEach(r => {
+    log.getRange(r.row, L['Merged RO'] + 1).setValue(f.merged);
+    log.getRange(r.row, L['Dispatch Date'] + 1).setValue(f.dispatch || '');
+    log.getRange(r.row, L['Dispatch Fixed'] + 1).setValue(f.dispatchFixed ? 'Yes' : '');
+    r.dispatch = f.dispatch; r.dispatchFixed = f.dispatchFixed;
+  });
+  refreshHeadings_(added);
 }
 
 /* ---------------- Control Room (POs read from the portals) ---------------- */

@@ -604,7 +604,7 @@
       return extractPdfText(buf.slice(0)).then(function (text) {
         if (/R\.O\.?\s*Number/i.test(text)) {
           var d = PlanCore.readRoPdf(text, S.boot.warehouses); if (!d.ok) throw new Error(d.message);
-          e.p = 'blinkit'; e.text = text; e.d = d; e.no = d.roNo; return;
+          e.p = 'blinkit'; e.text = text; e.d = d; e.no = d.roNo; return refreshBoot().then(null, function () { /* with the ROs already here */ });
         }
         return qcPdfItems(buf.slice(0)).then(function (pages) {
           var x = qcParsePo(pages), all = []; e.p = x.platform; e.d = x; e.no = x.po;
@@ -626,6 +626,7 @@
   function poStop(e) { // what has to be chosen or put right first
     if (e.st !== 'ready') return '';
     if (!e.here && !e.d.wh) return 'Choose the warehouse';
+    if (e.p === 'blinkit' && !e.here && pdfAskOpen(e)) return 'Say if it is the same RO';
     if (e.sm && !e.sm.already && !e.smWh) return 'Choose the Shipment Manager\'s warehouse';
     return !e.sm && !e.smErr ? 'Checking' : '';
   }
@@ -647,7 +648,7 @@
       side('Shipment Manager', e.smOk || (e.sm && e.sm.already) ? 'ok' : '', e.smOk ? 'Ready to pack' : !e.sm ? '<span class="spin"></span> Checking' : e.sm.already ? (e.sm.already === 'Uploaded' ? (e.sm.missing ? fmt(e.sm.missing) + ' missing items will be added' : 'Already there') : 'Already ' + e.sm.already.toLowerCase()) : busy ? 'Saving' : 'Will be added', e.smErr) + '</ul>' +
       (e.done || busy ? '' : (!e.here && (e.askWh = e.askWh || !d.wh) ? '<label>Warehouse in Orders' + (bl ? poSel('poW', i, S.boot.warehouses || [], d.wh) : '<input type="text" class="poW" data-i="' + i + '" value="' + esc(d.wh || '') + '">') + '</label>' : '') +
         (e.sm && !e.smOk && !e.sm.already && (e.askSm = e.askSm || !e.sm.warehouse) ? '<label>Warehouse in the Shipment Manager' + (e.sm.facility ? ' <span class="muted">(PDF: ' + esc(e.sm.facility) + ')</span>' : '') + poSel('poS', i, e.sm.warehouses, e.smWh) + '</label>' : '')) +
-      (e.done ? '' : warn.map(function (w) { return '<p class="wrn">' + esc(w) + '</p>'; }).join('')) + '</div>';
+      (e.done || busy || !bl || e.here ? '' : pdfAskHtml(e, i)) + (e.done ? '' : warn.map(function (w) { return '<p class="wrn">' + esc(w) + '</p>'; }).join('')) + '</div>';
   }
   function poDraw() {
     var b = $('poList'); if (!b) return; b.innerHTML = PO.list.map(poCard).join('');
@@ -657,8 +658,9 @@
     $('poX').textContent = all ? 'Close' : 'Cancel';
   }
   function poSaveOne(e) {
+    if (e.p === 'blinkit' && !e.here && pdfAskOpen(e)) { poDraw(); return Promise.resolve(); } // the PO saved just before changed what this one is near to
     e.st = 'save'; e.hereErr = ''; e.smErr = ''; poDraw(); var d = e.d, bl = e.p === 'blinkit';
-    var here = e.here ? Promise.resolve() : bl ? (function () { var mt = PlanCore.matchPlannerRo(d, S.boot.openROs); return api('importPdfRO', S.token, { roNo: d.roNo, roDate: d.roDate, roAt: d.roAt, expiry: d.expiry, wh: d.wh, lines: d.lines }, mt ? mt.batches : [], false); })().then(function (r) { if (r.openROs) { SQ.v++; S.boot.openROs = r.openROs; refreshPlanAfterRoChange(); } e.hereOk = !r.skipped; })
+    var here = e.here ? Promise.resolve() : bl ? (function () { var join = pdfJoin(e); return api('importPdfRO', S.token, { roNo: d.roNo, roDate: d.roDate, roAt: d.roAt, expiry: d.expiry, wh: d.wh, lines: d.lines }, join[0], false, join[1]); })().then(function (r) { if (r.openROs) { SQ.v++; S.boot.openROs = r.openROs; refreshPlanAfterRoChange(); } e.hereOk = !r.skipped; })
       : api('importQcPo', S.token, e.p, { po: d.po, wh: d.wh, release: d.release, expiry: d.expiry, lines: d.lines.map(function (l) { return { code: l.code, code2: l.code2 || '', qty: l.qty, name: qcNameOf(e.p, l.code, l.code2) ? '' : qcRepName(e.p, l.code) || '' }; }) }).then(function (r) { S.qc = r.qc; if (S.dash) S.dash.qc = r.qc; e.hereOk = true; });
     return here.then(function () { e.here = true; }, function (x) { e.hereErr = 'Not saved: ' + x.message; }).then(function () {
       return apiCall('poToShipmentManager', [S.token, { platform: e.p, text: e.text, wh: e.smWh || '' }]).then(function (r) { e.sm = r; e.smOk = true; }, function (x) { e.smErr = 'Not saved: ' + x.message; });
@@ -671,7 +673,7 @@
     $('modalBox').style.maxWidth = '680px'; var add = function (fs) { var a = Array.prototype.slice.call(fs), pdf = a.filter(function (f) { return /\.pdf$/i.test(f.name); }); if (pdf.length < a.length) toast('Only PDF files can be added.', 4000); pdf.forEach(poRead); };
     $('poIn').onchange = function () { add(this.files); this.value = ''; }; $('poX').onclick = closeModal;
     var z = $('poDrop'); ['dragover', 'dragleave', 'drop'].forEach(function (n) { z.addEventListener(n, function (e) { e.preventDefault(); z.classList.toggle('over', n === 'dragover'); if (n === 'drop') add(e.dataTransfer.files); }); });
-    $('poList').onclick = function (e) { var b = e.target.closest('[data-px]'); if (b) { PO.list.splice(Number(b.getAttribute('data-px')), 1); poDraw(); } };
+    $('poList').onclick = function (e) { var s = e.target.closest('.pSame'), b = e.target.closest('[data-px]'); if (s) { pdfAnswer(PO.list[Number(s.getAttribute('data-i'))], s.getAttribute('data-a')); poDraw(); } if (b) { PO.list.splice(Number(b.getAttribute('data-px')), 1); poDraw(); } };
     $('poList').onchange = function (e) { var t = e.target, x = PO.list[Number(t.getAttribute('data-i'))]; if (!x) return; if (t.classList.contains('poW')) x.d.wh = t.value.trim(); if (t.classList.contains('poS')) x.smWh = t.value; poDraw(); };
     $('poGo').onclick = function () { PO.list.filter(poTodo).reduce(function (p, e) { return p.then(function () { return poSaveOne(e); }); }, Promise.resolve()).then(function () { if (S.tab === 'log' && $('logOut')) { S.logAllAt = 0; drawLog(); } }); };
     poDraw();
@@ -715,7 +717,8 @@
       if (!$('oDs').disabled && $('oDs').value !== dispatchOf(g)) { if ($('oDs').value && !isWorkDay($('oDs').value)) { nvShake($('oDs')); $('oMsg').innerHTML = msgs([prettyDate($('oDs').value) + ' is not a dispatch day.'], 'bad'); return; } ch.dispatch = $('oDs').value; }
       Array.prototype.forEach.call(box.querySelectorAll('.oQ'), function (i) { var k = i.closest('tr').getAttribute('data-k'), v = Math.round(Number(i.value)), r = rs.filter(function (x) { return x.key === k; })[0]; if (!(v > 0)) bad = bad || i; else if (v !== Number(r.qty)) q.push([k, v]); });
       if (bad) { nvShake(bad); $('oMsg').innerHTML = msgs(['A quantity must be more than 0.'], 'bad'); return; }
-      appConfirm('Save the changes to ' + who + '?' + (q.length ? '\n\n' + q.length + ' quantit' + (q.length > 1 ? 'ies change' : 'y changes') + ', here and in the Blinkit Sheet.' : ''), 'Save', 'p').then(function (ok) {
+      var used = ch.roNo !== String(c.no || '') ? roNoUsed(ch.roNo, c.wh, rs.map(function (r) { return Number(r.item); }), c.card.batches) : '';
+      appConfirm((used ? used + '\n\nSave it anyway for ' : 'Save the changes to ') + who + '?' + (q.length ? '\n\n' + q.length + ' quantit' + (q.length > 1 ? 'ies change' : 'y changes') + ', here and in the Blinkit Sheet.' : ''), used ? 'Save anyway' : 'Save', used ? 'r' : 'p').then(function (ok) {
         if (!ok) return; q.forEach(function (x) { mergeLogRows(applyLocal(function (r) { return r.key === x[0]; }, { qty: x[1] })); bgSave('updateROLine', [S.token, x[0], { qty: x[1] }]); }); nvSave(c, ch, shWh(c.wh) + ': saved.');
       });
     };
