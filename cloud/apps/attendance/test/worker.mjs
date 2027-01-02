@@ -22,12 +22,12 @@ export async function attendance(src, bindings = {}) {
   return start(js, bindings);
 }
 async function start(js, bindings) {
-  const asked = [], mf = new Miniflare({ modules: true, script: js, compatibilityDate: '2025-09-01', compatibilityFlags: ['nodejs_compat'], durableObjects: { BOOK: { className: 'Book', useSQLite: true } }, d1Databases: ['MAINT_DB'], r2Buckets: ['FILES'],
+  const asked = [], maps = { km: 0, calls: [] }, mf = new Miniflare({ modules: true, script: js, compatibilityDate: '2025-09-01', compatibilityFlags: ['nodejs_compat'], durableObjects: { BOOK: { className: 'Book', useSQLite: true } }, d1Databases: ['MAINT_DB'], r2Buckets: ['FILES'],
     bindings: { ALLOWED_ORIGINS: 'https://travalateapp.github.io', IMPORT_SECRET: 'i'.repeat(32), BACKUP_SECRET: 'b'.repeat(32), BRIDGE_URL: 'https://bridge.test/exec', BRIDGE_SECRET: 'm'.repeat(32), ...bindings },
-    outboundService: async q => { const b = JSON.parse(await q.text()); asked.push(b); return new MfResponse(JSON.stringify({ ok: true, pdf: Buffer.from('%PDF ' + b.html.length).toString('base64') })); } });
+    outboundService: async q => { const b = JSON.parse(await q.text()); if (new URL(q.url).host === 'routes.googleapis.com') { maps.calls.push({ key: q.headers.get('X-Goog-Api-Key'), b }); return new MfResponse(maps.km ? JSON.stringify({ routes: [{ distanceMeters: maps.km * 1000 }] }) : '{"error":{"message":"API key not valid."}}', { status: maps.km ? 200 : 400 }); } asked.push(b); return new MfResponse(JSON.stringify({ ok: true, pdf: Buffer.from('%PDF ' + b.html.length).toString('base64') })); } });
   const maint = await mf.getD1Database('MAINT_DB'); await maint.prepare('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();
   const http = (path, o) => mf.dispatchFetch('http://att.test' + path, o), post = async (path, b) => (await http(path, { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b), headers: { 'X-Secret': 'i'.repeat(32) } })), ok = async r => { const j = await r.json(); if (!j.ok) throw new Error(j.error); return j.result; };
-  return { mf, maint, http, asked, post, stop: () => mf.dispose(),
+  return { mf, maint, http, asked, maps, post, stop: () => mf.dispose(),
     async start(tabs) { await ok(await post('/import/start', '{}')); for (const [sheet, d] of Object.entries(tabs)) for (let i = 0; i === 0 || i < d.length; i += 700) await ok(await post('/import/rows', { sheet, from: i, rows: d.slice(i, i + 700).map(r => r.map(pack)) })); },
     call: async (now, fn, args) => (await post('/test/call', { now, fn, args })).text(), tabs: async reload => (await post('/test/tabs', { reload })).json(),
     api: async (fn, ...args) => (await post('/exec', { fn, args, pv: 99999999 })).json() };

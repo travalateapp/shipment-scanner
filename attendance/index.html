@@ -109,6 +109,7 @@
     .s-OFF_WORK, .s-ACTIVE { background: var(--teal-soft); color: var(--teal); }
     .s-LATE, .s-EARLY, .s-PAUSED { background: var(--orange-soft); color: var(--orange); }
     .s-OT { background: var(--ot-soft); color: var(--ot); }
+    .trvRate { align-items: end; }
     .s-PF, .s-LOCK { background: var(--purple-soft); color: var(--purple); }
     .k-red b { color: var(--red); } .k-amber b { color: var(--amber); } .k-orange b { color: var(--orange); } .k-ot b { color: var(--ot); }
 
@@ -688,6 +689,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       <button data-tab="home" onclick="go('home')"><span class="ic">⏱</span><span id="navHome">Attendance</span></button>
       <button data-tab="month" onclick="go('month')"><span class="ic">📅</span><span id="navMonth">My Month</span></button>
       <button data-tab="requests" onclick="go('requests')"><span class="ic">📝</span><span id="navReq">Requests</span><span id="reqBadge" class="badge hidden"></span></button>
+      <button data-tab="travel" id="navTravel" class="hidden" onclick="go('travel')"><span class="ic">🏍</span><span id="navTravelLabel">Trips</span></button>
       <button data-tab="walkie" onclick="go('walkie')"><span class="ic">🎙</span><span id="navWalkie">Walkie</span><span id="walkieBadge" class="badge hidden">●</span></button>
       <button data-tab="admin" id="navAdmin" class="hidden" onclick="go('admin')"><span class="ic">🛠</span><span id="navAdminLabel">Admin</span><span id="adminBadge" class="badge hidden"></span></button>
     </div>
@@ -777,6 +779,134 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
 
   /* ---------------- Language (Hindi / English) – employees only ---------------- */
   var HI = {
+    // trips & travel
+    'trv.start.info': 'मीटर के हर किमी के <b>{rate}</b> मिलते हैं।<br>1. शुरू: कहाँ जा रहे हैं लिखें, मीटर के किमी डालें और मीटर की फ़ोटो लें।<br>2. हर जगह पहुँचकर <b>मैं स्टॉप पर हूँ</b> दबाएँ।<br>3. अंत: फिर से किमी और फ़ोटो।<br>आपकी लोकेशन सिर्फ़ बटन दबाने पर सेव होती है, बीच में नहीं।',
+    'trv.ticket.info': 'बस और ट्रेन यात्रा का किराया वापस मिलता है। टिकट जोड़ें: ऐप उससे जानकारी पढ़ता है और आप उसे जाँचते हैं। एडमिन के फ़ैसले तक आप सब कुछ बदल सकते हैं।',
+    'trv.pay.month': 'स्वीकृत यात्राओं का पैसा वेतन के साथ अलग लाइन में मिलता है।',
+    'trv.pay.ask': 'यात्रा स्वीकृत होने पर पैसा पाने के लिए <b>माँगें</b> दबाएँ।',
+    'trv.pay.both': 'स्वीकृत यात्राओं का पैसा वेतन के साथ मिलता है। पहले चाहिए तो <b>माँगें</b> दबाएँ।',
+    'trv.air': 'एक स्टॉप से दूसरे तक की सीधी दूरी। सड़क हमेशा इससे लंबी होती है, इसलिए यह मोटी जाँच है।',
+    'Trips': 'यात्रा',
+    'Trips & travel': 'यात्रा और टिकट',
+    'Your trip is running': 'आपकी यात्रा चल रही है',
+    'since {time} · {n} stop(s)': '{time} बजे से · {n} स्टॉप',
+    'Open': 'खोलें',
+    'Bike trips, bus and train tickets': 'बाइक यात्रा, बस और ट्रेन टिकट',
+    'Bus and train tickets': 'बस और ट्रेन टिकट',
+    'Bike trips': 'बाइक यात्रा',
+    'Your earlier trips': 'आपकी पुरानी यात्राएँ',
+    'Meter and map differ': 'मीटर और नक्शे में अंतर',
+    'No stop was entered': 'कोई स्टॉप नहीं डाला',
+    'Meter lower than after the last trip': 'मीटर पिछली यात्रा से कम',
+    'Ended on another day': 'दूसरे दिन खत्म की',
+    'Weak GPS': 'कमज़ोर GPS',
+    'Over the monthly limit': 'महीने की सीमा से ज़्यादा',
+    'Same ticket twice': 'एक ही टिकट दो बार',
+    'Fare differs from the ticket': 'किराया टिकट से अलग',
+    'Date differs from the ticket': 'तारीख टिकट से अलग',
+    'Paid': 'भुगतान हुआ',
+    'Running': 'चालू',
+    'toll / parking': 'टोल / पार्किंग',
+    'Bus or train ticket': 'बस या ट्रेन टिकट',
+    'Add a ticket': 'टिकट जोड़ें',
+    'My money': 'मेरा पैसा',
+    'Not checked yet': 'अभी जाँचा नहीं',
+    'Approved, to be paid': 'स्वीकृत, मिलना बाकी',
+    'Paid for this month': 'इस महीने का मिला',
+    'Ask for {amt} now': '{amt} अभी माँगें',
+    'You have asked for the money. The admin sees it.': 'आपने पैसा माँगा है। एडमिन को दिख रहा है।',
+    'My trips': 'मेरी यात्राएँ',
+    'No trips yet.': 'अभी कोई यात्रा नहीं।',
+    'Show all': 'सब दिखाएँ',
+    'Start a bike trip': 'बाइक यात्रा शुरू करें',
+    'A trip can be started only while you are checked in.': 'यात्रा सिर्फ़ चेक-इन रहते हुए शुरू हो सकती है।',
+    'Where are you going, and why?': 'कहाँ और क्यों जा रहे हैं?',
+    'e.g. Parcel to the Blinkit warehouse': 'जैसे Blinkit गोदाम में पार्सल',
+    'Km on the meter now': 'मीटर पर अभी के किमी',
+    'after the last trip: {n}': 'पिछली यात्रा के बाद: {n}',
+    'Photo of the meter': 'मीटर की फ़ोटो',
+    'Start the trip': 'यात्रा शुरू करें',
+    'Stop {n}': 'स्टॉप {n}',
+    'Started · meter {n} km': 'शुरू · मीटर {n} किमी',
+    'Name of the place (may stay empty)': 'जगह का नाम (खाली छोड़ सकते हैं)',
+    'I am at a stop': 'मैं स्टॉप पर हूँ',
+    'This trip has all its stops. End it and start a new one.': 'इस यात्रा के सारे स्टॉप हो गए। इसे खत्म करके नई शुरू करें।',
+    'End the trip': 'यात्रा खत्म करें',
+    'No stop was entered. At every place you visit, tap "I am at a stop", else the km cannot be checked.': 'कोई स्टॉप नहीं डाला गया। हर जगह पहुँचकर "मैं स्टॉप पर हूँ" दबाएँ, नहीं तो किमी जाँचे नहीं जा सकते।',
+    'End the trip and send it': 'यात्रा खत्म करके भेजें',
+    'Delete this trip': 'यह यात्रा हटाएँ',
+    'Toll and parking': 'टोल और पार्किंग',
+    'Toll': 'टोल',
+    'Parking': 'पार्किंग',
+    'Delete': 'हटाएँ',
+    'Add a bill': 'बिल जोड़ें',
+    'Photo of the bill': 'बिल की फ़ोटो',
+    'All the numbers must be easy to read.': 'सारे अंक साफ़ दिखने चाहिए।',
+    'Finding your place…': 'आपकी लोकेशन ढूँढ रहे हैं…',
+    'Write where you are going and why.': 'कहाँ और क्यों जा रहे हैं, लिखें।',
+    'Enter the km shown on the meter.': 'मीटर पर दिख रहे किमी डालें।',
+    'Take a photo of the meter.': 'मीटर की फ़ोटो लें।',
+    'Trip started. Ride safely!': 'यात्रा शुरू। ध्यान से चलाएँ!',
+    'Stop saved': 'स्टॉप सेव हुआ',
+    'The meter shows less than at the start. Check the number.': 'मीटर शुरू से कम दिखा रहा है। नंबर जाँचें।',
+    'End the trip now? {km} km': 'यात्रा अभी खत्म करें? {km} किमी',
+    'Trip sent to the admin': 'यात्रा एडमिन को भेजी गई',
+    'Delete this? It cannot be brought back.': 'हटाएँ? यह वापस नहीं आएगा।',
+    'Deleted': 'हटा दिया',
+    'The admin sees that you asked': 'एडमिन को दिख रहा है कि आपने माँगा है',
+    'Save': 'सेव करें',
+    'Enter the amount on the bill.': 'बिल की राशि डालें।',
+    'Take a photo of the bill.': 'बिल की फ़ोटो लें।',
+    'Bill saved': 'बिल सेव हुआ',
+    'Delete this bill?': 'यह बिल हटाएँ?',
+    'Change': 'बदलें',
+    'Meter': 'मीटर',
+    'Km': 'किमी',
+    'Km by road on the map': 'नक्शे पर सड़क से किमी',
+    'Km in a straight line': 'सीधी दूरी किमी',
+    'End': 'अंत',
+    'Start': 'शुरू',
+    'Meter at the start': 'शुरू का मीटर',
+    'Meter at the end': 'अंत का मीटर',
+    'Show on the map': 'नक्शे पर देखें',
+    'Bus / train': 'बस / ट्रेन',
+    'Ticket number': 'टिकट नंबर',
+    'Why': 'क्यों',
+    'Read from the ticket': 'टिकट से पढ़ा गया',
+    'The same ticket was handed in by {n}.': 'यही टिकट पहले दिया गया है: {n}।',
+    'Ticket': 'टिकट',
+    'Asked for': 'माँगा',
+    'From the admin': 'एडमिन से',
+    'with the salary of {m}': '{m} के वेतन के साथ',
+    'Will be paid': 'कैसे मिलेगा',
+    'directly': 'सीधे',
+    'read': 'पढ़ा',
+    'Change the ticket': 'टिकट बदलें',
+    'Add another file': 'एक और फ़ाइल जोड़ें',
+    'Choose the ticket (photo, screenshot or PDF)': 'टिकट चुनें (फ़ोटो, स्क्रीनशॉट या PDF)',
+    'Bus': 'बस',
+    'Train': 'ट्रेन',
+    'Date of travel': 'यात्रा की तारीख',
+    'Fare': 'किराया',
+    'PNR / ticket number': 'PNR / टिकट नंबर',
+    'Train or bus company': 'ट्रेन या बस कंपनी',
+    'Why did you travel?': 'यात्रा क्यों की?',
+    'Send to the admin': 'एडमिन को भेजें',
+    'Reading the ticket…': 'टिकट पढ़ रहे हैं…',
+    'Close without saving?': 'बिना सेव किए बंद करें?',
+    'Read from the ticket. Please check every line.': 'टिकट से पढ़ा गया। कृपया हर लाइन जाँचें।',
+    'Only a part could be read. Please fill in the rest.': 'सिर्फ़ कुछ हिस्सा पढ़ा जा सका। बाकी खुद भरें।',
+    'The ticket could not be read. Please fill in the details.': 'टिकट पढ़ा नहीं जा सका। कृपया जानकारी खुद भरें।',
+    'This file cannot be used. Choose a photo, a screenshot or a PDF.': 'यह फ़ाइल नहीं चलेगी। फ़ोटो, स्क्रीनशॉट या PDF चुनें।',
+    'This file is too large (more than 4 MB). Choose a smaller one or a screenshot.': 'फ़ाइल बहुत बड़ी है (4 MB से ज़्यादा)। छोटी फ़ाइल या स्क्रीनशॉट चुनें।',
+    'Add the ticket: a photo, a screenshot or a PDF.': 'टिकट जोड़ें: फ़ोटो, स्क्रीनशॉट या PDF।',
+    'Enter the date of travel.': 'यात्रा की तारीख डालें।',
+    'Enter from where to where.': 'कहाँ से कहाँ तक, डालें।',
+    'Enter the fare on the ticket.': 'टिकट का किराया डालें।',
+    'Write why you travelled.': 'यात्रा क्यों की, लिखें।',
+    'Saved': 'सेव हुआ',
+    'Ticket sent to the admin': 'टिकट एडमिन को भेजा गया',
+    'This could not be loaded. Check the internet connection.': 'लोड नहीं हो सका। इंटरनेट जाँचें।',
     // navigation & common
     'Attendance': 'हाज़िरी', 'My Month': 'मेरा महीना', 'Requests': 'अनुरोध', 'PIN': 'पिन', 'Logout': 'लॉगआउट',
     'Logout?': 'लॉगआउट करें?', 'Loading…': 'लोड हो रहा है…', 'Try again': 'फिर से कोशिश करें', 'Updating…': 'अपडेट हो रहा है…',
@@ -943,6 +1073,12 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
 
   /** English text for the keyed (longer) messages above. */
   var EN = {
+    'trv.start.info': 'You are paid <b>{rate}</b> for every km on the meter.<br>1. Start: write where you go, the km on the meter and take a photo of it.<br>2. At every place you visit, tap <b>I am at a stop</b>.<br>3. End: km and photo again.<br>Your place is saved only when you tap, not in between.',
+    'trv.ticket.info': 'For bus and train travel you get the fare back. Add the ticket: the app reads the details from it and you check them. You can change everything until the admin has decided.',
+    'trv.pay.month': 'Approved trips are paid with your salary, as their own line.',
+    'trv.pay.ask': 'When trips are approved, tap <b>Ask</b> to get the money.',
+    'trv.pay.both': 'Approved trips are paid with your salary. If you need the money earlier, tap <b>Ask</b>.',
+    'trv.air': 'The straight line from stop to stop. The road is always longer, so this is only a rough check.',
     'guardreq.info': 'An employee\'s check-in / check-out time is wrong or missing (e.g. forgot to check out)? Send the correct time — an admin checks and approves it.',
     'bday.wish': 'Warm wishes from everyone at {company}. Have a wonderful year ahead!',
     'bday.others': 'Don\'t forget to wish them! 🎉',
@@ -998,6 +1134,18 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
 
   /** Messages that come from the server, in Hindi when the employee chose Hindi. */
   var HI_MSG = [
+    [/^Check in first\. A trip.*$/, 'पहले चेक-इन करें। यात्रा सिर्फ़ काम के दिन शुरू हो सकती है।'],
+    [/^You have already checked out today\. A trip.*$/, 'आप आज चेक-आउट कर चुके हैं। यात्रा सिर्फ़ काम के समय शुरू हो सकती है।'],
+    [/^(Trips|Bus and train tickets) are not switched on for you\..*$/, 'यह आपके लिए चालू नहीं है। एडमिन से कहें।'],
+    [/^A trip is already running\..*$/, 'एक यात्रा पहले से चल रही है। पहले उसे खत्म करें।'],
+    [/^The meter shows less than at the start \((.+) km\)\..*$/, 'मीटर शुरू ($1 किमी) से कम दिखा रहा है। नंबर जाँचें।'],
+    [/^That would be (.+) km\. .*$/, 'यह $1 किमी होगा। मीटर का नंबर जाँचें।'],
+    [/^This was already decided.*$/, 'इस पर फ़ैसला हो चुका है, अब बदला नहीं जा सकता।'],
+    [/^This trip has already ended\.$/, 'यह यात्रा खत्म हो चुकी है।'],
+    [/^There is nothing to ask for.*$/, 'माँगने के लिए कुछ नहीं है: कोई स्वीकृत यात्रा बाकी नहीं।'],
+    [/^Check the date of travel: (.+)\.$/, 'यात्रा की तारीख जाँचें: $1'],
+    [/^The photo is missing\..*$/, 'फ़ोटो नहीं है। कृपया फिर से लें।'],
+    [/^At most 3 files for one ticket\.$/, 'एक टिकट के लिए ज़्यादा से ज़्यादा 3 फ़ाइलें।'],
     [/^You are (\d+) m from the office\. You must be within (\d+) m( to mark attendance)?\.$/, 'आप ऑफिस से $1 मीटर दूर हैं। हाज़िरी के लिए आपको $2 मीटर के अंदर होना चाहिए।'],
     [/^GPS signal is weak \(±(\d+) m\)\..*$/, 'GPS सिग्नल कमज़ोर है (±$1 मीटर)। खिड़की के पास या खुली जगह पर जाकर फिर से कोशिश करें।'],
     [/^Location not received\..*$/, 'लोकेशन नहीं मिली। GPS चालू करें और लोकेशन की अनुमति दें।'],
@@ -1042,6 +1190,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
   ];
   function trMsg(msg) {
     if (!isHi()) return msg;
+    if (Object.prototype.hasOwnProperty.call(HI, msg)) return HI[msg];
     for (var i = 0; i < HI_MSG.length; i++) if (HI_MSG[i][0].test(msg)) return msg.replace(HI_MSG[i][0], HI_MSG[i][1]);
     return msg;
   }
@@ -1087,6 +1236,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     $('navMonth').textContent = t('My Month');
     $('navReq').textContent = t('Requests');
     $('navWalkie').textContent = t('Walkie');
+    $('navTravelLabel').textContent = t('Trips');
     if (S.home && S.home.guard) $('navAdminLabel').textContent = t('Mark Attendance');
   }
 
@@ -1108,7 +1258,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
 
   /** Calls a server function and returns a Promise. Handles expired sessions centrally. */
   /** Calls that only read. Any other call changes data, so screens kept in memory are forgotten. */
-  var READ_ONLY = /^(get[A-Z]|my[A-Z]|publicInfo$|proxyList$|admin(Today|Holidays|Celebrations|Summary|Month|EmployeeMonth|Requests|Staff|Advances|Employees|EntryOptions|GetEntry|GetSelfie|ExportPayroll|AttendanceRegister|Payslip)$|proxyFaces$|walkiePass$|super(ListAdmins|AuditLog)$)/;
+  var READ_ONLY = /^(get[A-Z]|my[A-Z]|publicInfo$|proxyList$|admin(Today|Holidays|Celebrations|Summary|Month|EmployeeMonth|Requests|Staff|Advances|Employees|EntryOptions|GetEntry|GetSelfie|ExportPayroll|AttendanceRegister|Payslip|Travel)$|travelFile$|proxyFaces$|walkiePass$|super(ListAdmins|AuditLog)$)/;
 
   var PAGE_LOADED_AT = Date.now();
   /**
@@ -1288,7 +1438,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     S.navStack = [];
     deskInit();
     // Reload / reopen: back to the screen in the link (#admin:payroll, #month …), else the home screen.
-    var h = decodeURIComponent((location.hash || '').slice(1)), tabs = ['home', 'month', 'requests', 'walkie', 'admin', 'dash', 'live'];
+    var h = decodeURIComponent((location.hash || '').slice(1)), tabs = ['home', 'month', 'requests', 'travel', 'walkie', 'admin', 'dash', 'live'];
     var tab = h.split(':')[0];
     if (tabs.indexOf(tab) >= 0 && tab !== 'home') {
       if (tab === 'admin' && h.split(':')[1]) S.admin.tab = h.split(':')[1];
@@ -1352,6 +1502,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     if (tab === 'home') loadHome();
     if (tab === 'month') loadMonth(S.month || ymNow());
     if (tab === 'requests') loadMyRequests();
+    if (tab === 'travel') loadTravel();
     if (tab === 'walkie') loadWalkie();
     if (tab === 'admin') renderAdmin();
     if (tab === 'dash') loadDash();
@@ -1417,8 +1568,8 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       }
       $('reqBadge').textContent = h.pendingRequests;
       $('reqBadge').classList.toggle('hidden', !h.pendingRequests);
-      $('adminBadge').textContent = h.adminMissed ? '!' : '';
-      $('adminBadge').classList.toggle('hidden', !h.adminMissed);
+      trvBadge();
+      $('navTravel').classList.toggle('hidden', !h.travel || h.profile.role !== 'EMPLOYEE'); // admins open it from the home screen: their bar is full
       // Computer: admins start on the Dashboard (once per opening).
       var toDash = isDesk() && !S.deskStarted && S.tab === 'home' && can('viewToday');
       S.deskStarted = true;
@@ -1487,7 +1638,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
   }
 
   /** Version of Code.gs this page needs (see SERVER_VERSION in Code.gs). */
-  var NEEDS_SERVER = 20261079;
+  var NEEDS_SERVER = 20261080;
   function serverOldHtml() {
     var h = S.home;
     if (!h || !S.profile || S.profile.role !== 'SUPER_ADMIN' || (h.serverVersion || 0) >= NEEDS_SERVER) return '';
@@ -1540,7 +1691,8 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     if (state === 'refreshing') html += '<button class="big-btn" style="background:var(--gray)" disabled><span class="spinner"></span> ' + t('Updating…') + '</button>';
     if (state === 'badtime') html += '<div class="msg err">' + t('badtime') + '</div>' +
       '<button class="btn" onclick="loadHome()">' + t('Reload') + '</button>';
-    html += '</div><div id="flow"></div>';
+    html += '</div><div id="flow"></div>' + travelHomeHtml(h);
+    if (h.travelWaiting && can('manageTravel')) html += '<div class="card"><div class="row"><span>🏍 <b>' + h.travelWaiting + '</b> trip(s) or ticket(s) waiting for you.</span><button class="link" onclick="S.admin.tab=\'travel\';go(\'admin\')">Open</button></div></div>';
     (h.leaders || []).forEach(function (L) { html += leadersHtml(L); });
 
     if (h.upcomingHolidays && h.upcomingHolidays.length) {
@@ -2159,8 +2311,9 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     return c.toDataURL('image/jpeg', 0.6);
   }
   /**
-   * The front ('user') or back ('environment') camera, live inside the app → S.camStream. The only way to get a photo:
-   * never add a file input here, because phones open the gallery for it.
+   * The front ('user') or back ('environment') camera, live inside the app → S.camStream. The only way to get a photo
+   * of a person, a meter or a bill: never add a file input for those, because phones open the gallery for it. (Bus and train
+   * tickets are the one exception: they often are a PDF or a screenshot, see ticketFile.)
    * Many phones need a moment to let go of one camera before the other starts, so a camera that does not start is
    * tried again, then by its own name (some phones have several back cameras). Closed or switched meanwhile: nothing happens.
    */
@@ -2548,7 +2701,8 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
         (p.lateCutDed ? payLine(t('Late marks cut') + ' <span class="muted">(' + t('{n} days', { n: num(tt.lateCutDays) }) + ')</span>', '− ' + money(p.lateCutDed, cur), 'red') : '') +
         (p.shortCutDed ? payLine(t('Late coming / early leaving') + ' <span class="muted">(' + mins(tt.shortMin) + ')</span>', '− ' + money(p.shortCutDed, cur), 'red') : '') +
         (p.purchaseDed ? payLine(t('Purchases') + ((m.purchaseItems || []).length ? ' <span class="muted">(' + m.purchaseItems.length + ')</span>' : ''), '− ' + money(p.purchaseDed, cur), 'red') : '') +
-        (p.advance ? payLine(t('Advance recovery'), '− ' + money(p.advance, cur), 'red') : '');
+        (p.advance ? payLine(t('Advance recovery'), '− ' + money(p.advance, cur), 'red') : '') +
+        (p.travel ? payLine(t('Trips & travel') + ((m.travelItems || []).length ? ' <span class="muted">(' + m.travelItems.length + ')</span>' : ''), '+ ' + money(p.travel, cur), 'green') : '');
       if ((m.purchaseItems || []).length) html += '<p class="muted small" style="margin:6px 0 0">' + t('Purchases cut from this salary: {list}', {
         list: m.purchaseItems.map(function (x) { return esc(x.item) + ' ' + num(x.qty) + ' × ' + money(x.price, cur) + ' = ' + money(x.amount, cur); }).join(' · ') }) +
         (p.purchaseShort ? ' <b style="color:var(--red)">' + t('{amt} could not be cut (salary too low).', { amt: money(p.purchaseShort, cur) }) + '</b>' : '') + '</p>';
@@ -2878,6 +3032,541 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     api('cancelRequest', S.token, id).then(renderMyRequests).catch(function (e) { toast(e.message); });
   }
 
+  /* ---------------- Trips & travel: for the employee ---------------- */
+  /*
+   * A bike trip: start (place, km on the meter, live photo of the meter, GPS), a tap at every stop, end (meter again).
+   * A bus or train ticket: photo, screenshot or PDF; the page reads date, route, number and fare from it, all of it can be changed.
+   */
+  var TFLAGS = { MAP_DIFF: 'Meter and map differ', NO_STOP: 'No stop was entered', METER_BACK: 'Meter lower than after the last trip', LATE_END: 'Ended on another day', WEAK_GPS: 'Weak GPS',
+    OVER_LIMIT: 'Over the monthly limit', SAME_TICKET: 'Same ticket twice', FARE_DIFF: 'Fare differs from the ticket', DATE_DIFF: 'Date differs from the ticket' };
+  var TRV = { view: 'list', photo: {} }; // what is being filled in on this screen
+  function trvFlags(c) { return (c.flags || []).map(function (f) { return ' <span class="chip s-FLAG">⚠ ' + esc(t(TFLAGS[f] || f)) + '</span>'; }).join(''); }
+  function trvStatus(c) { return '<span class="chip s-' + (c.status === 'PAID' ? 'LOCK' : c.status === 'RUNNING' ? 'WORKING' : c.status) + '">' + t({ PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected', PAID: 'Paid', RUNNING: 'Running' }[c.status] || c.status) + '</span>'; }
+  function trvIcon(c) { return c.kind === 'LOCAL' ? '🏍' : c.mode === 'TRAIN' ? '🚆' : '🚌'; }
+  function trvTitle(c) { return c.kind === 'LOCAL' ? esc(c.purpose) : esc(c.from) + ' → ' + esc(c.to); }
+  function trvSub(c, cur) {
+    return esc(fmtDate(c.date)) + ' · ' + (c.kind === 'LOCAL' ? num(c.km) + ' km' + (c.extra ? ' + ' + money(c.extra, cur) + ' ' + t('toll / parking') : '') : esc(c.purpose));
+  }
+  /** The amount in a list: the approved one, with the asked one struck through when it is different. */
+  function trvAmount(c, cur) {
+    if (c.status === 'REJECTED') return '<s class="muted">' + money(c.asked, cur) + '</s>';
+    return (c.approved !== null && c.approved !== c.asked ? '<s class="muted small">' + money(c.asked, cur) + '</s> ' : '') + '<b>' + money(c.approved !== null ? c.approved : c.asked, cur) + '</b>';
+  }
+  function trvUnpaid(c) { return c.status === 'APPROVED'; }
+  function trvSum(list, fn) { return list.filter(fn).reduce(function (n, c) { return n + (c.approved !== null ? c.approved : c.asked); }, 0); }
+
+  /** On the home screen: a trip that is running, or the way in. */
+  function travelHomeHtml(h) {
+    var v = h.travel; if (!v) return '';
+    if (v.running) return '<div class="card alert"><div class="row"><span>🏍 <b>' + t('Your trip is running') + '</b><br><span class="small">' + t('since {time} · {n} stop(s)', { time: esc(v.running.since.slice(11)), n: v.running.stops }) + '</span></span>' +
+      '<button class="btn small" onclick="go(\'travel\')">' + t('Open') + '</button></div></div>';
+    return '<div class="card"><div class="row"><span>🏍 <b>' + t('Trips & travel') + '</b><br><span class="muted small">' + t(v.local && v.intercity ? 'Bike trips, bus and train tickets' : v.intercity ? 'Bus and train tickets' : v.local ? 'Bike trips' : 'Your earlier trips') + '</span></span>' +
+      '<button class="btn small" onclick="go(\'travel\')">' + t('Open') + '</button></div></div>';
+  }
+
+  function loadTravel() {
+    if (TRV.data) renderTravel(TRV.data); else setLoading();
+    api('getTravel', S.token).then(function (r) {
+      var same = JSON.stringify(r) === JSON.stringify(TRV.data);
+      if (S.tab === 'travel' && !same && !(TRV.data && trvBusy())) renderTravel(r); else if (!same) TRV.data = r;
+    }).catch(function (e) { if (TRV.data) toast(e.message); else if (S.tab === 'travel') setError(e, 'loadTravel()'); });
+  }
+  /** Is somebody typing or has taken a photo? Then the screen is not drawn again under their fingers. */
+  function trvBusy() {
+    if (TRV.view === 'ticket' || TRV.sending || TRV.photo.start || TRV.photo.end || TRV.photo.bill) return true;
+    return ['trPurpose', 'trStart', 'trEnd', 'trPlace'].some(function (id) { var e = $(id); return e && e.value && e.value !== e.defaultValue; });
+  }
+  function trvDone(r, msg) {
+    TRV.sending = false; TRV.photo = {}; TRV.view = 'list';
+    S.monthCache = {};
+    if (S.home && S.home.travel) S.home.travel.running = r.running ? { since: r.running.created, stops: r.running.points.length - 1 } : null;
+    if (S.tab === 'travel') renderTravel(r); else TRV.data = r;
+    if (msg) toast(msg);
+  }
+
+  function renderTravel(r) {
+    TRV.data = r;
+    if (TRV.view === 'ticket') return renderTicket();
+    var cur = r.currency, html = '', pay = r.pay, due = r.list.filter(trvUnpaid), dueSum = trvSum(due, function () { return true; }), wait = r.list.filter(function (c) { return c.status === 'PENDING'; });
+    if (r.running) html += trvRunningHtml(r);
+    else if (r.local) html += trvStartHtml(r);
+    if (r.intercity) html += '<div class="card"><div class="row"><div><h2 style="margin:0">🎫 ' + t('Bus or train ticket') + '</h2></div>' + infoQ(t('trv.ticket.info')) + '</div>' +
+      '<button class="btn" style="margin-top:12px" onclick="ticketNew()">＋ ' + t('Add a ticket') + '</button></div>';
+    html += '<div class="card"><div class="row"><h2 style="margin:0">' + t('My money') + '</h2>' + infoQ(t(pay === 'MONTHLY' ? 'trv.pay.month' : pay === 'ASK' ? 'trv.pay.ask' : 'trv.pay.both')) + '</div><div class="kv" style="margin-top:12px">' +
+      '<div><b>' + money(trvSum(wait, function () { return true; }), cur) + '</b><span>' + t('Not checked yet') + '</span></div>' +
+      '<div><b style="color:var(--green)">' + money(dueSum, cur) + '</b><span>' + t('Approved, to be paid') + '</span></div>' +
+      '<div><b>' + money(trvSum(r.list, function (c) { return c.status === 'PAID' && c.date.slice(0, 7) === r.ym; }), cur) + '</b><span>' + t('Paid for this month') + '</span></div></div>';
+    if (due.length && pay !== 'MONTHLY') {
+      var fresh = due.filter(function (c) { return !c.askedAt; });
+      html += fresh.length ? '<button class="btn green" id="trAsk" onclick="trvAsk(this)">' + t('Ask for {amt} now', { amt: money(trvSum(fresh, function () { return true; }), cur) }) + '</button>'
+        : '<div class="msg info">' + t('You have asked for the money. The admin sees it.') + '</div>';
+    }
+    html += '</div><div class="card"><h2>' + t('My trips') + '</h2>';
+    if (!r.list.length) html += '<p class="muted" style="margin:0">' + t('No trips yet.') + '</p>';
+    r.list.slice(0, TRV.all ? 999 : 25).forEach(function (c) {
+      html += '<div class="list-item" style="cursor:pointer" onclick="trvOpen(\'' + esc(c.id) + '\')"><div><div class="name">' + trvIcon(c) + ' ' + trvTitle(c) + '</div><div class="sub">' + trvSub(c, cur) + '</div>' +
+        (c.remark ? '<div class="sub">' + t('Admin: {r}', { r: esc(c.remark) }) + '</div>' : '') + '</div><div class="right">' + trvAmount(c, cur) + '<div style="margin-top:4px">' + trvStatus(c) + '</div></div></div>';
+    });
+    if (r.list.length > 25 && !TRV.all) html += '<button class="btn ghost" onclick="TRV.all=true;renderTravel(TRV.data)">' + t('Show all') + '</button>';
+    $('content').innerHTML = html + '</div>';
+  }
+
+  function trvPhotoHtml(key, label) {
+    var p = TRV.photo[key];
+    return '<div class="field"><label>' + label + '</label><div id="trPh-' + key + '">' + (p ? '<img class="selfie-preview" style="margin:0 0 8px" alt="" src="' + p + '">' : '') +
+      '<button class="btn ghost" style="margin-top:0" onclick="trvCamera(\'' + key + '\')">' + (p ? t('Retake') : t('📸 Take Photo')) + '</button></div></div>';
+  }
+  function trvStartHtml(r) {
+    var html = '<div class="card"><div class="row"><h2 style="margin:0">🏍 ' + t('Start a bike trip') + '</h2>' + infoQ(t('trv.start.info', { rate: money(r.rate, r.currency) })) + '</div>';
+    if (!r.checkedIn) return html + '<div class="msg warn">' + t('A trip can be started only while you are checked in.') + '</div></div>';
+    return html + '<div class="field"><label>' + t('Where are you going, and why?') + '</label><input id="trPurpose" class="inp" maxlength="120" placeholder="' + t('e.g. Parcel to the Blinkit warehouse') + '"></div>' +
+      '<div class="field"><label>' + t('Km on the meter now') + '</label><input id="trStart" class="inp" inputmode="decimal" autocomplete="off"' + (r.lastReading !== null ? ' placeholder="' + t('after the last trip: {n}', { n: num(r.lastReading) }) + '"' : '') + '></div>' +
+      trvPhotoHtml('start', t('Photo of the meter')) + '<div id="trMsg"></div><button class="btn green" id="trGo" onclick="tripStartGo(this)">' + t('Start the trip') + '</button></div>';
+  }
+  function trvRunningHtml(r) {
+    var c = r.running, cur = r.currency, left = r.maxStops - (c.points.length - 1);
+    return '<div class="card"><div class="row"><h2 style="margin:0">🏍 ' + esc(c.purpose) + '</h2>' + trvStatus(c) + '</div><div style="margin-top:10px">' +
+      c.points.map(function (p, i) {
+        return '<div class="flow-step done"><div class="dot">' + (i || '▶') + '</div><div>' + (i ? esc(p.place || t('Stop {n}', { n: i })) : t('Started · meter {n} km', { n: num(c.start.reading) })) +
+          '<div class="muted small">' + (p.d !== c.date ? esc(fmtDate(p.d)) + ' · ' : '') + esc(p.t) + '</div></div></div>';
+      }).join('') + '</div>' +
+      (left > 0 ? '<div class="field"><label>' + t('Name of the place (may stay empty)') + '</label><input id="trPlace" class="inp" maxlength="60" autocomplete="off"></div>' +
+        '<button class="btn" id="trStopBtn" onclick="tripStopGo(this)">📍 ' + t('I am at a stop') + '</button>' : '<div class="msg info">' + t('This trip has all its stops. End it and start a new one.') + '</div>') +
+      '<div id="trMsg2"></div></div>' + trvBillsHtml(c, cur) +
+      '<div class="card"><h2>🏁 ' + t('End the trip') + '</h2><div class="field" style="margin-top:0"><label>' + t('Km on the meter now') + '</label><input id="trEnd" class="inp" inputmode="decimal" autocomplete="off" oninput="trvKm()"></div>' +
+      '<div id="trKm" class="muted small" style="margin-top:6px"></div>' + trvPhotoHtml('end', t('Photo of the meter')) +
+      (c.points.length < 2 ? '<div class="msg warn">' + t('No stop was entered. At every place you visit, tap "I am at a stop", else the km cannot be checked.') + '</div>' : '') +
+      '<div id="trMsg"></div><button class="btn red" id="trGo" onclick="tripEndGo(this)">' + t('End the trip and send it') + '</button>' +
+      '<p class="center" style="margin:12px 0 0"><button class="link" style="color:var(--red)" onclick="trvCancel(\'' + esc(c.id) + '\')">' + t('Delete this trip') + '</button></p></div>';
+  }
+  function trvBillsHtml(c, cur) {
+    return '<div class="card"><h2>🧾 ' + t('Toll and parking') + '</h2>' + (c.bills || []).map(function (b, i) {
+      return '<div class="list-item"><div class="name">' + t(b.type === 'TOLL' ? 'Toll' : 'Parking') + '</div><div class="right"><b>' + money(b.amount, cur) + '</b><div><button class="link" style="color:var(--red)" onclick="trvBillDel(\'' + esc(c.id) + '\',' + i + ')">' + t('Delete') + '</button></div></div></div>';
+    }).join('') + '<button class="btn ghost" onclick="trvBill(\'' + esc(c.id) + '\')">＋ ' + t('Add a bill') + '</button></div>';
+  }
+  function trvKm() {
+    var c = TRV.data.running, v = parseFloat($('trEnd').value), km = Math.round((v - c.start.reading) * 10) / 10;
+    $('trKm').innerHTML = v >= c.start.reading ? num(km) + ' km × ' + money(TRV.data.rate, TRV.data.currency) + ' = <b>' + money(km * TRV.data.rate, TRV.data.currency) + '</b>' : '';
+  }
+
+  /* The camera for meters and bills: live, the back one first. */
+  function trvCamera(key) {
+    TRV.cam = { key: key, facing: (TRV.cam && TRV.cam.facing) || 'environment' };
+    var head = '<h2 style="margin-top:0">' + t(key === 'bill' ? 'Photo of the bill' : 'Photo of the meter') + '</h2>' + (key === 'bill' ? '' : '<p class="muted small" style="margin:-6px 0 8px">' + t('All the numbers must be easy to read.') + '</p>');
+    var foot = '<div class="btns"><button class="btn ghost" onclick="trvCamSwitch()">' + t('🔄 Switch camera') + '</button><button class="btn ghost" onclick="trvCamClose()">' + t('Cancel') + '</button></div>';
+    openModal(head + '<div class="center"><div class="spinner"></div></div>' + foot);
+    liveCamera(TRV.cam.facing, 1280).then(function () {
+      openModal(head + '<video id="camVideo" class="cam" autoplay playsinline muted' + (TRV.cam.facing === 'user' ? '' : ' style="transform:none"') + '></video><button class="btn green" onclick="trvSnap()">' + t('📸 Take Photo') + '</button>' + foot);
+      $('camVideo').srcObject = S.camStream;
+    }).catch(function (err) { openModal(head + errBox(err) + '<button class="btn" onclick="trvCamera(\'' + key + '\')">' + t('Try again') + '</button>' + foot); });
+  }
+  function trvCamSwitch() { TRV.cam.facing = TRV.cam.facing === 'user' ? 'environment' : 'user'; trvCamera(TRV.cam.key); }
+  function trvCamClose() { stopCamera(); if (TRV.cam.key === 'bill') trvBillForm(); else closeModal(); }
+  function trvSnap() {
+    var v = $('camVideo'), key = TRV.cam.key;
+    if (!v || !v.videoWidth) return toast(t('Camera is starting, try again'));
+    TRV.photo[key] = trvShrink(v, v.videoWidth, v.videoHeight, 1280, 0.72);
+    stopCamera();
+    if (key === 'bill') return trvBillForm();
+    closeModal();
+    var box = $('trPh-' + key); if (box) box.parentNode.outerHTML = trvPhotoHtml(key, t('Photo of the meter'));
+  }
+  function trvShrink(src, w, h, max, q) {
+    var k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'), x;
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  }
+
+  /** Runs one step: the button waits, the place is found when needed, an error stays next to the button. */
+  function trvSend(btn, msgId, withPlace, call, done) {
+    if (TRV.sending) return;
+    var label = btn.innerHTML, box = $(msgId); TRV.sending = true; btn.disabled = true; if (box) box.innerHTML = '';
+    btn.innerHTML = '<span class="spinner"></span> ' + t(withPlace ? 'Finding your place…' : 'Saving…');
+    (withPlace ? getBestPosition(30) : Promise.resolve(null)).then(function (p) {
+      if (withPlace) btn.innerHTML = '<span class="spinner"></span> ' + t('Saving…');
+      return call(p && { lat: p.lat, lng: p.lng, acc: p.accuracy });
+    }).then(function (r) { trvDone(r, done); }).catch(function (e) {
+      TRV.sending = false; btn.disabled = false; btn.innerHTML = label;
+      var b = $(msgId); if (b) b.innerHTML = errBox(e); else toast(e.message);
+    });
+  }
+  function trvNeed(msgId, list) { // [[ok, text]]: the first thing that is missing
+    for (var i = 0; i < list.length; i++) if (!list[i][0]) { $(msgId).innerHTML = '<div class="msg err">' + t(list[i][1]) + '</div>'; return false; }
+    return true;
+  }
+  function tripStartGo(btn) {
+    var x = { purpose: $('trPurpose').value.trim(), reading: $('trStart').value.replace(/[,\s]/g, ''), photo: TRV.photo.start };
+    if (!trvNeed('trMsg', [[x.purpose, 'Write where you are going and why.'], [/^\d+(\.\d+)?$/.test(x.reading), 'Enter the km shown on the meter.'], [x.photo, 'Take a photo of the meter.']])) return;
+    trvSend(btn, 'trMsg', true, function (loc) { x.loc = loc; return api('tripStart', S.token, x, phoneClock()); }, t('Trip started. Ride safely!'));
+  }
+  function tripStopGo(btn) {
+    var id = TRV.data.running.id, place = $('trPlace').value.trim();
+    trvSend(btn, 'trMsg2', true, function (loc) { return api('tripStop', S.token, id, loc, place, phoneClock()); }, t('Stop saved'));
+  }
+  function tripEndGo(btn) {
+    var c = TRV.data.running, x = { reading: $('trEnd').value.replace(/[,\s]/g, ''), photo: TRV.photo.end };
+    if (!trvNeed('trMsg', [[/^\d+(\.\d+)?$/.test(x.reading), 'Enter the km shown on the meter.'], [parseFloat(x.reading) >= c.start.reading, 'The meter shows less than at the start. Check the number.'], [x.photo, 'Take a photo of the meter.']])) return;
+    if (!confirm(t('End the trip now? {km} km', { km: num(Math.round((x.reading - c.start.reading) * 10) / 10) }))) return;
+    trvSend(btn, 'trMsg', true, function (loc) { x.loc = loc; return api('tripEnd', S.token, c.id, x, phoneClock()); }, t('Trip sent to the admin'));
+  }
+  function trvCancel(id) {
+    if (!confirm(t('Delete this? It cannot be brought back.'))) return;
+    api('tripCancel', S.token, id).then(function (r) { closeModal(); trvDone(r, t('Deleted')); }).catch(function (e) { toast(e.message); });
+  }
+  function trvAsk(btn) { trvSend(btn, 'none', false, function () { return api('travelAsk', S.token); }, t('The admin sees that you asked')); }
+
+  function trvBill(id) { TRV.bill = { id: id, type: 'TOLL', amount: '' }; TRV.photo.bill = null; trvBillForm(); }
+  function trvBillForm() {
+    var b = TRV.bill, p = TRV.photo.bill, keep = "TRV.bill.amount=$('tbAmt').value;TRV.bill.type=$('tbType').value;";
+    openModal('<h2 style="margin-top:0">' + t('Toll and parking') + '</h2><div class="grid2"><div class="field"><label>' + t('Type') + '</label><select id="tbType" class="inp"><option value="TOLL">' + t('Toll') + '</option><option value="PARKING"' + (b.type === 'PARKING' ? ' selected' : '') + '>' + t('Parking') + '</option></select></div>' +
+      '<div class="field"><label>' + t('Amount') + '</label><input id="tbAmt" class="inp" inputmode="decimal" value="' + esc(b.amount) + '"></div></div>' + (p ? '<img class="selfie-preview" alt="" src="' + p + '">' : '') +
+      '<button class="btn ghost" onclick="' + esc(keep) + 'trvCamera(\'bill\')">' + (p ? t('Retake') : t('📸 Take Photo')) + '</button><div id="tbMsg"></div><div class="btns"><button class="btn green" onclick="trvBillSave(this)">' + t('Save') + '</button><button class="btn ghost" onclick="TRV.photo.bill=null;closeModal()">' + t('Cancel') + '</button></div>');
+  }
+  function trvBillSave(btn) {
+    var b = { type: $('tbType').value, amount: parseFloat($('tbAmt').value.replace(/[,\s]/g, '')), photo: TRV.photo.bill };
+    if (!trvNeed('tbMsg', [[b.amount > 0, 'Enter the amount on the bill.'], [b.photo, 'Take a photo of the bill.']])) return;
+    TRV.bill.type = b.type; TRV.bill.amount = b.amount;
+    var keep = TRV.photo;
+    trvSend(btn, 'tbMsg', false, function () { return api('tripBill', S.token, TRV.bill.id, b).then(function (r) { trvKeepForm(r, keep); return r; }); }, t('Bill saved'));
+  }
+  function trvBillDel(id, i) {
+    if (!confirm(t('Delete this bill?'))) return;
+    var keep = TRV.photo; api('tripBill', S.token, id, { remove: i }).then(function (r) { trvKeepForm(r, keep); trvDone(r, t('Deleted')); }).catch(function (e) { toast(e.message); });
+  }
+  /** A bill is saved while the end of the trip may already be half filled in: that stays. */
+  function trvKeepForm(r, photos) {
+    var end = $('trEnd') && $('trEnd').value, pic = photos.end; closeModal();
+    setTimeout(function () { if (S.tab !== 'travel' || !r.running) return; if (pic) { TRV.photo.end = pic; var box = $('trPh-end'); if (box) box.parentNode.outerHTML = trvPhotoHtml('end', t('Photo of the meter')); } if (end && $('trEnd')) { $('trEnd').value = end; trvKm(); } }, 0);
+  }
+
+  /** One trip with everything in it. The admin's part comes from trvAdminHtml. */
+  function trvOpen(id) {
+    var c = TRV.data && TRV.data.list.filter(function (x) { return x.id === id; })[0]; if (!c) return;
+    var mine = c.status === 'PENDING' ? '<div class="btns">' + (c.kind === 'INTERCITY' ? '<button class="btn" onclick="ticketEdit(\'' + esc(id) + '\')">' + t('Change') + '</button>' : '<button class="btn ghost" onclick="trvBill(\'' + esc(id) + '\')">＋ ' + t('Add a bill') + '</button>') +
+      '<button class="btn soft-red" onclick="trvCancel(\'' + esc(id) + '\')">' + t('Delete') + '</button></div>' : '';
+    openModal(trvDetailHtml(c, TRV.data.currency) + mine + '<button class="btn ghost" onclick="closeModal()">' + t('Close') + '</button>');
+  }
+  function trvDetailHtml(c, cur) {
+    var L = function (a, b) { return b ? '<div class="pay-line"><span class="muted">' + t(a) + '</span><span style="white-space:normal">' + b + '</span></div>' : ''; }, pic = function (fid, label) { return fid ? '<button class="btn small ghost" onclick="trvFile(\'' + esc(c.id) + '\',\'' + esc(fid) + '\',this)">' + label + '</button>' : ''; };
+    var html = '<div class="row" style="align-items:flex-start"><h2 style="margin:0">' + trvIcon(c) + ' ' + trvTitle(c) + '</h2>' + trvStatus(c) + '</div><div style="margin-top:6px">' + trvFlags(c) + '</div><div style="margin-top:8px">' + L('Date', esc(fmtDate(c.date)));
+    if (c.kind === 'LOCAL') {
+      html += L('Meter', num(c.start.reading) + (c.end ? ' → ' + num(c.end.reading) : '')) + L('Km', c.end ? '<b>' + num(c.km) + ' km</b> × ' + money(c.rate, cur) : '') +
+        L(c.mapHow === 'ROAD' ? 'Km by road on the map' : 'Km in a straight line', c.mapKm === null ? '' : num(c.mapKm) + ' km' + (c.mapHow === 'ROAD' ? '' : ' ' + infoQ(t('trv.air')))) +
+        (c.bills || []).map(function (b) { return L(b.type === 'TOLL' ? 'Toll' : 'Parking', money(b.amount, cur) + ' ' + pic(b.photo, '📷')); }).join('') +
+        '<div style="margin:10px 0">' + c.points.map(function (p, i) {
+          var end = c.end && i === c.points.length - 1;
+          return '<div class="flow-step done" style="padding:6px 0"><div class="dot">' + (i ? end ? '🏁' : i : '▶') + '</div><div>' + (i ? end ? t('End') : esc(p.place || t('Stop {n}', { n: i })) : t('Start')) + ' <span class="muted small">' + (p.d !== c.date ? esc(fmtDate(p.d)) + ' ' : '') + esc(p.t) + (p.acc ? ' · ±' + esc(p.acc) + ' m' : '') + '</span></div></div>';
+        }).join('') + '</div><div class="btns">' + pic(c.start.photo, '📷 ' + t('Meter at the start')) + pic(c.end && c.end.photo, '📷 ' + t('Meter at the end')) +
+        (c.points.length > 1 ? '<a class="btn small ghost" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/' + c.points.map(function (p) { return Number(p.lat) + ',' + Number(p.lng); }).join('/') + '">🗺 ' + t('Show on the map') + '</a>' : '') + '</div>';
+    } else {
+      var rd = c.read || {};
+      html += L('Bus / train', esc(c.operator)) + L('Ticket number', esc(c.ticketNo)) + L('Why', esc(c.purpose)) + L('Read from the ticket', [rd.amount ? money(rd.amount, cur) : '', rd.date ? esc(fmtDate(rd.date)) : ''].filter(String).join(' · ')) +
+        (c.sameAs ? '<div class="msg err">' + t('The same ticket was handed in by {n}.', { n: esc(c.sameAs) }) + '</div>' : '') +
+        '<div class="btns">' + (c.files || []).map(function (f, i) { return pic(f.id, '🎫 ' + t('Ticket') + (c.files.length > 1 ? ' ' + (i + 1) : '')); }).join('') + '</div>' +
+        (c.changes || []).map(function (h) { return '<p class="muted small" style="margin:8px 0 0">✏️ ' + esc(h.by) + ', ' + esc(h.at) + ': ' + h.what.map(function (w) { return esc(t({ date: 'Date', from: 'From', to: 'To', operator: 'Bus / train', ticketNo: 'Ticket number', mode: 'Type' }[w.k] || w.k)) + ' ' + esc(w.old || '–') + ' → ' + esc(w.now || '–'); }).join(', ') + '</p>'; }).join('');
+    }
+    return html + '<div id="trFile"></div><div style="margin-top:10px">' + L('Asked for', money(c.asked, cur)) + (c.approved !== null ? L('Approved', '<b style="color:var(--green)">' + money(c.approved, cur) + '</b>') : '') +
+      L('From the admin', esc(c.remark)) + (c.status === 'PAID' ? L('Paid', c.withSalary ? t('with the salary of {m}', { m: esc(c.payLabel) }) : esc(c.paidAt.slice(0, 10) ? fmtDate(c.paidAt.slice(0, 10)) : '') + ' · ' + esc(c.paidBy))
+        : c.status === 'APPROVED' ? L('Will be paid', c.payMonth ? t('with the salary of {m}', { m: esc(c.payLabel) }) : t('directly')) : '') + '</div></div>';
+  }
+  /** A photo or ticket opens under the buttons. A PDF is drawn as pictures: phones cannot show it otherwise. */
+  function trvFile(id, fid, btn) {
+    var box = $('trFile'); TRV.files = TRV.files || {};
+    if (!box) return;
+    box.innerHTML = '<div class="center" style="padding:14px"><span class="spinner"></span></div>';
+    (TRV.files[fid] ? Promise.resolve(TRV.files[fid]) : api('travelFile', S.token, id, fid).then(function (d) {
+      return /^data:application\/pdf/.test(d) ? pdfPages(d, 3).then(function (p) { return p.pics; }) : [d];
+    })).then(function (pics) { TRV.files[fid] = pics; box.innerHTML = pics.map(function (d) { return '<img class="selfie-preview" style="max-height:none;object-fit:contain" alt="" src="' + d + '">'; }).join(''); box.scrollIntoView({ block: 'nearest' }); })
+      .catch(function (e) { box.innerHTML = errBox(e); });
+  }
+
+  /* ---- A ticket: the file, what was read from it, and the form ---- */
+  function ticketNew() { TRV.view = 'ticket'; TRV.tk = { mode: 'BUS', date: '', from: '', to: '', operator: '', ticketNo: '', amount: '', purpose: '', files: [], keep: [], read: {} }; renderTicket(); window.scrollTo(0, 0); }
+  function ticketEdit(id) {
+    var c = TRV.data.list.filter(function (x) { return x.id === id; })[0]; closeModal(); TRV.view = 'ticket';
+    TRV.tk = { id: id, mode: c.mode, date: c.date, from: c.from, to: c.to, operator: c.operator, ticketNo: c.ticketNo, amount: c.asked, purpose: c.purpose, files: [], keep: c.files.slice(), read: c.read || {} };
+    renderTicket(); window.scrollTo(0, 0);
+  }
+  function ticketKeep() { var k = TRV.tk; ['date', 'from', 'to', 'operator', 'ticketNo', 'amount', 'purpose', 'mode'].forEach(function (f) { var e = $('tk-' + f); if (e) k[f] = e.value; }); return k; }
+  function tkField(k, f, label, attrs) { return '<div class="field"><label>' + t(label) + (k.got && k.got[f] ? ' <span class="chip s-PRESENT">' + t('read') + '</span>' : '') + '</label><input id="tk-' + f + '" class="inp" value="' + esc(k[f]) + '" ' + (attrs || '') + '></div>'; }
+  function renderTicket() {
+    var k = TRV.tk, n = k.files.length + k.keep.length;
+    $('content').innerHTML = '<div class="card"><div class="row"><h2 style="margin:0">🎫 ' + t(k.id ? 'Change the ticket' : 'Bus or train ticket') + '</h2><button class="x-btn" onclick="ticketClose()" aria-label="' + t('Close') + '">✕</button></div>' +
+      k.keep.map(function (f, i) { return '<div class="list-item"><div class="name">🎫 ' + t('Ticket') + ' ' + (i + 1) + '</div><button class="link" style="color:var(--red)" onclick="ticketDrop(\'keep\',' + i + ')">' + t('Delete') + '</button></div>'; }).join('') +
+      k.files.map(function (f, i) { return '<div class="list-item"><div class="name" style="overflow-wrap:anywhere">' + (f.pdf ? '📄 ' : '🖼 ') + esc(f.name) + '</div><button class="link" style="color:var(--red)" onclick="ticketDrop(\'files\',' + i + ')">' + t('Delete') + '</button></div>'; }).join('') +
+      (n < 3 ? '<input type="file" id="tkFile" class="hidden" accept="image/jpeg,image/png,image/webp,application/pdf" onchange="ticketFile(this)">' +
+        '<button class="btn' + (n ? ' ghost' : '') + '" onclick="$(\'tkFile\').click()">＋ ' + t(n ? 'Add another file' : 'Choose the ticket (photo, screenshot or PDF)') + '</button>' : '') +
+      '<div id="tkRead">' + ticketReadHtml(k) + '</div></div>' +
+      '<div class="card"><div class="grid2"><div class="field" style="margin-top:14px"><label>' + t('Type') + '</label><select id="tk-mode" class="inp"><option value="BUS">' + t('Bus') + '</option><option value="TRAIN"' + (k.mode === 'TRAIN' ? ' selected' : '') + '>' + t('Train') + '</option></select></div>' + tkField(k, 'date', 'Date of travel', 'type="date"') + '</div>' +
+      '<div class="grid2 trvRate">' + tkField(k, 'from', 'From', 'maxlength="60"') + tkField(k, 'to', 'To', 'maxlength="60"') + '</div>' +
+      '<div class="grid2 trvRate">' + tkField(k, 'amount', 'Fare', 'inputmode="decimal"') + tkField(k, 'ticketNo', 'PNR / ticket number', 'maxlength="40" autocapitalize="characters"') + '</div>' +
+      tkField(k, 'operator', 'Train or bus company', 'maxlength="60"') + tkField(k, 'purpose', 'Why did you travel?', 'maxlength="120"') +
+      '<div id="tkMsg"></div><button class="btn green" onclick="ticketSend(this)">' + t(k.id ? 'Save' : 'Send to the admin') + '</button></div>';
+  }
+  function ticketReadHtml(k) {
+    return k.reading ? '<div class="msg info"><span class="spinner"></span> ' + t('Reading the ticket…') + '</div>' : k.readMsg ? '<div class="msg ' + (k.readOk ? 'ok' : 'warn') + '">' + t(k.readMsg) + '</div>' : '';
+  }
+  function ticketClose() { if ((TRV.tk.files.length || TRV.tk.id) && !confirm(t('Close without saving?'))) return; TRV.view = 'list'; TRV.tk = null; renderTravel(TRV.data); }
+  function ticketDrop(list, i) { ticketKeep()[list].splice(i, 1); renderTicket(); }
+  function ticketFile(inp) {
+    var f = inp.files && inp.files[0], k = ticketKeep(); if (!f) return;
+    var pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), bad = function (m) { $('tkRead').innerHTML = '<div class="msg err">' + t(m) + '</div>'; };
+    if (!pdf && !/^image\//.test(f.type)) return bad('This file cannot be used. Choose a photo, a screenshot or a PDF.');
+    if (pdf && f.size > 4e6) return bad('This file is too large (more than 4 MB). Choose a smaller one or a screenshot.');
+    var fr = new FileReader();
+    fr.onerror = function () { bad('This file cannot be used. Choose a photo, a screenshot or a PDF.'); };
+    fr.onload = function () {
+      var data = String(fr.result);
+      if (pdf) return add(data.replace(/^data:[^;,]*/, 'data:application/pdf'), data);
+      var img = new Image();
+      img.onerror = fr.onerror;
+      img.onload = function () { var d = trvShrink(img, img.naturalWidth, img.naturalHeight, 2000, 0.82); add(d, d); };
+      img.src = data;
+    };
+    var add = function (data) {
+      if (TRV.tk !== k) return;
+      ticketKeep(); k.files.push({ name: f.name || 'ticket', pdf: pdf, data: data }); k.reading = true; k.readMsg = ''; renderTicket();
+      ticketText(data, pdf).then(function (text) { return readTicket(text); }).catch(function () { return {}; }).then(function (got) {
+        if (TRV.tk !== k) return; // closed meanwhile
+        ticketKeep(); k.reading = false; k.got = k.got || {};
+        var found = 0;
+        Object.keys(got).forEach(function (x) { if (!got[x]) return; if (x !== 'mode') found++; if (x === 'mode' ? !k.id : !String(k[x] || '').trim()) { k[x] = got[x]; if (x !== 'mode') k.got[x] = true; } });
+        ['amount', 'date', 'ticketNo'].forEach(function (x) { if (got[x] && !k.read[x]) k.read[x] = got[x]; });
+        k.readOk = found > 2; k.readMsg = found > 2 ? 'Read from the ticket. Please check every line.' : found ? 'Only a part could be read. Please fill in the rest.' : 'The ticket could not be read. Please fill in the details.';
+        if (S.tab === 'travel' && TRV.view === 'ticket') renderTicket();
+      });
+    };
+    fr.readAsDataURL(f);
+  }
+  function ticketSend(btn) {
+    var k = ticketKeep(), amount = parseFloat(String(k.amount).replace(/[,\s₹]/g, ''));
+    if (!trvNeed('tkMsg', [[k.files.length + k.keep.length, 'Add the ticket: a photo, a screenshot or a PDF.'], [k.date, 'Enter the date of travel.'], [k.from.trim() && k.to.trim(), 'Enter from where to where.'], [amount > 0, 'Enter the fare on the ticket.'], [k.purpose.trim(), 'Write why you travelled.']])) return;
+    trvSend(btn, 'tkMsg', false, function () {
+      return api('ticketSave', S.token, { id: k.id, mode: k.mode, date: k.date, from: k.from, to: k.to, operator: k.operator, ticketNo: k.ticketNo, amount: amount, purpose: k.purpose, files: k.files.map(function (f) { return f.data; }), keep: k.keep.map(function (f) { return f.id; }), read: k.read });
+    }, t(k.id ? 'Saved' : 'Ticket sent to the admin'));
+  }
+
+  /* ---- Reading a ticket, on this phone or computer (nothing is sent anywhere). A PDF mostly holds its text; a picture is read with Tesseract. ---- */
+  var PDF_LIB = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/', OCR_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  function loadScript(src) {
+    S.scripts = S.scripts || {};
+    return S.scripts[src] = S.scripts[src] || new Promise(function (ok, no) {
+      var e = document.createElement('script'); e.src = src; e.onload = function () { ok(); };
+      e.onerror = function () { S.scripts[src] = null; e.remove(); no(new Error(t('This could not be loaded. Check the internet connection.'))); };
+      document.head.appendChild(e);
+    });
+  }
+  /** → { text, pics } of the first pages of a PDF. */
+  function pdfPages(dataUrl, max) {
+    return loadScript(PDF_LIB + 'pdf.min.js').then(function () {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_LIB + 'pdf.worker.min.js';
+      var bin = atob(dataUrl.split(',')[1]), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+      return pdfjsLib.getDocument({ data: a, isEvalSupported: false }).promise;
+    }).then(function (doc) {
+      var out = { text: '', pics: [] }, p = Promise.resolve();
+      for (var i = 1; i <= Math.min(max, doc.numPages); i++) (function (n) {
+        p = p.then(function () { return doc.getPage(n); }).then(function (pg) {
+          return pg.getTextContent().then(function (tc) {
+            // Words of one height make one line, from left to right.
+            var rows = []; tc.items.forEach(function (w) { if (!w.str.trim()) return; var y = w.transform[5], r = rows.filter(function (x) { return Math.abs(x.y - y) < 4; })[0]; if (!r) rows.push(r = { y: y, w: [] }); r.w.push([w.transform[4], w.str]); });
+            out.text += rows.sort(function (b, c) { return c.y - b.y; }).map(function (r) { return r.w.sort(function (b, c) { return b[0] - c[0]; }).map(function (x) { return x[1]; }).join('  '); }).join('\n') + '\n';
+            var v = pg.getViewport({ scale: 1 }), c = document.createElement('canvas'), v2 = pg.getViewport({ scale: Math.min(2.5, 1400 / v.width) });
+            c.width = v2.width; c.height = v2.height;
+            return pg.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function () { out.pics.push(c.toDataURL('image/jpeg', 0.85)); });
+          });
+        });
+      })(i);
+      return p.then(function () { return out; });
+    });
+  }
+  function ticketText(data, pdf) {
+    var slow = new Promise(function (ok, no) { setTimeout(function () { no(new Error('slow')); }, 90000); });
+    var ocr = function (pic) {
+      return loadScript(OCR_LIB).then(function () { return Tesseract.createWorker('eng'); }).then(function (w) {
+        return w.recognize(pic).then(function (r) { w.terminate(); return r.data.text; }, function (e) { w.terminate(); throw e; });
+      });
+    };
+    return Promise.race([slow, pdf ? pdfPages(data, 2).then(function (p) { return p.text.replace(/\s/g, '').length > 60 ? p.text : ocr(p.pics[0]); }) : ocr(data)]);
+  }
+  /** The text of a ticket (IRCTC, redBus, state buses …) → { mode, date, from, to, operator, ticketNo, amount }; only what was found. */
+  function readTicket(text) {
+    var s = String(text || '').replace(/[\u00a0\t]/g, ' ').replace(/[–—]/g, '-'), flat = s.replace(/\s+/g, ' '), out = {}, m, lines = s.split(/\n/).map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(String);
+    out.mode = /irctc|indian rail|train (no|name)|\brailway|\buts\b|coach|\bsleeper class|quota/i.test(flat) && !/redbus|abhibus|roadways/i.test(flat) ? 'TRAIN' : /\bbus\b|redbus|abhibus|roadways|srtc|travels/i.test(flat) ? 'BUS' : '';
+    // Date: the one next to "journey", "departure" … wins; the day of booking loses.
+    var MON = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec', best = null, yr = function (y) { return y.length === 2 ? '20' + y : y; }, mo = function (x) { return pad(MON.split('|').indexOf(x.slice(0, 3).toLowerCase()) + 1); };
+    [[new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?[\\s\\-\\/.,\']*(' + MON + ')[a-z]*[\\s\\-\\/.,\']*(20\\d{2}|\\d{2})\\b', 'gi'), function (x) { return [yr(x[3]), mo(x[2]), x[1]]; }],
+      [new RegExp('\\b(' + MON + ')[a-z]*[\\s.]*(\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(20\\d{2})\\b', 'gi'), function (x) { return [x[3], mo(x[1]), x[2]]; }],
+      [/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d{2})\b/g, function (x) { return [x[3], x[2], x[1]]; }], [/\b(20\d{2})-(\d{2})-(\d{2})\b/g, function (x) { return [x[1], x[2], x[3]]; }]].forEach(function (p) {
+      while ((m = p[0].exec(flat))) {
+        var d = p[1](m), ds = d[0] + '-' + pad(+d[1]) + '-' + pad(+d[2]), dt = new Date(ds + 'T12:00:00Z'); if (isNaN(dt) || dt.toISOString().slice(0, 10) !== ds) continue;
+        var pre = flat.slice(Math.max(0, m.index - 45), m.index), last = '', k, re = /(journey|travel|depart|start date|boarding|\bdoj\b|date of)|(book|issue|print|generat|transaction|invoice|arriv|birth|valid)/gi;
+        while ((k = re.exec(pre))) last = k[1] ? 'good' : 'bad';
+        var score = last === 'good' ? 2 : last === 'bad' ? 0 : 1;
+        if (!best || score > best.score || (score === best.score && m.index < best.at)) best = { score: score, at: m.index, ds: ds };
+      }
+    });
+    if (best) out.date = best.ds;
+    // Fare
+    var cash = '[^0-9\\n]{0,28}?(?:rs\\.?|inr|₹|[%?=Zz])?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![0-9:\\/])';
+    ['total\\s*fare', 'grand\\s*total', '(?:total|net)\\s*(?:amount|payable|paid)', 'amount\\s*paid', 'total\\s*(?:price|cost)', 'fare\\s*paid', 'ticket\\s*(?:fare|price)', '\\btotal\\b', '\\bfare\\b', '\\bamount\\b'].some(function (w) {
+      var re = new RegExp(w + cash, 'gi'), x; while ((x = re.exec(flat))) { var v = parseFloat(x[1].replace(/,/g, '')); if (v >= 10 && v <= 50000) { out.amount = v; return true; } } return false;
+    });
+    if (!out.amount) { var mx = 0, rr = /(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/gi; while ((m = rr.exec(flat))) mx = Math.max(mx, parseFloat(m[1].replace(/,/g, ''))); if (mx >= 10 && mx <= 50000) out.amount = mx; }
+    // PNR / ticket number
+    m = /\bPNR\b[^0-9\n]{0,80}?\b(\d{10}|\d{3}-\d{7})\b/i.exec(flat);
+    if (m && out.mode !== 'BUS') out.ticketNo = m[1];
+    else {
+      var nr = /\b(?:PNR|UTS|ticket|booking|TIN|reference)\s*(?:no|id|number|ref|#)?[.:#\s\-\/]{0,4}(?:PNR|ticket|no|id|number)?[.:#\s\-\/]{0,4}([A-Z0-9][A-Z0-9\-\/]{4,24})\b/gi;
+      while ((m = nr.exec(flat))) if (/\d{2}/.test(m[1]) && !/^\d{1,2}[\/\-]/.test(m[1])) { out.ticketNo = m[1]; break; }
+    }
+    // From – to
+    var place = function (v) {
+      v = String(v || '').replace(/\(.*?\)/g, ' ').replace(/\(.*$/, '').replace(/\b(station|boarding|dropping|point|city|date|time|departure|arrival|journey|class|booked|pnr|seat|fare|quota|start)\b.*$/i, '').replace(/[^A-Za-z .&]/g, ' ').replace(/\s+/g, ' ').trim();
+      return v.length > 2 && v.length < 41 && !/^(the|your|you|be|go|get|see|our|a|an|to|from|name)\b/i.test(v) ? v.replace(/\S+/g, function (w) { return w === w.toUpperCase() && w.length > 2 ? w.charAt(0) + w.slice(1).toLowerCase() : w; }) : '';
+    }, pair = function (a, b) { a = place(a); b = place(b); if (!out.from && a && b && a.toLowerCase() !== b.toLowerCase()) { out.from = a; out.to = b; } };
+    lines.forEach(function (l, i) {
+      if ((m = /\b(?:booked )?from\b\s*[:\-]?\s*([A-Za-z][A-Za-z .()\/]{2,45}?)\s+to\b\s*[:\-]?\s*([A-Za-z][A-Za-z .()\/]{2,45})/i.exec(l))) pair(m[1], m[2]);
+      // IRCTC: the headings "Booked From … Boarding At … To" stand above the names of the stations, each with its code in brackets.
+      else if (/booked from/i.test(l) && lines[i + 1] && (m = lines[i + 1].match(/[A-Za-z][A-Za-z .]+?\s*\([A-Z]{2,5}\)/g)) && m.length > 1) pair(m[0], m[m.length - 1]);
+    });
+    if (!out.from) { var fr = /(?:^|\n)\s*(?:from|source|origin|boarding(?: point)?)\s*[:\-]\s*([A-Za-z][^\n,:]{2,45})/i.exec(s), tt = /(?:^|\n|\s{2,})\s*(?:to|destination|dropping(?: point)?)\s*[:\-]\s*([A-Za-z][^\n,:]{2,45})/i.exec(s); if (fr && tt) pair(fr[1].split(/ {2,}/)[0], tt[1].split(/ {2,}/)[0]); }
+    if (!out.from) lines.some(function (l) { if ((m = /^([A-Za-z][A-Za-z .()]{2,30}?)\s*(?:→|➔|➜|=>|->|>|\bto\b|\s-\s)\s*([A-Za-z][A-Za-z .()]{2,30})(?=$|[,|]|\s\d|\s{2})/i.exec(l)) && l.length < 90) pair(m[1], m[2]); return !!out.from; });
+    // Train or bus company
+    if ((m = /\b(\d{5})\s*[\/\-]\s*([A-Z](?:[A-Z.]| (?! )){2,28})/.exec(s))) out.operator = m[1] + ' ' + m[2].trim();
+    else if ((m = lines.filter(function (l) { return /travels|roadways|transport|srtc|bus service|tours/i.test(l) && l.length < 70; })[0])) out.operator = m.replace(/^.*?(?:operator|travels name)\s*[:\-]\s*/i, '').split(/ {2,}|[|:]/)[0].trim().slice(0, 60);
+    Object.keys(out).forEach(function (x) { if (!out[x]) delete out[x]; });
+    return out;
+  }
+
+  /* ---------------- Trips & travel: for the admin ---------------- */
+  function loadAdminTravel(ym) { S.admin.trvYm = ym || S.admin.trvYm || ymNow(); adminFetch('travel' + S.admin.trvYm, 'adminTravel', [S.admin.trvYm], renderAdminTravel); }
+  function trvView(v) { S.admin.trvView = v; renderAdminTravel(S.trvA); }
+  function trvBy(r, f) { return r.list.filter(f); }
+  function renderAdminTravel(r) {
+    S.trvA = r; S.trvPick = S.trvPick || {};
+    var cur = r.currency, v = S.admin.trvView || 'check', desk = isDesk(), pend = trvBy(r, function (c) { return c.status === 'PENDING'; }), run = trvBy(r, function (c) { return c.status === 'RUNNING'; }), due = trvBy(r, trvUnpaid);
+    if (S.home) { S.home.travelWaiting = trvBy(r, function (c) { return c.canEdit && (c.status === 'PENDING' || (c.status === 'APPROVED' && c.askedAt)); }).length; if (S.dash) S.dash.travel = S.home.travelWaiting; trvBadge(); }
+    var tabs = [['check', 'To check (' + pend.length + ')'], ['pay', 'To pay (' + money(trvSum(due, function () { return true; }), cur) + ')'], ['all', 'All trips'], ['people', 'People & rate']];
+    var html = (desk ? '<div class="dk" style="max-width:1000px"><div class="dtool" style="margin:0"><div class="dtabs">' : '<div class="tabs">') + tabs.map(function (x) { return '<button class="' + (v === x[0] ? 'on' : '') + '" onclick="trvView(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + (desk ? '</div></div>' : '</div>');
+    html += v === 'pay' ? trvPayHtml(r, due) : v === 'all' ? trvAllHtml(r) : v === 'people' ? trvPeopleHtml(r) : trvCheckHtml(r, pend, run);
+    adminBody(html + (desk ? '</div>' : ''));
+    var on = document.querySelector('#adminBody .tabs .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 40; // the chosen one in view on a narrow phone
+  }
+  function trvRow(c, cur) {
+    return '<div class="list-item" style="cursor:pointer" data-q="' + esc((c.name + ' ' + c.empId).toLowerCase()) + '" onclick="trvAdminOpen(\'' + esc(c.id) + '\')"><div style="min-width:0"><div class="name">' + trvIcon(c) + ' ' + esc(c.name) + '</div><div>' + trvTitle(c) + '</div><div class="sub">' + trvSub(c, cur) + '</div>' + trvFlags(c) + '</div>' +
+      '<div class="right">' + trvAmount(c, cur) + '<div style="margin-top:4px">' + trvStatus(c) + '</div></div></div>';
+  }
+  function trvCheckHtml(r, pend, run) {
+    var ok = pend.filter(function (c) { return c.kind === 'LOCAL' && !c.flags.length && c.canEdit && c.asked > 0; }), cur = r.currency, rest = pend.filter(function (c) { return ok.indexOf(c) < 0; });
+    var html = '<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Without a warning (' + ok.length + ')</h2>' + infoQ('Bike trips where the km on the meter fit the map, with no other warning. They can be approved together at the amount asked for. Tickets are always opened one by one.') + '</div>';
+    html += ok.length ? ok.map(function (c) { return trvRow(c, cur); }).join('') + '<button class="btn green" onclick="trvOkAll(this)">✓ Approve all ' + ok.length + ' (' + money(trvSum(ok, function () { return true; }), cur) + ')</button>' : '<p class="muted" style="margin:10px 0 0">None.</p>';
+    html += '</div><div class="card"><h2>Look at these (' + rest.length + ')</h2>' + (rest.length ? rest.map(function (c) { return trvRow(c, cur); }).join('') : '<p class="muted" style="margin:0">Nothing waiting.</p>') + '</div>';
+    if (run.length) html += '<div class="card"><h2>On the way now (' + run.length + ')</h2>' + run.map(function (c) { return trvRow(c, cur); }).join('') + '</div>';
+    return html;
+  }
+  function trvPayHtml(r, due) {
+    var cur = r.currency, by = {}, order = [];
+    due.forEach(function (c) { if (!by[c.empId]) { by[c.empId] = []; order.push(c.empId); } by[c.empId].push(c); });
+    order.sort(function (a, b) { var q = function (k) { return by[k].some(function (c) { return c.askedAt; }) ? 0 : 1; }; return q(a) - q(b); });
+    var html = '<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Approved, not paid yet</h2>' + infoQ('Approved money goes with the salary of its month as its own line, outside PF. For people who may ask for it, or whom you pay in between, use <b>Mark as paid</b>: it then leaves the salary. Locking the month counts everything in it as paid.') + '</div>';
+    if (!order.length) html += '<p class="muted" style="margin:10px 0 0">Nothing to pay.</p>';
+    order.forEach(function (id) {
+      var l = by[id], asked = l.filter(function (c) { return c.askedAt; }), ms = {}; l.forEach(function (c) { ms[c.payMonth ? 'with the salary of ' + c.payLabel : 'directly, when asked'] = 1; });
+      html += '<div class="list-item" style="display:block"><div class="row"><div><div class="name">' + esc(l[0].name) + ' <span class="muted" style="font-weight:400">' + esc(id) + '</span></div><div class="sub">' + l.length + ' trip(s) · ' + esc(Object.keys(ms).join(' / ')) + '</div>' +
+        (asked.length ? '<span class="chip s-LATE">🙋 asked on ' + esc(fmtShort(asked[0].askedAt.slice(0, 10))) + '</span>' : '') + '</div><div class="right"><b>' + money(trvSum(l, function () { return true; }), cur) + '</b></div></div>' +
+        (l[0].canEdit ? '<div class="btns"><button class="btn small green" onclick="trvPay(\'' + esc(id) + '\')">Mark as paid</button><button class="btn small ghost" onclick="trvPerList(\'' + esc(id) + '\')">Show trips</button></div>' : '') + '</div>';
+    });
+    var paid = trvBy(r, function (c) { return c.status === 'PAID'; });
+    html += '</div><div class="card"><h2>Paid: trips of ' + esc(r.label) + '</h2>' + trvMonthNav(r) + (paid.length ? paid.map(function (c) {
+      return '<div class="list-item"><div><div class="name">' + trvIcon(c) + ' ' + esc(c.name) + '</div><div class="sub">' + trvSub(c, cur) + '</div><div class="sub">' + (c.withSalary ? 'With the salary of ' + esc(c.payLabel) : esc(fmtDate(c.paidAt.slice(0, 10))) + ' by ' + esc(c.paidBy)) + '</div></div><div class="right"><b>' + money(c.approved, cur) + '</b>' +
+        (!c.withSalary && c.canEdit ? '<div><button class="link" onclick="trvUnpay(\'' + esc(c.id) + '\')">Undo</button></div>' : '') + '</div></div>';
+    }).join('') : '<p class="muted" style="margin:10px 0 0">None.</p>') + '</div>';
+    return html;
+  }
+  function trvMonthNav(r) { return '<div class="month-nav"><button onclick="loadAdminTravel(\'' + ymShift(r.ym, -1) + '\')" aria-label="Previous month">‹</button><h2>' + esc(r.label) + '</h2><button onclick="loadAdminTravel(\'' + ymShift(r.ym, 1) + '\')" aria-label="Next month">›</button></div>'; }
+  function trvAllHtml(r) {
+    var l = trvBy(r, function (c) { return c.date.slice(0, 7) === r.ym; }), cur = r.currency, okd = function (c) { return c.status === 'APPROVED' || c.status === 'PAID'; };
+    return '<div class="card">' + trvMonthNav(r) + '<div class="kv" style="margin:12px 0"><div><b>' + l.length + '</b><span>Trips and tickets</span></div><div><b>' + num(l.reduce(function (n, c) { return n + (c.kind === 'LOCAL' ? c.km : 0); }, 0)) + '</b><span>Km by bike</span></div><div><b>' + money(trvSum(l, okd), cur) + '</b><span>Approved</span></div></div>' +
+      searchBox() + (l.length ? l.map(function (c) { return trvRow(c, cur); }).join('') : '<p class="muted">No trips in this month.</p>') + '</div>';
+  }
+  function trvPeopleHtml(r) {
+    var cur = r.currency, line = function (p) {
+      var what = [p.local ? '🏍 bike trips' : '', p.intercity ? '🎫 bus / train' : ''].filter(String).join(' · ');
+      return '<div class="list-item" data-q="' + esc((p.name + ' ' + p.id).toLowerCase()) + '"><div><div class="name">' + esc(p.name) + ' <span class="muted" style="font-weight:400">' + esc(p.id) + '</span></div>' + (p.chosen ? '<div class="sub">' + what + ' · paid ' + ({ MONTHLY: 'with the salary', ASK: 'when asked', BOTH: 'with the salary or when asked' }[p.pay]) + (p.limit ? ' · up to ' + money(p.limit, cur) + ' a month' : '') + (p.bike ? ' · ' + esc(p.bike) : '') + '</div>' : '') + '</div>' +
+        (p.canEdit ? '<button class="btn small ghost" onclick="trvPerson(\'' + esc(p.id) + '\')">' + (p.chosen ? 'Change' : '＋ Add') + '</button>' : '') + '</div>';
+    }, yes = r.people.filter(function (p) { return p.chosen; }), no = r.people.filter(function (p) { return !p.chosen; });
+    var html = '<div class="card"><div class="row"><h2 style="margin:0">Rate for a bike</h2>' + infoQ('A new rate counts for trips from the chosen day on. Trips that have already ended keep the rate they were counted with.') + '</div><div style="font-size:26px;font-weight:800;margin:8px 0">' + money(r.rate, cur) + ' <span class="muted" style="font-size:15px;font-weight:400">per km</span></div>' +
+      '<div class="grid2 trvRate"><div class="field"><label>New rate per km</label><input id="tvRate" class="inp" inputmode="decimal"></div><div class="field"><label>From</label><input id="tvFrom" class="inp" type="date" value="' + esc(r.today) + '"></div></div><div id="tvRateMsg"></div><button class="btn" onclick="trvSaveRate(this)">Save the rate</button>' +
+      (r.rates.length ? '<p class="muted small" style="margin:10px 0 0">' + r.rates.map(function (x) { return money(x.rate, cur) + ' from ' + esc(fmtDate(x.from)) + ' (' + esc(x.by.replace(/^\S+ /, '')) + ')'; }).join('<br>') + '<br>' + money(r.defaultRate, cur) + ' before that</p>' : '') + '</div>';
+    html += '<div class="card"><h2>Who may enter trips (' + yes.length + ')</h2>' + searchBox() + yes.map(line).join('') + (no.length ? '<p class="muted small" style="margin:14px 0 4px"><b>Other employees</b></p>' + no.map(line).join('') : '') + '</div>';
+    html += '<div class="card"><div class="row"><h2 style="margin:0">🗺 Km by road</h2>' + infoQ('With a Google Maps key the app compares the meter with the km by road through all stops. Without it, it can only compare with the straight lines between the stops, which finds big differences but not small ones. The key needs the <b>Routes API</b> and billing switched on in Google Cloud.') + '</div>' +
+      '<div class="msg ' + (r.mapKey ? 'ok">✓ On: checked with Google Maps.' : 'warn">Off: checked with straight lines only. ' + (r.superAdmin ? '' : 'A super admin can switch it on.')) + '</div>' +
+      (r.superAdmin ? '<div class="field"><label>Google Maps key</label><input id="tvKey" class="inp" autocomplete="off" spellcheck="false" placeholder="' + (r.mapKey ? 'Saved. Paste another one to replace it' : 'Paste the key here') + '"></div><div id="tvKeyMsg"></div><div class="btns"><button class="btn" onclick="trvSaveKey(this)">Test and save</button>' + (r.mapKey ? '<button class="btn soft-red" onclick="trvSaveKey(this,true)">Remove</button>' : '') + '</div>' : '') + '</div>';
+    return html;
+  }
+
+  /** Every change by the admin: the answer is the whole screen again. */
+  function trvDo(btn, msgId, args, done) {
+    var label = btn && btn.innerHTML; if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+    return api.apply(null, [args[0], S.token].concat(args.slice(1), [S.admin.trvYm])).then(function (r) { closeModal(); S.viewCache['travel' + r.ym] = JSON.stringify(r); if (S.tab === 'admin' && S.admin.tab === 'travel') renderAdminTravel(r); toast(done); })
+      .catch(function (e) { if (btn) { btn.disabled = false; btn.innerHTML = label; } var b = $(msgId); if (b) b.innerHTML = errBox(e); else toast(e.message); });
+  }
+  function trvAdminOpen(id) {
+    var r = S.trvA, c = r.list.filter(function (x) { return x.id === id; })[0]; if (!c) return;
+    var open = c.canEdit && ['PENDING', 'APPROVED', 'REJECTED'].indexOf(c.status) >= 0, cur = r.currency, html = '<div class="row"><b>' + esc(c.name) + ' <span class="muted" style="font-weight:400">' + esc(c.empId) + '</span></b><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' + trvDetailHtml(c, cur);
+    if (c.decidedBy) html += '<p class="muted small" style="margin:8px 0 0">' + (c.status === 'REJECTED' ? 'Rejected' : 'Approved') + ' by ' + esc(c.decidedBy.replace(/^\S+ /, '')) + ', ' + esc(c.decidedAt) + '</p>';
+    if (!open) return openModal(html + (c.canEdit ? '' : '<p class="muted small">Only a super admin can decide on this one.</p>'));
+    if (c.kind === 'INTERCITY') html += '<details style="margin-top:12px"><summary class="link" style="cursor:pointer">✏️ Correct the details</summary><div class="grid2"><div class="field"><label>Type</label><select id="ta-mode" class="inp"><option value="BUS">Bus</option><option value="TRAIN"' + (c.mode === 'TRAIN' ? ' selected' : '') + '>Train</option></select></div><div class="field"><label>Date</label><input id="ta-date" type="date" class="inp" value="' + esc(c.date) + '"></div></div>' +
+      '<div class="grid2"><div class="field"><label>From</label><input id="ta-from" class="inp" value="' + esc(c.from) + '"></div><div class="field"><label>To</label><input id="ta-to" class="inp" value="' + esc(c.to) + '"></div></div><div class="grid2"><div class="field"><label>Ticket number</label><input id="ta-ticketNo" class="inp" value="' + esc(c.ticketNo) + '"></div><div class="field"><label>Bus / train</label><input id="ta-operator" class="inp" value="' + esc(c.operator) + '"></div></div>' +
+      '<button class="btn small ghost" style="margin-top:10px" onclick="trvDecide(\'' + esc(id) + '\',\'details\',this)">Save the details only</button></details>';
+    var byMap = c.kind === 'LOCAL' && c.mapHow === 'ROAD' && c.flags.indexOf('MAP_DIFF') >= 0 ? Math.round((c.mapKm * c.rate + c.extra) * 100) / 100 : 0;
+    html += '<div class="field"><label>Approved amount</label><input id="taAmt" class="inp" inputmode="decimal" value="' + esc(c.approved !== null ? c.approved : c.asked) + '"></div>' + (byMap ? '<button class="link" style="margin-top:6px" onclick="$(\'taAmt\').value=' + byMap + '">Use the km by road: ' + money(byMap, cur) + '</button>' : '') +
+      '<div class="field"><label>Note for the employee' + (c.status === 'PENDING' ? ' (needed to reject)' : '') + '</label><input id="taRemark" class="inp" maxlength="200" value="' + esc(c.remark) + '"></div><div id="taMsg"></div>' +
+      '<div class="btns"><button class="btn green" onclick="trvDecide(\'' + esc(id) + '\',\'approve\',this)">' + (c.status === 'APPROVED' ? 'Save the amount' : 'Approve') + '</button>' + (c.status !== 'REJECTED' ? '<button class="btn soft-red" onclick="trvDecide(\'' + esc(id) + '\',\'reject\',this)">Reject</button>' : '') + '</div>' +
+      (c.status !== 'PENDING' ? '<p class="center" style="margin:12px 0 0"><button class="link" onclick="trvDecide(\'' + esc(id) + '\',\'reopen\',this)">Put it back to "to check"</button></p>' : '');
+    openModal(html);
+  }
+  function trvDecide(id, action, btn) {
+    var x = { action: action, amount: parseFloat(String($('taAmt').value).replace(/[,\s₹]/g, '')), remark: $('taRemark').value };
+    if ($('ta-date')) x.ticket = { mode: $('ta-mode').value, date: $('ta-date').value, from: $('ta-from').value, to: $('ta-to').value, ticketNo: $('ta-ticketNo').value, operator: $('ta-operator').value };
+    if (action === 'approve' && !trvNeed('taMsg', [[x.amount > 0, 'Enter the amount to approve. To pay nothing, reject it.']])) return;
+    if (action === 'reject' && !trvNeed('taMsg', [[x.remark.trim(), 'Write the reason: the employee sees it.']])) return;
+    trvDo(btn, 'taMsg', ['adminTravelDecide', id, x], { approve: 'Approved', reject: 'Rejected', reopen: 'Back in the list to check', details: 'Saved' }[action]);
+  }
+  function trvOkAll(btn) {
+    var l = S.trvA.list.filter(function (c) { return c.status === 'PENDING' && c.kind === 'LOCAL' && !c.flags.length && c.canEdit && c.asked > 0; });
+    trvDo(btn, '', ['adminTravelOkAll', l.map(function (c) { return c.id; })], l.length + ' approved');
+  }
+  function trvPerList(id) { openModal('<div class="row"><h2 style="margin:0">' + esc(trvDue(id)[0].name) + '</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' + trvDue(id).map(function (c) { return trvRow(c, S.trvA.currency); }).join('')); }
+  function trvDue(id) { return S.trvA.list.filter(function (c) { return c.empId === id && trvUnpaid(c); }); }
+  function trvPay(id) {
+    var l = trvDue(id), cur = S.trvA.currency;
+    openModal('<h2 style="margin-top:0">Pay ' + esc(l[0].name) + '</h2>' + l.map(function (c) { return '<label class="list-item" style="cursor:pointer"><span><input type="checkbox" class="tpk" value="' + esc(c.id) + '" checked onchange="trvPaySum()"> ' + trvIcon(c) + ' ' + trvTitle(c) + '<br><span class="sub">' + trvSub(c, cur) + '</span></span><b>' + money(c.approved, cur) + '</b></label>'; }).join('') +
+      '<div class="pay-line total"><span>Paid now</span><span id="tpSum"></span></div><div class="field"><label>How (cash, UPI …)</label><input id="tpNote" class="inp" maxlength="60"></div><div class="msg info">It will not be paid again with the salary.</div><div id="tpMsg"></div><div class="btns"><button class="btn green" onclick="trvPayGo(this)">It is paid</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>');
+    trvPaySum();
+  }
+  function trvPaySum() { var ids = checkedValues('tpk'); $('tpSum').textContent = money(trvSum(S.trvA.list, function (c) { return ids.indexOf(c.id) >= 0; }), S.trvA.currency); }
+  function trvPayGo(btn) { var ids = checkedValues('tpk'); if (!trvNeed('tpMsg', [[ids.length, 'Choose what was paid.']])) return; trvDo(btn, 'tpMsg', ['adminTravelPaid', ids, false, $('tpNote').value], 'Saved as paid'); }
+  function trvUnpay(id) { if (confirm('This was not paid after all? It goes back to "To pay".')) trvDo(null, '', ['adminTravelPaid', [id], true, ''], 'Back in "To pay"'); }
+  function trvPerson(id) {
+    var p = S.trvA.people.filter(function (x) { return x.id === id; })[0], ck = function (k, label, on) { return '<label class="list-item" style="cursor:pointer;justify-content:flex-start"><input type="checkbox" id="tv-' + k + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
+    openModal('<h2 style="margin-top:0">' + esc(p.name) + '</h2>' + ck('local', '🏍 Bike trips', p.chosen ? p.local : true) + ck('intercity', '🎫 Bus and train tickets', p.intercity) +
+      '<div class="field"><label>Paid</label><select id="tv-pay" class="inp">' + [['BOTH', 'With the salary, or earlier when asked'], ['MONTHLY', 'With the salary only'], ['ASK', 'Only when asked (never with the salary)']].map(function (o) { return '<option value="' + o[0] + '"' + (p.pay === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="grid2"><div class="field"><label>Bike trips: limit a month ' + infoQ('A trip that goes over the limit is not refused. It gets a warning, and you decide. Empty = no limit.') + '</label><input id="tv-limit" class="inp" inputmode="decimal" placeholder="no limit" value="' + esc(p.limit || '') + '"></div><div class="field"><label>Bike number</label><input id="tv-bike" class="inp" maxlength="20" value="' + esc(p.bike) + '"></div></div>' +
+      '<div id="tvMsg"></div><div class="btns"><button class="btn green" onclick="trvSavePerson(\'' + esc(id) + '\',this)">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>');
+  }
+  function trvSavePerson(id, btn) { trvDo(btn, 'tvMsg', ['adminTravelPerson', id, { local: $('tv-local').checked, intercity: $('tv-intercity').checked, pay: $('tv-pay').value, limit: $('tv-limit').value.replace(/[,\s₹]/g, ''), bike: $('tv-bike').value }], 'Saved'); }
+  function trvSaveRate(btn) {
+    var v = parseFloat($('tvRate').value), from = $('tvFrom').value; if (!trvNeed('tvRateMsg', [[v > 0, 'Enter the rate per km.'], [from, 'Choose from which day it counts.']])) return;
+    trvDo(btn, 'tvRateMsg', ['adminTravelRate', v, from], 'Rate saved');
+  }
+  function trvSaveKey(btn, remove) {
+    var key = remove ? '' : $('tvKey').value.trim(); if (remove ? !confirm('Remove the key? Trips are then checked with straight lines only.') : !trvNeed('tvKeyMsg', [[key, 'Paste the key first.']])) return;
+    trvDo(btn, 'tvKeyMsg', ['adminTravelKey', key], remove ? 'Removed' : 'The key works and is saved');
+  }
+  function trvBadge() { var h = S.home; if (!h) return; var n = h.adminMissed || h.travelWaiting; $('adminBadge').textContent = h.adminMissed ? '!' : h.travelWaiting || ''; $('adminBadge').classList.toggle('hidden', !n); }
+
   /* ---------------- Admin ---------------- */
   var ADMIN_TABS = [
     { key: 'mark', label: 'Mark Attendance', perm: 'markOthers', load: function () { loadProxy(); } },
@@ -2888,6 +3577,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     { key: 'entries', label: 'Entries', perm: 'editAttendance', load: function () { loadEntries(); } },
     { key: 'staff', label: 'Employees', perm: 'manageEmployees', load: function () { loadStaff(); } },
     { key: 'advances', label: 'Advances', perm: 'manageAdvances', load: function () { loadAdvances(); } },
+    { key: 'travel', label: 'Trips & travel', perm: 'manageTravel', load: function () { loadAdminTravel(); } },
     { key: 'holidays', label: 'Holidays', perm: 'manageHolidays', load: function () { loadHolidays(S.admin.holYear || ymNow().slice(0, 4)); } },
     { key: 'pf', label: 'PF Setup', perm: 'editPf', load: function () { loadAdminPf(); } },
     { key: 'admins', label: 'Admins', perm: 'superAdmin', load: function () { loadAdmins(); } },
@@ -3373,7 +4063,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     btn.disabled = true;
     api('adminClearMissed', S.token, x.empId, x.date, t, '').then(function (r) {
       toast('Cleared'); renderAdminToday(r);
-      if (S.home) { S.home.adminMissed = r.missed.length; $('adminBadge').classList.toggle('hidden', !r.missed.length); }
+      if (S.home) { S.home.adminMissed = r.missed.length; trvBadge(); }
     }).catch(function (e) { btn.disabled = false; toast(e.message); });
   }
 
@@ -3640,6 +4330,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       (t.purchases ? payLine('Purchases & debits', '− ' + money(t.purchases, cur), 'red') : '') +
       (t.advance ? payLine('Advances recovered', '− ' + money(t.advance, cur), 'red') : '') +
       (t.pfEmployee ? payLine('PF employee share', '− ' + money(t.pfEmployee, cur), 'red') : '') +
+      (t.travel ? payLine('Trips & travel', '+ ' + money(t.travel, cur), 'green') : '') +
       '</div></div>';
 
     // PF
@@ -3732,13 +4423,13 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       html += '<div class="list-item" data-q="' + esc((e.name + ' ' + e.id).toLowerCase()) + '" onclick="openEmployee(\'' + esc(e.id) + '\',\'' + ym + '\')" style="cursor:pointer">' +
         '<div><div class="name">' + esc(e.name) + ' <span class="muted" style="font-weight:400">' + esc(e.id) + '</span></div>' +
         '<div class="sub">P ' + e.present + ' · ½ ' + e.halfDay + ' · A ' + (e.absent + e.notJoined) + ' · Late ' + e.late + ' · OT ' + mins(e.otMin) + (e.pf ? ' · <span class="chip s-PF">PF</span>' : '') + '</div>' +
-        (e.advance || e.arrears || e.purchaseDed ? '<div class="sub">' + [e.advance ? 'Advance − ' + money(e.advance, cur) : '',
+        (e.advance || e.arrears || e.purchaseDed || e.travel ? '<div class="sub">' + [e.advance ? 'Advance − ' + money(e.advance, cur) : '',
           e.purchaseDed ? 'Purchases − ' + money(e.purchaseDed, cur) : '',
-          e.arrears ? '<b style="color:var(--green)">Arrears + ' + money(e.arrears, cur) + '</b>' : ''].filter(String).join(' · ') + '</div>' : '') +
+          e.arrears ? '<b style="color:var(--green)">Arrears + ' + money(e.arrears, cur) + '</b>' : '', e.travel ? '<b style="color:var(--green)">Trips + ' + money(e.travel, cur) + '</b>' : ''].filter(String).join(' · ') + '</div>' : '') +
         (e.missedCheckouts ? '<div class="sub" style="color:var(--red)">⚠ ' + e.missedCheckouts + ' missed check-out(s)</div>' : '') + '</div>' +
         '<div class="right"><b>' + money(e.net, cur) + '</b>' + (e.pf
           ? (e.bank !== undefined ? '<div class="sub">🏦 ' + money(e.bank, cur) + ' · 💵 ' + money(e.cash, cur) + '</div>' : '') + '<div class="sub">PF ' + money(e.pfEmployee, cur) + ' + ' + money(e.pfEmployer, cur) + '</div>'
-          : '<div class="sub">− ' + money(e.deduction, cur) + ' / + ' + money((e.otPay || 0) + (e.offDayPay || 0) + (e.arrears || 0), cur) + '</div>') + '</div></div>';
+          : '<div class="sub">− ' + money(e.deduction, cur) + ' / + ' + money((e.otPay || 0) + (e.offDayPay || 0) + (e.arrears || 0) + (e.travel || 0), cur) + '</div>') + '</div></div>';
     });
     html += '<div class="pay-line total"><span>Total payroll</span><span>' + money(total, cur) + '</span></div></div>';
     adminBody(html);
@@ -5173,16 +5864,16 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     ['Overview', [{ k: 'dash', ic: '🏠', l: 'Dashboard', p: 'viewToday' }, { k: 'live', ic: '🟢', l: 'Live attendance', p: 'viewToday' }]],
     ['Attendance', [{ k: 'a:today', ic: '📋', l: 'Daily register', p: 'viewToday' }, { k: 'a:mark', ic: '📷', l: 'Mark attendance', p: 'markOthers' },
       { k: 'a:requests', ic: '📝', l: 'Requests', p: ['approveRequests', 'manageAdvances'], badge: 'req' }, { k: 'a:entries', ic: '✏️', l: 'Entries', p: 'editAttendance' }]],
-    ['Payroll', [{ k: 'a:payroll', ic: '💰', l: 'Payroll', p: 'viewPayroll' }, { k: 'a:advances', ic: '💳', l: 'Advances & purchases', p: 'manageAdvances' },
+    ['Payroll', [{ k: 'a:payroll', ic: '💰', l: 'Payroll', p: 'viewPayroll' }, { k: 'a:advances', ic: '💳', l: 'Advances & purchases', p: 'manageAdvances' }, { k: 'a:travel', ic: '🏍', l: 'Trips & travel', p: 'manageTravel', badge: 'trv' },
       { k: 'a:summary', ic: '📊', l: 'Monthly summary', p: 'viewSummary' }, { k: 'a:pf', ic: '🏛', l: 'PF setup', p: 'editPf' }]],
     ['People', [{ k: 'a:staff', ic: '👥', l: 'Employees', p: 'manageEmployees' }, { k: 'a:holidays', ic: '🎉', l: 'Holidays & short days', p: 'manageHolidays' },
       { k: 'a:admins', ic: '🛡', l: 'Admins & speed', p: 'superAdmin' }, { k: 'a:log', ic: '🕘', l: 'Activity log', p: 'superAdmin' }]],
-    ['Me', [{ k: 'home', ic: '⏱', l: 'My attendance', me: 1 }, { k: 'month', ic: '📅', l: 'My month', me: 1 }, { k: 'requests', ic: '✉️', l: 'My requests', me: 1 }]]
+    ['Me', [{ k: 'home', ic: '⏱', l: 'My attendance', me: 1 }, { k: 'month', ic: '📅', l: 'My month', me: 1 }, { k: 'requests', ic: '✉️', l: 'My requests', me: 1 }, { k: 'travel', ic: '🛵', l: 'My trips', me: 1, trv: 1 }]]
   ];
   function dItems() {
     var guard = S.home && S.home.guard, out = [];
     DNAV.forEach(function (g) {
-      var items = g[1].filter(function (i) { return guard ? i.k === 'a:mark' : i.me ? true : can(i.p); });
+      var items = g[1].filter(function (i) { return guard ? i.k === 'a:mark' : i.trv ? !!(S.home && S.home.travel) : i.me ? true : can(i.p); });
       if (items.length) out.push([g[0], items]);
     });
     return out;
@@ -5218,7 +5909,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       html += '<div class="grp">' + esc(t(g[0])) + '</div>';
       g[1].forEach(function (i) {
         if (i.k === key) cur = i;
-        var np = i.badge === 'req' && S.dash && S.dash.requests ? S.dash.requests.total : 0, bd = np ? '<span class="bd">' + np + '</span>' : '';
+        var np = i.badge === 'req' && S.dash && S.dash.requests ? S.dash.requests.total : i.badge === 'trv' && S.home ? S.home.travelWaiting || 0 : 0, bd = np ? '<span class="bd">' + np + '</span>' : '';
         html += '<a class="' + (i.k === key ? 'on' : '') + '" title="' + esc(t(i.l)) + '" onclick="dgo(\'' + i.k + '\')"><span class="ic">' + i.ic + '</span><span class="lbl">' + esc(t(i.l)) + '</span>' + bd + '</a>';
       });
     });
@@ -5235,7 +5926,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       '<button class="tbtn" onclick="openChangePin()" title="Change PIN">🔑 PIN</button><button class="tbtn" onclick="doLogout()" title="Logout">⏻</button></div>';
     // Phone screens laid out in two columns; desktop pages (class dk) use the full width.
     var c = $('content');
-    c.classList.toggle('mine', S.tab === 'home' || S.tab === 'month' || S.tab === 'requests');
+    c.classList.toggle('mine', S.tab === 'home' || S.tab === 'month' || S.tab === 'requests' || S.tab === 'travel');
     if (S.tab !== 'admin') c.classList.toggle('cols', S.tab !== 'dash' && S.tab !== 'live'); // admin screens: set by adminBody()
   }
   function deskCollapse() {
@@ -5421,6 +6112,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
     var att = [];
     if (td.missed && td.missed.length) att.push(['da-red', '⏰', td.missed.length + ' missed check-out(s)', 'Clear them' + (r.prev && !r.prev.locked ? ' before ' + esc(r.prev.label) + ' locks' : ''), "dgo('a:today')"]);
     if (r.requests && r.requests.total) att.push(['da-amber', '📝', r.requests.total + ' request(s) waiting', [r.requests.leave ? r.requests.leave + ' leave' : '', r.requests.correction ? r.requests.correction + ' correction' : '', r.requests.advance ? r.requests.advance + ' advance' : ''].filter(String).join(' · '), "dgo('a:requests')"]);
+    if (r.travel) att.push(['da-amber', '🏍', r.travel + ' trip(s) or ticket(s) waiting', 'To approve, or asked to be paid', "dgo('a:travel')"]);
     if (c.flagged) att.push(['da-red', '⚠', c.flagged + ' suspicious check-in(s)', 'Check their selfies in the Daily register', "dgo('a:today')"]);
     if (r.prev && r.prev.autoLock && r.prev.autoLock.waiting) att.push(['da-red', '🔒', 'Automatic lock of ' + esc(r.prev.label) + ' is waiting', esc(r.prev.autoLock.waiting), "dgo('a:payroll')"]);
     if (r.birthdays && r.birthdays.length) att.push(['da-green', '🎂', 'Birthday today: ' + esc(r.birthdays.join(', ')), 'Wishes show on everyone\'s app', '']);
@@ -5578,7 +6270,8 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       m('advOwed', 'Advance owed', { v: advOwed, f: function (e) { var o = advOwed(e); return o ? '<span style="color:var(--blue);font-weight:600">' + money(o, cur) + '</span>' : '–'; } }),
       m('advance', 'Advance (this month)', { v: advWanted, f: function (e) { var w = advWanted(e); return w ? '<span style="color:var(--red)">− ' + money(w, cur) + '</span>' : '–'; } }),
       m('purchaseDed', 'Purchases', { v: function (e) { return Number(e.purchases) || Number(e.purchaseDed) || 0; },
-        f: function (e) { var x = Number(e.purchases) || Number(e.purchaseDed) || 0; return x ? '<span style="color:var(--red)">− ' + money(x, cur) + '</span>' : '–'; } })
+        f: function (e) { var x = Number(e.purchases) || Number(e.purchaseDed) || 0; return x ? '<span style="color:var(--red)">− ' + money(x, cur) + '</span>' : '–'; } }),
+      m('travel', 'Trips & travel', { def: r.rows.some(function (e) { return e.travel; }), f: function (e) { return e.travel ? '<span style="color:var(--green)">+ ' + money(e.travel, cur) + '</span>' : '–'; } })
     ];
     if (split) cols.push(m('bank', 'In bank'), m('cash', 'In cash'));
     cols.push(m('net', 'Total salary', { fixed: true, v: payPlanned, sumF: function (x) { return smoney(x, cur); }, p: function (e) { return smoney(payPlanned(e), cur); },
@@ -5629,7 +6322,7 @@ html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hove
       (e.pf ? pl('PF Employee' + (e.pfPaidDays !== undefined ? ' (' + num(e.pfPaidDays) + '/' + e.daysInMonth + ' days)' : ''), '− ' + money(e.pfEmployee, cur), 'red') +
         (e.pfEmployerDed !== undefined ? pl('PF Employer', '− ' + money(e.pfEmployer, cur), 'red') : '') : '') +
       ((e.purchases || e.purchaseDed) ? pl('Purchases', '− ' + money(e.purchases || e.purchaseDed, cur), 'red') : '') +
-      (advWanted(e) ? pl('Advance (this month)', '− ' + money(advWanted(e), cur), 'red') : '') + '</div>' +
+      (advWanted(e) ? pl('Advance (this month)', '− ' + money(advWanted(e), cur), 'red') : '') + (e.travel ? pl('Trips & travel', '+ ' + money(e.travel, cur), 'green') : '') + '</div>' +
       (advOwed(e) ? '<div class="pay-line"><span>Advance owed (before this month)</span><b style="color:var(--blue)">' + money(advOwed(e), cur) + '</b></div>' : '') +
       (e.bank !== undefined && e.pf ? '<div class="split"><div><span>🏦 In Bank</span><b>' + money(e.bank, cur) + '</b></div><div><span>💵 In Cash</span><b>' + money(e.cash, cur) + '</b></div></div>' : '') +
       '<div class="total-tile"' + (payPlanned(e) < 0 ? ' style="background:var(--red-soft);color:var(--red)"' : '') + '><span>Total Salary</span><b>' + smoney(payPlanned(e), cur) + '</b></div>' +
