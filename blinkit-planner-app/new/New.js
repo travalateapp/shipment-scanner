@@ -193,7 +193,7 @@
     var plan = d.meta ? 'Stock and days are from the plan made ' + new Date(d.meta.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (d.meta.by ? ' by ' + esc(d.meta.by) : '') + '.' : 'No plan has been made yet.';
     box.innerHTML = '<div class="nh"><div><h1>' + new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }) + '</h1><p class="muted">' + (ship.length ? ship.length + ' order' + (ship.length > 1 ? 's' : '') + ' to ship today.' : 'Nothing left to ship today.') + (noRo.length ? ' ' + noRo.length + ' item' + (noRo.length > 1 ? 's are' : ' is') + ' planned without an RO.' : '') + '</p></div>' +
       (edit ? '<button class="btn p big" data-go="plan">Start today\'s plan</button>' : '') + '</div><div class="two"><div>' + (body || '<p class="muted">Nothing needs you right now.</p>') + '</div><aside>' +
-      '<section class="load"><h2>Units leaving</h2><p class="muted">A full bar is a full day, ' + fmt(cap) + ' units.</p><div class="bars">' + days.map(function (x) { var u = load[x] || 0; return '<div class="' + (x === t ? 'now' : '') + (u > cap ? ' over' : '') + '"><span>' + fmt(u) + '</span><i><u style="height:' + Math.round(u / top * 100) + '%"></u></i><b>' + (x === t ? 'Today' : DOW[new Date(x + 'T12:00:00').getDay()] + ' ' + Number(x.slice(8))) + '</b></div>'; }).join('') + '</div><button class="lnk" data-go="cal">Open the calendar</button></section>' +
+      '<section class="load"><h2>Units leaving' + infoQ('A full bar is a full day, ' + fmt(cap) + ' units.') + '</h2><div class="bars">' + days.map(function (x) { var u = load[x] || 0; return '<div class="' + (x === t ? 'now' : '') + (u > cap ? ' over' : '') + '"><span>' + fmt(u) + '</span><i><u style="height:' + Math.round(u / top * 100) + '%"></u></i><b>' + (x === t ? 'Today' : DOW[new Date(x + 'T12:00:00').getDay()] + ' ' + Number(x.slice(8))) + '</b></div>'; }).join('') + '</div><button class="lnk" data-go="cal">Open the calendar</button></section>' +
       nvJobs('low', 'Running out', low.map(function (w) { return { t: esc(shWh(w)), s: by[w] + ' item' + (by[w] > 1 ? 's' : '') + ' under 7 days', a: '<button class="btn" data-low="' + esc(w) + '">See</button>' }; })) + '<p class="muted small">' + plan + '</p></aside></div>';
     box.onclick = function (e) {
       var b = e.target.closest('button'); if (!b) return; var a = function (n) { return b.getAttribute('data-' + n); };
@@ -223,10 +223,10 @@
     var ros = Object.keys(by).map(function (k) { return by[k]; }).filter(function (x) { return x.no === no || !to || PlanCore.whNorm(x.wh) !== PlanCore.whNorm(to); }), rank = function (x) { return (to && city(x.wh) === city(to) ? 4 : 0) + (x.has ? 2 : 0) + (x.out ? 1 : 0); };
     ros.sort(function (a, b) { return rank(b) - rank(a) || shWh(a.wh).localeCompare(shWh(b.wh)) || (a.d < b.d ? 1 : -1); });
     if (!ros.length) { toast('There is no open RO to move.', 5000); return; }
-    openModal('<div class="pou mv"><h2>Move an RO to another warehouse</h2><p class="muted">For an RO that Blinkit itself moved, with the same quantities.</p>' +
+    openModal('<div class="pou mv"><h2>Move an RO to another warehouse' + infoQ('For an RO that Blinkit itself moved, with the same quantities. Changes Orders, the Blinkit Sheet and the Shipment Manager together. Dates, shipped quantities and the invoice number stay. Stock is not taken again.') + '</h2>' +
       '<label>Which RO moved?<select id="mvRo"><option value="">Choose…</option>' + ros.map(function (x) { return '<option value="' + esc(x.no) + '"' + (x.no === no ? ' selected' : '') + '>' + esc(shWh(x.wh)) + ' · ' + esc(x.no) + ' · ' + fmt(x.units) + ' units</option>'; }).join('') + '</select></label><p class="muted small" id="mvInfo"></p>' +
       '<label>Moved to which warehouse?<select class="mvW"></select></label><label>New RO number<input type="text" id="mvNo" inputmode="numeric" autocomplete="off"></label><div id="mvAsk"></div>' +
-      '<p class="muted small">Changes Orders, the Blinkit Sheet and the Shipment Manager together. Dates, shipped quantities and the invoice number stay. Stock is not taken again.</p><div id="mvMsg" aria-live="polite"></div>' +
+      '<div id="mvMsg" aria-live="polite"></div>' +
       '<div class="pf"><button class="btn" id="mvX">Cancel</button><button class="btn p" id="mvGo">Move everything</button></div></div>');
     $('modalBox').style.maxWidth = '520px'; var box = $('modalBox'), w = box.querySelector('.mvW'), go = $('mvGo'), say = function (t, k) { $('mvMsg').innerHTML = t ? msgs([t], k || 'bad') : ''; };
     var again = function () { okGst = false; $('mvAsk').innerHTML = ''; go.textContent = 'Move everything'; say(''); };
@@ -260,7 +260,7 @@
   renderAdd = function () {
     OLD.renderAdd();
     var up = $('pdfUpCard'), dm = $('dummyIn').closest('.card'); up.open = true; $('app').insertBefore(up, dm); $('app').appendChild(dm);
-    up.querySelector('h2').textContent = 'Add R.O. PDFs'; dm.querySelector('h2').textContent = 'Dummy RO Invoice';
+    up.querySelector('h2').textContent = 'Add R.O. PDFs'; dm.querySelector('h2').firstChild.data = 'Dummy RO Invoice';
     nvHead(nvBackHead('Add orders'));
   };
 
@@ -377,7 +377,7 @@
   function nvAllDates(i) {
     var x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(), list = x ? nvAllNoDate(x) : []; if (!list.length) return; NV.allPo = list;
     var may = can('Planner') && (tvMay('plan.e') || tvMay('orders.e')), L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
-    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + '</h2><p class="muted">' + (may ? 'The day you set is for the whole PO. It is also written in the Swiggy / Zepto sheet as its Shipping Date, and the PO stays open until it has really shipped. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.</p>' +
+    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + infoQ((may ? 'The day you set is for the whole PO. It is also written in the Swiggy / Zepto sheet as its Shipping Date, and the PO stays open until it has really shipped. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.') + '</h2>' +
       '<table class="t"><thead><tr><th>PO</th><th class="right">Qty</th><th>Ship latest by</th>' + (may ? '<th>Ship on</th>' : '') + '</tr></thead><tbody>' + list.map(function (y, n) {
         return '<tr><td>' + L[y.p] + esc(y.wh) + '<small><span class="alTip" tabindex="0" data-po="' + n + '">' + esc(y.po || 'No number') + '</span></small></td><td class="right">' + fmt(y.q) + '</td><td>' + (!y.by ? '–' : '<span' + (y.by <= t ? ' class="badt"' : '') + '>' + prettyDate(y.by) + (y.by < t ? ', passed' : '') + '</span>') + '</td>' +
           (may ? '<td><input type="date" data-n="' + n + '" min="' + t + '" aria-label="Ship on, PO ' + esc(y.po) + '"></td>' : '') + '</tr>'; }).join('') + '</tbody></table><div id="alMsg"></div><div class="row end"><button class="btn" id="alX">Close</button>' + (may ? '<button class="btn p" id="alSave">Save dates</button>' : '') + '</div></div>');
@@ -596,7 +596,7 @@
       if (n) n.innerHTML = '<b>Now upload the file on Blinkit</b> (Bulk RO upload). When Blinkit gives its R.O. PDFs, add them here: the RO numbers fill in by themselves.'; if (i.length > 1) i[0].innerHTML = i[0].innerHTML.replace('🚚 ', '').replace('the Dashboard calendar or the RO Log', 'Orders');
       d.textContent = 'See the orders'; d.classList.remove('p'); d.insertAdjacentHTML('beforebegin', '<button class="btn p" id="cPdf">Add R.O. PDFs</button>'); $('cPdf').onclick = function () { d.click(); nvGo('orders', { sub: 'pdf' }); };
     }).observe($('modalBox'), { childList: true, subtree: true });
-    $('modalBox').querySelector('h2').textContent = 'Which warehouses go today?'; $('cNo').textContent = 'Back';
+    $('modalBox').querySelector('h2').firstChild.data = 'Which warehouses go today?'; $('cNo').textContent = 'Back';
   }
   api = function (fn) {
     var p = OLD.api.apply(null, arguments);
@@ -743,7 +743,7 @@
   }
   function nvPoUp() {
     if (!PO.list.some(function (e) { return e.st === 'save'; })) PO.list = [];
-    openModal('<div class="pou"><h2>Upload POs</h2><p class="muted">Blinkit, Swiggy and Zepto PO PDFs. Each PO goes into Orders and into the Shipment Manager, ready for packing.</p>' +
+    openModal('<div class="pou"><h2>Upload POs' + infoQ('Blinkit, Swiggy and Zepto PO PDFs. Each PO goes into Orders and into the Shipment Manager, ready for packing.') + '</h2>' +
       '<label class="bdrop" id="poDrop"><input type="file" accept="application/pdf,.pdf" multiple id="poIn"><b>' + (nvPhone() ? 'Add PO PDFs' : 'Drop the PO PDFs here') + '</b><span class="btn">Choose files</span></label><div id="poList"></div><div class="pf"><span class="muted" id="poNote" aria-live="polite"></span><button class="btn" id="poX">Cancel</button><button class="btn p hidden" id="poGo">Save</button></div></div>');
     $('modalBox').style.maxWidth = '680px'; var add = function (fs) { var a = Array.prototype.slice.call(fs), pdf = a.filter(function (f) { return /\.pdf$/i.test(f.name); }); if (pdf.length < a.length) toast('Only PDF files can be added.', 4000); pdf.forEach(poRead); };
     $('poIn').onchange = function () { add(this.files); this.value = ''; }; $('poX').onclick = closeModal;
@@ -767,7 +767,7 @@
       var rs = c.card.rows.slice().sort(function (a, b) { return groupList().indexOf(a.group) - groupList().indexOf(b.group); }), g = roGroups(rs)[0] || { appt: '', wh: c.wh }, live = c.stage !== 'off';
       var next = { draft: 'Now on Blinkit', num: '', ship: 'Mark shipped', road: 'Mark delivered' }[c.stage], tabs = []; rs.forEach(function (r) { if (r.tabs && tabs.indexOf(r.tabs) < 0) tabs.push(r.tabs); });
       box.innerHTML = head + (edit && live ? '<div class="of"><label class="w">RO number<input type="text" id="oNo" inputmode="numeric" value="' + esc(c.no || '') + '"></label><label>Leaves on<input type="date" id="oDs" value="' + esc(dispatchOf(g)) + '"' + (c.stage === 'done' || c.stage === 'road' ? ' disabled' : '') + '></label><label>Appointment<input type="date" id="oAp" value="' + esc(g.appt || '') + '"></label></div>' : '<p>' + (c.no ? 'RO ' + esc(c.no) : 'No RO number') + (g.appt ? ' · appointment ' + prettyDate(g.appt) : '') + '</p>') +
-        (g.appt && g.dispatchFixed && c.stage === 'ship' ? '<p class="muted small">The day it leaves was set by hand. Empty it and save to follow the appointment again.</p>' : '') + (c.stage === 'done' ? '<p class="small">' + deliveredPill(rs[0], rs) + '</p>' : '') + '<div id="oMsg"></div>' +
+        (g.appt && g.dispatchFixed && c.stage === 'ship' ? '<p class="muted small">Day set by hand' + infoQ('The day it leaves was set by hand. Empty it and save to follow the appointment again.') + '</p>' : '') + (c.stage === 'done' ? '<p class="small">' + deliveredPill(rs[0], rs) + '</p>' : '') + '<div id="oMsg"></div>' +
         (edit && live ? '<div class="ja wide">' + (next ? '<button class="btn p" id="oNext">' + next + '</button>' : '<button class="btn p" id="oPdf">Add R.O. PDF</button>') + '<button class="btn" id="oSave" disabled>Save changes</button></div><div id="oWhen" class="when hidden"></div>' : '') +
         (c.no ? '<p class="small">Balance in the Shipment Manager: ' + roNoHtml(c.no) + '</p>' : '') +
         tbl(rs.map(function (r) { return '<tr data-k="' + esc(r.key) + '"' + (r.status === 'Cancelled' ? ' class="off"' : '') + '><th scope="row">' + esc(r.sku || 'No SKU') + '<small>' + r.item + ' · ' + esc(r.group || 'no group') + (r.status === 'Cancelled' ? ' · cancelled' : '') + '</small>' +
@@ -799,7 +799,7 @@
     };
     var when = function (st) {
       var dl = st === 'Delivered', w = $('oWhen'), d0 = dl ? (g.appt && g.appt < t ? g.appt : t) : (dispatchOf(g) && dispatchOf(g) < t ? dispatchOf(g) : t);
-      w.classList.remove('hidden'); w.innerHTML = '<label>' + (dl ? 'Delivered on' : 'Shipped on') + '<input type="date" id="oD" max="' + t + '" value="' + d0 + '"></label><button class="btn p" id="oDo">' + (dl ? 'Mark delivered' : 'Mark shipped') + '</button>' + (dl ? '<p class="muted small">Its quantities leave the month tab once Blinkit\'s stock shows it, within ' + DELIVERED_KEEP + ' days.</p>' : '<p class="muted small">Orders in the Shipment Manager are marked shipped by themselves. Use this only for one that is not there.</p>');
+      w.classList.remove('hidden'); w.innerHTML = '<label>' + (dl ? 'Delivered on' + infoQ('Its quantities leave the month tab once Blinkit\'s stock shows it, within ' + DELIVERED_KEEP + ' days.') : 'Shipped on' + infoQ('Orders in the Shipment Manager are marked shipped by themselves. Use this only for one that is not there.')) + '<input type="date" id="oD" max="' + t + '" value="' + d0 + '"></label><button class="btn p" id="oDo">' + (dl ? 'Mark delivered' : 'Mark shipped') + '</button>' + (dl ? '' : '');
       $('oDo').onclick = function () { var v = $('oD').value; if (!v || v > t) { nvShake($('oD')); return; } nvSave(c, dl ? { status: 'Delivered', deliveredOn: v } : { status: 'Shipped', shippedOn: v }, shWh(c.wh) + (dl ? ' delivered ' : ' shipped ') + prettyDate(v) + '.'); };
     };
     if ($('oNext')) $('oNext').onclick = function () { if (c.stage === 'draft') nvSave(c, { status: 'Created' }, shWh(c.wh) + ' is on Blinkit.'); else when(c.stage === 'road' ? 'Delivered' : 'Shipped'); };
@@ -819,7 +819,7 @@
   }
   function nvCal(box) {
     var d = S.dash; if (!d) return; S.dashCalOpen = true; S.dashWh = NV.cwh || '';
-    box.innerHTML = nvBackHead('Calendar').replace('</div>', '<select id="cWh" aria-label="Warehouse"><option value="">All warehouses</option>' + (S.boot.warehouses || []).map(function (w) { return '<option value="' + esc(w) + '"' + (w === S.dashWh ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select></div>') + '<p class="muted">Tap a day to see or move its orders. The bar fills up to ' + fmt(dConf().cap) + ' units.</p><details id="dCal" class="card" open><summary></summary><div id="dCalBody"></div></details>';
+    box.innerHTML = nvBackHead('Calendar' + infoQ('Tap a day to see or move its orders. The bar fills up to ' + fmt(dConf().cap) + ' units.<br>It shows the open ROs, the delivered ROs for 20 days after delivery, and the Swiggy and Zepto POs on their shipping and appointment days. 🚚 dispatch · 📦 packing · 📍 arrival · ⚠ runs out before next arrival · ⏳ expires. Dispatch with an appointment = appointment − shipping days.')).replace('</div>', '<select id="cWh" aria-label="Warehouse"><option value="">All warehouses</option>' + (S.boot.warehouses || []).map(function (w) { return '<option value="' + esc(w) + '"' + (w === S.dashWh ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select></div>') + '<details id="dCal" class="card" open><summary></summary><div id="dCalBody"></div></details>';
     nvWire(); $('cWh').onchange = function () { NV.cwh = this.value; drawDash(); };
     S.remindShown = true; // passed appointments are on Today, so the calendar does not open the reminder window
     $('dCal').parentNode.addEventListener('toggle', function (e) { if (e.target.id === 'dCal') e.stopPropagation(); }, true);
@@ -846,7 +846,7 @@
         td('Lasts', r.days == null ? z : '<span class="pill ' + nvDaysCls(r.days) + ' hv nvw" tabindex="0" data-w="' + esc('Lasts ' + fmtDays(r.days) + ' days|' + (dl ? 'Stock: ' + fmt(has - dl) + '|Delivered: + ' + fmt(dl) : 'Stock: ' + fmt(has)) + '|Sells a day: ÷ ' + fmt(r.rate, 1) + (c.el && !r.qc ? '|Days since the stock date: − ' + c.el : '') + (r.days < 0 ? '|Ran out about ' + Math.ceil(-r.days) + ' days ago' : '') + (r.daysAll != null ? '|With shipped and planned too: ' + fmtDays(r.daysAll) + ' days' : '')) + '">' + fmtDays(r.days) + (fmtDays(r.days) === '1' ? ' day' : ' days') + '</span>') + td('Suggested', r.rec ? fmt(r.rec) : z) + '</tr>';
     };
     var had = document.activeElement && document.activeElement.id === 'sQ';
-    box.innerHTML = '<div class="nh"><h1>' + (no ? 'Planned without RO' : 'What runs out first') + '</h1>' + nvStockSeg() + '</div>' + (no ? '<p class="muted lead">These units are on their way at Blinkit, but no open RO of ours explains them. The RO may have been made directly on Blinkit, or its PDF was never added.</p>' : '') +
+    box.innerHTML = '<div class="nh"><h1>' + (no ? 'Planned without RO' + infoQ('These units are on their way at Blinkit, but no open RO of ours explains them. The RO may have been made directly on Blinkit, or its PDF was never added.') : 'What runs out first') + '</h1>' + nvStockSeg() + '</div>' + '' +
       '<div class="tools">' + (no ? '' : '<select id="sP" aria-label="Platform">' + [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === plat ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') + '<select id="sW" aria-label="Warehouse"><option value="">All warehouses</option>' + Object.keys(whs).sort(whCmp).map(function (w) { return '<option value="' + esc(w) + '"' + (w === NV.swh ? ' selected' : '') + '>' + esc(shWh(w)) + '</option>'; }).join('') + '</select><input type="search" id="sQ" placeholder="Find an item" value="' + esc(NV.sq || '') + '"><button class="btn" id="sX">Download Excel</button>' + (no && canOrder() ? '<button class="btn" id="sMv">Move an RO</button>' : '') + '</div>' +
       (list.length ? '<table class="t rsp' + (no ? ' no' : '') + '"><thead><tr>' + (no ? ['Item', 'On the way at Blinkit', 'In our ROs', 'Without RO', ''].map(function (x, i) { return '<th' + (i ? ' class="right"' : '') + '>' + x + '</th>'; }).join('') : H.map(function (h, i) { return '<th' + (i ? ' class="right"' : '') + '><button class="srt' + (so.k === h[0] ? ' on' : '') + '" data-s="' + h[0] + '">' + h[1] + (so.k === h[0] ? (so.d > 0 ? ' ▲' : ' ▼') : '') + '</button></th>'; }).join('')) + '</tr></thead><tbody>' + list.slice((NV.page - 1) * per, NV.page * per).map(row).join('') + '</tbody></table>' :
         '<p class="muted pad">' + (!c.rows.length && plat === 'blinkit' ? 'No plan yet. Make a plan once and this fills from it.' : no ? 'Nothing to correct. Every planned unit has an RO.' : 'No item matches.') + '</p>') +
