@@ -2,10 +2,10 @@
    * A layer over Index.html (put in by new/build.mjs, just before the page starts). Every calculation, save and file
    * is still the code above: this only decides what is shown where. Old screens that stay are opened inside the new ones.
    */
-  var NV = S.nv = { m: 'today', sub: '', plat: 'blinkit', step: 1, wh: '', stage: 'ship', sel: '', oplat: '', q: '', page: 1, stock: 'out', set: '', more: {}, due: null };
+  var NV = S.nv = { m: 'today', sub: '', plat: 'all', step: 1, wh: '', stage: 'ship', sel: '', oplat: '', q: '', page: 1, stock: 'out', set: '', more: {}, due: null };
   var OLD = { startApp: startApp, renderDash: renderDash, drawDash: drawDash, renderAdd: renderAdd, renderProj: renderProj, renderQc: renderQc, renderQcLog: renderQcLog,
     renderManLog: renderManLog, renderSettings: renderSettings, renderUsers: renderUsers, renderAccount: renderAccount, openModal: openModal, closeModal: closeModal, openCreate: openCreate,
-    openAsk: openAsk, api: api, saveManual: saveManual, showLogin: showLogin };
+    openAsk: openAsk, api: api, drawQc: drawQc, refreshPlanAfterRoChange: refreshPlanAfterRoChange, saveManual: saveManual, showLogin: showLogin };
   var NV_MENU = [['today', 'Today', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'], ['plan', 'Plan', 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01'],
     ['orders', 'Orders', 'M3 7h11v10H3zM14 10h4l3 3v4h-7M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'], ['stock', 'Stock', 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9']];
   document.body.classList.add('nv');
@@ -33,6 +33,7 @@
     if (m === 'today') { S.tab = 'dash'; renderDash(); S.calRedraw = function () { drawDash(); }; }
     else if (m === 'plan') {
       if (NV.plat === 'swiggy' || NV.plat === 'zepto') { S.tab = NV.plat; renderQc(NV.plat); }
+      else if (NV.plat === 'all') nvAll();
       else { S.tab = 'plan'; renderPlan(); }
     } else if (m === 'orders') {
       if (NV.sub === 'cal') { S.tab = 'dash'; renderDash(); }
@@ -47,7 +48,7 @@
   }
   /** The old names of the screens, still used by the code above. */
   go = function (tab) {
-    if (NV.back) { var b = NV.back; NV.back = null; NV.hold = b.m === 'plan' && !!load(DRAFT_FILES); nvGo(b.m, b.set); return; }
+    if (NV.back) { var b = NV.back; NV.back = null; NV.hold = b.m === 'plan' && b.set.plat === 'blinkit' && !!load(DRAFT_FILES); nvGo(b.m, b.set); return; }
     if (tab === 'plan') nvGo('plan', { plat: 'blinkit' });
     else if (tab === 'swiggy' || tab === 'zepto') nvGo('plan', { plat: tab });
     else if (tab === 'log') nvGo('orders', S.logPlat && S.logPlat !== 'blinkit' ? { sub: 'plat', oplat: S.logPlat } : {});
@@ -102,7 +103,7 @@
     nvSegOn('nvStock', function (v) { nvGo('stock', { stock: v }); });
     var b = $('nvBack'); if (b) b.onclick = function () { nvGo(b.getAttribute('data-to') || 'orders', {}); };
   }
-  function nvPlatSeg() { return nvSeg('nvPlat', [['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['other', 'Other']], NV.plat); }
+  function nvPlatSeg() { return nvSeg('nvPlat', [['all', 'All'], ['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['other', 'Other']], NV.plat); }
   renderQc = function (p) { OLD.renderQc(p); nvHead('<div class="nh"><h1>What to send ' + QC_NAMES[p] + ' first</h1>' + nvPlatSeg() + '</div>'); };
   renderProj = function () { if (S.proj) { S.proj.week = 0; S.proj.model = 'new'; } OLD.renderProj(); ['pModel', 'pWeek'].forEach(function (x) { if ($(x)) $(x).parentNode.style.display = 'none'; }); nvHead('<div class="nh"><h1>What to make</h1>' + nvStockSeg() + '</div>'); };
   renderQcLog = function (p) { OLD.renderQcLog(p); nvHead(nvBackHead(QC_NAMES[p] + ' POs')); };
@@ -262,6 +263,77 @@
     nvHead(nvBackHead('Add orders'));
   };
 
+  /* ---- Plan → All: the open POs of Blinkit, Swiggy and Zepto per SKU, and the weeks they ship in ---- */
+  /** The last day of this week (Sunday), the next and the one after. */
+  function nvAllEnds() { var t = today(), e = addDays(t, (7 - new Date(t + 'T12:00:00').getDay()) % 7); return [e, addDays(e, 7), addDays(e, 14)]; }
+  /**
+   * One row per our SKU (Blinkit by its TI SKU, Swiggy / Zepto by SKU mapping; a code not linked keeps its own row). Open = made on
+   * Blinkit, or in the Swiggy / Zepto tab, and not shipped. The day is the shipping date of the Sheet (Blinkit: the RO's dispatch
+   * day; Swiggy / Zepto: Shipping Date), else the day in the calendar, which follows the appointment. A passed day is in week 1.
+   */
+  function nvAllRows() {
+    var by = {}, ends = nvAllEnds();
+    var add = function (key, sku, no, l) {
+      var x = by[key] = by[key] || { sku: sku, no: no, t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0, lines: [] };
+      l.w = !l.d ? 'none' : l.d <= ends[0] ? 0 : l.d <= ends[1] ? 1 : l.d <= ends[2] ? 2 : 'later';
+      x.t += l.q; x.p[l.p] += l.q; if (l.w === 'none') x.none += l.q; else if (l.w === 'later') x.late += l.q; else x.w[l.w] += l.q; x.lines.push(l);
+    };
+    (S.boot.openROs || []).forEach(function (r) {
+      var q = r.status === 'Created' && !isShipped(r) ? sentQty(r) : 0; if (!q) return;
+      add('t:' + tiKey(r.item, r.sku), tiName(r.item, r.sku) || 'Item ' + r.item, '', { p: 'B', wh: shWh(r.wh), po: r.roNo || '', q: q, d: dispatchOf(r) });
+    });
+    Object.keys(QC_NAMES).forEach(function (p) {
+      qcCalc(p).open.forEach(function (po) { po.lines.forEach(function (l) {
+        var our = qcOurOf(p, l.code) || qcSuggest(l.name); if (!l.qty) return;
+        add(our ? 't:' + tiNorm(our) : 'q:' + p + l.code, our || l.name || l.code, our ? '' : QC_NAMES[p], { p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), po: po.po, q: l.qty, d: qcDispOf(p, po) });
+      }); });
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t || a.sku.localeCompare(b.sku); });
+  }
+  function nvAll() {
+    S.tab = 'all'; if (!S.qc && S.dash && S.dash.qc) S.qc = S.dash.qc;
+    $('app').innerHTML = '<div class="nh"><h1>Open POs by week</h1>' + nvPlatSeg() + '</div><div id="nvAll"></div>'; nvWire();
+    nvAllDraw(); loadTi(false);
+    api('getQc', S.token).then(function (r) { S.qc = r; S.qcErr = ''; if (S.dash) S.dash.qc = r; nvAllDraw(); }, function (e) { S.qcErr = e.message; nvAllDraw(); });
+    refreshBoot().then(nvAllDraw, function () { /* the ROs already here stay */ });
+  }
+  function nvAllDraw() {
+    var box = $('nvAll'); if (!box || S.tab !== 'all') return;
+    if (!S.qc && !S.qcErr) { box.innerHTML = nvWait(8); return; }
+    hidePlTip();
+    var rows = NV.all = nvAllRows(), e = nvAllEnds(), sum = { sku: 'Total', t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0 }, qc = S.qc || {};
+    rows.forEach(function (x) { sum.t += x.t; sum.late += x.late; sum.none += x.none; ['B', 'S', 'Z'].forEach(function (k) { sum.p[k] += x.p[k]; }); x.w.forEach(function (n, i) { sum.w[i] += n; }); });
+    NV.allSum = sum;
+    var miss = Object.keys(QC_NAMES).filter(function (p) { return !qc[p] || !qc[p].found; }).map(function (p) { return QC_NAMES[p]; }), rest = [];
+    if (sum.none) rest.push(fmt(sum.none) + ' units have no shipping date yet'); if (sum.late) rest.push(fmt(sum.late) + ' units ship after week 3');
+    var cells = function (x, i) {
+      return '<td class="right"><b class="alTip" data-i="' + i + '" data-w="t">' + fmt(x.t) + '</b></td>' + x.w.map(function (n, w) { return '<td class="right">' + (!n ? '<span class="muted">–</span>' : i < 0 ? '<b>' + fmt(n) + '</b>' : '<span class="alTip" data-i="' + i + '" data-w="' + w + '">' + fmt(n) + '</span>') + '</td>'; }).join('');
+    };
+    box.innerHTML = (miss.length ? msgs([miss.join(' and ') + ' could not be read, so ' + (miss.length > 1 ? 'they are' : 'it is') + ' not counted here.' + (S.qcErr ? ' ' + S.qcErr : '')], 'warn') : '') +
+      (rest.length ? '<p class="muted">' + rest.join(' and ') + '. They are only in Total required.</p>' : '') +
+      (!rows.length ? '<p class="muted">No open POs.</p>' : '<div class="card"><table class="t alt"><thead><tr><th>SKU</th><th class="right">Total required</th>' +
+        ['till ' + prettyDate(e[0]), prettyDate(addDays(e[0], 1)) + ' – ' + prettyDate(e[1]), prettyDate(addDays(e[1], 1)) + ' – ' + prettyDate(e[2])].map(function (d, i) { return '<th class="right">Week ' + (i + 1) + '<small>' + d + '</small></th>'; }).join('') + '</tr></thead><tbody><tr class="sum"><td><b>Total</b></td>' + cells(sum, -1) + '</tr>' +
+        rows.map(function (x, i) { return '<tr><td>' + esc(x.sku) + (x.no ? '<small>' + x.no + ', not linked to our SKU</small>' : '') + '</td>' + cells(x, i) + '</tr>'; }).join('') + '</tbody></table></div>');
+  }
+  /** Hover (a tap on the phone): the total per platform, or a week's POs with their shipping date (SD). */
+  function nvAllTip(el) {
+    var i = Number(el.getAttribute('data-i')), w = el.getAttribute('data-w'), x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(); if (!x) return '';
+    var line = function (a, n) { return '<tr><td>' + a + '</td><td class="r"><b>' + fmt(n) + '</b></td></tr>'; }, h = '<b>' + esc(x.sku) + '</b><table>', L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
+    if (w === 't') return h + ['B', 'S', 'Z'].map(function (k) { return line(L[k], x.p[k]); }).join('') + (x.none ? line('No shipping date', x.none) : '') + (x.late ? line('After week 3', x.late) : '') + '</table>';
+    var by = {}; x.lines.forEach(function (l) { if (String(l.w) !== w) return; var k = l.d + l.p + l.wh + '|' + l.po, y = by[k] = by[k] || { d: l.d, p: l.p, wh: l.wh, po: l.po, q: 0 }; y.q += l.q; });
+    return h + '<tr><th>SD</th><th></th><th>Warehouse</th><th>PO</th><th class="r">Qty</th></tr>' + Object.keys(by).sort().map(function (k) { var y = by[k];
+      return '<tr><td><b' + (y.d < t ? ' class="badt"' : '') + '>' + prettyDate(y.d) + (y.d < t ? ', late' : '') + '</b></td><td>' + L[y.p] + '</td><td>' + esc(y.wh) + '</td><td>' + esc(y.po || '–') + '</td><td class="r"><b>' + fmt(y.q) + '</b></td></tr>'; }).join('') + '</table>';
+  }
+  document.addEventListener('pointerover', function (e) {
+    var el = e.target.closest && e.target.closest('.alTip'), h = el && nvAllTip(el); if (!h) return;
+    var box = $('plTipBox'); if (!box) { box = document.createElement('div'); box.id = 'plTipBox'; document.body.appendChild(box); }
+    box._ro = null; box.innerHTML = h; box.style.display = 'block'; placeTip(box, el);
+  });
+  // The old code draws the Swiggy / Zepto screen again when our stock names arrive, and the plan when ROs change: All too.
+  qcTabOn = function () { return S.tab === 'swiggy' || S.tab === 'zepto' || S.tab === 'all'; };
+  drawQc = function () { if (S.tab === 'all') nvAllDraw(); else OLD.drawQc(); };
+  refreshPlanAfterRoChange = function () { OLD.refreshPlanAfterRoChange.apply(null, arguments); nvAllDraw(); };
+
   /* ---- Plan ---- */
   function nvWhs() { var w = []; (S.plan || []).forEach(function (r) { if (w.indexOf(r.wh) < 0) w.push(r.wh); }); return w.sort(whCmp); }
   /* As in the old screens: a suggested quantity is grey and counts only once its box is clicked, typed in or changed with − / +
@@ -284,6 +356,7 @@
   function nvStep(n) { NV.hold = false; nvModalBack(); NV.step = n; renderPlan(); window.scrollTo(0, 0); }
   renderPlan = function () {
     if (NV.m !== 'plan') return;
+    if (NV.plat === 'all') { nvAll(); return; }
     nvModalBack(); nvOldChecks(); $('bar').classList.add('hidden');
     if (NV.plat === 'other') {
       $('app').innerHTML = '<div class="nh"><h1>Plan another platform by hand</h1>' + nvPlatSeg() + '</div><div class="card" id="manPlan"><div id="manBody"></div></div>'; nvWire(); drawManual(); return;
