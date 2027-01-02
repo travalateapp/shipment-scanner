@@ -360,13 +360,13 @@
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.by || '9').localeCompare(b.by || '9') || a.p.localeCompare(b.p) || a.wh.localeCompare(b.wh); });
   }
   /**
-   * A click on No date: its POs, each with a box for the day it ships. It is saved as the planned day, as in the calendar (Move to): the
-   * Sheet's Shipping Date stays the real one, because a PO whose Shipping Date has come counts as shipped.
+   * A click on No date: its POs, each with a box for the day it ships. It is saved as the planned day, as in the calendar (Move to), and
+   * is in the Sheet's Shipping Date too; the PO counts as shipped only once the Shipment Manager has shipped it (setQcPlan).
    */
   function nvAllDates(i) {
     var x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(), list = x ? nvAllNoDate(x) : []; if (!list.length) return;
     var may = can('Planner') && (tvMay('plan.e') || tvMay('orders.e')), L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
-    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + '</h2><p class="muted">' + (may ? 'The day you set is for the whole PO. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.</p>' +
+    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + '</h2><p class="muted">' + (may ? 'The day you set is for the whole PO. It is also written in the Swiggy / Zepto sheet as its Shipping Date, and the PO stays open until it has really shipped. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.</p>' +
       '<table class="t"><thead><tr><th>PO</th><th class="right">Qty</th><th>Ship latest by</th>' + (may ? '<th>Ship on</th>' : '') + '</tr></thead><tbody>' + list.map(function (y, n) {
         return '<tr><td>' + L[y.p] + esc(y.wh) + '<small>' + esc(y.po || 'No number') + '</small></td><td class="right">' + fmt(y.q) + '</td><td>' + (!y.by ? '–' : '<span' + (y.by <= t ? ' class="badt"' : '') + '>' + prettyDate(y.by) + (y.by < t ? ', passed' : '') + '</span>') + '</td>' +
           (may ? '<td><input type="date" data-n="' + n + '" min="' + t + '" aria-label="Ship on, PO ' + esc(y.po) + '"></td>' : '') + '</tr>'; }).join('') + '</tbody></table><div id="alMsg"></div><div class="row end"><button class="btn" id="alX">Close</button>' + (may ? '<button class="btn p" id="alSave">Save dates</button>' : '') + '</div></div>');
