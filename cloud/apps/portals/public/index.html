@@ -69,6 +69,59 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
 </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Dark mode (the same block in every Travalate app; made from dark-mode/block.html, do not edit here) ═══ -->
 <script>
 /* A switch in the top bar. Off at first; what was chosen is kept on this device, per app. The dark colours are worked out from the
@@ -434,10 +487,10 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
   }
   async function loadLogins() { try { LG = await api('logins'); } catch (e) { LG = { logins: {}, away: [], suggestions: [], error: e.message }; } if ($('sug')) drawSug(); }
   function draw() {
-    $('main').innerHTML = `<div class="sh"><div><h1>People</h1><p class="mut" style="margin-top:6px">Who can sign in here, and which apps they see.</p></div><button class="b1" id="add">Add a person</button></div>
+    $('main').innerHTML = `<div class="sh"><div><h1>People</h1><p class="mut infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Who can sign in here, and which apps they see.</p></div><button class="b1" id="add">Add a person</button></div>
       <div class="list" id="ppl">${AD.people.map(p => `<div class="row"><div class="n"><b>${esc(p.name)}</b> ${p.admin ? '<span class="np warn">Admin</span>' : ''} ${p.active ? '' : '<span class="np off">Switched off</span>'}<div class="mut sm">User ID: ${esc(p.user)}</div></div><div class="a">${pills(Object.keys(p.access)) || '<span class="mut">No apps</span>'}</div>${p.owner ? '' : `<button class="b2" data-perm="${esc(p.id)}">Permissions</button>`}<button class="b2" data-edit="${esc(p.id)}">Change</button></div>`).join('')}</div>
       <section class="sec"><div class="sh"><div><h2>Suggested people</h2><p class="mut">They already have a login in your apps, but not here yet.</p></div><input id="find" type="search" placeholder="Find a name" aria-label="Find a name" value="${esc(find)}"></div><div class="list" id="sug"></div></section>
-      <section class="sec"><div class="sh"><div><h2>Other links</h2><p class="mut">Pages outside these apps, such as the QC Issues Tracker. They get a block too, but their own sign-in stays.</p></div><button class="b2" id="addL">Add a link</button></div><div class="list">${AD.links.map(l => `<div class="row"><div class="n"><b>${esc(l.name)}</b></div><div class="a mut sm" style="overflow-wrap:anywhere">${esc(l.url.slice(0, 90))}</div><button class="b2" data-link="${esc(l.id)}">Change</button></div>`).join('') || '<p class="mut">No links yet.</p>'}</div></section>`;
+      <section class="sec"><div class="sh"><div><h2>Other links</h2><p class="mut infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Pages outside these apps, such as the QC Issues Tracker. They get a block too, but their own sign-in stays.</p></div><button class="b2" id="addL">Add a link</button></div><div class="list">${AD.links.map(l => `<div class="row"><div class="n"><b>${esc(l.name)}</b></div><div class="a mut sm" style="overflow-wrap:anywhere">${esc(l.url.slice(0, 90))}</div><button class="b2" data-link="${esc(l.id)}">Change</button></div>`).join('') || '<p class="mut">No links yet.</p>'}</div></section>`;
     document.querySelectorAll('[data-perm]').forEach(b => { b.onclick = () => perms(b.dataset.perm); }); $('add').onclick = () => edit({ access: {} }); $('addL').onclick = () => editLink({}); $('find').oninput = e => { find = e.target.value; drawSug(); };
     document.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => edit(AD.people.find(p => p.id === b.dataset.edit)); }); document.querySelectorAll('[data-link]').forEach(b => { b.onclick = () => editLink(AD.links.find(l => l.id === b.dataset.link)); }); drawSug();
   }
@@ -468,7 +521,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
       ${PM.self ? '' : `<div><b>Start from a job</b><p class="mut sm">Fills in the apps of that job. Nothing is saved until you press Save.</p><div class="jobs">${PM.jobs.map(j => `<button class="b2" data-job="${esc(j.id)}">${esc(j.name)}</button>`).join('')}</div></div>
       ${others.length ? `<label>Same as<select id="psame"><option value="">Choose a person</option>${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label>` : ''}`}
       <nav aria-label="Apps">${PM.cats.map(c => `<button data-jump="${c.id}"><span>${esc(c.name)}</span><span class="mut" data-n="${c.id}">${count(c)}</span></button>`).join('')}</nav></aside>
-      <div><h1 style="font-size:25px">Permissions</h1><p class="mut" style="margin-top:4px">None: the tab is not there. View: can look. Edit: can also change. Tick boxes are single actions. A change works at once, also in an app that is open.</p>
+      <div><h1 style="font-size:25px">Permissions</h1><p class="mut infh" style="margin-top:4px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">None: the tab is not there. View: can look. Edit: can also change. Tick boxes are single actions. A change works at once, also in an app that is open.</p>
       ${PM.self ? '<p class="err" style="margin-top:12px">These are your own permissions. Only Pramil can change them.</p>' : first.length ? `<p class="hint" style="background:var(--soft);border-radius:9px;padding:10px 12px;margin-top:12px;font-size:15px">Not set here yet for ${esc(first.map(c => c.name).join(', '))}. You see what ${esc(p.name)} can do there today; it stays like that until you save something else.</p>` : ''}
       <div class="pbar"><input type="search" id="pq" placeholder="Find a tab or action" aria-label="Find a tab or action" value="${esc(PM.q)}"><select id="pf" aria-label="Which to show"><option value="">Show all</option><option value="1">Only what is given</option><option value="0">Only what is not given</option></select></div>
       <div id="papps"></div><p class="mut sm" style="margin-top:20px">${p.access.po ? 'Purchase Orders has one PIN for everybody, so it is open as a whole. ' : ''}${none.length ? 'Not opened from Portals for this person: ' + esc(none.join(', ')) + '. Give it with Change on the People page.' : ''}</p>
@@ -523,7 +576,7 @@ pre{font:inherit;white-space:pre-wrap;background:var(--soft);border-radius:10px;
     d.onclose = null; d.innerHTML = `<form autocomplete="off"><h2>${isNew ? 'New login' : esc(p.name)}</h2><p class="err" hidden></p>
       <div class="two"><label>Name<input name="name" value="${esc(p.name)}" required></label><label>User ID<input name="user" value="${esc(isNew ? (p.name ? freeUser(p.name) : '') : p.user)}" autocapitalize="none" spellcheck="false" required></label></div>
       <label>${isNew ? 'Password' : 'New password'} <span class="mut">${isNew ? '(at least 6 characters)' : '(leave empty to keep the old one)'}</span><span class="pw"><input name="pw" value="${isNew ? newPw() : ''}" autocapitalize="none" spellcheck="false" ${isNew ? 'required' : ''}><button type="button" class="b2" id="mk">Make one</button></span></label>
-      <div><h2 style="font-size:18px">Apps</h2><p class="mut sm" style="margin:2px 0 10px">Choose which login of each app opens. What they may see and do in it is set under Permissions.</p><div class="ap">${list.map(a => `<span>${esc(a.name)}</span>${pick(a)}`).join('')}</div></div>
+      <div><h2 style="font-size:18px">Apps</h2><p class="mut sm infh" style="margin:2px 0 10px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Choose which login of each app opens. What they may see and do in it is set under Permissions.</p><div class="ap">${list.map(a => `<span>${esc(a.name)}</span>${pick(a)}`).join('')}</div></div>
       <div><label class="ck"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''} ${mine ? 'disabled' : ''}>Admin: can manage people here, and so open any app as anybody</label>${isNew ? '' : `<label class="ck"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${mine ? 'disabled' : ''}>Can sign in</label>`}</div>
       <div class="foot"><button class="b1" ${locked ? 'disabled' : ''}>${isNew ? 'Create login' : 'Save'}</button><button type="button" class="b2" id="no">Cancel</button><i></i>${isNew || mine || p.owner ? '' : '<button type="button" class="b2 red" id="del">Remove login</button>'}</div></form>`;
     const f = d.querySelector('form'); $('mk').onclick = () => { f.elements.pw.value = newPw(); }; $('no').onclick = () => d.close();
