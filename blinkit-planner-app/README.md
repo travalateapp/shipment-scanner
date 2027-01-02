@@ -394,7 +394,7 @@ of the old month and the ROs of the new month (nothing is frozen or moved).
 
 ## Swiggy and Zepto (one tab each)
 
-Swiggy and Zepto each have their own tab in the app, each with two separate uploads (**PO PDFs**, and **sales & inventory reports**; a file of the wrong kind or of the other platform is turned away with a message saying where it belongs), open POs, What to send first, SKU mapping and stock table. Only the Dashboard calendar and Projections → All show them together with Blinkit.
+Swiggy and Zepto each have their own tab in the app, each with two separate uploads (**PO PDFs**, and **sales & inventory reports**; a file of the wrong kind or of the other platform is turned away with a message saying where it belongs), the POs as a table like the sheet, SKU mapping and stock table. Only the Dashboard calendar and Projections → All show them together with Blinkit.
 
 Swiggy and Zepto raise their own POs, so the app creates nothing for them. It shows **what matters most to send**.
 
@@ -444,7 +444,7 @@ Swiggy and Zepto raise their own POs, so the app creates nothing for them. It sh
 - **SKU mapping:** Swiggy and Zepto codes are not Blinkit's, and new ones appear. The **🔗 SKU mapping** card in each tab lists every code from the tabs and the last reports. Link each one to our SKU as named in Travalate Inventory; the links are saved in the **Planner QC SKUs** tab.
   - **New:** in a report but not in the tab yet, and not linked.
   - **Fill suggestions:** puts in name matches.
-  - **What the link is used for:** **Our stock**, and adding up the same product across Swiggy and Zepto in **What to send first**.
+  - **What the link is used for:** **Our stock**, and adding up the same product across Swiggy and Zepto in Projections.
 
 **Warehouses**
 - **Swiggy:** counted per warehouse city, as in the SOH report. Its stock report has warehouse stock only, not dark stores.
@@ -457,7 +457,7 @@ Swiggy and Zepto raise their own POs, so the app creates nothing for them. It sh
   - **Must send:** under the Lead Days. It runs out before a shipment could arrive.
   - **Send:** under the Days of cover.
   - **Can wait:** otherwise.
-- **What to send first:** all open Swiggy + Zepto PO lines per SKU, compared with our stock in Travalate Inventory (matched by the SKU name in the tab).
+- **The table of POs** (2 Jan 2027, instead of *What to send first*): as in the sheet, one column per PO and one row per SKU, with Total open and our stock in Travalate Inventory.
 - **Stock and days per warehouse:** stock, on the way, open POs, and days with and without the open POs.
 
 **Ask:** for an SKU, the answer is the quantity table (stock, delivered, shipped, planned, per day, days). The ROs behind each number show on hover, so no RO list is printed under it. For "why not sent" a one-line summary stays.
@@ -483,14 +483,14 @@ Swiggy and Zepto raise their own POs, so the app creates nothing for them. It sh
   - **Days:** Has ÷ per day.
   - **Suggested:** what would bring the warehouse to the days of cover. They raise the POs, so this is what to ask for.
 
-  This is the only place their stock and days per warehouse are shown; the Swiggy and Zepto tabs keep the uploads, POs, What to send first and SKU mapping.
+  This is the only place their stock and days per warehouse are shown; the Swiggy and Zepto tabs keep the uploads, the table of POs and SKU mapping.
 - **Calendar entries** start with a bold letter for the platform: **B** Blinkit, **S** Swiggy, **Z** Zepto.
 - **RO Log chips: Blinkit / Swiggy / Zepto.** Swiggy and Zepto are laid out like Blinkit's RO Log:
   - **Filters:** From / To (release date), Warehouse, Status (Open / Shipped / Delivered / Expired or no longer open / All) and Search.
   - **One card per PO.** The header shows the platform letter, warehouse, status, release date, units and lines, appointment, 🚚 shipping date, the PO number (hover: its Balance) and expiry. Opened, it has the shipping / appointment dates (**Save dates**), **Remove from tab**, and the SKU lines. Open POs also show sold / day, stock there, days and priority for each line, plus our stock.
   - The PO checks (missing from the tab, expired or no longer open) show above the list.
 
-  The Swiggy and Zepto tabs keep the uploads, What to send first and SKU mapping, with a link to their RO Log.
+  The Swiggy and Zepto tabs keep the uploads, the table of POs and SKU mapping, with a link to their RO Log.
 - **Shipped short (like Blinkit):** once a Swiggy / Zepto PO has a shipment in the Shipment Manager, the sync checks each line of its SWIGGY_PO / ZEPTO_PO sheet (POs released in the last 60 days).
   - **Shipped less than the PO qty:** the line's cell in the Swiggy Planning / Zepto tab shows what was shipped, in red bold, with the note "Ordered X — shipped Y, Z not sent (Shipment Manager)… Why: …". The "Why" is the reason asked on Box Details / JPG there.
   - **The planner counts only what was shipped.** A line later shipped in full goes back to the ordered quantity.

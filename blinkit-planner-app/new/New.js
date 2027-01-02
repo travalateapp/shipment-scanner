@@ -104,7 +104,8 @@
     var b = $('nvBack'); if (b) b.onclick = function () { nvGo(b.getAttribute('data-to') || 'orders', {}); };
   }
   function nvPlatSeg() { return nvSeg('nvPlat', [['all', 'All'], ['blinkit', 'Blinkit'], ['swiggy', 'Swiggy'], ['zepto', 'Zepto'], ['other', 'Other']], NV.plat); }
-  renderQc = function (p) { OLD.renderQc(p); nvHead('<div class="nh"><h1>What to send ' + QC_NAMES[p] + ' first</h1>' + nvPlatSeg() + '</div>'); };
+  renderQc = function (p) { OLD.renderQc(p); nvHead('<div class="nh"><h1>' + QC_NAMES[p] + ' POs</h1>' + nvPlatSeg() + '</div>'); };
+  qcOpenPo = function (p, po) { nvGo('orders', { sel: p + '|' + po, stage: '', oplat: '', q: '' }); };
   renderProj = function () { if (S.proj) { S.proj.week = 0; S.proj.model = 'new'; } OLD.renderProj(); ['pModel', 'pWeek'].forEach(function (x) { if ($(x)) $(x).parentNode.style.display = 'none'; }); nvHead('<div class="nh"><h1>What to make</h1>' + nvStockSeg() + '</div>'); };
   renderQcLog = function (p) { OLD.renderQcLog(p); nvHead(nvBackHead(QC_NAMES[p] + ' POs')); };
   renderManLog = function () { OLD.renderManLog(); nvHead(nvBackHead('Orders planned by hand')); };
