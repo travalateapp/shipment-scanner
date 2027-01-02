@@ -3784,7 +3784,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var po = qcPoOf(p, poNo);
     if (!po) return '<b>📋 ' + QC_NAMES[p] + ' PO ' + esc(poNo) + '</b><div class="muted" style="margin-top:6px">Not in the ' + (p === 'swiggy' ? 'Swiggy Planning' : 'Zepto') + ' tab.</div>';
     var t = today(), st = po.ship && po.ship <= t ? (po.appt && po.appt < t ? 'Delivered (appointment ' + prettyDate(po.appt) + ')' : 'Shipped ' + prettyDate(po.ship)) :
-      po.expiry && po.expiry < t ? 'Expired ' + prettyDate(po.expiry) + ', not shipped' : 'Open' + (po.ship ? ' — ships ' + prettyDate(po.ship) : ' — no shipping date yet');
+      po.expiry && po.expiry < t ? 'Expired ' + prettyDate(po.expiry) + ', not shipped' : 'Open' + (po.ship || po.plan ? ' — ships ' + prettyDate(po.ship || po.plan) : ' — no shipping date yet');
     return '<b>' + platLetter({ qc: p }) + QC_NAMES[p] + ' PO ' + esc(po.po) + '</b><div class="small" style="margin:4px 0">' + esc(qcWhLabel(p, po.wh)) + ' · <b>' + st + '</b></div>' +
       '<div class="small muted">' + [po.release ? 'Released ' + prettyDate(po.release) : '', po.appt ? 'Appointment ' + prettyDate(po.appt) : '', po.expiry ? 'Expires ' + prettyDate(po.expiry) : ''].filter(Boolean).join(' · ') + '</div>' +
       '<table class="t" style="margin-top:6px;font-size:12px"><tr><th>SKU</th><th style="text-align:right">Qty</th></tr>' +

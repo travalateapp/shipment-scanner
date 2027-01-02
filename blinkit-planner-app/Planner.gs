@@ -1155,8 +1155,33 @@ function qcDate_(v) {
   if (v instanceof Date) return fmtDate_(v);
   const s = String(v == null ? '' : v).trim();
   const m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/); // 28/12/2026, typed as text
-  const d = m ? new Date(Number(m[3].length === 2 ? '20' + m[3] : m[3]), Number(m[2]) - 1, Number(m[1]), 12) : parseDate_(s);
+  const d = m ? new Date(Number(m[3].length === 2 ? '20' + m[3] : m[3]), Number(m[2]) - 1, Number(m[1]), 12) : qcDayMonth_(s) || parseDate_(s);
   return d && !isNaN(d) ? fmtDate_(d) : '';
+}
+/** "9th jan", "21st Nov", "9 January 2027" typed as text. Without a year: the one that is nearest to today. */
+function qcDayMonth_(s) {
+  const m = s.match(/^(\d{1,2})\s*(?:st|nd|rd|th)?[\s\-]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:[\s\-,]+(\d{4}|\d{2}))?$/i);
+  if (!m) return null;
+  const mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[2].toLowerCase()) / 3, now = new Date(), y0 = now.getFullYear();
+  const at = y => { const d = new Date(y, mo, Number(m[1]), 12); return d.getMonth() === mo ? d : null; }; // not 31 Feb
+  if (m[3]) return at(Number(m[3].length === 2 ? '20' + m[3] : m[3]));
+  return [y0 - 1, y0, y0 + 1].map(at).filter(d => d).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0] || null;
+}
+/*
+ * A planned day (calendar → Move to, Plan → All → No date) is in the note of the PO number (row 2, "Dispatch planned yyyy-mm-dd") and
+ * in the Shipping Date (row 4). While both are the same day, the PO is planned, not shipped, also once that day has come. Its real
+ * date from the Shipment Manager (syncQcShipDates_), or one given by hand, takes the plan's place.
+ */
+const QC_PLAN_NOTE = 'Planned in the Planner, not shipped yet';
+function qcPlanOf_(note) { const m = String(note || '').match(/Dispatch planned (\d{4}-\d{2}-\d{2})/); return m ? m[1] : ''; }
+function qcNoPlan_(note) { return String(note || '').replace(/ · Dispatch planned \d{4}-\d{2}-\d{2}/g, '').replace(/^Dispatch planned \d{4}-\d{2}-\d{2}( · )?/, ''); }
+/** The mark on a planned Shipping Date, for who reads the Sheet; somebody else's note there stays. */
+function qcPlanMark_(cell, on) { const n = String(cell.getNote() || ''); if (on ? !n : n === QC_PLAN_NOTE) cell.setNote(on ? QC_PLAN_NOTE : ''); }
+/** The PO is not planned any more: its note and the mark go. */
+function qcPlanDone_(sh, col) {
+  const c = sh.getRange(2, col), n = String(c.getNote() || '');
+  if (qcPlanOf_(n)) c.setNote(qcNoPlan_(n));
+  qcPlanMark_(sh.getRange(4, col), false);
 }
 /**
  * Whether a row of a Swiggy / Zepto tab is a SKU row: Swiggy's column B holds its item code (a number); Zepto's holds
@@ -1195,9 +1220,9 @@ function qcPOs_(platform) {
       else if (q > 0) lines.push({ code: it.code, name: it.name, qty: q });
     });
     const ex = String(notes[c] || '').match(/Expiry\s*(\d{4}-\d{2}-\d{2})/i);
-    const pd = String(notes[c] || '').match(/Dispatch planned (\d{4}-\d{2}-\d{2})/); // set in the calendar (Move to)
-    pos.push({ col: colLetter_(c + 1), wh: String(v[0][c]).trim(), po: po, release: qcDate_(v[2][c]), ship: qcDate_(v[3][c]),
-      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', plan: pd ? pd[1] : '', lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
+    const plan = qcPlanOf_(notes[c]), ship = qcDate_(v[3][c]); // ship = the real one: a planned day in row 4 is not
+    pos.push({ col: colLetter_(c + 1), wh: String(v[0][c]).trim(), po: po, release: qcDate_(v[2][c]), ship: plan && ship === plan ? '' : ship,
+      appt: qcDate_(v[4][c]), expiry: ex ? ex[1] : '', plan: plan, lines: lines, units: lines.reduce((s, l) => s + l.qty, 0) });
   }
   return { found: true, tab: sh.getName(), pos: pos, items: items };
 }
@@ -1346,7 +1371,7 @@ function importQcPo_(u, platform, po, from) {
     // Row 1 = warehouse (kept as it is when this upload has none), row 2 = PO number, row 3 = release date.
     const wh1 = String(po.wh || '').trim() || String(sh.getRange(1, col).getValue() || '');
     sh.getRange(1, col, 3, 1).setValues([[wh1], [String(po.po)], [po.release ? parseDate_(po.release) : '']]);
-    const keepPlan = (String(sh.getRange(2, col).getNote() || '').match(/ · Dispatch planned \d{4}-\d{2}-\d{2}/) || [''])[0];
+    const plan0 = qcPlanOf_(sh.getRange(2, col).getNote()), keepPlan = plan0 ? ' · Dispatch planned ' + plan0 : '';
     sh.getRange(2, col).setNote((po.expiry ? 'Expiry ' + po.expiry + ' · added by ' + (u.name || u.id) + (from || ' from the PO PDF') : 'Added by ' + (u.name || u.id) + (from || ' from the PO PDF')) + keepPlan);
     // Only the SKU rows of this column change (this PO's quantity, or empty); other rows (notes, totals) stay as they are.
     const rows = Math.max(lastItemRow, 7), q = sh.getRange(7, col, rows - 6, 1).getValues();
@@ -1372,6 +1397,7 @@ function removeQcPo(token, platform, poNo) {
     if (!col) throw new Error('PO ' + poNo + ' is not in the ' + sh.getName() + ' tab.');
     // Rows 1–5 and the SKU rows of its column; notes / totals below the SKU list stay.
     sh.getRange(1, col, 5, 1).clearContent();
+    qcPlanDone_(sh, col);
     sh.getRange(2, col).clearNote();
     const v = sh.getRange(1, 1, Math.max(sh.getLastRow(), 7), Math.max(sh.getLastColumn(), 5)).getValues();
     for (let i = 6; i < v.length; i++) if (qcIsItem_(platform, v[i][0], v[i][1], v[i][4])) sh.getRange(i + 1, col).clearContent();
@@ -1386,15 +1412,19 @@ function setQcDates(token, platform, poNo, ship, appt) {
   try {
     const sh = qcTabForWrite_(platform), col = qcFindPoCol_(sh, poNo);
     if (!col) throw new Error('PO ' + poNo + ' is not in the ' + sh.getName() + ' tab.');
-    if (ship !== undefined && ship !== null) sh.getRange(4, col).setValue(ship ? parseDate_(ship) : '');
+    if (ship !== undefined && ship !== null) {
+      // The page shows a planned day as "not shipped", with an empty box: saving that leaves the plan as it is.
+      const plan = qcPlanOf_(sh.getRange(2, col).getNote());
+      if (ship || !plan || qcDate_(sh.getRange(4, col).getValue()) !== plan) { sh.getRange(4, col).setValue(ship ? parseDate_(ship) : ''); if (ship) qcPlanDone_(sh, col); }
+    }
     if (appt !== undefined && appt !== null) sh.getRange(5, col).setValue(appt ? parseDate_(appt) : '');
     return qcData_();
   } finally { lock.releaseLock(); }
 }
 /**
- * Calendar → Move to, for a Swiggy / Zepto PO not shipped yet: its planned dispatch day, kept in the note of its PO
- * number (row 2) as "Dispatch planned yyyy-mm-dd" — row 4 stays the real shipping date (from the Shipment Manager).
- * An empty day clears it (the dispatch day then follows the appointment).
+ * Calendar → Move to and Plan → All → No date, for a Swiggy / Zepto PO not shipped yet: its planned dispatch day, in the
+ * note of its PO number (row 2) and as its Shipping Date (row 4), see QC_PLAN_NOTE. A Shipping Date that has come and is
+ * not a plan is the real one, and other text there is somebody's own: neither is changed. An empty day clears it (the dispatch day then follows the appointment).
  */
 function setQcPlan(token, platform, poNo, day) {
   auth_(token, 'Planner');
@@ -1404,7 +1434,9 @@ function setQcPlan(token, platform, poNo, day) {
   try {
     const sh = qcTabForWrite_(platform), col = qcFindPoCol_(sh, poNo);
     if (!col) throw new Error('PO ' + poNo + ' is not in the ' + sh.getName() + ' tab.');
-    const cell = sh.getRange(2, col), note = String(cell.getNote() || '').replace(/ · Dispatch planned \d{4}-\d{2}-\d{2}/g, '').replace(/^Dispatch planned \d{4}-\d{2}-\d{2}( · )?/, '');
+    const cell = sh.getRange(2, col), old = qcPlanOf_(cell.getNote()), note = qcNoPlan_(cell.getNote());
+    const c4 = sh.getRange(4, col), v4 = c4.getValue(), d4 = qcDate_(v4), planned = !!d4 && d4 === old;
+    if (v4 === '' || planned || (day && d4 > ymd_(new Date()))) { c4.setValue(day ? parseDate_(day) : ''); qcPlanMark_(c4, !!day); }
     cell.setNote(day ? (note ? note + ' · ' : '') + 'Dispatch planned ' + day : note);
     return qcData_();
   } finally { lock.releaseLock(); }
@@ -1412,7 +1444,7 @@ function setQcPlan(token, platform, poNo, day) {
 /**
  * Shipping dates from the Shipment Manager: a Swiggy / Zepto PO in its tab with no shipping date gets the 🚚 Dispatch
  * Date of its shipment there (the shipment's date for shipments entered before DISPATCH_DATE_FROM). A date already in
- * the tab is never changed.
+ * the tab is never changed, except a planned one: the real date takes its place.
  */
 function syncQcShipDates_() {
   const id = PropertiesService.getScriptProperties().getProperty('SHIP_SHEET_ID');
@@ -1420,10 +1452,10 @@ function syncQcShipDates_() {
   const want = {};
   Object.keys(QC_TABS).forEach(p => {
     const sh = qcTab_(QC_TABS[p]); if (!sh || sh.getLastColumn() < 6) return;
-    const v = sh.getRange(1, 1, 4, sh.getLastColumn()).getValues();
+    const v = sh.getRange(1, 1, 4, sh.getLastColumn()).getValues(), notes = sh.getRange(2, 1, 1, v[0].length).getNotes()[0];
     for (let c = 5; c < v[0].length; c++) {
-      const po = String(v[1][c]).trim();
-      if (po && v[3][c] === '') want[po] = { sh: sh, col: c + 1, p: p };
+      const po = String(v[1][c]).trim(), plan = qcPlanOf_(notes[c]);
+      if (po && (v[3][c] === '' || (plan && qcDate_(v[3][c]) === plan))) want[po] = { sh: sh, col: c + 1, p: p };
     }
   });
   if (!Object.keys(want).length) return 0;
@@ -1442,7 +1474,7 @@ function syncQcShipDates_() {
     else if (entered && entered >= DISPATCH_DATE_FROM) d = null;
     else d = r[7] instanceof Date ? r[7] : parseDate_(String(r[7] || '').slice(0, 10));
     if (!d || ymd_(d) > today) return;
-    w.sh.getRange(4, w.col).setValue(d); delete want[po]; n++;
+    w.sh.getRange(4, w.col).setValue(d); qcPlanDone_(w.sh, w.col); delete want[po]; n++;
   });
   return n;
 }
