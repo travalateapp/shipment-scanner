@@ -286,7 +286,7 @@
     Object.keys(QC_NAMES).forEach(function (p) {
       qcCalc(p).open.forEach(function (po) { po.lines.forEach(function (l) {
         var our = qcOurOf(p, l.code) || qcSuggest(l.name); if (!l.qty) return;
-        add(our ? 't:' + tiNorm(our) : 'q:' + p + l.code, our || l.name || l.code, our ? '' : QC_NAMES[p], { p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), po: po.po, q: l.qty, d: qcDispOf(p, po), qc: p, ed: po.expiry || '',
+        add(our ? 't:' + tiNorm(our) : 'q:' + p + l.code, our || l.name || l.code, our ? '' : QC_NAMES[p], { p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), po: po.po, q: l.qty, d: qcDispOf(p, po), qc: p, ed: po.expiry || '', ad: po.appt || '',
           by: po.expiry ? prevWorkDay(addDays(po.expiry, -transitOf(qcWhLabel(p, po.wh)))) : '' });
       }); });
     });
@@ -358,7 +358,7 @@
   }
   /** The POs of a row (or of all rows) without a date, one line per PO, the one that must leave first on top. */
   function nvAllNoDate(x) {
-    var by = {}; x.lines.forEach(function (l) { if (l.w !== 'none') return; var k = l.p + '|' + (l.b || l.po), y = by[k] = by[k] || { p: l.p, qc: l.qc, b: l.b, wh: l.wh, po: l.po, by: l.by || '', ed: l.ed || '', q: 0 }; y.q += l.q; });
+    var by = {}; x.lines.forEach(function (l) { if (l.w !== 'none') return; var k = l.p + '|' + (l.b || l.po), y = by[k] = by[k] || { p: l.p, qc: l.qc, b: l.b, wh: l.wh, po: l.po, by: l.by || '', ed: l.ed || '', ad: l.ad || '', q: 0 }; y.q += l.q; });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.by || '9').localeCompare(b.by || '9') || a.p.localeCompare(b.p) || a.wh.localeCompare(b.wh); });
   }
   /** Hover (a tap on the phone) on a PO number there: every SKU of that PO with its quantity and our stock (TI), and its expiry (ED). */
@@ -366,7 +366,7 @@
     var by = {}, L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
     (NV.all || []).forEach(function (x) { x.lines.forEach(function (l) { if (l.p !== y.p || (l.b || l.po) !== (y.b || y.po)) return; var k = by[x.key] = by[x.key] || { sku: x.sku, has: x.has, q: 0 }; k.q += l.q; }); });
     var rows = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.q - a.q || a.sku.localeCompare(b.sku); });
-    return '<b>' + L[y.p] + esc(y.po || 'No number') + '</b><div>' + esc(y.wh) + ' · ED <b>' + (y.ed ? prettyDate(y.ed) : 'not known') + '</b></div><table><tr><th>SKU</th><th class="r">PO Qty</th><th class="r">TI</th></tr>' +
+    return '<b>' + L[y.p] + esc(y.po || 'No number') + '</b><div>' + esc(y.wh) + ' · ED <b>' + (y.ed ? prettyDate(y.ed) : 'not known') + '</b> · AD <b>' + (y.ad ? prettyDate(y.ad) : 'not set') + '</b></div><table><tr><th>SKU</th><th class="r">PO Qty</th><th class="r">TI</th></tr>' +
       rows.map(function (r) { return '<tr><td>' + esc(r.sku) + '</td><td class="r"><b>' + fmt(r.q) + '</b></td><td class="r' + (r.has != null && r.has < r.q ? ' badt' : '') + '">' + (r.has == null ? '–' : fmt(r.has)) + '</td></tr>'; }).join('') +
       (rows.length > 1 ? '<tr><td><b>Total</b></td><td class="r"><b>' + fmt(rows.reduce(function (a, r) { return a + r.q; }, 0)) + '</b></td><td></td></tr>' : '') + '</table>';
   }
@@ -377,25 +377,31 @@
   function nvAllDates(i) {
     var x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(), list = x ? nvAllNoDate(x) : []; if (!list.length) return; NV.allPo = list;
     var may = can('Planner') && (tvMay('plan.e') || tvMay('orders.e')), L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
-    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + infoQ((may ? 'The day you set is for the whole PO. It is also written in the Swiggy / Zepto sheet as its Shipping Date, and the PO stays open until it has really shipped. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.') + '</h2>' +
-      '<table class="t"><thead><tr><th>PO</th><th class="right">Qty</th><th>Ship latest by</th>' + (may ? '<th>Ship on</th>' : '') + '</tr></thead><tbody>' + list.map(function (y, n) {
-        return '<tr><td>' + L[y.p] + esc(y.wh) + '<small><span class="alTip" tabindex="0" data-po="' + n + '">' + esc(y.po || 'No number') + '</span></small></td><td class="right">' + fmt(y.q) + '</td><td>' + (!y.by ? '–' : '<span' + (y.by <= t ? ' class="badt"' : '') + '>' + prettyDate(y.by) + (y.by < t ? ', passed' : '') + '</span>') + '</td>' +
-          (may ? '<td><input type="date" data-n="' + n + '" min="' + t + '" aria-label="Ship on, PO ' + esc(y.po) + '"></td>' : '') + '</tr>'; }).join('') + '</tbody></table><div id="alMsg"></div><div class="row end"><button class="btn" id="alX">Close</button>' + (may ? '<button class="btn p" id="alSave">Save dates</button>' : '') + '</div></div>');
-    $('alX').onclick = closeModal; if (!may) return;
+    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + infoQ((may ? 'The day you set is for the whole PO. It is also written in the Swiggy / Zepto sheet as its Shipping Date, and the PO stays open until it has really shipped. ' : '') + 'Ship By is the PO\'s expiry minus the shipping days in Settings.') + '</h2>' +
+      '<table class="t"><thead><tr><th>PO</th><th class="right">Qty</th><th>Ship By</th><th><abbr title="Appointment Date">AD</abbr></th>' + (may ? '<th>Ship on</th>' : '') + '</tr></thead><tbody>' + list.map(function (y, n) {
+        return '<tr><td>' + L[y.p] + esc(y.wh) + '<small><span class="alTip" tabindex="0" data-po="' + n + '">' + esc(y.po || 'No number') + '</span></small></td><td class="right" data-l="Qty">' + fmt(y.q) + '</td><td data-l="Ship By">' + (!y.by ? '–' : '<span' + (y.by <= t ? ' class="badt"' : '') + '>' + prettyDate(y.by) + (y.by < t ? ', passed' : '') + '</span>') + '</td>' +
+          '<td data-l="AD">' + (may && y.qc ? '<input type="date" class="alAd" data-n="' + n + '" value="' + esc(y.ad) + '" aria-label="Appointment Date, PO ' + esc(y.po) + '">' : y.ad ? prettyDate(y.ad) : '–') + '</td>' +
+          (may ? '<td data-l="Ship on"><input type="date" class="alOn" data-n="' + n + '" min="' + t + '" aria-label="Ship on, PO ' + esc(y.po) + '"></td>' : '') + '</tr>'; }).join('') + '</tbody></table><div id="alMsg"></div><div class="row end"><button class="btn" id="alX">Close</button>' + (may ? '<button class="btn p" id="alSave">Save dates</button>' : '') + '</div></div>');
+    $('modalBox').style.maxWidth = '720px'; $('alX').onclick = closeModal; if (!may) return;
     $('alSave').onclick = function () {
-      var todo = Array.prototype.filter.call(document.querySelectorAll('.alDates input[type=date]'), function (e) { return e.value; }).map(function (e) { return { y: list[Number(e.getAttribute('data-n'))], d: e.value }; }), btn = this, done = 0;
-      if (!todo.length) { $('alMsg').innerHTML = msgs(['Set a day first.'], 'warn'); return; }
-      if (todo.some(function (a) { return a.d < t; })) { $('alMsg').innerHTML = msgs(['A day before today is not possible.'], 'warn'); return; }
+      // One entry per PO with a changed day: d = Ship on, ad = the Appointment Date (undefined = not changed).
+      var val = function (c, n) { var e = document.querySelector('.alDates .' + c + '[data-n="' + n + '"]'); return e ? e.value : ''; }, btn = this, done = 0, say = function (m) { $('alMsg').innerHTML = msgs([m], 'warn'); };
+      var todo = list.map(function (y, n) { var ad = val('alAd', n); return { y: y, d: val('alOn', n), ad: y.qc && ad !== y.ad ? ad : undefined }; }).filter(function (a) { return a.d || a.ad !== undefined; });
+      if (!todo.length) { say('Set a day first.'); return; }
+      if (todo.some(function (a) { return (a.d && a.d < t) || (a.ad && a.ad < t); })) { say('A day before today is not possible.'); return; }
+      var late = todo.filter(function (a) { var ad = a.ad === undefined ? a.y.ad : a.ad; return a.d && ad && ad < a.d; })[0]; if (late) { say('PO ' + late.y.po + ': the appointment is before the day it ships.'); return; }
       btn.disabled = true; var bl = {}, qc = todo.filter(function (a) { if (a.y.b) bl[a.y.b] = a.d; return a.y.qc; }), nb = todo.length - qc.length;
       var step = function () {
         if (!$('alSave')) { /* closed meanwhile: the rest is still saved */ } else btn.textContent = 'Saving ' + (done + 1) + ' of ' + todo.length + '…';
         var a = qc.shift();
-        if (a) return api('setQcPlan', S.token, a.y.qc, a.y.po, a.d).then(function (r) { S.qc = r; if (S.dash) S.dash.qc = r; done++; return step(); });
+        var keep = function (r) { S.qc = r; if (S.dash) S.dash.qc = r; };
+        if (a) return Promise.resolve(a.ad === undefined ? null : api('setQcDates', S.token, a.y.qc, a.y.po, null, a.ad).then(function (r) { keep(r); a.y.ad = a.ad; }))
+          .then(function () { return a.d ? api('setQcPlan', S.token, a.y.qc, a.y.po, a.d).then(keep) : null; }).then(function () { done++; return step(); });
         if (nb) { nb = 0; return api('setDispatchDates', S.token, bl).then(function (r) { S.boot.openROs = r.openROs; done = todo.length; }); }
       };
-      Promise.resolve().then(step).then(function () { if ($('alSave') === btn) closeModal(); nvAllDraw(); toast(done + (done === 1 ? ' PO has' : ' POs have') + ' a shipping date now.'); },
-        function (e) { nvAllDraw(); if ($('alSave') !== btn) { toast('Only ' + done + ' of ' + todo.length + ' dates were saved: ' + e.message, 8000); return; }
-          btn.disabled = false; btn.textContent = 'Save dates'; $('alMsg').innerHTML = msgs([done + ' of ' + todo.length + ' dates were saved. ' + e.message], 'bad'); });
+      Promise.resolve().then(step).then(function () { if ($('alSave') === btn) closeModal(); nvAllDraw(); toast('Dates of ' + done + (done === 1 ? ' PO' : ' POs') + ' saved.'); },
+        function (e) { nvAllDraw(); if ($('alSave') !== btn) { toast('Dates of only ' + done + ' of ' + todo.length + ' POs were saved: ' + e.message, 8000); return; }
+          btn.disabled = false; btn.textContent = 'Save dates'; $('alMsg').innerHTML = msgs(['Dates of ' + done + ' of ' + todo.length + ' POs were saved. ' + e.message], 'bad'); });
     };
   }
   document.addEventListener('click', function (e) { var el = e.target.closest && e.target.closest('.alNo'); if (el) nvAllDates(Number(el.getAttribute('data-i'))); });
