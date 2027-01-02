@@ -274,26 +274,44 @@
   function nvAllRows() {
     var by = {}, ends = nvAllEnds();
     var add = function (key, sku, no, l) {
-      var x = by[key] = by[key] || { sku: sku, no: no, t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0, lines: [] };
+      var x = by[key] = by[key] || { key: key, sku: sku, no: no, t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0, lines: [] };
       l.w = !l.d ? 'none' : l.d <= ends[0] ? 0 : l.d <= ends[1] ? 1 : l.d <= ends[2] ? 2 : 'later';
       x.t += l.q; x.p[l.p] += l.q; if (l.w === 'none') x.none += l.q; else if (l.w === 'later') x.late += l.q; else x.w[l.w] += l.q; x.lines.push(l);
     };
     (S.boot.openROs || []).forEach(function (r) {
       var q = r.status === 'Created' && !isShipped(r) ? sentQty(r) : 0; if (!q) return;
-      add('t:' + tiKey(r.item, r.sku), tiName(r.item, r.sku) || 'Item ' + r.item, '', { p: 'B', wh: shWh(r.wh), po: r.roNo || '', q: q, d: dispatchOf(r) });
+      add('t:' + tiKey(r.item, r.sku), tiName(r.item, r.sku) || 'Item ' + r.item, '', { p: 'B', wh: shWh(r.wh), po: r.roNo || '', q: q, d: dispatchOf(r), b: r.batch });
     });
     Object.keys(QC_NAMES).forEach(function (p) {
       qcCalc(p).open.forEach(function (po) { po.lines.forEach(function (l) {
         var our = qcOurOf(p, l.code) || qcSuggest(l.name); if (!l.qty) return;
-        add(our ? 't:' + tiNorm(our) : 'q:' + p + l.code, our || l.name || l.code, our ? '' : QC_NAMES[p], { p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), po: po.po, q: l.qty, d: qcDispOf(p, po) });
+        add(our ? 't:' + tiNorm(our) : 'q:' + p + l.code, our || l.name || l.code, our ? '' : QC_NAMES[p], { p: p === 'swiggy' ? 'S' : 'Z', wh: qcWhLabel(p, po.wh), po: po.po, q: l.qty, d: qcDispOf(p, po), qc: p,
+          by: po.expiry ? prevWorkDay(addDays(po.expiry, -transitOf(qcWhLabel(p, po.wh)))) : '' });
       }); });
     });
-    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t || a.sku.localeCompare(b.sku); });
+    return Object.keys(by).map(function (k) { return nvAllStock(by[k]); }).sort(function (a, b) { return a.at - b.at || (b.left || 0) - (a.left || 0) || b.t - a.t || a.sku.localeCompare(b.sku); });
+  }
+  /**
+   * The stock of a row: has = Travalate Inventory (null = not known), jobs / vendor = still to come (Production App), short = what the
+   * open POs need more than the stock, left = of that, what is not being made or ordered. The stock goes to the earliest week first:
+   * c = g (stock is enough), y (only with what is still to come), r (not enough), for week 1, 2, 3, later, no date. at = the order of
+   * the list: the earliest red week first, then the earliest yellow one, then the rest.
+   */
+  function nvAllStock(x) {
+    var k = x.key.slice(0, 2) === 't:' ? x.key.slice(2) : '', ti = S.ti, pp = ti && ti.ok && ti.pipe, n = 0, q = x.w.concat(x.late, x.none);
+    x.has = k && ti && ti.ok && ti.map[k] !== undefined ? ti.map[k] : null;
+    x.jobs = pp ? pp.jobs[k] || 0 : null; x.vendor = pp ? pp.vendor[k] || 0 : null; x.c = []; x.at = 20;
+    if (x.has == null) return x;
+    var has = Math.max(0, x.has), more = (x.jobs || 0) + (x.vendor || 0);
+    x.short = Math.max(0, x.t - has); x.left = Math.max(0, x.short - more);
+    x.c = q.map(function (u) { n += u; return !u ? '' : n <= has ? 'g' : n <= has + more ? 'y' : 'r'; });
+    var r = x.c.indexOf('r'), y = x.c.indexOf('y'); x.at = r >= 0 ? r : y >= 0 ? 10 + y : 20;
+    return x;
   }
   function nvAll() {
     S.tab = 'all'; if (!S.qc && S.dash && S.dash.qc) S.qc = S.dash.qc;
     $('app').innerHTML = '<div class="nh"><h1>Open POs by week</h1>' + nvPlatSeg() + '</div><div id="nvAll"></div>'; nvWire();
-    nvAllDraw(); loadTi(false);
+    nvAllDraw(); loadTi(true);
     api('getQc', S.token).then(function (r) { S.qc = r; S.qcErr = ''; if (S.dash) S.dash.qc = r; nvAllDraw(); }, function (e) { S.qcErr = e.message; nvAllDraw(); });
     refreshBoot().then(nvAllDraw, function () { /* the ROs already here stay */ });
   }
@@ -301,18 +319,25 @@
     var box = $('nvAll'); if (!box || S.tab !== 'all') return;
     if (!S.qc && !S.qcErr) { box.innerHTML = nvWait(8); return; }
     hidePlTip();
-    var rows = NV.all = nvAllRows(), e = nvAllEnds(), sum = { sku: 'Total', t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0 }, qc = S.qc || {};
-    rows.forEach(function (x) { sum.t += x.t; sum.late += x.late; sum.none += x.none; ['B', 'S', 'Z'].forEach(function (k) { sum.p[k] += x.p[k]; }); x.w.forEach(function (n, i) { sum.w[i] += n; }); });
+    var rows = NV.all = nvAllRows(), e = nvAllEnds(), sum = { sku: 'Total', t: 0, p: { B: 0, S: 0, Z: 0 }, w: [0, 0, 0], late: 0, none: 0, short: 0, left: 0, lines: [] }, qc = S.qc || {};
+    rows.forEach(function (x) { sum.lines = sum.lines.concat(x.lines); sum.short += x.short || 0; sum.left += x.left || 0; sum.t += x.t; sum.late += x.late; sum.none += x.none; ['B', 'S', 'Z'].forEach(function (k) { sum.p[k] += x.p[k]; }); x.w.forEach(function (n, i) { sum.w[i] += n; }); });
     NV.allSum = sum;
     var miss = Object.keys(QC_NAMES).filter(function (p) { return !qc[p] || !qc[p].found; }).map(function (p) { return QC_NAMES[p]; }), rest = [];
-    if (sum.none) rest.push(fmt(sum.none) + ' units have no shipping date yet'); if (sum.late) rest.push(fmt(sum.late) + ' units ship after week 3');
+    if (sum.late) rest.push(fmt(sum.late) + ' units ship after week 3, they are only in Total required.');
+    var dash = '<span class="muted">–</span>', tip = function (i, w, n, c) { return '<span class="alTip' + (c ? ' alc ' + c : '') + '" data-i="' + i + '" data-w="' + w + '">' + fmt(n) + '</span>'; };
+    var ti = S.ti, wait = !ti, bad = ti && !ti.ok;
     var cells = function (x, i) {
-      return '<td class="right"><b class="alTip" data-i="' + i + '" data-w="t">' + fmt(x.t) + '</b></td>' + x.w.map(function (n, w) { return '<td class="right">' + (!n ? '<span class="muted">–</span>' : i < 0 ? '<b>' + fmt(n) + '</b>' : '<span class="alTip" data-i="' + i + '" data-w="' + w + '">' + fmt(n) + '</span>') + '</td>'; }).join('');
+      return '<td class="right"><b class="alTip" data-i="' + i + '" data-w="t">' + fmt(x.t) + '</b></td><td class="right">' + (i < 0 ? '' : x.has == null ? (wait ? '<span class="spin"></span>' : '<span class="muted hv nvw" tabindex="0" data-w="' + (x.no ? 'Not linked to our SKU' : bad ? 'Inventory could not be read' : 'Not found in Inventory') + '">–</span>') : fmt(x.has)) + '</td>' +
+        '<td class="right">' + (!x.short ? dash : i < 0 ? '<b>' + fmt(x.short) + '</b>' : '<b>' + tip(i, 's', x.short) + '</b>') + '</td>' +
+        x.w.map(function (n, w) { return '<td class="right">' + (!n ? dash : i < 0 ? '<b>' + fmt(n) + '</b>' : tip(i, w, n, x.c[w])) + '</td>'; }).join('') +
+        '<td class="right">' + (!x.none ? dash : '<button type="button" class="alTip alNo ' + (i < 0 ? '' : 'alc ' + (x.c[4] || '')) + '" data-i="' + i + '" data-w="none" aria-label="' + fmt(x.none) + ' units without a date, open the POs">' + fmt(x.none) + '</button>') + '</td>';
     };
+    var key = function (c, t) { return '<span><i class="alc ' + c + '"></i>' + t + '</span>'; };
     box.innerHTML = (miss.length ? msgs([miss.join(' and ') + ' could not be read, so ' + (miss.length > 1 ? 'they are' : 'it is') + ' not counted here.' + (S.qcErr ? ' ' + S.qcErr : '')], 'warn') : '') +
-      (rest.length ? '<p class="muted">' + rest.join(' and ') + '. They are only in Total required.</p>' : '') +
-      (!rows.length ? '<p class="muted">No open POs.</p>' : '<div class="card"><table class="t alt"><thead><tr><th>SKU</th><th class="right">Total required</th>' +
-        ['till ' + prettyDate(e[0]), prettyDate(addDays(e[0], 1)) + ' – ' + prettyDate(e[1]), prettyDate(addDays(e[1], 1)) + ' – ' + prettyDate(e[2])].map(function (d, i) { return '<th class="right">Week ' + (i + 1) + '<small>' + d + '</small></th>'; }).join('') + '</tr></thead><tbody><tr class="sum"><td><b>Total</b></td>' + cells(sum, -1) + '</tr>' +
+      (bad ? msgs(['The stock could not be read from Inventory, so there are no colours.' + (ti.error ? ' ' + ti.error : '')], 'warn') : '') +
+      (rest.length ? '<p class="muted">' + rest.join(' ') + '</p>' : '') + (rows.length && !wait && !bad ? '<p class="alKey">' + key('g', 'stock is enough') + key('y', 'enough only with what is being made or ordered') + key('r', 'not enough') + '</p>' : '') +
+      (!rows.length ? '<p class="muted">No open POs.</p>' : '<div class="card alBox"><table class="t alt"><thead><tr><th>SKU</th><th class="right">Total required</th><th class="right">In stock</th><th class="right">Short</th>' +
+        ['till ' + prettyDate(e[0]), prettyDate(addDays(e[0], 1)) + ' – ' + prettyDate(e[1]), prettyDate(addDays(e[1], 1)) + ' – ' + prettyDate(e[2])].map(function (d, i) { return '<th class="right">Week ' + (i + 1) + '<small>' + d + '</small></th>'; }).join('') + '<th class="right">No date</th></tr></thead><tbody><tr class="sum"><td><b>Total</b></td>' + cells(sum, -1) + '</tr>' +
         rows.map(function (x, i) { return '<tr><td>' + esc(x.sku) + (x.no ? '<small>' + x.no + ', not linked to our SKU</small>' : '') + '</td>' + cells(x, i) + '</tr>'; }).join('') + '</tbody></table></div>');
   }
   /** Hover (a tap on the phone): the total per platform, or a week's POs with their shipping date (SD). */
@@ -320,10 +345,49 @@
     var i = Number(el.getAttribute('data-i')), w = el.getAttribute('data-w'), x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(); if (!x) return '';
     var line = function (a, n) { return '<tr><td>' + a + '</td><td class="r"><b>' + fmt(n) + '</b></td></tr>'; }, h = '<b>' + esc(x.sku) + '</b><table>', L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
     if (w === 't') return h + ['B', 'S', 'Z'].map(function (k) { return line(L[k], x.p[k]); }).join('') + (x.none ? line('No shipping date', x.none) : '') + (x.late ? line('After week 3', x.late) : '') + '</table>';
+    if (w === 's') return h + line('Total required', x.t) + line('In stock', x.has) + line('Short', x.short) + '<tr><td colspan="2"><hr></td></tr>' +
+      (x.jobs == null ? '<tr><td colspan="2" class="muted">Production has not sent its jobs and orders yet</td></tr>' : (x.jobs + x.vendor ? '' : '<tr><td colspan="2" class="badt"><b>Nothing being made or ordered</b></td></tr>') +
+        (x.jobs ? line('Being made', x.jobs) : '') + (x.vendor ? line('Ordered from vendors', x.vendor) : '') + line('Still to make or order', x.left)) + '</table>' +
+      (x.jobs != null && S.ti.pipe.at ? '<div class="small muted">From Production, ' + esc(new Date(S.ti.pipe.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</div>' : '');
+    if (w === 'none') return h + nvAllNoDate(x).slice(0, 12).map(function (y) { return '<tr><td>' + L[y.p] + '</td><td>' + esc(y.wh) + '</td><td>' + esc(y.po || '–') + '</td><td class="r"><b>' + fmt(y.q) + '</b></td></tr>'; }).join('') + '</table><div class="small muted">Click to see all and set the dates</div>';
     var by = {}; x.lines.forEach(function (l) { if (String(l.w) !== w) return; var k = l.d + l.p + l.wh + '|' + l.po, y = by[k] = by[k] || { d: l.d, p: l.p, wh: l.wh, po: l.po, q: 0 }; y.q += l.q; });
     return h + '<tr><th>SD</th><th></th><th>Warehouse</th><th>PO</th><th class="r">Qty</th></tr>' + Object.keys(by).sort().map(function (k) { var y = by[k];
       return '<tr><td><b' + (y.d < t ? ' class="badt"' : '') + '>' + prettyDate(y.d) + (y.d < t ? ', late' : '') + '</b></td><td>' + L[y.p] + '</td><td>' + esc(y.wh) + '</td><td>' + esc(y.po || '–') + '</td><td class="r"><b>' + fmt(y.q) + '</b></td></tr>'; }).join('') + '</table>';
   }
+  /** The POs of a row (or of all rows) without a date, one line per PO, the one that must leave first on top. */
+  function nvAllNoDate(x) {
+    var by = {}; x.lines.forEach(function (l) { if (l.w !== 'none') return; var k = l.p + '|' + (l.b || l.po), y = by[k] = by[k] || { p: l.p, qc: l.qc, b: l.b, wh: l.wh, po: l.po, by: l.by || '', q: 0 }; y.q += l.q; });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.by || '9').localeCompare(b.by || '9') || a.p.localeCompare(b.p) || a.wh.localeCompare(b.wh); });
+  }
+  /**
+   * A click on No date: its POs, each with a box for the day it ships. It is saved as the planned day, as in the calendar (Move to): the
+   * Sheet's Shipping Date stays the real one, because a PO whose Shipping Date has come counts as shipped.
+   */
+  function nvAllDates(i) {
+    var x = i < 0 ? NV.allSum : (NV.all || [])[i], t = today(), list = x ? nvAllNoDate(x) : []; if (!list.length) return;
+    var may = can('Planner') && (tvMay('plan.e') || tvMay('orders.e')), L = { B: platLetter(), S: platLetter({ qc: 'swiggy' }), Z: platLetter({ qc: 'zepto' }) };
+    openModal('<div class="pou alDates"><h2>' + (i < 0 ? 'POs without a shipping date' : esc(x.sku) + ': POs without a shipping date') + '</h2><p class="muted">' + (may ? 'The day you set is for the whole PO. ' : '') + 'Ship latest by is the PO\'s expiry minus the shipping days in Settings.</p>' +
+      '<table class="t"><thead><tr><th>PO</th><th class="right">Qty</th><th>Ship latest by</th>' + (may ? '<th>Ship on</th>' : '') + '</tr></thead><tbody>' + list.map(function (y, n) {
+        return '<tr><td>' + L[y.p] + esc(y.wh) + '<small>' + esc(y.po || 'No number') + '</small></td><td class="right">' + fmt(y.q) + '</td><td>' + (!y.by ? '–' : '<span' + (y.by <= t ? ' class="badt"' : '') + '>' + prettyDate(y.by) + (y.by < t ? ', passed' : '') + '</span>') + '</td>' +
+          (may ? '<td><input type="date" data-n="' + n + '" min="' + t + '" aria-label="Ship on, PO ' + esc(y.po) + '"></td>' : '') + '</tr>'; }).join('') + '</tbody></table><div id="alMsg"></div><div class="row end"><button class="btn" id="alX">Close</button>' + (may ? '<button class="btn p" id="alSave">Save dates</button>' : '') + '</div></div>');
+    $('alX').onclick = closeModal; if (!may) return;
+    $('alSave').onclick = function () {
+      var todo = Array.prototype.filter.call(document.querySelectorAll('.alDates input[type=date]'), function (e) { return e.value; }).map(function (e) { return { y: list[Number(e.getAttribute('data-n'))], d: e.value }; }), btn = this, done = 0;
+      if (!todo.length) { $('alMsg').innerHTML = msgs(['Set a day first.'], 'warn'); return; }
+      if (todo.some(function (a) { return a.d < t; })) { $('alMsg').innerHTML = msgs(['A day before today is not possible.'], 'warn'); return; }
+      btn.disabled = true; var bl = {}, qc = todo.filter(function (a) { if (a.y.b) bl[a.y.b] = a.d; return a.y.qc; }), nb = todo.length - qc.length;
+      var step = function () {
+        if (!$('alSave')) { /* closed meanwhile: the rest is still saved */ } else btn.textContent = 'Saving ' + (done + 1) + ' of ' + todo.length + '…';
+        var a = qc.shift();
+        if (a) return api('setQcPlan', S.token, a.y.qc, a.y.po, a.d).then(function (r) { S.qc = r; if (S.dash) S.dash.qc = r; done++; return step(); });
+        if (nb) { nb = 0; return api('setDispatchDates', S.token, bl).then(function (r) { S.boot.openROs = r.openROs; done = todo.length; }); }
+      };
+      Promise.resolve().then(step).then(function () { if ($('alSave') === btn) closeModal(); nvAllDraw(); toast(done + (done === 1 ? ' PO has' : ' POs have') + ' a shipping date now.'); },
+        function (e) { nvAllDraw(); if ($('alSave') !== btn) { toast('Only ' + done + ' of ' + todo.length + ' dates were saved: ' + e.message, 8000); return; }
+          btn.disabled = false; btn.textContent = 'Save dates'; $('alMsg').innerHTML = msgs([done + ' of ' + todo.length + ' dates were saved. ' + e.message], 'bad'); });
+    };
+  }
+  document.addEventListener('click', function (e) { var el = e.target.closest && e.target.closest('.alNo'); if (el) nvAllDates(Number(el.getAttribute('data-i'))); });
   document.addEventListener('pointerover', function (e) {
     var el = e.target.closest && e.target.closest('.alTip'), h = el && nvAllTip(el); if (!h) return;
     var box = $('plTipBox'); if (!box) { box = document.createElement('div'); box.id = 'plTipBox'; document.body.appendChild(box); }
