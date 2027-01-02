@@ -201,6 +201,48 @@ table.askq{border-collapse:collapse;width:100%;margin:6px 0 2px;font-size:11.5px
 </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) { if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
 <script>
 /* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
@@ -1569,7 +1611,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /* ======================= New Plan ======================= */
   function renderPlan() {
     var s = S.boot.settings;
-    var html = (can('Planner') ? '<details class="card" id="manPlan"' + (S.manOpen ? ' open' : '') + '><summary style="cursor:pointer"><b>➕ Manual plan</b> <span class="small muted">— plan a product by hand for Blinkit, Swiggy or Zepto; it shows in the Calendar, Projections, Dashboard, RO Log and 🔔</span></summary><div id="manBody" style="margin-top:10px"></div></details>' : '') +
+    var html = (can('Planner') ? '<details class="card" id="manPlan"' + (S.manOpen ? ' open' : '') + '><summary style="cursor:pointer"><b>➕ Manual plan</b>' + infoQ('Plan a product by hand for Blinkit, Swiggy or Zepto. It shows in the Calendar, Projections, Dashboard, RO Log and 🔔. Saved in the sheet\'s tab "Planner Manual Plans"; mark it Shipped / Delivered in RO Log → Manual.') + '</summary><div id="manBody" style="margin-top:10px"></div></details>' : '') +
       '<div class="card"><h2>1. Upload today\'s Blinkit downloads</h2>' +
       '<div class="row ups">' +
       '<label class="drop' + (S.inv ? (invIsToday() ? ' ok' : ' stale') : '') + '" id="dInv"><input type="file" accept=".xlsx" id="fInv"><b>Inventory</b>' +
@@ -1658,7 +1700,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       }).join('') + '</table>' +
       '<div class="row" style="margin-top:8px;align-items:center"><div style="flex:0 0 auto"><button type="button" class="btn sm" id="manAdd">+ Add SKU</button></div>' +
       '<div style="flex:0 0 auto"><button type="button" class="btn g" id="manSave">Save manual plan</button></div>' +
-      '<div class="small muted" style="flex:1 1 240px">Saved in the sheet\'s "Planner Manual Plans" tab. Mark it Shipped / Delivered in RO Log → Manual.</div></div>' +
+      '</div>' +
       '<div id="manOut"></div>';
     var keep = function () {
       M.platform = $('manPl').value.trim(); M.wh = $('manWh').value.trim(); M.no = $('manNo').value.trim(); M.disp = $('manDisp').value; M.appt = $('manAppt').value;
@@ -2894,7 +2936,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var pre = S.filter.whs;
     // The window always fits the screen: only the warehouse list scrolls (it takes the room left), so the date,
     // status, file choice, the 📍 summary and the buttons are always in view.
-    openModal('<div class="cwrap"><h2 style="margin-bottom:2px">Create ROs</h2><div class="small muted" title="Saves these lines in the RO Log, writes them into the month tab (next free column D–H of each warehouse block) and downloads Blinkit\'s Bulk RO file, ready to upload.">Saves to the RO Log and the month tab, and downloads Blinkit\'s Bulk RO file.</div>' +
+    openModal('<div class="cwrap"><h2 style="margin-bottom:2px">Create ROs' + infoQ('Saves to the RO Log and the month tab, and downloads Blinkit\'s Bulk RO file.') + '</h2>' +
       ((S.filter.picks || []).length ? '<div class="msg info" style="margin:6px 0 0">Only the <b>' + S.filter.picks.length + ' SKU(s) picked</b> in the search box (' + esc(S.filter.picks.map(function (it) { return skuText(skuOf(it), it); }).slice(0, 6).join(', ')) + (S.filter.picks.length > 6 ? '…' : '') + ') are saved and put in the file. Clear the picks to include every SKU.</div>' : '') +
       '<div class="small" style="margin-top:6px"><a href="#" id="cAll">Select all</a> · <a href="#" id="cNone">Select none</a></div>' +
       '<div id="cWhList" style="margin:4px 0 8px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px">' + whs.map(function (w) {
@@ -3432,25 +3474,25 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     if (Q.p !== p) { Q.p = p; Q.wh = ''; }
     S.qcFiles = S.qcFiles || {};
     var nm = QC_NAMES[p], tabName = p === 'swiggy' ? 'Swiggy Planning' : 'Zepto';
-    $('app').innerHTML = '<div class="card"><h2>' + nm + '</h2>' +
-      '<div class="small muted">' + nm + ' raises its own POs. They are in the <b>' + tabName + '</b> tab of the sheet; one without a shipping date (or with one after today) is open.</div>' +
+    $('app').innerHTML = '<div class="card"><h2>' + nm + infoQ(nm + ' raises its own POs. They are in the <b>' + tabName + '</b> tab of the sheet; one without a shipping date (or with one after today) is open. Stock and days per warehouse and item: menu Stock → ' + nm + '.') + '</h2>' +
+      '' +
       (can('Planner') ? '<div class="row" style="margin-top:10px;align-items:flex-start">' +
-        '<div style="flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:10px"><label class="f">📄 ' + nm + ' PO PDFs</label>' +
-        '<input type="file" id="qcFilesPo" multiple accept=".pdf"><div class="small muted" style="margin-top:4px">One or several ' + nm + ' PO PDFs. Each is shown for checking, then written as a column into the ' + tabName + ' tab, like the RO columns of the Blinkit month tab.</div></div>' +
-        '<div style="flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:10px"><label class="f">📊 ' + nm + ' sales &amp; inventory reports</label>' +
-        '<input type="file" id="qcFilesRep" multiple accept=".csv,.xlsx,.xls"><div class="small muted" style="margin-top:4px">' + (p === 'swiggy' ? 'Sales (.xlsx) + SOH stock (.csv)' : 'Sales (.csv) + Inventory (.csv)') +
-        ', or only a new stock report. Any file names — each file is recognised by its columns. A sales report that repeats days already uploaded replaces those days (nothing is counted twice).</div></div></div>' : '') +
+        '<div style="flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:10px"><label class="f">📄 ' + nm + ' PO PDFs' + infoQ('One or several ' + nm + ' PO PDFs. Each is shown for checking, then written as a column into the ' + tabName + ' tab, like the RO columns of the Blinkit month tab.') + '</label>' +
+        '<input type="file" id="qcFilesPo" multiple accept=".pdf"></div>' +
+        '<div style="flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:10px"><label class="f">📊 ' + nm + ' sales &amp; inventory reports' + infoQ((p === 'swiggy' ? 'Sales (.xlsx) + SOH stock (.csv)' : 'Sales (.csv) + Inventory (.csv)') +
+        ', or only a new stock report. Any file names — each file is recognised by its columns. A sales report that repeats days already uploaded replaces those days (nothing is counted twice).') + '</label>' +
+        '<input type="file" id="qcFilesRep" multiple accept=".csv,.xlsx,.xls"></div></div>' : '') +
       '<div class="small muted" id="qcMeta" style="margin-top:8px"></div><div id="qcMsg" style="margin-top:8px"></div></div>' +
       '<div class="card" id="qcPdfs" style="display:none"></div>' +
       '<div class="card" id="qcPos"><span class="spin"></span></div>' +
-      '<details class="card" id="qcMapCard"' + (S.qcMapOpen ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700">🔗 SKU mapping <span class="small" id="qcMapSum" style="font-weight:400"></span></summary>' +
-        '<div class="small muted" style="margin:6px 0">' + nm + ' codes are not Blinkit\'s, and new ones appear. Link each code to our SKU as named in Travalate Inventory: it is used for <b>In stock</b> and in Projections. ' +
-        'Every code in the ' + tabName + ' tab and in the last ' + nm + ' reports is listed; <span class="pill bad">New</span> = in a report but not in the tab and not linked yet. A grey suggestion is a name that matches; <b>Fill suggestions</b> puts them in.</div>' +
+      '<details class="card" id="qcMapCard"' + (S.qcMapOpen ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700">🔗 SKU mapping <span class="small" id="qcMapSum" style="font-weight:400"></span>' + infoQ(nm + ' codes are not Blinkit\'s, and new ones appear. Link each code to our SKU as named in Travalate Inventory: it is used for <b>In stock</b> and in Projections. ' +
+        'Every code in the ' + tabName + ' tab and in the last ' + nm + ' reports is listed; <span class="pill bad">New</span> = in a report but not in the tab and not linked yet. A grey suggestion is a name that matches; <b>Fill suggestions</b> puts them in.') + '</summary>' +
+        '' +
         '<label class="chip' + (S.qcMapOnlyOpen ? ' on' : '') + '"><input type="checkbox" id="qcMapOnly"' + (S.qcMapOnlyOpen ? ' checked' : '') + '> Only not linked</label>' +
         '<div id="qcMapBody" style="margin-top:8px"></div>' + (can('Planner') ? '<div id="qcSkuOut"></div><div style="margin-top:8px"><button class="btn" id="qcSkuFill">Fill suggestions</button> <button class="btn p" id="qcSkuSave">Save SKU mapping</button></div>' : '') +
         '<datalist id="qcTiList"></datalist></details>' +
       '<div class="small muted" style="margin:0 4px 12px">' + nm + ' POs (open, on the way, dates, Remove from tab): <a href="#" id="qcToLog">RO Log → ' + nm + '</a>.</div>' +
-      '<div class="small muted" style="margin:0 4px 12px">Stock and days per warehouse and item: Dashboard → Items → ' + nm + '.</div>';
+      '';
     $('qcMapCard').addEventListener('toggle', function () { S.qcMapOpen = this.open; });
     $('qcToLog').onclick = function (e) { e.preventDefault(); S.logPlat = p; go('log'); };
     $('qcMapOnly').onchange = function () { S.qcMapOnlyOpen = this.checked; this.parentNode.classList.toggle('on', this.checked); drawQcMap(); };
@@ -3938,8 +3980,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
           '<option value="open"' + (P.scope === 'open' ? ' selected' : '') + '>Planned + Draft, not shipped yet</option></select></div>' +
         '<div><label class="f">Group</label><select id="pGroup"><option value="">All groups</option>' + groupList().map(function (g) { return '<option value="' + g + '"' + (P.group === g ? ' selected' : '') + '>' + esc(groupName(g)) + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="f">Search</label><input type="text" id="pQ" autocomplete="off" placeholder="SKU, item ID or name" value="' + esc(P.q) + '"></div>' +
-        '<div style="flex:0 0 auto"><button class="btn" id="pXls">⬇ Excel</button></div>' +
-      '</div><div class="small muted" id="pNote" style="margin-top:8px"></div></div>' +
+        '<div style="flex:0 0 auto"><button class="btn" id="pXls">⬇ Excel</button>' + infoQ('', '#pNote') + '</div>' +
+      '</div><div id="pNote" hidden></div><div class="small" id="pWarn"></div></div>' +
       '<div class="card" style="padding:0" id="pOut"><div class="muted" style="padding:14px">Loading…</div></div>';
     $('pModel').onclick = function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === P.model) return; P.model = m; store('bp_proj_model', m); S.projPage = 0;
       Array.prototype.forEach.call(this.children, function (b) { b.classList.toggle('on', b.getAttribute('data-m') === m); }); projScopeShow(); drawProj(); };
@@ -4011,6 +4053,8 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     return rows;
   }
   /** The labels for the period: "Monthly sale" / "Projection 30 days", or the weekly ones. */
+  /** The note of Projections is behind its question mark; what is missing in it stays in sight. */
+  function projWarn() { $('pWarn').innerHTML = Array.prototype.map.call($('pNote').querySelectorAll('[style*="--warn"],[style*="--bad"]'), function (x) { return x.outerHTML; }).join(' '); }
   function projWeekText(s) {
     if (!((S.proj && S.proj.week) || 0)) return s;
     return String(s).replace(/Monthly sale/g, 'Weekly sale').replace(/monthly sale/g, 'weekly sale').replace(/Projection 30 days/g, 'Projection 7 days')
@@ -4312,7 +4356,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function drawProjNew() {
     var box = $('pOut'), P = S.proj, d = projNewData(), wv = P.view === 'wh';
     var short = d.whLabel || function (w) { return String(w).replace(/ - Feeder( Warehouse)?| Feeder$/, ''); };
-    $('pNote').innerHTML = projNewNote(d);
+    $('pNote').innerHTML = projNewNote(d); projWarn();
     var rows = d.rows.filter(function (x) { return x.toShip > 0 || x.ship30 > 0 || x.rate > 0; });
     if (!rows.length) { box.innerHTML = '<div class="muted" style="padding:14px">' + (d.wait ? esc(d.wait) : 'Nothing to ship for these choices.') + '</div>'; return; }
     var lbl = 'To ship (' + projPeriodLbl() + ')', tot = { rate: 0, stock: 0, way: 0, ship30: 0, sale30: 0, toShip: 0, wh: {} };
@@ -4484,7 +4528,7 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
       (d.hasSale ? ' Inventory ' + esc(d.invAt || '') + '.' : S.projInvErr ? ' Could not read the Inventory: ' + esc(S.projInvErr) : ' Reading the Inventory…') +
       (wv && d.unmatched.length ? ' <span style="color:var(--warn)">No sales found in the Inventory for ' + esc(d.unmatched.map(short).join(', ')) + ' (named differently there).</span>' : '');
     var wk = projWeek(P.week || 0);
-    $('pNote').innerHTML = (wk ? '<b>Week-' + P.week + ': dispatch ' + prettyDate(wk[0]) + ' – ' + prettyDate(wk[1]) + '</b> — only the ROs / POs dispatched in these 7 days' + (P.week === 1 ? ' (and those whose dispatch day has passed without shipping)' : '') + '; sale and projection for 7 days. ' : '') + projWeekText($('pNote').innerHTML);
+    $('pNote').innerHTML = (wk ? '<b>Week-' + P.week + ': dispatch ' + prettyDate(wk[0]) + ' – ' + prettyDate(wk[1]) + '</b> — only the ROs / POs dispatched in these 7 days' + (P.week === 1 ? ' (and those whose dispatch day has passed without shipping)' : '') + '; sale and projection for 7 days. ' : '') + projWeekText($('pNote').innerHTML); projWarn();
     if (!d.rows.length) { box.innerHTML = '<div class="muted" style="padding:14px">No open ' + (d.plat === 'blinkit' ? 'RO' : d.plat === 'all' ? 'RO / PO' : 'PO') + ' quantities for these choices.</div>'; return; }
     var tot = { total: 0, sale: 0, proj: 0, ti: 0, blinkit: 0, inc: 0, wh: {}, saleWh: {}, projWh: {}, stockWh: {}, incWh: {}, bW: 0, bWOk: d.plat === 'blinkit', stockWhW: {} };
     // Blinkit stock is shown as Warehouse / Dark stores (W/D), e.g. 40/80.
@@ -4595,16 +4639,16 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
     var whs = S.boot.warehouses || [];
     if (S.logPlat === 'manual') { renderManLog(); return; }
     if (S.logPlat && S.logPlat !== 'blinkit') { renderQcLog(S.logPlat); return; }
-    $('app').innerHTML = '<div class="card"><h2>RO Log</h2>' + logPlatChips() + '<div class="row">' +
+    $('app').innerHTML = '<div class="card"><h2>RO Log' + infoQ('<b>From / To</b> = RO date. <b>Status:</b> ' +
+        '<b>Draft</b> = saved here, not on Blinkit yet (counted as incoming in the next plan) · ' +
+        '<b>Planned</b> = on Blinkit, not shipped yet · <b>Shipped</b> = the Shipment Manager has its shipment (set by itself) · ' +
+        '<b>Delivered</b> = received at the warehouse (asks for the date; its quantities leave the month tab once Blinkit\'s stock shows it, from 1 day after, by 5 days later at the latest) · <b>Cancelled</b> = dropped (taken out of the month tab).') + '</h2>' + logPlatChips() + '<div class="row">' +
       '<div><label class="f">From</label><input type="date" id="gFrom" value="' + f.from + '"></div>' +
       '<div><label class="f">To</label><input type="date" id="gTo" value="' + f.to + '"></div>' +
       '<div><label class="f">Warehouse</label><select id="gWh"><option value="">All</option>' + whs.map(function (w) { return '<option' + (f.wh === w ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('') + '</select></div>' +
       '<div><label class="f">Status</label><select id="gSt"><option value="">All</option>' + LOG_ST_OPTS.map(function (o) { return '<option value="' + o[0] + '"' + (f.status === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
       '<div style="flex:1 1 240px"><label class="f">Search (Ctrl+F)</label><input type="search" id="gQ" placeholder="🔍 RO no., SKU, item ID, warehouse… (searches all ROs)" value="' + esc(S.logQ || '') + '" autocomplete="off" title="Every word must match: SKU, item ID, RO number, warehouse, group, status or a date (e.g. 25 Nov)"></div>' +
-      '</div><div class="small muted" style="margin-top:8px"><b>From / To</b> = RO date. <b>Status:</b> ' +
-        '<b>Draft</b> = saved here, not on Blinkit yet (counted as incoming in the next plan) · ' +
-        '<b>Planned</b> = on Blinkit, not shipped yet · <b>Shipped</b> = the Shipment Manager has its shipment (set by itself) · ' +
-        '<b>Delivered</b> = received at the warehouse (asks for the date; its quantities leave the month tab once Blinkit\'s stock shows it, from 1 day after, by 5 days later at the latest) · <b>Cancelled</b> = dropped (taken out of the month tab).</div>' +
+      '</div>' +
       '</div><div id="logState" class="small muted" style="margin:0 4px 6px;min-height:16px"></div><div id="logOut" class="muted card">Loading…</div><div class="pager" id="logPager"></div>';
     // Search: narrows the ROs already shown, at once (no reading from the sheet).
     $('gQ').oninput = function () { S.logQ = this.value; S.logPage = 1; drawLog(); };
@@ -4634,11 +4678,11 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   /** RO Log → Manual: the manual plans (new platforms), one card each; opened: dates, Shipped / Delivered, Delete. */
   function renderManLog() {
     var f = S.manLogF = S.manLogF || { st: 'open', q: '' };
-    $('app').innerHTML = '<div class="card"><h2>RO Log</h2>' + logPlatChips() + '<div class="row">' +
+    $('app').innerHTML = '<div class="card"><h2>RO Log' + infoQ('Plans for other platforms made in New Plan → ➕ Manual plan (sheet tab "Planner Manual Plans").') + '</h2>' + logPlatChips() + '<div class="row">' +
       '<div><label class="f">Status</label><select id="mlSt">' + [['open', 'Open (planned + shipped)'], ['Planned', 'Planned (not shipped)'], ['Shipped', 'Shipped'], ['Delivered', 'Delivered'], ['', 'All']].map(function (o) {
         return '<option value="' + o[0] + '"' + (f.st === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
       '<div><label class="f">Search</label><input type="text" id="mlQ" autocomplete="off" placeholder="Platform, warehouse, SKU or number" value="' + esc(f.q) + '"></div></div>' +
-      '<div class="small muted" style="margin-top:6px">Plans for other platforms made in New Plan → ➕ Manual plan (sheet tab "Planner Manual Plans").</div></div><div id="mlList"></div>';
+      '</div><div id="mlList"></div>';
     wireLogPlat();
     $('mlSt').onchange = function () { f.st = this.value; drawManLog(); };
     $('mlQ').oninput = function () { f.q = this.value; drawManLog(); };
@@ -4700,15 +4744,15 @@ if (typeof module !== 'undefined') module.exports = PlanCore;
   function renderQcLog(p) {
     var F = S.qcLogF = S.qcLogF || {};
     var f = F[p] = F[p] || { from: addDays(today(), -60), to: '', wh: '', st: 'open', q: '' };
-    $('app').innerHTML = '<div class="card"><h2>RO Log</h2>' + logPlatChips() + '<div class="row">' +
+    $('app').innerHTML = '<div class="card"><h2>RO Log' + infoQ('<b>From / To</b> = PO release date. ' + QC_NAMES[p] + ' POs from the ' + (p === 'swiggy' ? 'Swiggy Planning' : 'Zepto') + ' tab (new ones from their PDFs in the ' + QC_NAMES[p] + ' tab). ' +
+      '<b>Open</b> = no shipping date yet or one after today · <b>Shipped</b> = shipping date passed, appointment not yet · <b>Delivered</b> = appointment passed. ' +
+      'Each open line: <span class="pill bad">Must send</span> under ' + (Number(S.boot.settings.leadDays) || 15) + ' days of stock, <span class="pill warn">Send</span> under ' + (Number(S.boot.settings.coverDays) || 26) + ', <span class="pill">Can wait</span> otherwise.') + '</h2>' + logPlatChips() + '<div class="row">' +
       '<div><label class="f">From</label><input type="date" id="qlFrom" value="' + f.from + '"></div>' +
       '<div><label class="f">To</label><input type="date" id="qlTo" value="' + f.to + '"></div>' +
       '<div><label class="f">Warehouse</label><select id="qlWh"></select></div>' +
       '<div><label class="f">Status</label><select id="qlSt">' + QC_LOG_ST.map(function (o) { return '<option value="' + o[0] + '"' + (f.st === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
       '<div style="flex:1 1 240px"><label class="f">Search</label><input type="search" id="qlQ" placeholder="🔍 PO no., SKU, warehouse…" value="' + esc(f.q) + '" autocomplete="off"></div></div>' +
-      '<div class="small muted" style="margin-top:8px"><b>From / To</b> = PO release date. ' + QC_NAMES[p] + ' POs from the ' + (p === 'swiggy' ? 'Swiggy Planning' : 'Zepto') + ' tab (new ones from their PDFs in the ' + QC_NAMES[p] + ' tab). ' +
-      '<b>Open</b> = no shipping date yet or one after today · <b>Shipped</b> = shipping date passed, appointment not yet · <b>Delivered</b> = appointment passed. ' +
-      'Each open line: <span class="pill bad">Must send</span> under ' + (Number(S.boot.settings.leadDays) || 15) + ' days of stock, <span class="pill warn">Send</span> under ' + (Number(S.boot.settings.coverDays) || 26) + ', <span class="pill">Can wait</span> otherwise.</div><div id="qlMsg"></div></div>' +
+      '<div id="qlMsg"></div></div>' +
       '<div id="qlWarn"></div><div id="qlPos" class="muted card">Loading…</div>';
     wireLogPlat();
     var draw = function () {
@@ -5761,15 +5805,15 @@ function getRoInvoiceStyles_() {
     var skus = (S.boot.skus || []).filter(function (s) { return s.active; });
     if (!S.manual.length) S.manual = [{ item: '', qty: '' }];
     S.pdfs = S.pdfs || [];
-    $('app').innerHTML = '<div class="card"><h2>🧾 Dummy RO Invoice</h2><div class="small muted">Pick a Blinkit R.O. PDF: the Shipment Manager adds it as a Dummy Order, packs boxes from its packing history (items without history are left out), makes the RO Invoice with the next dummy number (<b>SI/2026-27/D001</b>, D002, …; invoice date today, delivery date = the RO\'s expiry) and cancels the dummy order again. Only the invoice PDF downloads here; nothing is saved in the RO Log.</div>' +
+    $('app').innerHTML = '<div class="card"><h2>🧾 Dummy RO Invoice' + infoQ('Pick a Blinkit R.O. PDF: the Shipment Manager adds it as a Dummy Order, packs boxes from its packing history (items without history are left out), makes the RO Invoice with the next dummy number (<b>SI/2026-27/D001</b>, D002, …; invoice date today, delivery date = the RO\'s expiry) and cancels the dummy order again. Only the invoice PDF downloads here; nothing is saved in the RO Log.') + '</h2>' +
         '<label class="drop" style="margin-top:10px"><input type="file" accept="application/pdf,.pdf" multiple id="dummyIn"><b>Choose R.O. PDF(s) → Dummy RO Invoice</b><span class="small muted">one invoice per RO</span></label><div id="dummyOut"></div></div>' +
-      '<details class="card" id="pdfUpCard"' + (S.pdfs.length ? ' open' : '') + '><summary style="cursor:pointer"><h2 style="display:inline">Upload Blinkit R.O. PDFs</h2></summary><div style="margin-top:8px"></div>' +
-      '<div class="small muted">Read the same way as in the Shipment Manager. Each RO goes into the RO Log and the month tab as <b>Planned</b>. A planner RO without an RO number gets the number instead of a second RO. An RO number already in the log is skipped.</div>' +
+      '<details class="card" id="pdfUpCard"' + (S.pdfs.length ? ' open' : '') + '><summary style="cursor:pointer"><h2 style="display:inline">Upload Blinkit R.O. PDFs</h2>' + infoQ('Read the same way as in the Shipment Manager. Each RO goes into the RO Log and the month tab as <b>Planned</b>. A planner RO without an RO number gets the number instead of a second RO. An RO number already in the log is skipped.') + '</summary><div style="margin-top:8px"></div>' +
+      '' +
       '<label class="drop" style="margin-top:10px"><input type="file" accept="application/pdf,.pdf" multiple id="pdfIn"><b>Choose R.O. PDFs</b><span class="small muted">one or more</span></label>' +
       '<label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="pdfLogOnly"' + (S.pdfLogOnly ? ' checked' : '') + '> <b>Log only</b> — these ROs are already typed into the month tab by hand (don\'t write them there again)</label>' +
       '<div style="margin:10px 0"><button class="btn g hidden" id="pdfAll">Save all</button></div><div id="pdfList"></div></details>' +
-      '<details class="card"><summary style="cursor:pointer;font-weight:700">Add an RO by hand instead</summary><div style="margin-top:10px">' +
-      '<div class="small muted">It goes into the RO Log and the month tab like the planner\'s ROs. Items of different groups (' + groupList().join(' / ') + ') split into one RO per group automatically.</div>' +
+      '<details class="card"><summary style="cursor:pointer;font-weight:700">Add an RO by hand instead' + infoQ('It goes into the RO Log and the month tab like the planner\'s ROs. Items of different groups (' + groupList().join(' / ') + ') split into one RO per group automatically.') + '</summary><div style="margin-top:10px">' +
+      '' +
       '<div class="row" style="margin-top:10px">' +
       '<div><label class="f">Warehouse</label><select id="mWh"><option value="">Choose…</option>' + whs.map(function (w) { return '<option>' + esc(w) + '</option>'; }).join('') + '</select></div>' +
       '<div><label class="f">RO date</label><input type="date" id="mDate" value="' + today() + '"></div>' +
@@ -6293,7 +6337,7 @@ function getRoInvoiceStyles_() {
           (!(x.disp.length || x.pack.length || x.arr.length || x.out.length || x.exp.length || x.dlv.length) ? '<div class="small muted">Nothing on this day.</div>' : '') + addHtml(S.dashCalDay) + '</div>';
       }
       if (!$('dCalBody')) return;
-      $('dCalBody').innerHTML = '<div class="small muted" style="margin:8px 0">Open ROs, and delivered ROs for 20 days after delivery' + (S.dashWh ? '' : '; 🛵 Swiggy and Zepto POs on their shipping and appointment days') + '. 🚚 dispatch vs ' + fmt(c.cap) + ' units a day · 📦 packing · 📍 arrival · ⚠ runs out before next arrival · ⏳ expires. Dispatch with an appointment = appointment − shipping days. Click a day for details.</div>' +
+      $('dCalBody').innerHTML = '' +
         warns + '<div class="cal" style="margin-top:8px">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (w) { return '<div class="cw7">' + w + '</div>'; }).join('') + cells + '</div>';
       lastInfo = info;
       if ($('calSched')) $('calSched').onclick = function () {
@@ -6488,8 +6532,8 @@ function getRoInvoiceStyles_() {
     var nm = new Date(); nm.setDate(1); if (S.boot.thisMonthTab !== false) nm.setMonth(nm.getMonth() + 1);
     var nextMonth = nm.getFullYear() + '-' + ('0' + (nm.getMonth() + 1)).slice(-2);
     var mt = S.boot.maintenance;
-    $('app').innerHTML = (role() === 'Super Admin' ? '<div class="card" id="mtCard" style="border:2px solid ' + (mt ? '#b91c1c' : 'var(--line)') + '"><h2>🛠️ Maintenance</h2>' +
-      '<div class="small muted">While it is on, only Super Admins can log in and work; everyone else sees "The planner is under maintenance" with your message. The automatic jobs (delivered RO clean-up, month-tab tidy, Shipment Manager sync, the RO cell guard) pause until you turn it off.</div>' +
+    $('app').innerHTML = (role() === 'Super Admin' ? '<div class="card" id="mtCard" style="border:2px solid ' + (mt ? '#b91c1c' : 'var(--line)') + '"><h2>🛠️ Maintenance' + infoQ('While it is on, only Super Admins can log in and work; everyone else sees "The planner is under maintenance" with your message. The automatic jobs (delivered RO clean-up, month-tab tidy, Shipment Manager sync, the RO cell guard) pause until you turn it off.') + '</h2>' +
+      '' +
       (mt ? '<div class="msg bad" style="margin-top:8px"><b>Maintenance is ON</b>' + (mt.by ? ' — turned on by ' + esc(mt.by) : '') + (mt.at ? ', ' + esc(new Date(mt.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + '.</div>' : '') +
       '<div style="margin-top:8px"><label class="f">Message for the others</label><input type="text" id="mtMsg" maxlength="300" placeholder="e.g. Fixing the Dec month tab, back by 4 PM" value="' + esc(mt ? mt.msg || '' : '') + '"></div>' +
       '<div style="margin-top:10px"><button class="btn ' + (mt ? 'p' : 'r') + '" id="mtBtn">' + (mt ? 'Turn Maintenance off' : 'Turn Maintenance on') + '</button></div><div id="mtOut"></div></div>' : '') +
@@ -6502,7 +6546,7 @@ function getRoInvoiceStyles_() {
       '<div><label class="f">New-listing starters by default</label><select id="sStart"><option value="0">No</option><option value="1"' + (s.starters ? ' selected' : '') + '>Yes</option></select></div>' +
       '<div><label class="f">Company</label><input type="text" id="sCo" value="' + esc(s.company) + '"></div></div>' +
       '<div id="sOut"></div><div style="margin-top:10px"><button class="btn p" id="sSave">Save settings</button></div></div>' +
-      '<div class="card"><h2>Dispatch</h2><div class="small muted">Used by the Dashboard calendar (load per day, packing, arrivals, warnings) and to give new ROs their dispatch days. An RO with an appointment is dispatched on appointment − shipping days (shipping days = lead days − packing days).</div>' +
+      '<div class="card"><h2>Dispatch' + infoQ('Used by the Dashboard calendar (load per day, packing, arrivals, warnings) and to give new ROs their dispatch days. An RO with an appointment is dispatched on appointment − shipping days (shipping days = lead days − packing days).') + '</h2>' +
         '<div class="row" style="margin-top:8px"><div><label class="f">Units a day (capacity)</label><input type="number" id="dpCap" min="1" value="' + esc(s.dispatchCap || 2800) + '"></div>' +
         '<div><label class="f">Packing days</label><input type="number" id="dpPack" min="0" max="10" value="' + esc(s.packDays == null ? 2 : s.packDays) + '"></div>' +
         '<div><label class="f">Lead days (incl. packing)</label><input type="number" id="dpLead" min="1" max="60" value="' + esc(s.leadDays || 15) + '"></div>' +
@@ -6511,38 +6555,37 @@ function getRoInvoiceStyles_() {
         '<div style="flex:2 1 300px"><label class="f">Dispatch days</label><div class="chips">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (w) { return '<label class="chip"><input type="checkbox" class="dpDay" value="' + w + '"' + (String(s.dispatchDays || 'Mon,Tue,Wed,Thu,Fri,Sat').indexOf(w) >= 0 ? ' checked' : '') + '> ' + w + '</label>'; }).join('') + '</div></div></div>' +
         '<div id="dpOut"></div><div style="margin-top:10px"><button class="btn p" id="dpSave">Save dispatch settings</button></div></div>' +
       // The two connections hold private links: collapsed, and the links hidden until "Show" is clicked.
-      '<details class="card conn"><summary><b style="font-size:17px">Travalate Inventory (TI)</b> <span class="small muted">— connection (private, click to open)</span></summary><div class="small muted" style="margin-top:8px">Gives New Plan its <b>TI</b> column: your current stock per SKU, read from the Travalate Inventory app (the same connection the Shipment Manager uses). ' +
-        'The shared secret is the Inventory app\'s <code>SHARED_SECRET</code>; it is kept only in this script\'s settings, never on GitHub.</div>' +
+      '<details class="card conn"><summary><b style="font-size:17px">Travalate Inventory (TI)</b> <span class="small muted">— connection (private, click to open)</span>' + infoQ('Gives New Plan its <b>TI</b> column: your current stock per SKU, read from the Travalate Inventory app (the same connection the Shipment Manager uses). ' +
+        'The shared secret is the Inventory app\'s <code>SHARED_SECRET</code>; it is kept only in this script\'s settings, never on GitHub.') + '</summary>' +
         '<div class="row" style="margin-top:8px"><div style="flex:3 1 300px"><label class="f">Inventory web-app link (/exec) <a href="#" class="showLink" data-for="tiUrl">Show</a></label><input type="password" id="tiUrl" placeholder="Loading…" autocomplete="off"></div>' +
         '<div><label class="f">Shared secret</label><input type="password" id="tiSec" autocomplete="off" placeholder="…"></div>' +
         '<div style="flex:0 0 auto"><button class="btn p" id="tiSave">Save &amp; test</button></div></div><div id="tiOut"></div></details>' +
-      '<details class="card conn"><summary><b style="font-size:17px">Shipment Manager</b> <span class="small muted">— connection (private, click to open)</span></summary><div class="small muted" style="margin-top:8px">When an RO is marked <b>Delivered</b>, the planner takes the quantities <b>actually shipped</b> from the Shipment Manager (tab BLINKIT_PO, by RO number and item) and counts them as <b>Delivered</b> until Blinkit\'s stock shows them (GRN). ' +
-        'Paste the Shipment Manager\'s Google Sheet link; the Google account the planner runs as must be able to open it.</div>' +
+      '<details class="card conn"><summary><b style="font-size:17px">Shipment Manager</b> <span class="small muted">— connection (private, click to open)</span>' + infoQ('When an RO is marked <b>Delivered</b>, the planner takes the quantities <b>actually shipped</b> from the Shipment Manager (tab BLINKIT_PO, by RO number and item) and counts them as <b>Delivered</b> until Blinkit\'s stock shows them (GRN). ' +
+        'Paste the Shipment Manager\'s Google Sheet link; the Google account the planner runs as must be able to open it.') + '</summary>' +
         '<div class="row" style="margin-top:8px"><div style="flex:3 1 300px"><label class="f">Shipment Manager sheet link <a href="#" class="showLink" data-for="shUrl">Show</a></label><input type="password" id="shUrl" placeholder="Loading…" autocomplete="off"></div>' +
-        '<div style="flex:0 0 auto"><button class="btn p" id="shSave">Save &amp; test</button></div><div style="flex:0 0 auto"><button class="btn" id="shSync" title="Take shipment dates and shipped quantities now">Sync now</button></div></div>' +
-        '<div class="small muted" style="margin-top:6px">Every 30 minutes (when the planner is opened, or by a time-driven trigger on <code>syncFromShipmentManager</code>), each RO with a shipment in the Shipment Manager gets the shipment <b>date as its dispatch day</b> and the <b>shipped quantities</b> (an item not shipped is cancelled; the month tab follows). It is checked again for 2 days after the shipment is first found.</div><div id="shOut"></div>' +
+        '<div style="flex:0 0 auto"><button class="btn p" id="shSave">Save &amp; test</button></div><div style="flex:0 0 auto"><button class="btn" id="shSync" title="Take shipment dates and shipped quantities now">Sync now</button>' + infoQ('Every 30 minutes (when the planner is opened, or by a time-driven trigger on <code>syncFromShipmentManager</code>), each RO with a shipment in the Shipment Manager gets the shipment <b>date as its dispatch day</b> and the <b>shipped quantities</b> (an item not shipped is cancelled; the month tab follows). It is checked again for 2 days after the shipment is first found.') + '</div></div>' +
+        '<div id="shOut"></div>' +
         // Dummy RO Invoice: the Planner asks the Shipment Manager's web app with a private key.
-        '<h3 style="margin-top:14px">Dummy RO Invoice (RO PDF tab)</h3><div class="small muted">The Shipment Manager makes the invoice. Its code deploys by itself from GitHub. One-time setup: (1) make a key (🎲) and put the same key in the Shipment Manager\'s Project Settings → Script Properties as <code>PLANNER_API_SECRET</code>; (2) paste its web-app link (/exec) here and Save &amp; test.</div>' +
+        '<h3 style="margin-top:14px">Dummy RO Invoice (RO PDF tab)' + infoQ('The Shipment Manager makes the invoice. Its code deploys by itself from GitHub. One-time setup: (1) make a key (🎲) and put the same key in the Shipment Manager\'s Project Settings → Script Properties as <code>PLANNER_API_SECRET</code>; (2) paste its web-app link (/exec) here and Save &amp; test.') + '</h3>' +
         '<div class="row" style="margin-top:8px"><div style="flex:3 1 300px"><label class="f">Shipment Manager web-app link (/exec) <a href="#" class="showLink" data-for="smApiUrl">Show</a></label><input type="password" id="smApiUrl" placeholder="Loading…" autocomplete="off"></div>' +
         '<div style="flex:2 1 200px"><label class="f">Planner key <a href="#" class="showLink" data-for="smApiKey">Show</a> · <a href="#" id="smKeyNew">🎲 New key</a></label><input type="password" id="smApiKey" autocomplete="off" placeholder="…"></div>' +
         '<div style="flex:0 0 auto"><button class="btn p" id="smApiSave">Save &amp; test</button></div></div><div id="smApiOut"></div></details>' +
-      '<div class="card"><h2>Month tabs</h2><div class="small muted">Newest month tabs: ' + esc((S.boot.months || []).join(', ')) + '.<br>' +
-      '<b>Start new month</b> creates the tab as an <b>exact copy</b> of the newest month (its ROs in D–H, formulas, columns I onwards — all as they are), then <b>freezes the old tab</b> (formulas turned into values; editing it warns) and moves its ROs to the new tab, so everything from then on happens there. ' +
-      'If you create the tab yourself, this only copies in the open ROs from the last ' + s.carryDays + ' days of the old month.' +
+      '<div class="card"><h2>Month tabs' + infoQ('<b>Start new month</b> creates the tab as an <b>exact copy</b> of the newest month (its ROs in D–H, formulas, columns I onwards — all as they are), then <b>freezes the old tab</b> (formulas turned into values; editing it warns) and moves its ROs to the new tab, so everything from then on happens there. ' +
+      'If you create the tab yourself, this only copies in the open ROs from the last ' + s.carryDays + ' days of the old month.') + '</h2><div class="small muted">Newest month tabs: ' + esc((S.boot.months || []).join(', ')) + '.' +
       ((S.boot.frozenTabs || []).length ? ' Frozen: ' + esc(S.boot.frozenTabs.join(', ')) + '.' : '') + '</div>' +
       '<div class="row" style="margin-top:10px"><div><label class="f">Month</label><input type="month" id="sMonth" value="' + nextMonth + '"></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="sStartM">Start new month</button></div>' +
       '<div style="flex:0 0 auto"><button class="btn" id="sSync">Sync month tabs</button></div>' +
       '<div style="flex:0 0 auto"><button class="btn" id="sTidy" title="Puts the ROs of each warehouse block in RO-date order (earliest left), deletes added RO columns (from I on) that are empty everywhere and fixes #ERROR! item rows. Also runs by itself once a day at 10 AM.">Tidy month tabs now</button></div></div><div id="mOut2"></div>' +
-      '<h3 style="margin-top:14px">Add a new warehouse</h3><div class="small muted">When Blinkit opens a new warehouse, it needs its own blocks in ' + esc((S.boot.months || [])[0] || 'the month tab') + ' before its ROs can be written there. ' +
+      '<h3 style="margin-top:14px">Add a new warehouse' + infoQ('When Blinkit opens a new warehouse, it needs its own blocks in ' + esc((S.boot.months || [])[0] || 'the month tab') + ' before its ROs can be written there. ' +
       'This copies the blocks of a warehouse you choose to the bottom of the tab (items, formats, formulas), names them <i>new warehouse</i>-TBI / -TBO / -TBG, points their stock formulas at the new warehouse, and empties the RO and day columns. ' +
-      'ROs already made for it (RO Log only) are then written in. Next month\'s tab copies the new blocks by itself.</div>' +
+      'ROs already made for it (RO Log only) are then written in. Next month\'s tab copies the new blocks by itself.') + '</h3>' +
       '<div class="row" style="margin-top:8px"><div style="flex:2 1 240px"><label class="f">New warehouse — exactly as in Blinkit\'s files</label><input type="text" id="wbWh" list="wbWhList" autocomplete="off" placeholder="e.g. Farukhnagar F3 - Feeder"><datalist id="wbWhList"></datalist></div>' +
       '<div style="flex:1 1 180px"><label class="f">Copy items &amp; formulas from</label><select id="wbFrom">' + (S.boot.warehouses || []).map(function (w) { return '<option>' + esc(w) + '</option>'; }).join('') + '</select></div>' +
       '<div style="flex:0 0 auto"><label class="f">Groups</label><div style="padding-top:8px">' + ['TBI', 'TBO', 'TBG'].map(function (g) { return '<label class="small" style="margin-right:10px"><input type="checkbox" class="wbG" value="' + g + '" checked> ' + g + '</label>'; }).join('') + '</div></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="wbAdd">Add warehouse</button></div></div><div id="wbOut"></div></div>' +
-      '<div class="card"><h2>SKUs</h2><div class="small muted">Group decides the ' + esc(groupList().join(' / ')) + ' block an item goes into. New items from Blinkit are added here automatically with no group.</div>' +
-      '<div class="row" style="margin:8px 0"><div style="flex:0 0 auto"><button class="btn" id="kFromTab">Take groups &amp; tiers from the month tab</button></div><div class="small muted" style="align-self:center">Reads each item\'s block (group) and tier from the newest month tab, and lists SKUs that are in two groups of the same warehouse. Shows the changes before saving.</div></div><div id="kTabOut"></div>' +
+      '<div class="card"><h2>SKUs' + infoQ('Group decides the ' + esc(groupList().join(' / ')) + ' block an item goes into. New items from Blinkit are added here automatically with no group.') + '</h2>' +
+      '<div class="row" style="margin:8px 0"><div style="flex:0 0 auto"><button class="btn" id="kFromTab">Take groups &amp; tiers from the month tab</button>' + infoQ('Reads each item\'s block (group) and tier from the newest month tab, and lists SKUs that are in two groups of the same warehouse. Shows the changes before saving.') + '</div></div><div id="kTabOut"></div>' +
       '<div class="row" style="margin:8px 0"><div><input type="text" id="kQ" placeholder="Search"></div><div style="flex:0 0 auto"><label class="small"><input type="checkbox" id="kNo"> only items with no group</label></div></div>' +
       '<div class="scroll"><table class="t" id="kTab"></table></div><div id="kOut"></div><div style="margin-top:10px"><button class="btn p" id="kSave">Save SKU changes</button></div></div>';
     api('getTiLink', S.token).then(function (t) {
@@ -6597,10 +6640,10 @@ function getRoInvoiceStyles_() {
     };
     // Swiggy and Zepto city maps: one card each.
     $('app').insertAdjacentHTML('beforeend',
-      '<div class="card"><h2>Swiggy cities</h2><div class="small muted">Sales in a city without a Swiggy warehouse count under the warehouse city before the colon (as in Swiggy\'s SOH stock report). One line per warehouse city: <code>bangalore: mysore, mangaluru</code>. A city with its own Swiggy warehouse needs no line. After a change, upload the Swiggy reports again.</div>' +
+      '<div class="card"><h2>Swiggy cities' + infoQ('Sales in a city without a Swiggy warehouse count under the warehouse city before the colon (as in Swiggy\'s SOH stock report). One line per warehouse city: <code>bangalore: mysore, mangaluru</code>. A city with its own Swiggy warehouse needs no line. After a change, upload the Swiggy reports again.') + '</h2>' +
       '<textarea id="qcSwMap" rows="10" style="width:100%;font:12px monospace;margin-top:8px">' + esc(s.swiggyMap || '') + '</textarea>' +
       '<div id="qcSwOut"></div><div style="margin-top:10px"><button class="btn p" id="qcSwSave">Save Swiggy cities</button></div></div>' +
-      '<div class="card"><h2>Zepto cities</h2><div class="small muted">The cities each Zepto warehouse serves; their stock and sales count under it. One line per warehouse (MUM, BLR, CHN, GUR) with every city it serves: <code>MUM: Mumbai, Pune</code>. After a change, upload the Zepto reports again.</div>' +
+      '<div class="card"><h2>Zepto cities' + infoQ('The cities each Zepto warehouse serves; their stock and sales count under it. One line per warehouse (MUM, BLR, CHN, GUR) with every city it serves: <code>MUM: Mumbai, Pune</code>. After a change, upload the Zepto reports again.') + '</h2>' +
       '<textarea id="qcZpMap" rows="10" style="width:100%;font:12px monospace;margin-top:8px">' + esc(s.zeptoMap || '') + '</textarea>' +
       '<div id="qcZpOut"></div><div style="margin-top:10px"><button class="btn p" id="qcZpSave">Save Zepto cities</button></div></div>');
     $('qcSwSave').onclick = function () {
@@ -6807,7 +6850,7 @@ function getRoInvoiceStyles_() {
 
   /* ======================= Users (admin) ======================= */
   function renderUsers() {
-    $('app').innerHTML = '<div class="card"><h2>Users</h2><div class="small muted">Super Admin: everything, plus Maintenance (only they can work while it is on). Admin: everything else. Planner: plans, creates and edits ROs. Viewer: dashboard and RO Log only.</div><div class="scroll"><table class="t" id="uTab"><tr><td class="muted">Loading…</td></tr></table></div><div id="uOut"></div></div>' +
+    $('app').innerHTML = '<div class="card"><h2>Users' + infoQ('Super Admin: everything, plus Maintenance (only they can work while it is on). Admin: everything else. Planner: plans, creates and edits ROs. Viewer: dashboard and RO Log only.') + '</h2><div class="scroll"><table class="t" id="uTab"><tr><td class="muted">Loading…</td></tr></table></div><div id="uOut"></div></div>' +
       '<div class="card"><h2>Add a user</h2><div class="row"><div><label class="f">User ID</label><input type="text" id="nId"></div><div><label class="f">Name</label><input type="text" id="nName"></div>' +
       '<div><label class="f">Role</label><select id="nRole"><option>Planner</option><option>Viewer</option><option>Admin</option>' + (role() === 'Super Admin' ? '<option>Super Admin</option>' : '') + '</select></div><div><label class="f">PIN (4–8 digits)</label><input type="text" id="nPin" inputmode="numeric"></div>' +
       '<div style="flex:0 0 auto"><button class="btn p" id="nAdd">Add</button></div></div><div id="nOut"></div></div>';
