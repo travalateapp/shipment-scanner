@@ -836,7 +836,23 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600&display=swap">
 </head>
 <body>
-<!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
 <script>
 /* Self-updating screens: read by the Android app (android-shared/) and by the check before each install (tools/page-opens.sh). */
 (function () {
@@ -857,6 +873,43 @@ body.hunting .nb-views,body.hunting .nb-who,body.hunting #nbSum,body.hunting #to
   };
 })();
 </script>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
+<!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
 <script>
 /* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
    says it with every answer (X-Rights); here the tabs and buttons that would only be refused are left out. Nothing set: as always. */
@@ -2257,7 +2310,7 @@ function openListDialog(id) {
   overlay.className = 'overlay show';
   overlay.innerHTML = `<div class="modal" style="width:380px"><div class="modal-header"><h2>${id ? 'Edit list' : 'New list'}</h2><button class="modal-close" data-x>✕</button></div>
     <div class="modal-body"><label class="ct-l">Name<input id="ldName" maxlength="40" value="${escapeHtml(id ? listName(id) : '')}" placeholder="e.g. Payments" style="padding:10px;border:1px solid #dfe2e8;border-radius:8px;font:inherit;font-size:15px"></label>
-    <div class="c-hint" style="margin-top:8px">Lists are your own: only you see them. A task keeps its people and its history.</div>
+    <div class="c-hint infh" style="margin-top:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Lists are your own: only you see them. A task keeps its people and its history.</div>
     <div style="display:flex;gap:8px;margin-top:14px">${own ? '<button class="mini-btn danger" id="ldDel" style="padding:9px 14px;font-size:13px">Remove list</button>' : ''}<button class="mini-btn primary" id="ldOk" style="flex:1;padding:9px;font-size:13px">Save</button></div></div></div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove(), inp = overlay.querySelector('#ldName');
@@ -3121,7 +3174,7 @@ function renderAdminLocked() {
           <button class="mini-btn primary" id="pinGo" style="align-self:flex-start">Unlock</button></div>`
       : `<div class="admin-form" style="max-width:300px">
           <div style="font-weight:700;font-size:13px">🔒 Set a settings PIN</div>
-          <div class="c-hint">Production app and Push notifications will open only with this PIN (4–8 digits).</div>
+          <div class="c-hint infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Production app and Push notifications will open only with this PIN (4–8 digits).</div>
           <input id="pinNew" type="password" inputmode="numeric" maxlength="8" placeholder="New PIN" autocomplete="off">
           <input id="pinNew2" type="password" inputmode="numeric" maxlength="8" placeholder="New PIN again" autocomplete="off">
           <button class="mini-btn primary" id="pinGo" style="align-self:flex-start">Set PIN</button></div>`;
@@ -3205,12 +3258,10 @@ function renderAdminMaint() {
   body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
   window.maintAsk('maintStatus').then(on => {
     if (adminTab !== 'maint') return;
-    body.innerHTML = `<div style="font-size:14px;color:#43465a;line-height:1.5">Maintenance Mode is <b style="color:${on ? '#b91c1c' : '#16a34a'}">${on ? 'ON' : 'OFF'}</b> for all 8 apps.<br>
-      While it is ON, only you can open or change anything. Everyone else sees “Maintenance Mode On”. The apps follow within about 30 seconds.<br><br>
+    body.innerHTML = `<div style="font-size:14px;color:#43465a;line-height:1.5">Maintenance Mode is <b style="color:${on ? '#b91c1c' : '#16a34a'}">${on ? 'ON' : 'OFF'}</b> for all 8 apps.<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">While it is ON, only you can open or change anything. Everyone else sees “Maintenance Mode On”. The apps follow within about 30 seconds.</span><br>
       <b>Attendance is closed too: nobody can check in or out until you turn it off.</b></div>
       <div style="margin-top:14px"><button class="mini-btn ${on ? 'primary' : 'danger'}" id="maintBtn">${on ? 'Turn Maintenance Mode off' : 'Turn Maintenance Mode on'}</button></div>
-      <div style="margin-top:20px;border-top:1px solid #e6e8ef;padding-top:14px;font-size:14px;color:#43465a;line-height:1.5"><b>Picture on the maintenance screen</b><br>
-      PNG or JPG. It is made smaller by itself. Everyone who opens an app during maintenance sees it, even without logging in.
+      <div style="margin-top:20px;border-top:1px solid #e6e8ef;padding-top:14px;font-size:14px;color:#43465a;line-height:1.5"><b>Picture on the maintenance screen</b><span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">PNG or JPG. It is made smaller by itself. Everyone who opens an app during maintenance sees it, even without logging in.</span>
       <div id="maintPic" style="margin:10px 0;min-height:20px">Loading…</div>
       <input type="file" id="maintFile" accept="image/png,image/jpeg" hidden>
       <button class="mini-btn" id="maintPick">Choose picture</button> <button class="mini-btn" id="maintSee">See full screen</button> <button class="mini-btn primary" id="maintSave" hidden>Save picture</button> <button class="mini-btn danger" id="maintDel" hidden>Remove picture</button></div>`;
@@ -3272,8 +3323,8 @@ function renderAdminProduction() {
   body.innerHTML = '<div class="empty-day"><span class="spinner dark"></span> Loading…</div>';
   srv_().withSuccessHandler(info => {
     if (adminTab !== 'production') return;
-    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.5">On the Whiteboard, people allowed to send cuttings type <b>/</b>, pick SKUs and pieces, and the lines are added to the
-      <b>Production app's Cutting Room</b> (TODO, last in priority).<br>Status: ${info.connected ? '<b style="color:#16a34a">Connected</b>' : '<b style="color:#b91c1c">Not connected</b>'}</div>
+    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.5">Status: ${info.connected ? '<b style="color:#16a34a">Connected</b>' : '<b style="color:#b91c1c">Not connected</b>'}<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">On the Whiteboard, people allowed to send cuttings type <b>/</b>, pick SKUs and pieces, and the lines are added to the
+      <b>Production app's Cutting Room</b> (TODO, last in priority).</span></div>
       <div class="admin-form">
         <label class="c-hint">Production app web-app link (ends in /exec)</label>
         <input id="prodUrl" value="${escapeHtml(info.url)}" placeholder="https://script.google.com/macros/s/…/exec">
@@ -3303,7 +3354,7 @@ function renderAdminPush() {
   srv('getPushSettings', token).then(info => {
     if (adminTab !== 'push') return;
     const ok = info.client && info.server;
-    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.55">Phone notifications (also on the lock screen, with the app closed) for new tasks, acknowledgements, progress, completion and comments. Free, through Google Firebase.<br>
+    body.innerHTML = `<div style="font-size:13px;color:#43465a;line-height:1.55">Phone notifications<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Phone notifications (also on the lock screen, with the app closed) for new tasks, acknowledgements, progress, completion and comments. Free, through Google Firebase.</span><br>
       Status: ${ok ? `<b style="color:#16a34a">On</b>${info.web ? ' (Android and iPhone)' : ' (Android)'} — project <b>${escapeHtml(info.project)}</b>, ${info.phones} phone${info.phones === 1 ? '' : 's'} (${info.people} people) signed up` : '<b style="color:#b91c1c">Not set up</b>'}</div>
       <div class="admin-form">
         <label class="c-hint">1. <b>google-services.json</b> — Firebase → Project settings → Your apps → Android app <b>com.travalate.dailytask</b> ${info.client ? '✅ saved' : ''}</label>
@@ -3319,7 +3370,7 @@ function renderAdminPush() {
         <div style="display:flex;gap:6px"><input id="iphoneLink" readonly value="${escapeHtml(info.iphoneLink)}" style="flex:1;min-width:0"><button class="mini-btn" id="copyIphone">Copy</button></div>` : ''}
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn primary" id="pushSave">Save</button>
           ${ok ? '<button class="mini-btn" id="pushTest">Send a test to my phone</button><button class="mini-btn danger" id="pushClear">Turn off</button>' : ''}</div>
-        <div class="c-hint">The key is kept only in this script's settings, never in the app or on GitHub. After saving, everyone opens the newest Android app once (and allows notifications) to sign their phone up.</div>
+        <div class="c-hint infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The key is kept only in this script's settings, never in the app or on GitHub. After saving, everyone opens the newest Android app once (and allows notifications) to sign their phone up.</div>
       </div>`;
     const read = id => new Promise((res, rej) => { const f = document.getElementById(id).files[0]; if (!f) return res(''); if (f.size > 100000) return rej(new Error('That file is too big to be a Firebase .json file.')); const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Could not read the file.')); r.readAsText(f); });
     document.getElementById('pushSave').addEventListener('click', async () => {

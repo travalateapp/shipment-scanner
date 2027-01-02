@@ -120,6 +120,59 @@
 </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Dark mode (the same block in every Travalate app; made from dark-mode/block.html, do not edit here) ═══ -->
 <script>
 /* A switch in the top bar. Off at first; what was chosen is kept on this device, per app. The dark colours are worked out from the
@@ -314,7 +367,7 @@
           <h2><span id="itemsTitle">Items</span>
             <input id="prodFilter" class="hidden" placeholder="Search products…" oninput="filterProducts()" style="max-width:240px;text-transform:none;letter-spacing:0">
           </h2>
-          <p id="catalogHint" class="muted hidden" style="margin:0 0 10px">Enter the quantity for the products you want. Items left at 0 are not ordered. If you change a rate, it becomes this vendor's new rate.</p>
+          <p id="catalogHint" class="muted hidden infh" style="margin:0 0 10px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Enter the quantity for the products you want. Items left at 0 are not ordered. If you change a rate, it becomes this vendor's new rate.</p>
           <div class="lhead"><div>Item #</div><div>Description</div><div>Qty</div><div class="r">Rate</div><div class="r">Total</div><div></div></div>
           <div id="catalogGroup" class="hidden">
             <div class="lines" id="catalogLines"></div>

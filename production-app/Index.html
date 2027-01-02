@@ -218,6 +218,59 @@ select,input,textarea,img{max-width:100%}
 </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
 <script>
 /* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
@@ -977,7 +1030,7 @@ VIEWS.count = function () {
     if (!c2On() && !r.list.some(function (b) { return b.status === 'COUNT2'; })) groups.pop();
     render('<h1 class="page">✅ Count received goods</h1>' +
       (rnd && !isSuper() ? '' : rnd ? '<div class="msg info">Random count 2: one count out of every 5th to 7th gets a second, blind count by a different person. All other counts are final at once.</div>' : c2On() ? '' : '<div class="msg info">Count 2 is paused: count 1 is the final count (pay and inventory are updated and the job is completed).</div>') +
-      '<div class="card"><div class="row" style="align-items:center"><div class="grow"><b>Jobs counted today</b><div class="muted">Pick the jobs completed today and share them in one WhatsApp message.</div></div><button class="btn fix" onclick="shareJobs()">📤 Share on WhatsApp</button></div></div>' +
+      '<div class="card"><div class="row" style="align-items:center"><div class="grow"><b>Jobs counted today</b><div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Pick the jobs completed today and share them in one WhatsApp message.</div></div><button class="btn fix" onclick="shareJobs()">📤 Share on WhatsApp</button></div></div>' +
       (r.canCount ? '<div class="card"><h2>New batch: goods brought by a karigar</h2><div class="row"' + (isMobile() ? '' : ' style="display:none"') + '><select id="nbK"><option value="">' + (r.karigars.length ? 'Choose karigar (with a running work order)…' : 'No karigar has a running work order') + '</option>' + opts(r.karigars, '', function (k) { return k.name + ' (' + k.id + ')'; }) + '</select>' + (isMobile() ? '<button class="btn fix" onclick="newBatch(this)">Start count' + (c2On() ? ' 1' : '') + '</button>' : '') + '</div>' +
         (isMobile() ? '' : '<div class="muted" style="margin-top:6px">📱 The count is saved with a photo from the phone camera: start it in the app on a mobile phone.</div>') + '</div>' : '') +
       groups.map(function (g) {
@@ -1032,7 +1085,7 @@ function countForm(id, which) {
     (which === 2 ? '<div class="blind">Final count: you do not see count 1. Count every piece yourself. Your count is the one that is paid and added to the inventory.</div>' : b.claim.length ? '<div class="msg info">Karigar says: ' + b.claim.map(function (c) { return esc(c.item) + ' ' + c.qty; }).join(', ') + '</div>' : '') +
     (none ? '<div class="msg err">' + esc(b.karigar || 'This karigar') + ' has no running work order to count (or it is already being counted in another batch). Add a work order first (Work orders).</div>' :
     '<div class="lines"><div class="ln hdr c4"><div>Product <span class="muted" style="font-weight:400">(this karigar\'s jobs)</span></div><div>Good</div><div>Half made</div><div>Rejected</div><div></div></div><div id="cLines"></div></div>' +
-    '<div class="muted" style="margin:-2px 0 6px">Half made: pieces not finished, taken back by the factory. They count as handed over but are not paid and not added to the inventory (Repairs → Half made).</div><button class="btn sec sm" onclick="addCountLine()">+ Add work order</button>' +
+    '<div class="muted infh" style="margin:-2px 0 6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Half made: pieces not finished, taken back by the factory. They count as handed over but are not paid and not added to the inventory (Repairs → Half made).</div><button class="btn sec sm" onclick="addCountLine()">+ Add work order</button>' +
     (which === 1 ? '<label class="f">Photo of the received goods (required, camera only)</label>' + (isMobile() ?
       '<div id="camBox"><button class="btn sec block" style="margin-top:0" onclick="camStart(\'environment\')">📷 Open camera</button></div><img id="cPhoto" class="photo" style="display:none">' :
       '<div class="msg warn">📱 The photo is taken with a mobile phone camera only. Open this batch in the app on a mobile phone to save count 1.</div>') : '') +
@@ -1156,14 +1209,14 @@ VIEWS.repairs = function (f) {
       (r.canEdit ? '<div class="card"><h2>Log a repair or rejection</h2><div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn" onclick="repairForm(\'KARIGAR\')">Karigar repair</button><button class="btn" onclick="repairForm(\'VENDOR\')">Vendor repair</button>' +
         '<button class="btn" onclick="repairForm(\'PRINTING\')">Printing repair</button><button class="btn err" onclick="repairForm(\'REJECTED\')">Rejected</button></div>' +
-        '<div class="muted" style="margin-top:6px">The pieces leave the Inventory App\'s stock at once and show there in small green until the repair is done. No extra pay for a karigar repair.</div></div>' : '') +
+        '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The pieces leave the Inventory App\'s stock at once and show there in small green until the repair is done. No extra pay for a karigar repair.</div></div>' : '') +
       (f === 'HALF' ? '' : '<div class="card"><h2>Repair ledger</h2><div class="tabs" style="margin:0 0 10px">' + tab('', 'Open', open.length) + tab('KARIGAR', 'Karigar', cnt('KARIGAR')) + tab('VENDOR', 'Vendor', cnt('VENDOR')) + tab('PRINTING', 'Printing', cnt('PRINTING')) +
         tab('REJECTED', 'Rejected', cnt('REJECTED')) + tab('DONE', 'Done', r.list.filter(function (x) { return x.status === 'DONE'; }).length) + tab('HALF', 'Half made', held.length) + '</div>' +
         (rows ? '<div class="scroll"><table class="tbl"><tr><th>Date</th><th>Kind</th><th>SKU</th><th class="r">Pieces</th><th>With</th><th>Due</th><th></th></tr>' + rows + '</table></div>' : '<div class="muted">Nothing here.</div>') + '</div>') +
-      '<div class="card"><h2>Half made ledger <small class="muted" style="font-weight:400">pieces not finished at the count, taken back by the factory</small></h2>' +
+      '<div class="card"><h2>Half made ledger <small class="muted" style="font-weight:400">pieces not finished at the count, taken back by the factory</small></h2><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Not paid and not in the inventory while held. When they are finished, the good ones go into the Inventory App.</div>' +
       (f === 'HALF' ? '<div class="tabs" style="margin:0 0 10px"><a onclick="go(\'repairs\')">← Repair ledger</a></div>' : '') +
       (halfRows ? '<div class="scroll"><table class="tbl"><tr><th>Counted</th><th>Karigar</th><th>SKU</th><th class="r">Given</th><th class="r">Half made</th><th></th></tr>' + halfRows + '</table></div>' : '<div class="muted">No half made pieces.</div>') +
-      '<div class="muted" style="margin-top:6px">Not paid and not in the inventory while held. When they are finished, the good ones go into the Inventory App.</div></div>');
+      '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 function repairForm(type) {
@@ -1171,8 +1224,8 @@ function repairForm(type) {
   var kar = '<select id="rpK"><option value="">Choose karigar…</option>' + opts(r.karigars, '') + '</select>';
   var from = '<select id="rpF"><option value="">Not known</option><option value="VENDOR">Vendor / bought-in</option>' + opts(r.karigars, '') + '</select>';
   modal(RP_LAB[type],
-    (type === 'KARIGAR' ? '<div class="muted">Given back to the karigar to repair, due in 5 days. No extra pay (he was paid at the count).</div>' :
-      type === 'VENDOR' ? '<div class="muted">Bought-in stock from another vendor, handed to <b>' + esc(r.vendorRepairer) + '</b>. No karigar job is touched.</div>' :
+    (type === 'KARIGAR' ? '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Given back to the karigar to repair, due in 5 days. No extra pay (he was paid at the count).</div>' :
+      type === 'VENDOR' ? '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Bought-in stock from another vendor, handed to <b>' + esc(r.vendorRepairer) + '</b>. No karigar job is touched.</div>' :
       type === 'PRINTING' ? '<div class="muted">Sent for printing repair. Can come from anyone.</div>' : '<div class="muted">Cannot be repaired: taken out of the inventory.</div>') +
     '<datalist id="rpSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
     '<label class="f">SKU</label><input id="rpS" list="rpSkus" data-sku placeholder="SKU from the Inventory App">' +
@@ -1377,7 +1430,7 @@ VIEWS.ledger = function (kid) {
     };
     render('<h1 class="page">📒 Karigar ledger <small>pieces given, handed over and the balance with each karigar</small></h1>' +
       '<div class="card"><div class="row"><select onchange="go(\'ledger\',this.value)"><option value="">All karigars (balances)</option>' + r.karigars.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === kid ? ' selected' : '') + '>' + esc(k.name) + ' (' + esc(k.id) + ')</option>'; }).join('') + '</select></div>' +
-      '<div class="muted" style="margin-top:6px">A job finished with fewer pieces leaves a balance with the karigar. It is settled by pieces above a later job of the same product, or by a <b>Balance</b> line in Count goods when he is making another product now.</div></div>' +
+      '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">A job finished with fewer pieces leaves a balance with the karigar. It is settled by pieces above a later job of the same product, or by a <b>Balance</b> line in Count goods when he is making another product now.</div></div>' +
       (kid ? '<div class="card"><h2>Pieces</h2>' + (r.summary.length ? sumTable(r.summary) : '<div class="muted">No jobs yet.</div>') + '</div>' +
         '<div class="card"><h2>Material with the karigar</h2>' + (r.materials.length ? '<div class="scroll"><table class="tbl"><tr><th>Material</th><th class="r">With karigar</th><th></th></tr>' + r.materials.map(function (m) {
           return '<tr><td>' + esc(m.material) + '</td><td class="r ' + (m.balance < 0 ? 'neg' : '') + '"><b>' + num(m.balance) + '</b> ' + esc(m.unit) + '</td><td class="muted" style="font-size:12.5px">' + esc(m.flag || '') + '</td></tr>';
@@ -1394,7 +1447,7 @@ function machFixed(m) { return m.fixedId ? (S.data.mv.karigars.filter(function (
 function teamText(k) { var h = k && k.team ? k.team.helpers.length : 0; return h ? ' + ' + h + ' helper' + (h > 1 ? 's' : '') : ''; }
 function machFix(id) {
   var m = machOf(id), r = S.data.mv;
-  modal('Fixed karigar · ' + m.name, '<div class="muted">Every job on ' + esc(m.name) + ' goes to this karigar and his helpers (team in Karigars & rates), and he works only on this machine, while he is active.</div>' +
+  modal('Fixed karigar · ' + m.name, '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Every job on ' + esc(m.name) + ' goes to this karigar and his helpers (team in Karigars & rates), and he works only on this machine, while he is active.</div>' +
     '<label class="f">Karigar</label><select id="mfK"><option value="">Not fixed</option>' + r.karigars.map(function (k) {
       return '<option value="' + esc(k.id) + '"' + (k.id === m.fixedId ? ' selected' : '') + '>' + esc(k.name) + teamText(k) + (k.fixedId && k.fixedId !== m.id ? ' (fixed to ' + esc(k.fixed) + ': moves here)' : '') + '</option>';
     }).join('') + '</select><button class="btn block" onclick="machFixSave(\'' + m.id + '\',this)">Save</button>');
@@ -1475,11 +1528,11 @@ VIEWS.machines = function (f) {
         (r.canSetup ? '<select class="fix" style="width:auto;display:inline-block;margin:0" onchange="machSetting(this.value)"><option value="COUNT2"' + (r.nextAt === 'COUNT2' ? ' selected' : '') + '>Count 2 (final count) of the job before</option><option value="COUNT1"' + (r.nextAt === 'COUNT1' ? ' selected' : '') + '>Count 1 of the job before</option></select>' +
           ' <button class="btn sec sm" onclick="machAdd(this)">+ Add machine</button>' : '<b>' + (r.nextAt === 'COUNT2' ? 'Count 2 (final count)' : 'Count 1') + '</b> of the job before') + '</div></div></div>' +
       (function () { var w = []; r.list.forEach(function (m) { mJobs(m).forEach(function (x) { if (x.qtyReq) w.push({ m: m, x: x }); }); }); return w.length ? '<div class="msg warn" style="margin:0 0 10px">✏️ Job changes waiting for an admin: ' + w.map(function (p) { return '<a class="lnk" onclick="machWin(\'' + p.m.id + '\')">' + esc(p.m.name) + (mJobs(p.m).length > 1 && !p.x.qtyReq.newItem ? ' ' + esc(p.x.item) : '') + ' ' + qrText(p.x, p.x.qtyReq) + '</a>'; }).join(' · ') + '</div>' : ''; })() +
-      '<div class="card"><h2>Machines</h2>' +
+      '<div class="card"><h2>Machines</h2><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Tap a machine to start a job, count the goods, give material or plan the next job.</div>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All (' + r.list.length + ')') + tab('run', 'Running (' + n('run') + ')') + (c2On() || n('c2') ? tab('c2', 'Count 2 pending (' + n('c2') + ')') : '') + tab('late', 'Late (' + n('late') + ')') + tab('idle', 'Idle (' + n('idle') + ')') + '</div>' +
       (list.length ? '<div class="only-desk scroll"><table class="tbl mtbl"><tr><th>Machine</th><th>Karigar</th><th>Job</th><th class="r">Qty</th><th>Start</th><th>Due</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + list.map(row).join('') + '</table></div>' +
         '<div class="only-phone"><div class="mgrid">' + list.map(card).join('') + '</div></div>' : '<div class="muted">No machine here.</div>') +
-      '<div class="muted" style="margin-top:6px">Tap a machine to start a job, count the goods, give material or plan the next job.</div></div>');
+      '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* Special rate on a machine job (staff with 'masters'): blank = the karigar's own or the standard rate. */
@@ -1549,7 +1602,7 @@ function machWin(id) {
           return matRowHtml(x, x.short, (r.store || {})[x.code], 'mir').replace('<div class="muted" style="font-size:12px">', '<div class="muted" style="font-size:12px">' + (x.given ? '<b>partial</b>: ' + num(x.given) + ' of ' + num(x.need) + ' given · ' : '<b>pending</b> · ') + 'still ');
         }).join('') + '</table></div><div class="minote muted"></div><button class="btn ok" onclick="machGiveShort(\'' + j.id + '\',this)">✔ Save given material</button></div>' : '') +
       '<h2 style="margin-top:14px">Goods ready? Count them</h2>' +
-      '<div class="mstep"><div class="n">½</div><div class="grow"><b>Part count</b> <span class="muted">(some pieces ready, photo with the phone camera)</span><div class="muted">Counts the pieces ready now; the job stays on ' + esc(m.name) + ' (' + j.received + ' of ' + j.qty + ' received so far) and the next count opens with the rest.</div></div>' +
+      '<div class="mstep"><div class="n">½</div><div class="grow"><b>Part count</b> <span class="muted">(some pieces ready, photo with the phone camera)</span><div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Counts the pieces ready now; the job stays on ' + esc(m.name) + ' (' + j.received + ' of ' + j.qty + ' received so far) and the next count opens with the rest.</div></div>' +
       machPartBtn(j.id, j.karigarId) + '</div>' +
       '<div class="mstep"><div class="n">1</div><div class="grow"><b>' + (c2On() ? 'Count 1' : 'Count &amp; complete') + '</b> <span class="muted">(all the rest, photo)</span><div class="muted">Opens with ' + esc(j.id) + ' and ' + j.remaining + ' filled in.' +
       (c2On() ? '' : ' The job is completed even if fewer pieces came' + (multi ? '; the other SKUs stay on ' + esc(m.name) + '.' : '; then the next job starts (or the machine is idle).')) + '</div></div>' +
@@ -1588,7 +1641,7 @@ function machWin(id) {
       '<div class="row"><div><label class="f">Karigar</label><select id="mnK">' + machKarOpts(m, base.karigarId) + '</select></div><div><label class="f">Item</label><select id="mnI">' + itemOpts(r.items, base.item) + '</select></div></div>' +
       '<div class="row"><div><label class="f">Qty</label><input id="mnQ" type="number" inputmode="numeric"></div><div><label class="f">Target date (optional)</label><input id="mnT" type="date"></div></div>' +
       machRateHtml('mn') +
-      '<div class="muted" style="margin-top:6px">Saved as a <b>Next</b> work order (Work orders → Next). It starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of the job before; its material is given to the karigar then.</div>' +
+      '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Saved as a <b>Next</b> work order (Work orders → Next). It starts by itself at ' + (!c2On() ? 'the count' : r.nextAt === 'COUNT2' ? 'count 2' : 'count 1') + ' of the job before; its material is given to the karigar then.</div>' +
       '<button class="btn block" onclick="machNext(\'' + m.id + '\',0,this)">💾 Save next job</button>';
   }
   var fkw = machFixed(m);
@@ -1611,7 +1664,7 @@ function machStartForm(m, add, top) {
     '<button class="btn sec sm" style="margin-top:8px" onclick="machSkuAdd()">+ Add another SKU</button>' +
     '<div class="row"><div><label class="f">Date</label><input id="mwD" type="date" value="' + todayIso() + '" max="' + todayIso() + '"></div><div><label class="f">Target date (optional)</label><input id="mwT" type="date"></div></div>' +
     '<label class="f">Note (optional)</label><input id="mwN">' +
-    '<div class="muted" style="margin-top:6px">Each SKU becomes its own work order on ' + esc(m.name) + ' with the same karigar; each is counted and completed on its own. Next you see the raw material to give (you can change the quantities; what is short can be given later). Rate: the special rate if you type one, otherwise the karigar\'s own rate, otherwise the standard rate.</div>' +
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Each SKU becomes its own work order on ' + esc(m.name) + ' with the same karigar; each is counted and completed on its own. Next you see the raw material to give (you can change the quantities; what is short can be given later). Rate: the special rate if you type one, otherwise the karigar\'s own rate, otherwise the standard rate.</div>' +
     '<button class="btn block" onclick="machStart(\'' + m.id + '\',this)">' + (add ? '+ Add SKU' : '▶ Start job') + '</button></div><div id="mwMat" style="display:none"></div>';
 }
 function machSkuLine(i) {
@@ -1940,7 +1993,7 @@ function nextBlockTable(rows) {
   }).join('') + '</div>';
   return phone + '<div class="only-desk scroll"><table class="tbl"><tr><th>SKU</th><th class="r">Cutting Available</th><th>Current Jobs</th><th>Next-1</th><th>Next-2</th><th>Next-3</th></tr>' + rows.map(function (x) {
     return '<tr><td><b>' + esc(x.item) + '</b></td><td class="r"><b>' + x.free + '</b></td><td>' + currentJobsCell(x) + '</td><td>' + nextJobCell(x, 0) + '</td><td>' + nextJobCell(x, 1) + '</td><td>' + nextJobCell(x, 2) + '</td></tr>';
-  }).join('') + '</table></div><div class="muted" style="margin-top:6px">Cutting Available = completed cuttings left after the Current and the Next jobs (a Next job\'s pieces are kept for it and deducted when it starts). Started jobs have already taken theirs (one whose cutting is completed later takes it then). Current Jobs = jobs already started: green ✔ = their cutting is already deducted, red = no completed cutting for them yet. Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = its cut pieces are reserved, red = still to cut.</div>';
+  }).join('') + '</table></div><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Cutting Available = completed cuttings left after the Current and the Next jobs (a Next job\'s pieces are kept for it and deducted when it starts). Started jobs have already taken theirs (one whose cutting is completed later takes it then). Current Jobs = jobs already started: green ✔ = their cutting is already deducted, red = no completed cutting for them yet. Next-1, Next-2, Next-3 = the SKU\'s Next jobs in order: green ✔ = its cut pieces are reserved, red = still to cut.</div>';
 }
 /* Material Room: per material (CR-tagged and the others) — Base stock, Allocated (running jobs), Available (in the store),
    Reserved (Next jobs), Status, and the order placed with a supplier (date + quantity). */
@@ -2011,10 +2064,10 @@ VIEWS.cutstock = function () {
     var all = r.cr.concat(r.other), gtab = function (k, label, n) { return '<a class="' + ((S.data.mrG || '') === k ? 'on' : '') + '" onclick="S.data.mrG=\'' + esc(k) + '\';go(\'cutstock\')">' + esc(label) + ' (' + n + ')</a>'; };
     var gtabs = '<div class="tabs" style="margin:0 0 10px">' + gtab('', 'All', all.length) + r.groups.map(function (g) { return gtab(g, g, all.filter(function (x) { return x.group === g; }).length); }).join('') +
       (all.some(function (x) { return !x.group; }) && r.groups.length ? gtab('—', 'No group', all.filter(function (x) { return !x.group; }).length) : '') + '</div>';
-    render('<h1 class="page">📦 Material Room <small>raw material stock, what running and next jobs take, and orders placed</small></h1>' +
-      '<div class="muted" style="margin:-4px 0 10px">Available = in the store. Reserved = what the Next jobs need (not given yet). On order = still to come on the open orders. <b>Projected = Available + On order − Reserved</b> (red when there won\'t be enough). ' +
-      'Orders: a purchase bill of the <b>same vendor</b> and material fills the oldest open order; a full order is completed and moves to History.</div>' +
-      (r.canOrder ? '<div style="margin:0 0 10px"><button class="btn sec sm" onclick="mrSuggest()">💡 Suggest order quantities</button> <span class="muted" style="font-size:12.5px">from the projections\' Jaipur plan × BOM, after stock, next jobs and open orders</span></div>' : '') +
+    render('<h1 class="page">📦 Material Room <small class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Raw material stock, what running and next jobs take, and orders placed.<br><br>' +
+      'Available = in the store. Reserved = what the Next jobs need (not given yet). On order = still to come on the open orders. <b>Projected = Available + On order − Reserved</b> (red when there won\'t be enough). ' +
+      'Orders: a purchase bill of the <b>same vendor</b> and material fills the oldest open order; a full order is completed and moves to History.</small></h1>' +
+      (r.canOrder ? '<div style="margin:0 0 10px"><button class="btn sec sm" onclick="mrSuggest()">💡 Suggest order quantities</button> <span class="muted infh" style="font-size:12.5px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">from the projections\' Jaipur plan × BOM, after stock, next jobs and open orders</span></div>' : '') +
       gtabs + '<div class="card"><h2><span class="crtag on" style="font-size:11px">CR</span> CR-tagged materials (Cutting Room) <span class="pill">' + r.cr.length + '</span></h2>' + mrTable(r.cr, r.canOrder) + mrHistory(r.historyCr || []) + '</div>' +
       '<div class="card"><h2>Other materials (not CR-tagged) <span class="pill">' + r.other.length + '</span></h2>' + mrTable(r.other, r.canOrder) + mrHistory(r.historyOther || []) + '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
@@ -2039,7 +2092,7 @@ function mrSuggest() {
   modalWait('Suggested order quantities', api('materialSuggest', S.token), function (r) {
     S.data.mrSug = r;
     modal('Suggested order quantities', (r.plannerError ? '<div class="msg warn">Projections: ' + esc(r.plannerError) + '</div>' : '') + (r.stockError ? '<div class="msg warn">Finished goods stock: ' + esc(r.stockError) + '</div>' : '') +
-      (r.list.length ? '<div class="muted">For the next ' + r.days + ' days of the projections (products made in Jaipur), after what is in the store, the next jobs and the open orders.</div><div class="scroll"><table class="tbl" style="margin-top:6px"><tr><th>Raw material</th><th class="r">Plan needs</th><th class="r">Short by</th><th class="r">Order</th><th></th></tr>' + r.list.map(function (x, i) {
+      (r.list.length ? '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">For the next ' + r.days + ' days of the projections (products made in Jaipur), after what is in the store, the next jobs and the open orders.</div><div class="scroll"><table class="tbl" style="margin-top:6px"><tr><th>Raw material</th><th class="r">Plan needs</th><th class="r">Short by</th><th class="r">Order</th><th></th></tr>' + r.list.map(function (x, i) {
         return '<tr><td><b>' + esc(x.name) + '</b><div class="muted" style="font-size:11.5px">' + x.skus.slice(0, 4).map(function (k) { return esc(k.sku) + ' × ' + k.pcs; }).join(', ') + (x.skus.length > 4 ? ' …' : '') + (x.tracked ? '' : ' · no stock entered') + '</div></td>' +
           '<td class="r">' + num(x.plan) + ' ' + esc(x.unit) + '</td><td class="r">' + num(Math.round(x.want * 1000) / 1000) + ' ' + esc(x.unit) + '</td><td class="r"><b>' + x.qty + ' ' + esc(x.purchaseUnit) + '</b>' + (x.supplier ? '<div class="muted" style="font-size:11.5px">last: ' + esc(x.supplier) + '</div>' : '') + '</td>' +
           '<td><button class="btn sm" onclick="mrSugOrder(' + i + ')">+ Order</button></td></tr>';
@@ -2134,10 +2187,10 @@ VIEWS.proj = function (f) {
     var c = r.capacity, tab = function (k, label, n) { return '<a class="' + (f === k ? 'on' : '') + '" onclick="go(\'proj\'' + (k ? ',\'' + k + '\'' : '') + ')">' + label + ' (' + n + ')</a>'; };
     var has = { jaipur: function (x) { return x.source === 'JAIPUR' || x.plan.left > 0; }, vendor: function (x) { return x.source === 'VENDOR' || x.orders.length > 0; }, reorder: function (x) { return x.suggest > 0; } };
     var list = f ? r.list.filter(has[f]) : r.list;
-    render('<h1 class="page">📈 Projections <small>what the shipment planner will ship in the next 30 days → make in Jaipur or order from a vendor</small></h1>' +
+    render('<h1 class="page">📈 Projections <small class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">what the shipment planner will ship in the next 30 days → make in Jaipur or order from a vendor</small></h1>' +
       pjPlanner(r) +
       // mapping
-      (r.unmapped.length ? '<div class="card"><h2>SKU mapping <span class="pill warn">' + r.unmapped.length + ' not mapped</span></h2><div class="muted" style="margin-bottom:6px">Which of our SKUs is each planner product? A planner SKU that is the same as ours maps by itself. (Swiggy / Zepto codes can also be linked in the planner: its Swiggy / Zepto tab → SKU mapping.)</div>' +
+      (r.unmapped.length ? '<div class="card"><h2>SKU mapping <span class="pill warn">' + r.unmapped.length + ' not mapped</span></h2><div class="muted infh" style="margin-bottom:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Which of our SKUs is each planner product? A planner SKU that is the same as ours maps by itself. (Swiggy / Zepto codes can also be linked in the planner: its Swiggy / Zepto tab → SKU mapping.)</div>' +
         '<datalist id="pjSkus">' + r.skus.map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
         '<div class="scroll"><table class="tbl"><tr><th>From</th><th>Planner SKU / code</th><th>Name</th><th class="r">Needed 30 d</th><th>Our SKU</th></tr>' + r.unmapped.map(function (x, i) {
           return '<tr><td>' + esc(x.channel) + '</td><td><b>' + esc(x.csku) + '</b></td><td class="muted">' + esc(x.name) + '</td><td class="r">' + num(x.qty) + '</td><td style="white-space:nowrap">' +
@@ -2152,11 +2205,11 @@ VIEWS.proj = function (f) {
         (c.missing.length ? '<div class="msg warn" style="margin-top:6px">No man minutes per piece yet for ' + c.missing.map(function (m) { return (r.canEdit ? '<a class="lnk" onclick="pjMinutes(\'' + q(m.item) + '\')">' + esc(m.item) + '</a>' : esc(m.item)) + ' (' + m.pcs + ' pcs)'; }).join(', ') + (r.canEdit ? ': tap one to set them so the load is right.</div>' : '.</div>') : '') + '</div>' +
       // products
       (r.stockError ? '<div class="msg warn">Stock from the Inventory App could not be read (' + esc(r.stockError) + '): stock shows –.</div>' : '') +
-      '<div class="card"><h2>Products <small class="muted" style="font-weight:400">next 30 days, from the shipment planner</small></h2>' +
+      '<div class="card"><h2>Products <small class="muted" style="font-weight:400">next 30 days, from the shipment planner</small></h2><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Needed = what the shipment planner will ship in the next 30 days (Projections → To ship · All · Month: Blinkit, Swiggy, Zepto and manual plans) + Blinkit ROs made but not shipped yet (still in our stock). ' +
+      'To Plan = Needed − (stock + in production + next jobs + planned in Jaipur + vendors). Jaipur = planned there and not on a machine yet: it goes down as jobs are given on the Machine Dashboard. Vendors = still to come on their open orders. A day = the planner\'s per day; Cover = (stock + in production + next jobs + planned in Jaipur + vendors) ÷ a day. Under Needed: B Blinkit · S Swiggy · Z Zepto · M manual plans · RO Blinkit ROs not shipped.</div>' +
       '<div class="tabs" style="margin:0 0 10px">' + tab('', 'All', r.list.length) + tab('reorder', 'To reorder', r.list.filter(has.reorder).length) + tab('jaipur', 'Jaipur Factory', r.list.filter(has.jaipur).length) + tab('vendor', 'Other vendors', r.list.filter(has.vendor).length) + '</div>' +
       (list.length ? pjTable(list, r) : '<div class="muted">No products yet: the shipment planner has not sent its projection.</div>') +
-      '<div class="muted" style="margin-top:6px">Needed = what the shipment planner will ship in the next 30 days (Projections → To ship · All · Month: Blinkit, Swiggy, Zepto and manual plans) + Blinkit ROs made but not shipped yet (still in our stock). ' +
-      'To Plan = Needed − (stock + in production + next jobs + planned in Jaipur + vendors). Jaipur = planned there and not on a machine yet: it goes down as jobs are given on the Machine Dashboard. Vendors = still to come on their open orders. A day = the planner\'s per day; Cover = (stock + in production + next jobs + planned in Jaipur + vendors) ÷ a day. Under Needed: B Blinkit · S Swiggy · Z Zepto · M manual plans · RO Blinkit ROs not shipped.</div></div>');
+      '</div>');
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
 /* The shipment planner: where the projections come from (its last saved To ship · All · Month). */
@@ -2169,10 +2222,10 @@ function pjPlanner(r) {
     : '<div class="muted" style="font-size:12.5px">Projections → To ship · All · Month, saved ' + esc(when) + (p.savedBy ? ' by ' + esc(p.savedBy) : '') + (p.invAt ? ' · Blinkit inventory of ' + esc(p.invAt) : '') +
       '<br>' + num(p.skus) + ' SKUs · ' + num(p.pcs) + ' pcs needed in 30 days' + link + '</div>' +
       (age > 24 ? '<div class="msg warn" style="margin:6px 0 0">Saved ' + Math.floor(age / 24) + ' day(s) ago: open the planner\'s Projections or Dashboard to refresh it.</div>' : '');
-  return '<div class="card"><h2>🚚 Shipment planner <small class="muted" style="font-weight:400">the projections come from it by themselves (it saves them whenever it is opened, at least every 3 hours)</small></h2>' + body + '</div>';
+  return '<div class="card"><h2>🚚 Shipment planner <small class="muted infh" style="font-weight:400" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">the projections come from it by themselves (it saves them whenever it is opened, at least every 3 hours)</small></h2>' + body + '</div>';
 }
 function pjLink() {
-  modal('Shipment planner link', '<div class="muted">The shipment planner\'s web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>). Its projections are then read by themselves, with the same shared secret as the Inventory App (set in the planner: Settings → Travalate Inventory).</div>' +
+  modal('Shipment planner link', '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The shipment planner\'s web-app link (Apps Script → Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>). Its projections are then read by themselves, with the same shared secret as the Inventory App (set in the planner: Settings → Travalate Inventory).</div>' +
     '<label class="f">Link</label><input id="pjL" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn block" onclick="pjLinkSave(this)">Connect</button>');
 }
 function pjLinkSave(btn) {
@@ -2405,7 +2458,7 @@ function plTab(k) {
       '<input id="poSN" style="display:none;margin-top:6px" placeholder="New vendor name">' +
       '<label class="f">Total Qty</label><input id="pjOQ" type="number" inputmode="numeric" value="' + ctx.fill + '">' + '<label class="f">Deliver by</label><input id="plE" type="date" value="' + plusDays(todayIso(), 7) + '">' +
       '<label class="f">Order date</label><input id="pjOD" type="date" value="' + todayIso() + '"><label class="f">Note (optional)</label><input id="pjN">' +
-      '<button class="btn block ok" onclick="plNoPo(this)">✔ Place order</button><div class="muted" style="margin-top:6px">Its PO can be made later: 🔗 PO next to the order, or Stock &amp; bills → Orders → Create PO.</div>';
+      '<button class="btn block ok" onclick="plNoPo(this)">✔ Place order</button><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Its PO can be made later: 🔗 PO next to the order, or Stock &amp; bills → Orders → Create PO.</div>';
     return;
   }
   body.innerHTML = '<div class="muted" style="padding:18px 0;text-align:center"><span class="spinner dark"></span> Loading the PO App…</div>';
@@ -2457,7 +2510,7 @@ function pfRender() {
     '<div class="poftot"><div><span>Subtotal</span><b id="pfSub">0</b></div><div><span>Tax %</span>' + inp('pfTx', f.taxPct, ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
     '<div><span>Tax</span><span id="pfTxA">0</span></div><div><span>Shipping</span>' + inp('pfSh', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div>' +
     '<div><span>Other</span>' + inp('pfOt', '', ' type="number" step="any" inputmode="decimal" oninput="pfCalc()"') + '</div><div class="grand"><span>Total</span><b id="pfTot">0</b></div></div></div></div>' +
-    '<div class="muted" style="font-size:12.5px;margin-top:6px">The vendor\'s details, the HSN and the rate are saved in the PO App (Vendors) for next time.</div>' +
+    '<div class="muted infh" style="font-size:12.5px;margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The vendor\'s details, the HSN and the rate are saved in the PO App (Vendors) for next time.</div>' +
     '<div class="pofbtn"><button class="btn sec" onclick="pfPreview(this)">👁 Preview PO</button><button class="btn ok" onclick="pfSave(this)">✔ ' + (ctx.orderId ? 'Make PO' : 'Make PO &amp; place order') + '</button></div>';
   pfVendor();
 }
@@ -2720,7 +2773,7 @@ function cutAvTable(rows) {
       var cov = Math.min(j.qty, Math.max(0, x.available - used)); used += j.qty;
       return '<td class="r">' + cell(x, i, j.qty, col(cov, j.qty)) + (i === 2 && x.nextJobs.length > 3 ? ' <span class="muted">+' + (x.nextJobs.length - 3) + '</span>' : '') + '</td>';
     }).join('') + '</tr>';
-  }).join('') + '</table><div class="muted" style="margin-top:6px;font-size:12px"><b>Available</b> = left after the Current and Next jobs. <b style="color:var(--ok)">Green</b> = cutting done, <b style="color:#b45309">amber</b> = partly, <b style="color:var(--err)">red</b> = still to cut. Hover a number for the job, karigar and machine.</div>';
+  }).join('') + '</table><div class="muted infh" style="margin-top:6px;font-size:12px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false"><b>Available</b> = left after the Current and Next jobs. <b style="color:var(--ok)">Green</b> = cutting done, <b style="color:#b45309">amber</b> = partly, <b style="color:var(--err)">red</b> = still to cut. Hover a number for the job, karigar and machine.</div>';
 }
 function cutTipHtml(item, i) {
   var x = S.data.cv.block.filter(function (b) { return b.item === item; })[0];
@@ -2755,7 +2808,7 @@ function cutLine(c, n, canCut, forText, drag) {
 }
 /* Cut pieces already there before the app: many SKUs at once, saved as completed "Opening stock" cuttings. */
 function cutOpening() {
-  modal('Already cut (opening stock)', '<div class="msg info">For cut pieces that were already there before the app. They are saved as <b>completed</b> cuttings, available for the jobs at once, and they do <b>not</b> take fabric from the store.</div>' +
+  modal('Already cut (opening stock)', '<div class="msg info infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">For cut pieces that were already there before the app. They are saved as <b>completed</b> cuttings, available for the jobs at once, and they do <b>not</b> take fabric from the store.</div>' +
     '<label class="f">As of date</label><input id="coD" type="date" value="' + todayIso() + '">' +
     '<div class="lines" style="margin-top:8px"><div class="ln hdr" style="grid-template-columns:1fr 110px 32px"><div>SKU</div><div>Pieces</div><div></div></div><div id="coL"></div></div>' +
     '<button class="btn sec sm" onclick="cutOpenLine()">+ Add SKU</button><label class="f">Note (optional)</label><input id="coN" placeholder="e.g. counted in the cutting room on 18 Dec">' +
@@ -2829,7 +2882,7 @@ function cutDetail(id) {
   var mc = cutMatCells(c);
   modal(c.item + ' × ' + c.qty + ' · ' + c.id, (c.note ? '<div class="muted">' + esc(c.note) + '</div>' : '') +
     '<div class="scroll"><table class="tbl"><tr><th>CR material</th><th class="r">Calculation</th><th class="r">Actual cut</th><th class="r">Difference</th></tr><tr><td>' + mc.names + '</td><td class="r">' + mc.calc + '</td><td class="r">' + mc.actual + '</td><td class="r">' + mc.diff + '</td></tr></table></div>' +
-    '<div class="muted" style="margin-top:6px">Calculation = material per piece × pieces. A difference of more than 2% is in red.</div>' +
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Calculation = material per piece × pieces. A difference of more than 2% is in red.</div>' +
     (S.data.cv.canCut ? '<button class="btn block sec" style="margin-top:10px" onclick="cutActual(\'' + esc(c.id) + '\')">✏️ Edit actual cut</button>' : ''));
 }
 /* New cutting: the SKU's CR materials. Rolls (for a material bought in rolls) = the actual cut: rolls × roll size, compared
@@ -2885,7 +2938,7 @@ function cutTodayAdd() {
   var items = S.data.cv.items || [];
   modal('🔴 Add to cutting today', '<label class="f">SKU</label><select id="ctaI" onchange="cutTodayGap()"><option value="">Choose SKU…</option>' + items.map(function (i) { return '<option value="' + esc(i.code) + '">' + esc(i.code) + (i.gap ? ' ⚠' : '') + '</option>'; }).join('') + '</select>' +
     '<label class="f">Pieces cut today</label><input id="ctaQ" type="number" inputmode="numeric" min="1"><div id="ctaG" class="msg warn" style="display:none;margin-top:8px"></div>' +
-    '<button class="btn block ok" onclick="cutTodayAddSave(this)">✂️ Add to cutting today</button><div class="muted" style="margin-top:6px">Not on Cutting Required: it goes straight into Cutting today. Mark it Completed when it is cut.</div>');
+    '<button class="btn block ok" onclick="cutTodayAddSave(this)">✂️ Add to cutting today</button><div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Not on Cutting Required: it goes straight into Cutting today. Mark it Completed when it is cut.</div>');
 }
 function cutTodayGap() {
   var it = (S.data.cv.items || []).filter(function (i) { return i.code === val('ctaI'); })[0], g = $('ctaG');
@@ -2947,7 +3000,7 @@ function cutMatVals() {
 /* Actual cut per CR material: rolls (× roll size fills the amount) or the amount itself. */
 function cutActual(id) {
   var c = (S.data.cv.list || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
-  modal('Actual cut · ' + c.item + ' × ' + c.qty + ' · ' + c.id, '<div class="muted" style="margin-bottom:6px">Enter what was really cut. Rolls × roll size fill in the amount; you can also type the amount.</div>' + cutMatRows(c) +
+  modal('Actual cut · ' + c.item + ' × ' + c.qty + ' · ' + c.id, '<div class="muted infh" style="margin-bottom:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Enter what was really cut. Rolls × roll size fill in the amount; you can also type the amount.</div>' + cutMatRows(c) +
     '<button class="btn block" onclick="cutActualSave(\'' + esc(c.id) + '\',this)">Save actual cut</button>');
   Array.prototype.forEach.call(document.querySelectorAll('#modal .cam'), cutActDiff);
 }
@@ -3118,7 +3171,7 @@ function woNextTable(r, empty) {
         '<td>' + (o.target ? d(o.target) : '<span class="muted">–</span>') + '</td><td style="white-space:nowrap">' + (r.canEdit || r.canMachines ?
           '<button class="btn sm" onclick="woNextStart(\'' + o.id + '\',this)">▶ Start now</button> <button class="btn sec sm" onclick="woNextRemove(\'' + o.id + '\',this)">Remove</button>' : '') + '</td></tr>';
     }).join('') || '<tr><td colspan="7" class="muted">' + empty + '</td></tr>') + '</table>' +
-    '<div class="muted" style="margin-top:6px">A next job starts by itself when its machine is free (at count 1 or count 2 of the job before, as set on the Machine Dashboard). Its material is given to the karigar when it starts.</div>';
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">A next job starts by itself when its machine is free (at count 1 or count 2 of the job before, as set on the Machine Dashboard). Its material is given to the karigar when it starts.</div>';
 }
 function woNextStart(wo, btn) { busy(btn, true); api('startNextOrder', S.token, wo).then(function () { toast(wo + ' started: its material is given to the karigar'); go('orders', 'next'); }).catch(function (e) { fail(e, btn); }); }
 function woNextRemove(wo, btn) { if (!confirm('Remove the next job ' + wo + '? It has not started (no material was given).')) return; busy(btn, true); api('removeNextOrder', S.token, wo).then(function () { toast(wo + ' removed'); go('orders', 'next'); }).catch(function (e) { fail(e, btn); }); }
@@ -3154,7 +3207,7 @@ function lotRate(id) {
   modal('Rate for lot ' + o.id, '<div class="kv"><div>Karigar</div><div><b>' + esc(o.karigar) + '</b></div><div>Item</div><div>' + esc(o.item) + '</div><div>Rate now</div><div>' + (o.rate !== null ? money(o.rate) + ' ' + srcPill(o.rateSource) : '–') + '</div><div>Standard rate</div><div>' + (o.standard !== null ? money(o.standard) : '–') + '</div></div>' +
     '<label class="f">New rate for this lot</label><input id="lrR" type="number" step="any" inputmode="decimal">' +
     '<div class="chk"><input type="checkbox" id="lrF"> Also use this rate for ' + esc(o.karigar) + '\'s future lots of ' + esc(o.item) + '</div>' +
-    '<div class="muted">Without the tick, the next lot gets the standard rate again. Pieces of this lot in a pay period that is already approved keep their approved amount.</div>' +
+    '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Without the tick, the next lot gets the standard rate again. Pieces of this lot in a pay period that is already approved keep their approved amount.</div>' +
     '<label class="f">Reason</label><input id="lrN"><button class="btn block" id="lrB">Save</button>');
   $('lrB').onclick = function () { busy(this, true); apiBg($('lrB'), 'setOrderRate', S.token, id, val('lrR'), $('lrF').checked, val('lrN')).then(function () { closeModal(); toast('Rate saved'); go('orders', S.arg); }).catch(function (e) { fail(e, $('lrB')); }); };
 }
@@ -3263,7 +3316,7 @@ VIEWS.material = function () {
   api('moveList', S.token).then(function (r) {
     S.data.ml = r;
     var pending = r.list.filter(function (m) { return m.status === 'PENDING'; });
-    render('<h1 class="page">🧰 Material issue <small>work-order material is given automatically · extra material entered here is confirmed by a different person</small></h1>' +
+    render('<h1 class="page">🧰 Material issue <small class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">work-order material is given automatically · extra material entered here is confirmed by a different person</small></h1>' +
       '<div class="card"><h2>Waiting for confirmation <span class="pill warn">' + pending.length + '</span></h2>' + (pending.length ? pendingByLot(pending) : '<div class="muted">Nothing waiting.</div>') + '</div>' +
       (r.canIssue ? '<div class="card"><h2>Extra material (not part of a work order)</h2><div class="row">' +
         '<select id="mvK"><option value="">Karigar…</option>' + opts(r.karigars, '', function (k) { return k.name + ' (' + k.id + ')'; }) + '</select></div>' +
@@ -3307,7 +3360,7 @@ VIEWS.balance = function () {
     S.data.mb = r;
     var by = {};
     r.list.forEach(function (b) { (by[b.karigar] = by[b.karigar] || []).push(b); });
-    render('<h1 class="page">⚖️ Material balance <small>given − used (good + rejected pieces × material per piece). No wastage allowed.</small></h1>' +
+    render('<h1 class="page">⚖️ Material balance <small class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">given − used (good + rejected pieces × material per piece). No wastage allowed.</small></h1>' +
       Object.keys(by).map(function (k) {
         var kid = by[k][0].karigarId;
         return '<div class="card scroll"><h2>👷 ' + esc(k) + (r.canTake ? ' <button class="btn sec sm" style="margin-left:auto" onclick="takeForm(\'' + kid + '\')">📋 Stock-take</button>' : '') + '</h2><table class="tbl"><tr><th>Material</th><th class="r">Given</th><th class="r">Used</th><th class="r">With karigar</th><th class="r">Not confirmed yet</th><th>Last stock-take</th><th></th></tr>' +
@@ -3381,7 +3434,7 @@ function adminSlip(k) { modalWait('Payslip', api('payslip', S.token, S.data.pay.
 function payAdv(k) {
   var p = S.data.pay.list.filter(function (x) { return x.karigarId === k; })[0];
   modal('Advance cut · ' + p.name + ' · ' + S.data.pay.period.label,
-    '<div class="muted" style="margin-bottom:8px">Raise, lower or set 0 for this pay period only. The normal cut per period stays as it is for later periods.</div>' +
+    '<div class="muted infh" style="margin-bottom:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Raise, lower or set 0 for this pay period only. The normal cut per period stays as it is for later periods.</div>' +
     p.advances.map(function (a) {
       return '<div class="card" style="box-shadow:none;border:1px solid var(--line)"><b>Advance ' + money(a.amount) + '</b>' + (a.note ? ' · ' + esc(a.note) : '') +
         '<div class="kv" style="margin:6px 0"><div>Balance</div><div><b>' + money(a.balanceBefore) + '</b></div><div>Normal cut</div><div>' + money(Math.min(a.perPeriod, a.balanceBefore)) + '</div></div>' +
@@ -3515,7 +3568,7 @@ VIEWS.karigars = function () {
     S.data.kl = r;
     render('<h1 class="page">👷 Karigars & rates</h1>' +
       (r.canEdit ? '<div class="card"><h2>Add a karigar</h2><div class="row"><input id="kN" placeholder="Name"><input id="kP" placeholder="Phone"></div><div class="row" style="margin-top:8px"><input id="kI" placeholder="ID (blank = automatic)"><input id="kPin" inputmode="numeric" placeholder="PIN (4–8 digits)"></div><div class="row" style="margin-top:8px"><input id="kL" placeholder="Label no. (bag label, optional)"><input id="kM" type="number" min="1" inputmode="numeric" placeholder="Machines he runs (optional)"><button class="btn fix" onclick="addKarigar(this)">Add</button></div></div>' : '') +
-      '<div class="card"><h2>⏱ Man hours a month <span class="pill info">' + num(r.totalManHours) + ' h</span></h2><div class="muted">Per karigar: ' + r.shiftHours + ' h shift × ' + r.workDays + ' days × (mains + helpers). A main counts 1, a helper 0.4, 0.5 or 0.6. Total of the active karigars.' +
+      '<div class="card"><h2>⏱ Man hours a month <span class="pill info">' + num(r.totalManHours) + ' h</span></h2><div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Per karigar: ' + r.shiftHours + ' h shift × ' + r.workDays + ' days × (mains + helpers). A main counts 1, a helper 0.4, 0.5 or 0.6. Total of the active karigars.' +
         (r.canEdit ? ' <a class="lnk" onclick="mhSettings()">change shift / days</a>' : '') + '</div></div>' +
       '<div class="card scroll"><table class="tbl"><tr><th>ID</th><th>Name</th><th>Phone</th><th>Team</th><th class="r">Man hours</th><th>Joined</th><th>Status</th><th></th></tr>' + r.list.map(function (k) {
         var tm = k.team.main + ' main' + (k.team.helpers.length ? ' + ' + k.team.helpers.length + ' helper' + (k.team.helpers.length > 1 ? 's' : '') + ' <span class="muted">(' + k.team.helpers.join(', ') + ')</span>' : '');
@@ -3577,7 +3630,7 @@ function rates(id) {
   modalWait('Rates · ' + (k0 ? k0.name : id), api('rateList', S.token, id), function (r) {
     var k = k0;
     modal('Rates · ' + k.name,
-      '<div class="muted" style="margin-bottom:8px">Every karigar gets the standard rate. A karigar\'s own rate (set here, or ticked "future lots" on a lot) is used for his new lots instead.</div>' +
+      '<div class="muted infh" style="margin-bottom:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Every karigar gets the standard rate. A karigar\'s own rate (set here, or ticked "future lots" on a lot) is used for his new lots instead.</div>' +
       '<table class="tbl"><tr><th>Item</th><th class="r">Standard</th><th class="r">' + esc(k.name) + '\'s own rate</th><th></th></tr>' + r.items.map(function (i) {
         return '<tr><td>' + esc(i.code) + (i.type === 'PART' ? ' <span class="pill">part</span>' : '') + '</td><td class="r">' + (i.standard === null ? '<span class="pill warn">none</span>' : money(i.standard)) + '</td>' +
           '<td class="r">' + (i.own === null ? '<span class="muted">standard</span>' : '<b>' + money(i.own) + '</b>') + '</td><td>' + (r.canEdit && i.own !== null ? '<button class="btn sec sm" onclick="ownRate(\'' + id + '\',\'' + q(i.code) + '\',\'STD\')">Use standard</button>' : '') + '</td></tr>';
@@ -4011,11 +4064,11 @@ function unitAdd() {
 VIEWS.materials = function () {
   load('materialList', S.token).then(function (r) {
     S.data.ml2 = r;
-    render('<h1 class="page">🧶 Raw materials <small>price as bought → cost per unit used in the BOM</small></h1>' +
+    render('<h1 class="page">🧶 Raw materials <small>price as bought → cost per unit used in the BOM</small></h1><div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The material per piece of each item (BOM) is set in Items & rates → BOM. A new price is used for material issued from now on; earlier lots keep the cost they were issued at.</div>' +
       (r.canEdit ? '<div class="card"><h2>Add a material</h2><div class="row addrow"><div class="sugg"><input id="mtN" autocomplete="off" placeholder="Start typing a name (e.g. Fabric 1000D Black)" oninput="matSuggest()" onkeydown="matKey(event)" onblur="setTimeout(function(){var b=document.getElementById(\'mtS\');if(b)b.style.display=\'none\'},180)"><div class="box" id="mtS" style="display:none"></div></div>' +
         colorInput('mtC', '') + '<select id="mtU" data-last="" onchange="unitPicked(this)">' + unitOpts('') + '</select><button class="btn fix" id="mtB" onclick="addMat()">Add</button></div>' +
-        '<div class="muted" style="margin-top:6px">The colour is added at the end of the name: Niwar (1.00") + Black → <b>Niwar (1.00") (Black)</b>. The unit is what the BOM uses for ONE piece: fabric in sq m, chain in inch, kunda in pcs. Then set its price with "Price".</div></div>' : '') +
-      '<div class="card scroll" id="matTable"></div><div class="muted">The material per piece of each item (BOM) is set in Items & rates → BOM. A new price is used for material issued from now on; earlier lots keep the cost they were issued at.</div>');
+        '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The colour is added at the end of the name: Niwar (1.00") + Black → <b>Niwar (1.00") (Black)</b>. The unit is what the BOM uses for ONE piece: fabric in sq m, chain in inch, kunda in pcs. Then set its price with "Price".</div></div>' : '') +
+      '<div class="card scroll" id="matTable"></div>');
     matTable();
   }).catch(function (e) { render('<div class="msg err">' + esc(e.message) + '</div>'); });
 };
@@ -4331,7 +4384,7 @@ function stdRate(code) {
       return '<div class="chk"><input type="checkbox" class="srL" value="' + o.id + '"> ' + o.id + ' · ' + esc(o.karigar) + ' · ' + o.remaining + ' of ' + o.qty + ' to make · ' + (o.rate === null ? 'no rate' : money(o.rate)) + ' ' + srcPill(o.rateSource) + '</div>';
     }).join('') || '<div class="muted">No running lots.</div>') + '</div>' +
     '<div class="chk"><input type="radio" name="srA" value="new" checked onchange="srSel()"> Only new lots (running lots keep their rate)</div>' +
-    '<div class="muted">Lots with a special lot rate or a karigar\'s own rate keep it with "All running lots". Pieces in pay periods that are already approved never change.</div>' +
+    '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Lots with a special lot rate or a karigar\'s own rate keep it with "All running lots". Pieces in pay periods that are already approved never change.</div>' +
     '<label class="f">Note</label><input id="srN"><button class="btn block" id="srB">Save new standard rate</button>' +
     (i.rateHistory.length ? '<h3>History</h3>' + i.rateHistory.map(function (h) { return '<div class="muted">' + money(h.rate) + ' from ' + d(h.from) + ' · ' + esc(h.setBy.replace(/^\S+ /, '')) + (h.note ? ' · ' + esc(h.note) : '') + '</div>'; }).join('') : ''));
   $('srB').onclick = function () {
@@ -4371,7 +4424,7 @@ function itemCost(code) {
     c.lines.map(function (l) { var m = matByCode(l.code) || {}; return '<tr><td>' + esc(l.material) + (m.saving ? ' <span class="pill info">saving…</span>' : '') + '</td><td class="r">' + num(l.qty) + ' ' + esc(l.unit) + '</td><td class="r">' + cell(l) + '</td><td class="r">' + (l.cost === null ? '–' : money(l.cost)) + '</td></tr>'; }).join('') +
     '<tr><td colspan="3">Material' + (c.missing.length ? ' <span class="pill warn">' + c.missing.length + ' without a price</span>' : '') + '</td><td class="r"><b>' + money(c.material) + '</b></td></tr><tr><td colspan="3">Labour (standard rate)</td><td class="r">' + (c.labour === null ? '–' : money(c.labour)) + '</td></tr>' +
     '<tfoot><tr><td colspan="3">Production cost per piece</td><td class="r">' + (c.total === null ? '–' : money(c.total)) + '</td></tr></tfoot></table>' +
-    '<div class="muted" style="margin-top:8px">At today\'s material prices. Each lot\'s real cost (at the price its material was issued at) is in Work orders.</div>');
+    '<div class="muted infh" style="margin-top:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">At today\'s material prices. Each lot\'s real cost (at the price its material was issued at) is in Work orders.</div>');
   $('modal').dataset.cost = code;
 }
 /* From the cost breakdown: the price window; when it is saved the breakdown opens again with the new cost. */
@@ -4380,7 +4433,7 @@ function srSel() { $('srLots').style.display = document.querySelector('input[nam
 function bomForm(code) {
   var i = S.data.il.list.filter(function (x) { return x.code === code; })[0];
   var others = S.data.il.list.filter(function (x) { return x.code !== code && x.bom.length; });
-  modal('Material per piece · ' + code, '<div class="muted" style="margin-bottom:8px">How much of each material one piece uses. Used to check every karigar\'s material (no wastage allowed).</div>' +
+  modal('Material per piece · ' + code, '<div class="muted infh" style="margin-bottom:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">How much of each material one piece uses. Used to check every karigar\'s material (no wastage allowed).</div>' +
     (others.length ? '<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:10px"><b>Copy from another item</b><div class="row" style="margin-top:6px"><select id="bcF"><option value="">Choose the item to copy…</option>' +
       others.map(function (x) { return '<option value="' + esc(x.code) + '">' + esc(x.code) + ' (' + x.bom.length + ' materials)</option>'; }).join('') + '</select><button class="btn sec fix" onclick="bomCopy()">Copy</button></div>' +
       '<div id="bcSwap" style="display:none;margin-top:8px"><b>Change the colour</b> <span class="muted">(materials that have the new colour are swapped)</span><div class="row" style="margin-top:6px"><select id="bcA"></select><span class="fix">→</span><select id="bcB"></select><button class="btn sec fix" onclick="bomSwap()">Swap</button></div></div></div>' : '') +
@@ -4426,7 +4479,7 @@ function addBomLine(mat, qty) {
 /* Stock-take: count what is physically with the karigar. The expected figure is not shown (blind count). */
 function takeForm(kid) {
   var rows = S.data.mb.list.filter(function (b) { return b.karigarId === kid; });
-  modal('Stock-take · ' + rows[0].karigar, '<div class="msg info">Count what is with the karigar now and enter it. The app compares it with what it expects and alerts the owner if anything is short. Nothing is cut from pay.</div>' +
+  modal('Stock-take · ' + rows[0].karigar, '<div class="msg info infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Count what is with the karigar now and enter it. The app compares it with what it expects and alerts the owner if anything is short. Nothing is cut from pay.</div>' +
     '<div class="lines"><div class="ln claim hdr"><div>Material</div><div>Counted</div><div></div></div>' + rows.map(function (b) {
       return '<div class="ln claim tk" data-m="' + esc(b.material) + '"><div>' + esc(b.materialName) + ' <span class="muted">(' + esc(b.unit) + ')</span></div><input type="number" step="any" inputmode="decimal" placeholder="count"><div></div></div>';
     }).join('') + '</div><label class="f">Note</label><input id="tkN"><button class="btn block" id="tkB">Save stock-take</button>');
@@ -4468,7 +4521,7 @@ function storeStock(r) {
     var st = !x.tracked ? '<span class="pill">no opening stock yet</span>' : x.negative ? '<span class="pill err">more issued than in store</span>' : x.low ? '<span class="pill err">low: reorder</span>' : '';
     return { st: st, btn: r.canEdit ? '<button class="btn sec sm" onclick="openingForm(\'' + q(x.code) + '\')">' + (x.tracked ? 'Opening stock' : 'Set opening stock') + '</button>' : '' };
   };
-  return '<div class="card"><div class="muted">Start by entering each material\'s <b>opening stock</b> (what is in the store today). From then on every purchase bill adds to it, and every issue to a karigar and every cutting (on the table or completed, Cutting Room) takes from it.</div></div>' +
+  return '<div class="card"><b>How the store is counted</b><div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Start by entering each material\'s <b>opening stock</b> (what is in the store today). From then on every purchase bill adds to it, and every issue to a karigar and every cutting (on the table or completed, Cutting Room) takes from it.</div></div>' +
     '<div class="card scroll"><div class="only-desk"><table class="tbl"><tr><th>Material</th><th class="r">Opening</th><th class="r">Purchased</th><th class="r">Issued</th><th class="r">Cut</th><th class="r">In store</th><th class="r">Reorder at</th><th class="r">Value</th><th></th><th></th></tr>' +
     list.map(function (x) { var w = row(x);
       return '<tr><td><b>' + esc(x.name) + '</b></td><td class="r">' + (x.tracked ? num(x.opening) : '–') + '</td><td class="r">' + num(x.purchased) + '</td><td class="r">' + num(x.issued) + '</td><td class="r">' + (x.cut ? num(x.cut) : '<span class="muted">–</span>') + '</td>' +
@@ -4483,7 +4536,7 @@ function openingForm(code, fromRoom) {
   var x = fromRoom ? mrMat(code).store : S.data.st.list.filter(function (y) { return y.code === code; })[0];
   S.data.osX = x;
   var sized = x.purchaseType && x.purchaseType !== 'UNIT' && x.purchaseType !== 'SQM' && x.purchaseType !== 'LEN' && x.perPurchase;
-  modal('Opening stock · ' + x.name, '<div class="muted">What is in the store <b>today</b>, in ' + esc(x.unit) + '. Purchase bills entered from now on are added to it.</div>' +
+  modal('Opening stock · ' + x.name, '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">What is in the store <b>today</b>, in ' + esc(x.unit) + '. Purchase bills entered from now on are added to it.</div>' +
     (sized ? '<label class="f">Count by ' + esc(osPU(x)) + ' (add a line for each size)</label><div id="osL"></div><button class="btn sec sm" onclick="osLine()">+ ' + esc(osPU(x)) + 's of another size</button>' : '') +
     // a material in inch / cm / mm / ft can be counted in m
     (perMeterOf(x.unit) ? '<label class="f">Or count it in m (worked out in ' + esc(x.unit) + ')</label><div class="szrow" style="font-size:14px"><input id="osM" type="number" step="any" inputmode="decimal" placeholder="m" style="width:110px" oninput="var v=Number(this.value)*' + perMeterOf(x.unit) + ';document.getElementById(\'osMo\').textContent=v?num(Math.round(v*1000)/1000):\'–\';if(v)document.getElementById(\'osQ\').value=Math.round(v*1000)/1000"> m = <b id="osMo">–</b> ' + esc(x.unit) + '</div>' : '') +
@@ -4581,7 +4634,7 @@ function poMake(supplier, orders, after) {
   var rm = orders.filter(function (o) { return o.kind !== 'FG'; }).map(function (o) { return o.material; }), fg = orders.filter(function (o) { return o.kind === 'FG'; }).map(function (o) { return o.sku; });
   modalWait('PO for ' + supplier, api('poAppPrefill', S.token, supplier, rm, fg), function (p) {
     modal('PO for ' + supplier + ' · PO # ' + p.nextPoNumber, (p.vendorKnown ? '' : '<div class="msg warn">' + esc(supplier) + ' is new in the PO App: it is added by name (fill in its address / GSTIN there, Vendors).</div>') +
-      poRowsHtml(p, orders) + '<div class="muted" style="margin-top:6px">The rate and HSN are kept in the PO App for this vendor: next time they are not asked again.</div>' +
+      poRowsHtml(p, orders) + '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The rate and HSN are kept in the PO App for this vendor: next time they are not asked again.</div>' +
       '<button class="btn block ok" onclick="poMakeSave(\'' + q(supplier) + '\',this)">📄 Create PO &amp; download PDF</button>');
     S.data.poAfter = after;
   });
@@ -4598,7 +4651,7 @@ function poMakeSave(supplier, btn) {
 }
 /* Connect the PO App: its web-app link and its Settings → API Secret. */
 function poConnect() {
-  modal('Connect the PO App', '<div class="muted">The PO App\'s web-app link (Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>) and the <b>API Secret</b> written in the PO App\'s Settings tab (any long password; the same in both).</div>' +
+  modal('Connect the PO App', '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The PO App\'s web-app link (Deploy → Manage deployments → Web app URL, ending in <b>/exec</b>) and the <b>API Secret</b> written in the PO App\'s Settings tab (any long password; the same in both).</div>' +
     '<label class="f">Link</label><input id="paL" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">API Secret</label><input id="paS" type="password" autocomplete="off">' +
     '<button class="btn block" onclick="poConnectSave(this)">Connect</button>');
 }
@@ -4623,7 +4676,7 @@ function billOrders() {
       '<div class="muted" style="font-size:12.5px">' + (o.poNo ? 'PO ' + esc(o.poNo) + ' · ' : '') + 'ordered ' + num(o.qty) + ' ' + esc(o.purchaseUnit) + ' on ' + d(o.date) + ' · received ' + num(o.received) + ' of ' + num(o.units) + ' ' + esc(o.unit) + ' · to come ' + num(left) + ' ' + esc(o.purchaseUnit) + '</div></div>' +
       '<div style="display:flex;gap:8px;align-items:center"><button class="btn sec sm" style="margin:0" onclick="billFromOrder(\'' + o.id + '\')">+ Add to bill</button>' +
       '<label class="chk" style="margin:0;white-space:nowrap"><input type="checkbox"' + (S.data.bfDone[o.id] ? ' checked' : '') + ' onchange="S.data.bfDone[\'' + o.id + '\']=this.checked"> Complete with this bill</label></div></div>';
-  }).join('') + '<div class="muted" style="font-size:12px;margin-top:6px">An order that gets all its quantity from bills of this vendor completes by itself; tick to complete one that got less (nothing more coming).</div></div>';
+  }).join('') + '<div class="muted infh" style="font-size:12px;margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">An order that gets all its quantity from bills of this vendor completes by itself; tick to complete one that got less (nothing more coming).</div></div>';
 }
 function billFromOrder(oid, quiet) {
   var o = (S.data.st.openOrders || []).filter(function (x) { return x.id === oid; })[0]; if (!o) return;
@@ -4763,7 +4816,7 @@ function fgBill(id) { return ((S.data.st && S.data.st.fgBills) || []).filter(fun
 function fgAdjForm(id) {
   var b = fgBill(id), t = new Date(), ds = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
   modal('Excess / short · ' + b.supplier + (b.billNo ? ' bill ' + b.billNo : ''),
-    '<div class="muted">For each SKU that did not come right, pick Short or Excess and enter the pieces. Leave the others empty.</div>' +
+    '<div class="muted infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">For each SKU that did not come right, pick Short or Excess and enter the pieces. Leave the others empty.</div>' +
     '<label class="f">Date found</label><input id="faD" type="date" min="' + esc(b.date) + '" max="' + ds + '" value="' + ds + '">' +
     '<div style="margin-top:10px">' + b.lines.map(function (l) {
       return '<div class="fal" data-sku="' + esc(l.sku) + '" style="display:grid;grid-template-columns:1fr auto 84px;gap:8px;align-items:center;margin:8px 0"><div><b>' + esc(l.sku) + '</b><div class="muted">' + l.qty + ' pcs on the bill</div></div>' +
@@ -4773,7 +4826,7 @@ function fgAdjForm(id) {
     '<label class="f">Note (optional)</label><input id="faN" placeholder="e.g. counted at the warehouse">' +
     '<div class="msg info" id="faT" style="margin-top:10px">Enter the pieces.</div>' +
     '<button class="btn block" onclick="fgAdjSave(\'' + id + '\',this)">Save and update the inventory</button>' +
-    '<div class="muted" style="margin-top:6px">Saved as its own entry in the Inventory App on the date found: excess pieces are added and short pieces taken out, with a note like "5 pieces short received from ' + esc(b.supplier) + (b.billNo ? ' (bill ' + esc(b.billNo) + ')' : '') + '". The bill\'s own entry on ' + d(b.date) + ' stays as it is.</div>');
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Saved as its own entry in the Inventory App on the date found: excess pieces are added and short pieces taken out, with a note like "5 pieces short received from ' + esc(b.supplier) + (b.billNo ? ' (bill ' + esc(b.billNo) + ')' : '') + '". The bill\'s own entry on ' + d(b.date) + ' stays as it is.</div>');
 }
 function fgAdjSign(a) { Array.prototype.forEach.call(a.parentNode.children, function (x) { x.classList.toggle('on', x === a); }); fgAdjSum(); }
 function fgAdjRead() {
@@ -4830,7 +4883,7 @@ function fgMark(ids, day, undo, btn) {
 function billCat() {
   modal('New purchase bill', '<label class="f">Category</label><div style="display:flex;gap:8px;flex-wrap:wrap">' +
     '<button class="btn" onclick="closeModal();billForm()">🧵 Raw material</button><button class="btn" onclick="closeModal();fgBillForm()">👜 Finished goods</button></div>' +
-    '<div class="muted" style="margin-top:8px">Raw material goes into the raw material store as before. Finished goods are ready products bought from a vendor: the pieces are added to each SKU in the Inventory App.</div>');
+    '<div class="muted infh" style="margin-top:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Raw material goes into the raw material store as before. Finished goods are ready products bought from a vendor: the pieces are added to each SKU in the Inventory App.</div>');
 }
 function fgBillForm(id, pre) {
   var b = id ? (S.data.st.fgBills || []).filter(function (x) { return x.id === id; })[0] : null;
@@ -4844,7 +4897,7 @@ function fgBillForm(id, pre) {
     '<label class="f">Bilty / loading / unloading charges</label><div class="row"><input id="fbC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="fgSum()"><input id="fbCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
     '<label class="f">Note</label><input id="fbNote" value="' + esc(b ? b.note : '') + '"><div class="msg info" id="fbT" style="margin-top:10px"></div>' +
     '<button class="btn block" onclick="saveFg(' + (b ? '\'' + b.id + '\'' : 'null') + ',this)">Save bill</button>' +
-    '<div class="muted" style="margin-top:6px">Saving adds these pieces to each SKU in the Inventory App on the bill date, with a note like "120 pieces received from Al Noor Bags". They do not go into the raw material store or change any material price.' + (b ? ' Editing changes the Inventory App by the difference only.' : '') + '</div>');
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Saving adds these pieces to each SKU in the Inventory App on the bill date, with a note like "120 pieces received from Al Noor Bags". They do not go into the raw material store or change any material price.' + (b ? ' Editing changes the Inventory App by the difference only.' : '') + '</div>');
   (b ? b.lines : pre && pre.orders && pre.orders.length ? [] : [{}]).forEach(function (l) { fgLine(l.sku, l.qty, l.price); });
   if (pre && pre.orders) pre.orders.forEach(function (oid) { fgFromOrder(oid); });
   fgSum(); fgOrders(); docMode('fb');
@@ -4868,7 +4921,7 @@ function fgOrders() {
       '<div class="muted" style="font-size:12.5px">' + (o.poNo ? 'PO ' + esc(o.poNo) + ' · ' : '') + 'ordered ' + num(o.qty) + ' pcs on ' + d(o.date) + ' · received ' + num(o.received) + ' · to come ' + num(o.left) + ' pcs</div></div>' +
       '<div style="display:flex;gap:8px;align-items:center"><button class="btn sec sm" style="margin:0" onclick="fgFromOrder(\'' + o.id + '\')">+ Add to bill</button>' +
       '<label class="chk" style="margin:0;white-space:nowrap"><input type="checkbox"' + (S.data.fbDone[o.id] ? ' checked' : '') + ' onchange="S.data.fbDone[\'' + o.id + '\']=this.checked"> Complete with this bill</label></div></div>';
-  }).join('') + '<div class="muted" style="font-size:12px;margin-top:6px">An order that gets all its pieces from bills of this vendor completes by itself; tick to complete one that got fewer (nothing more coming).</div></div>';
+  }).join('') + '<div class="muted infh" style="font-size:12px;margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">An order that gets all its pieces from bills of this vendor completes by itself; tick to complete one that got fewer (nothing more coming).</div></div>';
 }
 function fgFromOrder(oid) {
   var o = (S.data.st.openFgOrders || []).filter(function (x) { return x.id === oid; })[0]; if (!o || !$('fbL')) return;
@@ -4971,7 +5024,7 @@ function billForm(id, pre) {
     '<label class="f">Materials bought</label><div class="lines"><div class="ln bill hdr"><div>Material</div><div>Qty bought</div><div>Rate ₹ / unit</div><div></div></div><div id="bfL"></div></div><button class="btn sec sm" onclick="billLine()">+ Add material</button>' +
     '<label class="f">Bilty / loading / unloading charges (not part of any material\'s price)</label><div class="row"><input id="bfC" type="number" step="any" inputmode="decimal" value="' + (b && b.charges ? b.charges : '') + '" placeholder="₹" oninput="billSum()"><input id="bfCN" value="' + esc(b ? b.chargesNote : 'Bilty / loading / unloading') + '"></div>' +
     '<label class="f">Note</label><input id="bfNote" value="' + esc(b ? b.note : '') + '"><div class="msg info" id="bfT" style="margin-top:10px"></div><button class="btn block" id="bfB">Save bill</button>' +
-    '<div class="muted" style="margin-top:6px">Qty and rate are in the unit you buy in (roll, kg, pack …, as set in Materials → Price): e.g. 2 rolls at ₹7,250 per roll = ₹14,500. Changing the material fills in its last rate. The newest bill also becomes the material\'s price.</div>');
+    '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Qty and rate are in the unit you buy in (roll, kg, pack …, as set in Materials → Price): e.g. 2 rolls at ₹7,250 per roll = ₹14,500. Changing the material fills in its last rate. The newest bill also becomes the material\'s price.</div>');
   (b ? b.lines : pre && pre.orders && pre.orders.length ? [] : [{}]).forEach(function (l) { billLine(l.material, l.qty, l.price, l.material ? { per: l.perPurchase, length: l.length, width: l.width } : null); });
   if (pre && pre.supplier) $('bfS').value = pre.supplier;
   if (pre && pre.orders) pre.orders.forEach(function (oid) { billFromOrder(oid, true); });
@@ -5143,7 +5196,7 @@ function billSum() {
 VIEWS.alerts = function () {
   api('alertList', S.token).then(function (r) {
     var icon = { COUNT_DIFFERS: '🔢', MATERIAL_SHORT: '🧰', LARGE_ADVANCE: '🤝', BATCH_CORRECTED: '✏️', STOCK_TAKE: '📋', LOW_STOCK: '🏬' };
-    render('<h1 class="page">🔔 Alerts <small>only the owner (super admins) and staff given the alerts permission see these</small></h1><div class="card"><div class="list">' +
+    render('<h1 class="page">🔔 Alerts <small class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">only the owner (super admins) and staff given the alerts permission see these</small></h1><div class="card"><div class="list">' +
       (r.map(function (a) { return '<div class="it" style="' + (a.unread ? 'background:#fff7ed;' : '') + '"><div style="font-size:20px">' + (icon[a.type] || '🔔') + '</div><div class="grow"><b>' + esc(a.title) + '</b>' + (a.unread ? ' <span class="pill err">new</span>' : '') + '<div>' + esc(a.text) + '</div><div class="muted">' + esc(a.at) + '</div></div></div>'; }).join('') ||
         '<div class="muted">No alerts yet.</div>') + '</div></div>');
     api('alertsSeen', S.token).then(function () { bell(0); $('side').innerHTML = navHtml(); $('drawerNav').innerHTML = navHtml(); });
@@ -5164,7 +5217,7 @@ VIEWS.staff = function () {
             : 'Count 1 (with photo) is the final count: the batch is locked, pay and inventory are updated and a machine job is completed at once.') +
           (r.waitCount2 ? ' <b>' + r.waitCount2 + ' batch(es) still wait for count 2</b> and can be finished in Count goods.' : '') + '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + b('RANDOM', '🎲 Random') + b('ON', '▶ Every count') + b('PAUSED', '⏸ Pause') + '</div>' +
-          '<div class="muted" style="margin-top:6px">Who may do each count: the <b>Count 1</b> and <b>Count 2</b> permissions below.</div></div>';
+          '<div class="muted infh" style="margin-top:6px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Who may do each count: the <b>Count 1</b> and <b>Count 2</b> permissions below.</div></div>';
       })() +
       '<div class="card"><button class="btn" onclick="staffForm()">+ Add staff</button></div>' +
       '<div class="card scroll"><table class="tbl"><tr><th>ID</th><th>Name</th><th>Role</th><th>Permissions</th><th>Status</th><th></th></tr>' + r.list.map(function (s) {

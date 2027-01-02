@@ -34,7 +34,7 @@ with all the code already here, so there is no need to re-upload `Code.gs` / `.h
 | `cashbook-app/` | The Cash Book's page (`Index.html`, still the source) and its OLD server (`Code.gs`, closed; kept for going back and for the tests) | **Runs on Cloudflare** since 24 Dec 2026: `cloud/apps/cashbook/`. Do not deploy `Code.gs` |
 | `cashbook-android/` | Android app for the Cash Book (APK built by `.github/workflows/cashbook-apk.yml`, release `cashbook-apk`) | Bundles the Cloudflare page made from `cashbook-app/Index.html`; newer screens come by themselves |
 | `dark-mode/` | The dark mode switch, the same block in every page | Change `block.html`, run `node dark-mode/put.mjs`, then make the hosted copies again; see its `README.md` |
-| `help/` | The round question mark that shows a help text on a click, the same block in every page | An explanation on a screen goes into `infoQ('…')` (or `class="infq"`), not in sight; warnings and states stay in sight. Change `block.html`, run `node help/put.mjs`, then make the hosted copies again |
+| `help/` | The round question mark that shows a help text on a click, the same block in every page | An explanation on a screen goes into `infoQ('…')` (or `class="infq"`; or `class="infh" role="button" tabindex="0"` on the element that holds the text), not in sight; warnings and states stay in sight. Change `block.html`, run `node help/put.mjs`, then make the hosted copies again |
 | `_new-app-template/` | How to add another app | |
 
 The full list with links is in `APPS.md`. Keep it up to date when an app is added.

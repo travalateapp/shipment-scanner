@@ -408,6 +408,59 @@
   </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
 <script>
 /* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
@@ -3252,7 +3305,7 @@
       html += '<div class="card"><div class="row"><h2 style="margin:0">Employees</h2><span class="muted small" id="todayCount"></span></div>' +
         '<input class="inp" id="todaySearch" style="margin-top:10px" placeholder="🔍 Search name or ID" value="' + esc(v.q) + '" oninput="S.todayView.q=this.value;renderTodayList()">' +
         '<div id="todayList"></div></div>' +
-        '<p class="muted small center">⚠ flags: weak GPS, the exact same GPS point as another day or another person (typical of fake-GPS apps), or a missing selfie.</p>';
+        '<p class="muted small center infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">⚠ flags: weak GPS, the exact same GPS point as another day or another person (typical of fake-GPS apps), or a missing selfie.</p>';
       adminBody(html);
       renderTodayList();
   }
@@ -3347,7 +3400,7 @@
       '<option value="Short Day">Short day – office closes early</option>';
     var html = '<div class="card" id="celebBox"><h2>🎉 Celebrations</h2><div class="center"><span class="spinner"></span></div></div>' +
       '<div class="card"><h2>Add holiday / short day</h2>' +
-      '<p class="muted small" style="margin:-6px 0 0">Holiday: employees are not marked absent, and the day is paid. Anyone who works on it gets the holiday OT rule.<br>' +
+      '<p class="muted small infh" style="margin:-6px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Holiday: employees are not marked absent, and the day is paid. Anyone who works on it gets the holiday OT rule.<br>' +
       '<b>Short day</b> (e.g. Dussehra, closing 16:30): a normal working day whose shift ends at the closing time. Leaving at that time is a full day with no early leaving or cut; full / half day hours shrink in the same proportion, and only time after closing is OT.</p>' +
       '<div class="grid2"><div class="field"><label>Date</label><input id="hoDate" class="inp" type="date" value="' + todayLocal() + '"></div>' +
       '<div class="field"><label>Type</label><select id="hoType" class="inp" onchange="$(\'hoCloseBox\').classList.toggle(\'hidden\', this.value!==\'Short Day\');hoOtLabel()">' + typeOpts + '</select></div></div>' +
@@ -3377,14 +3430,14 @@
     var box = $('celebBox'); if (!box) return;
     S.celeb = r;
     var opts = r.animations.map(function (a) { return '<option value="' + a + '">' + esc(ANIM_LABELS[a] || a) + '</option>'; }).join('');
-    var html = birthdayWishesHtml(r) + '<h2>🎉 Celebrations</h2><p class="muted small" style="margin:-6px 0 8px">An animation plays over the app when anyone opens it on these days (e.g. Diwali, Dussehra, Christmas, New Year), with your message on top.</p>' +
+    var html = birthdayWishesHtml(r) + '<h2>🎉 Celebrations</h2><p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">An animation plays over the app when anyone opens it on these days (e.g. Diwali, Dussehra, Christmas, New Year), with your message on top.</p>' +
       '<input type="hidden" id="ceRow" value="">' +
       '<div class="grid2"><div class="field"><label>From</label><input id="ceFrom" class="inp" type="date" value="' + todayLocal() + '" onchange="if($(\'ceTo\').value<this.value)$(\'ceTo\').value=this.value"></div>' +
       '<div class="field"><label>To</label><input id="ceTo" class="inp" type="date" value="' + todayLocal() + '"></div></div>' +
       '<div class="grid2"><div class="field"><label>Animation</label><select id="ceAnim" class="inp">' + opts + '</select></div>' +
       '<div class="field"><label>Duration (seconds)</label><input id="ceSec" class="inp" type="number" min="2" max="60" value="8"></div></div>' +
       '<div class="field"><label>Music</label><select id="ceMusic" class="inp">' + (r.music || ['none']).map(function (m) { return '<option value="' + m + '">' + esc(MUSIC_LABELS[m] || m) + '</option>'; }).join('') + '</select>' +
-        '<div class="muted small" style="margin-top:4px">Phones play sound only after a tap, so people see "🔊 Tap for music" on the screen.</div></div>' +
+        '<div class="muted small infh" style="margin-top:4px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Phones play sound only after a tap, so people see "🔊 Tap for music" on the screen.</div></div>' +
       '<div class="field"><label>Message (optional)</label><input id="ceMsg" class="inp" maxlength="80" placeholder="e.g. Happy Diwali! 🪔"></div>' +
       '<div class="btns"><button class="btn ghost" onclick="celebrate($(\'ceAnim\').value, +$(\'ceSec\').value, $(\'ceMsg\').value, $(\'ceMusic\').value)">▶ Preview</button>' +
       '<button class="btn" id="ceBtn" onclick="saveCelebration()">Save</button></div><div id="ceMsgBox"></div>';
@@ -3404,7 +3457,7 @@
     var b = r.birthday; if (!b) return '';
     var sel = function (v, x) { return v === x ? ' selected' : ''; };
     return '<div style="border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:14px"><h2>🎂 Birthday wishes</h2>' +
-      '<p class="muted small" style="margin:-6px 0 8px">On an employee\'s birthday everyone who opens the app sees the wish between these times (only the day, never the age). ' +
+      '<p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">On an employee\'s birthday everyone who opens the app sees the wish between these times (only the day, never the age). ' +
       'Birthdays are set in Employees → Edit → Birthday.</p>' +
       '<div class="grid2"><div class="field"><label>Animation</label><select id="bdAnim" class="inp"><option value="none"' + sel(b.animation, 'none') + '>— Card only (no animation) —</option>' +
         r.animations.map(function (a) { return '<option value="' + a + '"' + sel(b.animation, a) + '>' + esc(ANIM_LABELS[a] || a) + '</option>'; }).join('') + '</select></div>' +
@@ -3648,7 +3701,7 @@
     html += '<tr class="tot"><td>Total</td><td>' + t.present + '</td><td>' + t.absent + '</td><td>' + t.halfDay + '</td><td>' + mins(t.otMin) + '</td>' +
       '<td>' + money(t.pfEmployee, '') + '<br><span class="muted">+' + money(t.pfEmployer, '') + '</span></td>' +
       (r.showSplit ? '<td>' + money(t.bank, '') + '</td><td>' + money(t.cash, '') + '</td>' : '') + '<td>' + money(t.total, '') + '</td></tr>' +
-      '</table></div><p class="muted small" style="margin:8px 0 0">P = present, A = absent, ½ = half days. PF = employee share + employer share. Amounts in ' + esc(cur) + '. Tap a row for the calendar.</p></div>';
+      '</table></div><p class="muted small infh" style="margin:8px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">P = present, A = absent, ½ = half days. PF = employee share + employer share. Amounts in ' + esc(cur) + '. Tap a row for the calendar.</p></div>';
     adminBody(html);
   }
 
@@ -3932,7 +3985,7 @@
         '<div class="btns"><button class="btn" onclick="openEntryEditor($(\'enEmp\').value, $(\'enDate\').value)">Add / Edit entry</button>' +
         '<button class="btn ghost" onclick="openEmployee($(\'enEmp\').value, $(\'enDate\').value.slice(0,7))">📅 Calendar</button></div></div>';
 
-      html += '<div class="card"><h2>Fill many days</h2><p class="muted" style="font-size:13px;margin:0">Use this to enter the days before the app started (up to yesterday). ' +
+      html += '<div class="card"><h2>Fill many days</h2><p class="muted infh" style="font-size:13px;margin:0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Use this to enter the days before the app started (up to yesterday). ' +
         'Fill everyone as present, then fix absent / late / half days one by one.</p>' +
         '<div class="field"><label>Employees <button class="link" onclick="checkAll(\'bulkEmp\', true)">All</button> · <button class="link" onclick="checkAll(\'bulkEmp\', false)">None</button></label>' +
         '<div class="checklist">' + o.employees.map(function (e) {
@@ -4042,10 +4095,10 @@
           '<div class="field"><label>Check-out</label><input id="edOut" class="inp" type="time" value="' + esc(ss[0][1]) + '"></div></div>' +
           '<div id="edSessions">' + ss.slice(1).map(function (p) { return sessionRowHtml(p[0], p[1]); }).join('') + '</div>' +
           '<button class="link" type="button" style="margin-top:6px" onclick="addSessionRow()">＋ Check in again</button>' +
-          '<p class="muted small" style="margin:4px 0 0">Went out and came back? Add "Check in again" with its check-out. Time between a check-out and the next check-in is not counted as worked.</p>';
+          '<p class="muted small infh" style="margin:4px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Went out and came back? Add "Check in again" with its check-out. Time between a check-out and the next check-in is not counted as worked.</p>';
       })() +
       '<div class="field"><label>Status</label>' + statusSelect('edStatus', en.override) + '</div>' +
-      '<p class="muted small" style="margin:6px 0 0">"Auto" works out Present / Half Day / Late / OT from the times. Present / Half Day keep the late mark; Leave / Absent remove it.</p>' +
+      '<p class="muted small infh" style="margin:6px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">"Auto" works out Present / Half Day / Late / OT from the times. Present / Half Day keep the late mark; Leave / Absent remove it.</p>' +
       (en.otNeedsApproval ? '<div class="field"><label>OT approval</label><select id="edOt" class="inp">' +
         [['', 'Not decided'], ['YES', 'Approved'], ['NO', 'Rejected']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === en.otApproved ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' : '') +
       '<div class="field"><label>Note</label><input id="edNote" class="inp" value="' + esc(en.note) + '" placeholder="Reason (optional)"></div>' +
@@ -4130,7 +4183,7 @@
   function registerFace(i, facing) {
     var e = S.staff.list[i], reg = S.faceReg = { i: i, facing: facing || 'user', samples: [], photo: null, active: true, started: 0 };
     openModal('<div class="row"><h2 style="margin:0">🙂 ' + esc(e.name) + '</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small">Hold the phone at face height. ' + esc(e.name) + ' looks straight at the camera; good light, no mask or sunglasses.</p>' +
+      '<p class="muted small infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Hold the phone at face height. ' + esc(e.name) + ' looks straight at the camera; good light, no mask or sunglasses.</p>' +
       '<video id="regVideo" class="cam" autoplay playsinline muted' + (reg.facing === 'user' ? '' : ' style="transform:none"') + '></video>' +
       '<p class="center" id="regMsg"><span class="spinner"></span> Starting face recognition…</p>' +
       '<button class="btn ghost" onclick="registerFace(' + i + ',\'' + (reg.facing === 'user' ? 'environment' : 'user') + '\')">🔄 Switch camera</button>');
@@ -4199,8 +4252,8 @@
       '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px"><b>This month\'s leaderboard</b>' +
       '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0 2px"><input type="radio" name="lbKind" value="OT"' + (k === 'OT' ? ' checked' : '') + '><span>🏆 <b>Most OT hours</b><br><span class="muted small">Net OT, late and early leaving taken off.</span></span></label>' +
       '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0 2px"><input type="radio" name="lbKind" value="PUNCTUAL"' + (k === 'PUNCTUAL' ? ' checked' : '') + '><span>⏰ <b>Most punctual</b><br><span class="muted small">Most days on time by each one\'s own shift (in within the grace time, not leaving early); a tie goes to fewer late / early minutes.</span></span></label>' +
-      '<p class="muted small" style="margin:4px 0 0">Applies from this month on, until you change it. Men and women have separate boards.</p></div>' +
-      '<p class="muted small">Ticked employees are ranked. Unticked ones are not ranked but still see the board.</p>' +
+      '<p class="muted small infh" style="margin:4px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Applies from this month on, until you change it. Men and women have separate boards.</p></div>' +
+      '<p class="muted small infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Ticked employees are ranked. Unticked ones are not ranked but still see the board.</p>' +
       group('♂ Men', 'M') + group('♀ Women', 'F') + group('Gender not set', '') +
       '<button class="btn" id="lbSave" style="margin-top:14px" onclick="saveLeaderboardPicker()">Save</button><div id="lbMsg"></div>');
   }
@@ -4274,10 +4327,10 @@
     var chips = (r.groups || []).length ? '<div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;margin-top:8px"><span class="muted small">Show:</span>' +
       '<button type="button" class="chip s-PRESENT otsChip" data-g="-1" style="border:0;cursor:pointer" onclick="otsShow(-1)">Everyone</button>' +
       r.groups.map(function (g, i) { return '<button type="button" class="chip s-NOT_MARKED otsChip" data-g="' + i + '" style="border:0;cursor:pointer" onclick="otsShow(' + i + ')">👥 ' + esc(g.name) + ' (' + g.ids.length + ')</button>'; }).join('') + '</div>'
-      : '<p class="muted small" style="margin:6px 0 0">Tip: make groups (👥 Employee groups) to show just one team and set it in one tap.</p>';
+      : '<p class="muted small infh" style="margin:6px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Tip: make groups (👥 Employee groups) to show just one team and set it in one tap.</p>';
     openModal('<div class="row"><h2 style="margin:0">⚙️ OT &amp; Status</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small" style="margin:6px 0 4px">Set the ticks of many employees at once. A tick in a <b>column heading</b> sets that column for everyone shown ' +
-      '(pick a group to show only that team). Changed ticks are marked in yellow; nothing is saved until you press Save.</p>' +
+      '<p class="muted small infh" style="margin:6px 0 4px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Set the ticks of many employees at once. A tick in a <b>column heading</b> sets that column for everyone shown ' +
+      '(pick a group to show only that team). Changed ticks are marked in yellow.</p><p class="muted small" style="margin:0 0 4px">Nothing is saved until you press Save.</p>' +
       '<details class="muted small" style="margin:2px 0 6px"><summary>What the ticks mean</summary><ul style="margin:4px 0;padding-left:18px">' +
       '<li><b>Hourly OT</b>: extra hours are paid as OT (off = fixed salary).</li><li><b>Morning OT</b>: coming before the shift start counts as OT, on the dates below.</li>' +
       '<li><b>Late cut</b>: with hourly OT off, late / early minutes are cut from the salary.</li><li><b>Anywhere</b>: can mark attendance away from the office.</li>' +
@@ -4290,7 +4343,7 @@
       }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>🌅 Morning OT dates</b>' +
       '<div id="otsRanges" oninput="S.otsRangesChanged=true" onchange="S.otsRangesChanged=true"></div><button type="button" class="btn small ghost" style="margin-top:6px" onclick="S.otsRangesChanged=true;rangeRow(\'otsRanges\')">＋ Add dates</button>' +
-      '<p class="muted small" style="margin:4px 0 0">These dates are for the employees with <b>Morning OT ticked</b> in the table above (tick them, or the Morning OT heading for everyone shown). No dates = every day. Changing the dates sets them for all of them.</p></div>' +
+      '<p class="muted small infh" style="margin:4px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">These dates are for the employees with <b>Morning OT ticked</b> in the table above (tick them, or the Morning OT heading for everyone shown). No dates = every day. Changing the dates sets them for all of them.</p></div>' +
       '<div class="field" id="otsDateBox" style="display:none;margin-top:10px"><label>Date for the Active changes <span class="muted small">(last working day, or active again from)</span></label>' +
       '<input id="otsDate" class="inp" type="date" value="' + esc(r.today || '') + '"></div>' +
       '<div id="otsMsg"></div><button class="btn" id="otsBtn" onclick="saveOtStatus()">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button>');
@@ -4363,7 +4416,7 @@
   function renderGroups(r) {
     S.groups = r;
     openModal('<div class="row"><h2 style="margin:0">👥 Employee groups</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small" style="margin:6px 0 8px">Teams you tick often (e.g. Packing, Dispatch). On OT &amp; Status and other screens, one tap on a group ticks all its members.</p>' +
+      '<p class="muted small infh" style="margin:6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Teams you tick often (e.g. Packing, Dispatch). On OT &amp; Status and other screens, one tap on a group ticks all its members.</p>' +
       (r.groups.length ? r.groups.map(function (g, i) {
         var names = g.ids.map(function (id) { var e = r.employees.filter(function (x) { return x.id === id; })[0]; return e ? e.name : id; });
         return '<div class="list-item"><div><div class="name">👥 ' + esc(g.name) + ' <span class="muted" style="font-weight:400">(' + g.ids.length + ')</span></div><div class="sub">' + esc(names.join(', ')) + '</div></div>' +
@@ -4423,14 +4476,14 @@
       (isNew ? '<div class="field"><label>PIN (4–6 digits)</label><input id="sfPin" class="inp" inputmode="numeric"></div>' : '') +
       (S.staff.canSetRole && e.role !== 'SUPER_ADMIN' ? '<div class="field"><label>Role</label><select id="sfRole" class="inp"><option value="EMPLOYEE"' + (e.role === 'EMPLOYEE' ? ' selected' : '') + '>Employee</option><option value="ADMIN"' + (e.role === 'ADMIN' ? ' selected' : '') + '>Admin</option><option value="GUARD"' + (e.role === 'GUARD' ? ' selected' : '') + '>Guard (only marks others)</option></select></div>' : '') +
       (e.role === 'GUARD' ? '' : '<div class="card" style="background:var(--bg);margin:14px 0 0;padding:12px"><b>Work timing</b>' +
-        '<p class="muted small" style="margin:4px 0 0">Leave empty for the company shift. With an own shift, late marks, early leaving and OT use these times.</p>' +
+        '<p class="muted small infh" style="margin:4px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Leave empty for the company shift. With an own shift, late marks, early leaving and OT use these times.</p>' +
         '<div class="grid2"><div class="field"><label>Shift start</label><input id="sfShiftStart" class="inp" type="time" value="' + esc(e.shiftStart || '') + '"></div>' +
         '<div class="field"><label>Shift end</label><input id="sfShiftEnd" class="inp" type="time" value="' + esc(e.shiftEnd || '') + '"></div></div>' +
         '<label class="check" style="margin-top:8px"><input type="checkbox" id="sfHourlyOt"' + (e.hourlyOt === false ? '' : ' checked') + ' onchange="$(\'sfMorningOt\').disabled=!this.checked;$(\'sfLateCut\').disabled=this.checked;sfMorningDates()"> Hourly OT on working days (untick = only Sunday / week-off work is paid extra)</label>' +
         '<label class="check"><input type="checkbox" id="sfMorningOt"' + (e.morningOt === false ? '' : ' checked') + (e.hourlyOt === false ? ' disabled' : '') + ' onchange="sfMorningDates()"> Morning OT: coming before the shift start counts as OT (untick = only evening OT, after the shift end)</label>' +
         '<div id="sfMorningDates" style="margin-left:26px"><div id="sfMorningRows"></div>' +
         '<button type="button" class="btn small ghost" style="margin-top:6px" onclick="sfMorningAdd()">＋ Add dates</button>' +
-        '<p class="muted small" style="margin:4px 0 0">No dates = every day. With dates (e.g. 1–7, 12–15 and 24–28), morning OT counts only on those days; on other days only evening OT counts.</p></div>' +
+        '<p class="muted small infh" style="margin:4px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">No dates = every day. With dates (e.g. 1–7, 12–15 and 24–28), morning OT counts only on those days; on other days only evening OT counts.</p></div>' +
         '<label class="check"><input type="checkbox" id="sfLateCut"' + (e.lateCut === false ? '' : ' checked') + (e.hourlyOt === false ? '' : ' disabled') + '> Cut late coming / early leaving from salary, by the minute, on the month\'s balance: extra time on other days covers short days, but is not paid (only without hourly OT; with hourly OT it is taken from the OT)</label></div>') +
       (e.role === 'GUARD' ? '' : '<label class="check" style="margin-top:10px"><input type="checkbox" id="sfAnywhere"' + (e.anywhere ? ' checked' : '') + '> Can mark from anywhere (outstation): no office distance check, location still recorded</label>') +
       (isNew ? '' : '<label class="check" style="margin-top:10px"><input type="checkbox" id="sfActive"' + (e.active ? ' checked' : '') + ' onchange="staffActiveChanged(' + i + ')"> Active (untick when someone leaves the company)</label>' +
@@ -4472,8 +4525,8 @@
   function incrementsHtml(e, i) {
     var inc = e.increments || [];
     var html = '<div class="card" style="background:var(--bg);margin-top:16px"><b>Salary increment</b>' +
-      '<p class="muted small" style="margin:4px 0 0">Original salary ' + money(e.baseSalary, '₹') + '. The new salary applies from the chosen month; earlier months stay as they were. Use a minus amount for a decrease. ' +
-      'A raise may also start in a month that is already locked (paid): the back-pay for those months is added as arrears to this month\'s salary.</p>' +
+      '<p class="muted small" style="margin:4px 0 0">Original salary ' + money(e.baseSalary, '₹') + '<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">The new salary applies from the chosen month; earlier months stay as they were. Use a minus amount for a decrease. ' +
+      'A raise may also start in a month that is already locked (paid): the back-pay for those months is added as arrears to this month\'s salary.</span></p>' +
       '<div class="grid2"><div class="field"><label>Increment (₹/month)</label><input id="inAmt" class="inp" inputmode="decimal" placeholder="e.g. 2000"></div>' +
       '<div class="field"><label>From month</label><input id="inMonth" class="inp" type="month" value="' + ymNow() + '"></div></div>' +
       '<div class="field"><label>Note (optional)</label><input id="inNote" class="inp" placeholder="e.g. Annual increment"></div>' +
@@ -4576,11 +4629,11 @@
       '<div class="field"><label>Note</label><input id="avNote" class="inp" placeholder="e.g. Medical"></div>' +
       '<button class="btn" id="avBtn" onclick="saveAdvance()">Save advance</button><div id="avMsg"></div></div>';
 
-    html += '<div class="card"><h2>💰 Arrears</h2><p class="muted small" style="margin:-6px 0 8px">Money still owed to an employee from earlier months (e.g. OT short-paid, a late increment). ' +
+    html += '<div class="card"><h2>💰 Arrears</h2><p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Money still owed to an employee from earlier months (e.g. OT short-paid, a late increment). ' +
       'It is added to the salary of the month you choose, and shows on the payroll, the payslip and the employee\'s own salary.</p>' +
       '<button class="btn" style="background:var(--green)" onclick="openArrear()">＋ Add arrears</button></div>';
 
-    html += '<div class="card"><h2>🛒 Purchases &amp; debits</h2><p class="muted small" style="margin:-6px 0 8px">Things an employee bought from the office (or any other debit): ' +
+    html += '<div class="card"><h2>🛒 Purchases &amp; debits</h2><p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Things an employee bought from the office (or any other debit): ' +
       'item, quantity and price. The total is cut from the salary of the month you choose, and shows on the payroll, the payslip and the employee\'s own salary.</p>' +
       '<button class="btn" style="background:#b45309" onclick="openPurchase()">＋ Add purchase</button></div>';
 
@@ -4647,7 +4700,7 @@
           '<div class="advb' + (open ? '' : ' hidden') + '" id="advb-' + esc(g.empId) + '">' + body + '</div></div>';
       }
     });
-    html += '</div><p class="muted small center">Tap a <b>Status</b> to change a month, change the monthly deduction, pause or close that advance. <b>Add more</b> adds a new amount to a running advance (one balance, one deduction). ' +
+    html += '</div><p class="muted small center infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Tap a <b>Status</b> to change a month, change the monthly deduction, pause or close that advance. <b>Add more</b> adds a new amount to a running advance (one balance, one deduction). ' +
       'Saving a new advance above instead keeps it separate, with its own deduction (both are deducted each month). <b>Change a month</b> sets a different amount (or no deduction) for one month only; the balance moves to later months. ' +
       'Pause skips every month until resumed. <b>Mark as repaid</b> closes it (also when repaid in cash); until then it shows as Active. Locked months keep what was actually deducted.</p>';
     adminBody(html);
@@ -4704,7 +4757,7 @@
     var emp = x ? x.empId : empId;
     var name = x ? x.name : emp ? ((r.employees.filter(function (e) { return e.id === emp; })[0] || {}).name || emp) : '';
     openModal('<div class="row"><h2 style="margin:0">' + (x ? 'Purchase – ' : 'Add purchase' + (emp ? ' – ' : '')) + esc(name) + '</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small" style="margin:6px 0 10px">Bought from the office (or another debit). The total is cut from the salary of the month you choose.</p>' +
+      '<p class="muted small infh" style="margin:6px 0 10px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Bought from the office (or another debit). The total is cut from the salary of the month you choose.</p>' +
       (emp ? '' : '<div class="field"><label>Employee</label><select id="puEmp" class="inp">' + r.employees.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.name) + ' (' + esc(e.id) + ')</option>'; }).join('') + '</select></div>') +
       '<div class="field"><label>Item</label><input id="puItem" class="inp" maxlength="120" placeholder="e.g. Office T-shirt" value="' + (x ? esc(x.item) : '') + '"></div>' +
       '<div class="grid2"><div class="field"><label>Quantity</label><input id="puQty" class="inp" inputmode="decimal" placeholder="e.g. 2" value="' + (x ? esc(x.qty) : '1') + '" oninput="puTotal()"></div>' +
@@ -4741,7 +4794,7 @@
     var emp = x ? x.empId : empId;
     var name = x ? x.name : emp ? ((r.employees.filter(function (e) { return e.id === emp; })[0] || {}).name || emp) : '';
     openModal('<div class="row"><h2 style="margin:0">' + (x ? 'Arrears – ' : 'Add arrears' + (emp ? ' – ' : '')) + esc(name) + '</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small" style="margin:6px 0 10px">Money still owed from earlier months. It is added to the salary of the month you choose.</p>' +
+      '<p class="muted small infh" style="margin:6px 0 10px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Money still owed from earlier months. It is added to the salary of the month you choose.</p>' +
       (emp ? '' : '<div class="field"><label>Employee</label><select id="arEmp" class="inp">' + r.employees.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.name) + ' (' + esc(e.id) + ')</option>'; }).join('') + '</select></div>') +
       '<div class="field"><label>Amount</label><input id="arAmt" class="inp" inputmode="decimal" placeholder="e.g. 700" value="' + (x ? esc(x.amount) : '') + '"></div>' +
       '<div class="field"><label>Reason</label><input id="arWhy" class="inp" maxlength="120" placeholder="e.g. Sep OT short-paid" value="' + (x ? esc(x.reason) : '') + '"></div>' +
@@ -4807,7 +4860,7 @@
     if (pick.length === 1) return openTopUp(pick[0].i);
     var cur = S.adv.currency;
     openModal('<div class="row"><h2 style="margin:0">Add more – ' + esc(list[0].a.name) + '</h2><button class="x-btn" onclick="closeModal()" aria-label="Close">✕</button></div>' +
-      '<p class="muted small">Add the new amount to which advance? (To keep it completely separate, use "Give an advance" at the top.)</p>' +
+      '<p class="muted small infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Add the new amount to which advance? (To keep it completely separate, use "Give an advance" at the top.)</p>' +
       pick.map(function (x) {
         return '<button class="btn ghost" onclick="openTopUp(' + x.i + ')">Advance of ' + esc(fmtDate(x.a.dateGiven)) + ' · ' + money(x.a.amount, cur) + ' · ' + advStatusText(x.a, cur) + '</button>';
       }).join(''));
@@ -4989,7 +5042,7 @@
   function renderAdminPf(r) {
     S.pfList = r.list;
     var cur = r.currency, d = r.defaults;
-    var html = '<div class="card"><p class="muted" style="margin:0;font-size:13px">Turn PF on/off for each employee and set the amounts. ' +
+    var html = '<div class="card"><b>PF for each employee</b><p class="muted infh" style="margin:0;font-size:13px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Turn PF on/off for each employee and set the amounts. ' +
       'Leave a box blank to use the default (' + d.bank + '% of salary for Basic Salary, ' + d.employee + '% / ' + d.employer +
       '% of Basic Salary for PF). You can also type a % like <b>12%</b>.' +
       (r.showSplit ? '<br><b>In Bank</b> = Basic Salary − PF Employee. <b>In Cash</b> = Salary − Basic Salary.' : '') + '</p>' +
@@ -5041,16 +5094,16 @@
   function renderAdmins(r) {
     S.superData = r;
     var nonAdmins = r.employees.filter(function (e) { return e.role === 'EMPLOYEE'; });
-    var html = '<div class="card"><h2>🔄 Refresh everyone\'s app</h2><p class="muted small" style="margin:-6px 0 8px">After an update, press this so every phone loads the newest app. ' +
+    var html = '<div class="card"><h2>🔄 Refresh everyone\'s app</h2><p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">After an update, press this so every phone loads the newest app. ' +
       'Phones reload by themselves the next time the app is used. Phones on a very old version are asked to close and reopen the app.</p>' +
       '<button class="btn ghost" id="refreshAllBtn" onclick="refreshAllApps()">🔄 Refresh all phones now</button></div>' +
-      '<div class="card"><h2>⏱ Speed check</h2><p class="muted small" style="margin:-6px 0 8px">Your last requests on this phone: total time, the part Google (Apps Script) took, and the rest (phone + internet).</p>' +
+      '<div class="card"><h2>⏱ Speed check</h2><p class="muted small infh" style="margin:-6px 0 8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Your last requests on this phone: total time, the part Google (Apps Script) took, and the rest (phone + internet).</p>' +
       '<div id="perfBox"></div><button class="btn small ghost" onclick="renderPerf()">↻ Update</button></div>' +
       '<div class="card"><h2>Make an admin</h2>' +
       (nonAdmins.length ? '<div class="row" style="gap:8px"><select id="newAdmin" class="inp" style="flex:1">' +
         nonAdmins.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.name) + ' (' + esc(e.id) + ')</option>'; }).join('') +
         '</select><button class="btn small" onclick="setRole($(\'newAdmin\').value, \'ADMIN\')">Make admin</button></div>' : '<p class="muted">Everyone is already an admin.</p>') +
-      '<p class="muted small" style="margin:8px 0 0">Super admins are set in the Employees sheet (Role = SUPER_ADMIN). Admins can never change other admins or super admins, even with All employees. Super admins are also hidden from them.</p></div>';
+      '<p class="muted small infh" style="margin:8px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Super admins are set in the Employees sheet (Role = SUPER_ADMIN). Admins can never change other admins or super admins, even with All employees. Super admins are also hidden from them.</p></div>';
 
     if (!r.admins.length) html += '<div class="card muted">No admins yet.</div>';
     r.admins.forEach(function (a, i) {
@@ -5469,7 +5522,7 @@
       '<span style="margin-left:auto"></span><button class="dbtn" id="dcb-reg" onclick="dtChooser(\'reg\',this)">☰ Columns (' + dtCols('reg').length + '/' + DT.reg.cols.length + ')</button>' +
       '<button class="dbtn" onclick="dtChooser(\'reg\',this,true)">🖨 Print</button><button class="dbtn" onclick="loadAdminToday()">↻</button>' +
       (can('editAttendance') ? '<button class="dbtn pri" onclick="dgo(\'a:entries\')">＋ Add entry</button>' : '') + '</div>' +
-      '<div class="dtw" id="dt-reg"></div><p class="muted small" style="margin:8px 0 0">Click a row for the day on the right · ↑ ↓ move between people · E edit · Esc close · click a heading to sort · ⚠ = weak GPS, a repeated GPS point or a missing selfie</p></div></div>';
+      '<div class="dtw" id="dt-reg"></div><p class="muted small infh" style="margin:8px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Click a row for the day on the right · ↑ ↓ move between people · E edit · Esc close · click a heading to sort · ⚠ = weak GPS, a repeated GPS point or a missing selfie</p></div></div>';
     adminBody(html);
     dtDraw('reg');
   }
@@ -5559,7 +5612,7 @@
       (r.canLock ? '<button class="dbtn pri" onclick="lockMonth(\'' + ym + '\')">🔒 Lock ' + esc(monthName(ym)) + '</button>' : '') +
       (r.canUnlock ? '<button class="dbtn red" onclick="unlockMonth(\'' + ym + '\')">Unlock</button>' : '') + '</div>' +
       '<div id="exportMsg"></div><div id="regMsg"></div><div class="dtw" id="dt-pay"></div>' +
-      '<p class="muted small" style="margin:8px 0 0">Click a row for the salary on the right · ↑ ↓ move · E opens the employee\'s month · click a heading to sort · ☰ Columns chooses what is shown and printed</p></div></div>';
+      '<p class="muted small infh" style="margin:8px 0 0" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Click a row for the salary on the right · ↑ ↓ move · E opens the employee\'s month · click a heading to sort · ☰ Columns chooses what is shown and printed</p></div></div>';
     adminBody(html);
     dtDraw('pay');
   }

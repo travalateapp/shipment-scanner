@@ -763,6 +763,59 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 </style>
 </head>
 <body>
+<!-- ═══ Help behind a question mark (the same block in every Travalate app; made from help/block.html, do not edit here) ═══ -->
+<style>
+.infq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px;height:20px;min-width:0;min-height:0;margin:0 0 0 7px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:transparent;color:#64748b;font:700 12px/1 system-ui,'Segoe UI',Arial,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;vertical-align:middle;position:relative;box-shadow:none}
+.infq::after{content:'';position:absolute;inset:-9px}
+.infq:hover,.infq[aria-expanded=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#infqBox{position:fixed;z-index:2147483000;box-sizing:border-box;max-width:min(420px,calc(100vw - 20px));max-height:min(60vh,420px);overflow:auto;padding:12px 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 12px 32px rgba(15,23,42,.28);font:400 14px/1.5 system-ui,'Segoe UI',Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:anywhere}
+/* .infh: an explanation already in the page; it is drawn as the question mark itself, its text shows on a click */
+.infh:not(.hidden){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;margin:0 0 0 7px!important;padding:0!important;border:1.5px solid #64748b!important;border-radius:50%!important;background:transparent!important;color:#64748b!important;font:700 0/1 system-ui,'Segoe UI',Arial,sans-serif!important;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer;vertical-align:middle;position:relative;user-select:none;-webkit-user-select:none}
+.infh>*{display:none!important}
+.infh::before{content:'?';font-size:12px}
+.infh::after{content:'';position:absolute;inset:-9px}
+.infh:hover,.infh[aria-expanded=true]{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+:is(h1,h2,h3,h4,b,.section-title,.admin-section-title,.modal-title):has(+ .infh:not(.hidden)){display:inline-block;vertical-align:middle;margin-bottom:6px}
+:is(h1,h2,h3,h4,.section-title,.admin-section-title,.modal-title)+.infh:not(.hidden){margin-bottom:6px!important}
+html.dark[data-dark=own] .infq{color:#a3b0c9}html.dark[data-dark=own] .infq:hover,html.dark[data-dark=own] .infq[aria-expanded=true]{color:#fff}html.dark[data-dark=own] #infqBox{background:#1b2336;color:#e6ebf5;border-color:#3a4663}
+@media print{.infq,.infh,#infqBox{display:none!important}}
+</style>
+<script>
+/* A round question mark that shows a help text on a click, so the text takes no space on the screen.
+   In the code of a page: infoQ('The text, with <b>tags</b> if needed')   or   infoQ('', '#id') for a text that is (hidden) somewhere in the page.
+   In plain HTML: <button type="button" class="infq" aria-label="What is this?" aria-expanded="false" data-h="The text">?</button>
+   A longer text that stays where it is in the code: add   class="infh" role="button" tabindex="0" aria-label="What is this?"   to its element.
+   Only for explanations. A warning, a state or what a click cannot take back stays in sight. */
+(function () {
+  'use strict';
+  var box = null, by = null;
+  window.infoQ = function (html, from) {
+    var a = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    return '<button type="button" class="infq" aria-label="What is this?" aria-expanded="false"' + (from ? ' data-from="' + a(from) + '"' : ' data-h="' + a(html) + '"') + '>?</button>';
+  };
+  function shut(back) { if (!by) return; by.setAttribute('aria-expanded', 'false'); if (back && by.isConnected) by.focus(); by = null; box.remove(); }
+  function open(b) {
+    var f = b.getAttribute('data-from'), src = f && document.querySelector(f), h = f ? (src ? src.innerHTML : '') : b.classList.contains('infh') ? b.innerHTML : b.getAttribute('data-h'); if (!h) return;
+    if (!box) { box = document.createElement('div'); box.id = 'infqBox'; box.setAttribute('role', 'status'); }
+    // A <dialog> opened as a modal covers the rest of the page, so the text goes inside it.
+    box.innerHTML = h; (b.closest('dialog') || document.body).appendChild(box); by = b; b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight, H = window.innerHeight, top = r.bottom + 8;
+    if (top + t > H - 8 && r.top - t - 8 > 8) top = r.top - t - 8;
+    box.style.left = Math.max(10, Math.min(r.left - 12, document.documentElement.clientWidth - w - 10)) + 'px'; box.style.top = Math.max(8, Math.min(top, H - t - 8)) + 'px';
+  }
+  // First of all listeners: a question mark in a label, a summary or a card that can be clicked does nothing else.
+  window.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.infq,.infh'), was = by;
+    if (b) { e.preventDefault(); e.stopPropagation(); shut(); if (b !== was) open(b); } else if (by && !box.contains(e.target)) shut();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('infh')) { e.preventDefault(); e.stopPropagation(); e.target.click(); return; }
+    if (by && e.key === 'Escape') { e.stopPropagation(); shut(true); } }, true);
+  window.addEventListener('scroll', function (e) { if (by && !(box.contains(e.target))) shut(); }, true);
+  window.addEventListener('resize', function () { shut(); });
+})();
+</script>
+<!-- ═══ End of help ═══ -->
 <!-- ═══ Permissions (the same block in every Travalate app; made from cloud/shared/rights/block.html, do not edit here) ═══ -->
 <script>
 /* What this person may see and do is set in Portals (People → Permissions) and checked by the app's server for every request. The server
@@ -1217,7 +1270,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-shipments-content" class="hidden">
       <div class="card">
         <div class="section-title">Saved Shipments</div>
-        <div class="section-sub">All submitted shipments from every employee. Click to view Box Details or Labels.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">All submitted shipments from every employee. Click to view Box Details or Labels.</div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px">
           <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin-bottom:0">Filter by Date</label>
           <input type="date" id="shipmentsDateFilter" style="width:auto;min-width:150px" onchange="onShipmentsDateFilterChange()">
@@ -1260,7 +1313,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-warehouses-content" class="hidden">
       <div class="card">
         <div class="section-title">Warehouses</div>
-        <div class="section-sub">Every saved warehouse across all platforms. Click Edit to update details, or add a new one.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Every saved warehouse across all platforms. Click Edit to update details, or add a new one.</div>
         <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <input type="text" id="warehousesSearchFilter" placeholder="Search name, code, state, address, or platform…" style="flex:1;min-width:220px;max-width:380px" oninput="renderWarehousesTable_()">
           <button class="btn btn-success btn-sm" onclick="openAddWarehouseModal('warehousesTab')">+ Add Warehouse</button>
@@ -1281,7 +1334,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-grndn-content" class="hidden">
       <div class="card">
         <div class="section-title">🧾 GRN &amp; DN</div>
-        <div class="section-sub">Every Blinkit, Zepto and Swiggy PO shipped recently, with its GRN and debit notes. Click a column name to sort, the Amount or Balance Card to open the details, a Notes cell to write a note (the same note shows on the Shipments tab).</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Every Blinkit, Zepto and Swiggy PO shipped recently, with its GRN and debit notes. Click a column name to sort, the Amount or Balance Card to open the details, a Notes cell to write a note (the same note shows on the Shipments tab).</div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;background:#f8f9fa;border:1px solid #dadce0;border-radius:8px">
           <input type="text" id="grnDnDashSearch" placeholder="Search PO, invoice, SKU, DN, note…" style="width:auto;min-width:240px" oninput="onGrnDnDashFilter_()">
           <select id="grnDnDashPlatform" style="width:auto" onchange="onGrnDnDashFilter_()">
@@ -1309,7 +1362,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-invsnapshot-content" class="hidden">
       <div class="card">
         <div class="section-title">Inventory Snapshot <span style="font-weight:400;color:#64748b;font-size:12.5px">— live from Travalate Inventory</span></div>
-        <div class="section-sub">Company-wide current stock per SKU, straight from the Inventory system's own running stock register. Refreshed when this tab is opened, or manually below.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Company-wide current stock per SKU, straight from the Inventory system's own running stock register. Refreshed when this tab is opened, or manually below.</div>
         <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <input type="text" id="invSnapshotSearchFilter" placeholder="Search SKU…" style="flex:1;min-width:220px;max-width:340px" oninput="renderInventoryLiveSnapshot_()">
           <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#475569;cursor:pointer">
@@ -1333,7 +1386,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-sku-content" class="hidden">
       <div class="card">
         <div class="section-title">SKU Master</div>
-        <div class="section-sub">Edit SKU details here  -  changes apply everywhere automatically. Requires SKU Master module access.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Edit SKU details here  -  changes apply everywhere automatically. Requires SKU Master module access.</div>
         <div id="skuAlert" style="display:none;margin-bottom:12px"></div>
         <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <input type="text" id="skuSearchFilter" placeholder="Search SKU / Description / UPC…" style="flex:1;min-width:180px;max-width:300px" oninput="renderSkuTable_()">
@@ -1400,7 +1453,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
     <div id="tab-skulabels-content" class="hidden">
       <div class="card">
         <div class="section-title">SKU Labels</div>
-        <div class="section-sub">Print a product label for any SKU on any platform — no shipment required. Uses the label printer selected in Settings → Label Printer.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Print a product label for any SKU on any platform — no shipment required. Uses the label printer selected in Settings → Label Printer.</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
           <div class="form-group" style="margin-bottom:0">
             <label>Platform</label>
@@ -1468,7 +1521,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 
       <div class="card">
         <div class="section-title">Cancelled Invoice Numbers</div>
-        <div class="section-sub">An invoice number is permanently blocked from reuse once it's edited away from a shipment that's still active  -  this prevents two different documents ever sharing one number. A number freed up by simply deleting a shipment already doesn't need restoring and won't show up here. Restore only if you're sure the original document was never actually finalized under this number.</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">An invoice number is permanently blocked from reuse once it's edited away from a shipment that's still active  -  this prevents two different documents ever sharing one number. A number freed up by simply deleting a shipment already doesn't need restoring and won't show up here. Restore only if you're sure the original document was never actually finalized under this number.</div>
         <div style="overflow-x:auto">
           <table class="data-table">
             <thead><tr><th>Invoice Number</th><th>Shipment ID</th><th>Reason</th><th>Cancelled At</th><th>Cancelled By</th><th class="sticky-actions-col">Action</th></tr></thead>
@@ -1479,7 +1532,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
 
       <div class="card">
         <div class="section-title">RO Invoice  -  Seller Settings</div>
-        <div class="section-sub">Used on every Blinkit RO Invoice regardless of warehouse. Saved once, reused automatically. (Consignee &amp; Billed To details are set per warehouse  -  see "+ Add New Warehouse" in the shipment entry form.)</div>
+        <div class="section-sub infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Used on every Blinkit RO Invoice regardless of warehouse. Saved once, reused automatically. (Consignee &amp; Billed To details are set per warehouse  -  see "+ Add New Warehouse" in the shipment entry form.)</div>
         <div class="form-group"><label>Seller Name</label><input type="text" id="roSellerName"></div>
         <div class="form-group"><label>Seller Shipping GST</label><input type="text" id="roSellerGst"></div>
         <div class="form-group"><label>Seller Shipping Address</label><input type="text" id="roSellerAddress"></div>
@@ -1594,15 +1647,13 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
         <div id="addWarehouseNameLockedNote" style="display:none;font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Name can't be changed while editing  -  it's used as the shipment City value.</div>
       </div>
       <div class="form-group">
-        <label>Warehouse Code</label>
+        <label>Warehouse Code<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Optional  -  only needed if another warehouse already uses this exact Name (common on Swiggy). Adding a Code lets both coexist as "Name (Code)" in every dropdown. Unlike Name, a Code can be added or changed anytime, even on an existing warehouse.</span></label>
         <input type="text" id="addWarehouseCode" placeholder="e.g. CHE1">
-        <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Optional  -  only needed if another warehouse already uses this exact Name (common on Swiggy). Adding a Code lets both coexist as "Name (Code)" in every dropdown. Unlike Name, a Code can be added or changed anytime, even on an existing warehouse.</div>
       </div>
       <div class="form-group">
-        <label>State *</label>
+        <label>State *<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Used to decide CGST+SGST (intra-state) vs IGST on the RO Invoice.</span></label>
         <input type="text" id="addWarehouseState" list="indianStatesList" autocomplete="off" placeholder="Type to search e.g. Rajasthan">
         <datalist id="indianStatesList"></datalist>
-        <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Used to decide CGST+SGST (intra-state) vs IGST on the RO Invoice.</div>
       </div>
       <div class="form-group">
         <label>Consignee Name *</label>
@@ -1610,7 +1661,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
         <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Also used as the Billed To Name.</div>
       </div>
       <div class="form-group">
-        <label>Platforms *</label>
+        <label>Platforms *<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Which platform(s) this warehouse should appear under when creating/editing a shipment. Pick more than one if the same warehouse is shared.</span></label>
         <div id="addWarehousePlatforms" style="display:flex;gap:14px;padding:6px 2px">
           <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:13px;cursor:pointer">
             <input type="checkbox" class="addWarehousePlatformCheckbox" value="BLINKIT"> Blinkit
@@ -1622,7 +1673,6 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
             <input type="checkbox" class="addWarehousePlatformCheckbox" value="ZEPTO"> Zepto
           </label>
         </div>
-        <div style="font-size:10.5px;color:#64748b;margin-top:2px;font-style:italic">Which platform(s) this warehouse should appear under when creating/editing a shipment. Pick more than one if the same warehouse is shared.</div>
       </div>
       <div class="form-group">
         <label>GST Number *</label>
@@ -1630,19 +1680,16 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
         <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Also used as the Consignee GST of the receiving warehouse.</div>
       </div>
       <div class="form-group">
-        <label>Address *</label>
+        <label>Address *<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Also used as the Consignee Address and the Billed To Address. In the Tally Excel export, the first 2 lines go on one row and any remaining lines go on the next row  -  press Enter between lines as they should be split.</span></label>
         <textarea id="addWarehouseAddress" rows="4" placeholder="Full warehouse address  -  press Enter to start a new line" style="width:100%;font-family:inherit;font-size:inherit;padding:8px 10px;border:1px solid #d1d5db;border-radius:7px;resize:vertical"></textarea>
-        <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Also used as the Consignee Address and the Billed To Address. In the Tally Excel export, the first 2 lines go on one row and any remaining lines go on the next row  -  press Enter between lines as they should be split.</div>
       </div>
       <div class="form-group">
-        <label>Address Type</label>
+        <label>Address Type<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Short free-text label used only in the Tally Excel export's "Address Type" column.</span></label>
         <input type="text" id="addWarehouseAddressType" placeholder="e.g. 775, 777, 778, 783, Kolkata 712311">
-        <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Short free-text label used only in the Tally Excel export's "Address Type" column.</div>
       </div>
       <div class="form-group" style="margin-bottom:0">
-        <label>Pincode</label>
+        <label>Pincode<span class="infh" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Used as the Buyer/Supplier Pincode in the Tally Excel export.</span></label>
         <input type="text" id="addWarehouseAddressPincode" placeholder="e.g. 562114" inputmode="numeric" maxlength="6">
-        <div style="font-size:10.5px;color:#64748b;margin-top:4px;font-style:italic">Used as the Buyer/Supplier Pincode in the Tally Excel export.</div>
       </div>
     </div>
     <div style="padding:0 20px 20px;display:flex;gap:10px;justify-content:flex-end">
@@ -1843,7 +1890,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
       <button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="closeAdjustmentModal_()">✕</button>
     </div>
     <div style="padding:14px 20px;overflow-y:auto;flex:1">
-      <div style="font-size:12px;color:#64748b;margin-bottom:12px">
+      <div class="infh" style="font-size:12px;color:#64748b;margin-bottom:12px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">
         Use this if fewer units actually shipped than what was packed  -  e.g. a shortage found after the RO Invoice was already made.
         Enter how many units to reduce for each SKU below; this does <strong>not</strong> change the RO Invoice or Tally export, and the
         reduced quantity is added back to Travalate Inventory automatically. Each SKU can only go down to 0.
@@ -1924,7 +1971,7 @@ input.input-error,select.input-error,.platform-card.input-error,#invoiceModalWra
            See initQzTrayForLabels_. -->
       <div style="margin-top:22px;padding-top:16px;border-top:1px solid #e2e8f0">
         <div style="font-weight:700;font-size:13.5px;margin-bottom:2px">🏷️ Label Printer</div>
-        <div style="font-size:11px;color:#64748b;margin-bottom:10px">Remembered on this PC only (via QZ Tray), for the 🟢 All / 🟡 Custom print buttons on Blinkit shipments.</div>
+        <div class="infh" style="font-size:11px;color:#64748b;margin-bottom:10px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Remembered on this PC only (via QZ Tray), for the 🟢 All / 🟡 Custom print buttons on Blinkit shipments.</div>
         <div class="form-group" style="margin-bottom:6px">
           <select id="labelPrinterSelect" disabled onchange="onLabelPrinterSelected_()"><option value="">Checking for QZ Tray…</option></select>
           <div class="hint" id="labelPrinterStatusHint" style="font-size:11px;color:#64748b;margin-top:4px">Connecting to QZ Tray…</div>
@@ -10588,7 +10635,7 @@ function openGrnPopup_(i) {
         </tr></tfoot>
       </table>
     </div>
-    <div style="font-size:11px;color:#64748b;margin-top:8px">Shipped = packed in this PO's shipments minus Adjustments. ✓ = not in the portal's short list, so received in full. A + means the portal received more than was shipped.</div>`;
+    <div class="infh" style="font-size:11px;color:#64748b;margin-top:8px" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Shipped = packed in this PO's shipments minus Adjustments. ✓ = not in the portal's short list, so received in full. A + means the portal received more than was shipped.</div>`;
   grnDnPopupOpen_('📦 GRN · PO ' + s.poNumber + (s.city ? '  -  ' + s.city : ''), headerBg, body);
 }
 
@@ -10886,7 +10933,7 @@ function dnReturnsHtml_(dn, data) {
     </div>`;
   const form = `
       <div class="dn-ret-form" style="display:none;margin-top:6px;padding:8px;background:#f0fdf4;border-radius:8px">
-        <div style="font-size:11px;color:#475569">How many of each SKU came back in this receipt (leave blank if none). Your name, the date and time, the DN and the PO are recorded by themselves.</div>
+        <div class="infh" style="font-size:11px;color:#475569" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">How many of each SKU came back in this receipt (leave blank if none). Your name, the date and time, the DN and the PO are recorded by themselves.</div>
         <div class="dn-ret-rows">${order.filter(s => keyOf(s) in onDn).map(s => inputRow(s, onDn[keyOf(s)] - (got[keyOf(s)] || 0))).join('')}${inputRow('', null)}</div>
         <button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="addDnReturnRow_(this)">＋ Another SKU</button>
         <div style="display:flex;gap:6px;margin-top:6px">
@@ -11863,7 +11910,7 @@ function renderSuggestModal_(res,poNum,platform) {
     : `<div style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;padding:8px 14px;margin-bottom:10px;font-size:12px;color:#475569"><strong>📊 Suggestion from past packed boxes</strong> — each SKU uses its usual box size; leftovers are combined into mixed boxes. Please check before applying.</div>`;
   window.__pendingUnassigned_=unassigned;
   window.__pendingPlatform_=platform;
-  body.innerHTML=`${aiBadgeHtml}<div style="background:#ecfdf5;border:1px solid #86efac;border-radius:8px;padding:10px 14px;margin-bottom:14px"><div style="font-weight:700;color:#166534;margin-bottom:4px">📦 <span id="suggestBoxCountText">${res.totalBoxes}</span> box(es) suggested  -${ref.overlapPct}% of PO items have packing history</div><div style="font-size:12px;color:#166534">Learned from <strong>${ref.shipmentsUsed}</strong> past ${platformLabel} shipment(s) across all warehouses (Faridabad, Kundli and Jaipur not counted), most recently ${ref.mostRecentDate ? formatDDMMYYYY_(ref.mostRecentDate) : ' - '}. SKUs not in this PO were dropped from historical boxes; quantities are scaled to remaining PO balance.</div></div>${unassignedHtml}<div id="suggestNote" style="display:none;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#92400e"></div><div id="suggestBoxList" style="max-height:52vh;overflow-y:auto;margin-bottom:12px"></div><div style="position:sticky;bottom:0;background:#fff;border-top:1px solid #e2e8f0;padding:10px 0 2px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-secondary" onclick="closeSuggestBoxesModal_()">Cancel</button><button class="btn btn-success" id="suggestApplyBtn" onclick="applySuggestedBoxes_()">✅ Apply These Boxes</button><button class="btn btn-primary" id="suggestGenerateBtn" onclick="suggestGenerateOutputs_()" style="font-weight:700">✅ Generate Outputs</button></div>`;
+  body.innerHTML=`${aiBadgeHtml}<div style="background:#ecfdf5;border:1px solid #86efac;border-radius:8px;padding:10px 14px;margin-bottom:14px"><div style="font-weight:700;color:#166534;margin-bottom:4px">📦 <span id="suggestBoxCountText">${res.totalBoxes}</span> box(es) suggested  -${ref.overlapPct}% of PO items have packing history</div><div class="infh" style="font-size:12px;color:#166534" role="button" tabindex="0" aria-label="What is this?" aria-expanded="false">Learned from <strong>${ref.shipmentsUsed}</strong> past ${platformLabel} shipment(s) across all warehouses (Faridabad, Kundli and Jaipur not counted), most recently ${ref.mostRecentDate ? formatDDMMYYYY_(ref.mostRecentDate) : ' - '}. SKUs not in this PO were dropped from historical boxes; quantities are scaled to remaining PO balance.</div></div>${unassignedHtml}<div id="suggestNote" style="display:none;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#92400e"></div><div id="suggestBoxList" style="max-height:52vh;overflow-y:auto;margin-bottom:12px"></div><div style="position:sticky;bottom:0;background:#fff;border-top:1px solid #e2e8f0;padding:10px 0 2px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-secondary" onclick="closeSuggestBoxesModal_()">Cancel</button><button class="btn btn-success" id="suggestApplyBtn" onclick="applySuggestedBoxes_()">✅ Apply These Boxes</button><button class="btn btn-primary" id="suggestGenerateBtn" onclick="suggestGenerateOutputs_()" style="font-weight:700">✅ Generate Outputs</button></div>`;
   suggestRender_();
 }
 
